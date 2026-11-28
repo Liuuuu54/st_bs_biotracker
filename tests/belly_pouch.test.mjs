@@ -20,8 +20,8 @@ const painter = createBellyPainter(layout);
 const BODY = { sigma: 0, cup: 50, build: 50, hip: 50, count: 1, weight: 1, births: 1, milk: 40, libido: 10, laborPhase: 'none', showBra: true, showShorts: true, strapless: true, navel: 'pop' };
 
 test('种族预设：袋兽族、甲壳族与奇美拉系有袋，子项照基种族；注册时可以改', () => {
-  for (const race of ['袋兽族', '袋兽族-袋鼠', '奇美拉', '白泽', '枭熊', '甲壳族']) assert.equal(getPouchDefault(race), 'on', race);
-  for (const race of ['人类', '原兽族', '梦貘', '东方龙']) assert.equal(getPouchDefault(race), 'off', race);
+  for (const race of ['袋兽族', '袋兽族-袋鼠', '奇美拉', '白泽', '枭熊', '甲壳族', '帝江', '菌毒族']) assert.equal(getPouchDefault(race), 'on', race);
+  for (const race of ['人类', '原兽族', '梦貘', '东方龙', '鸡蛇族']) assert.equal(getPouchDefault(race), 'off', race);
   assert.equal(getPouchView({ race: '人类' }), null);
   assert.deepEqual(getPouchView({ race: '人类', pouch: true }), { brood: null });
   assert.equal(getPouchView({ race: '奇美拉', pouch: false }), null);

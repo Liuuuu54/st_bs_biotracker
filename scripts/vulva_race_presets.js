@@ -925,7 +925,7 @@ export const VULVA_RACE_PRESETS = Object.freeze({
     "tube-diameter": "standard",
     "tube-texture": "smooth",
     "outlet-body": "shield",
-    "cloacal-rim": "marsupial",
+    "cloacal-rim": "default",
     "outlet-shape": "transverse",
     "outlet-decoration": "mixed",
     "canal-material": "grooves",

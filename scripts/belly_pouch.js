@@ -15,8 +15,11 @@ const hexToRgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)
 const mixHex = (a, b, t) => `#${hexToRgb(a).map((v, k) => Math.round(v + (hexToRgb(b)[k] - v) * t).toString(16).padStart(2, '0')).join('')}`;
 const rgba = (hex) => { const [r, g, b] = hexToRgb(hex); return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0; };
 
-/** 预设有育儿袋的种族（使用者 2026-11-27）：袋兽族、甲壳族（腹下抱卵瓣）与奇美拉系 8 族 */
-export const POUCH_DEFAULT_RACES = Object.freeze(new Set(['袋兽族', '甲壳族', '奇美拉', '鵺', '狮鹫', '斯芬克斯', '白泽', '麒麟', '鸡蛇族', '枭熊']));
+/** 预设有育儿袋的种族（使用者 2026-11-27）：袋兽族、甲壳族（腹下抱卵瓣）与奇美拉系的胎转卵生 7 族 */
+// 奇美拉系里只有胎转卵生的 7 族（生下来是胎或蛋都装得下）；鸡蛇族是卵生，鸡与蛇都就地孵蛋，不预设（使用者 2026-11-28）
+// 帝江：《山海经》「其状如黄囊」，身体本来就是一个囊（不是拼合兽，但胎转卵生，生下胎或蛋都装得下）；
+// 菌毒族：分裂出来的子聚落太小、独立不了，先在下腹的生物膜囊里长大（使用者 2026-11-28）
+export const POUCH_DEFAULT_RACES = Object.freeze(new Set(['袋兽族', '甲壳族', '奇美拉', '鵺', '狮鹫', '斯芬克斯', '白泽', '麒麟', '枭熊', '帝江', '菌毒族']));
 
 /** 种族预设有没有育儿袋（混血取占比最大的那一族，子项照基种族） */
 export function getPouchDefault(race, bloodline = null) {
