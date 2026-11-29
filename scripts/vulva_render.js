@@ -174,6 +174,12 @@ export function createVulvaRenderer(canvas, options = {}) {
     return traces < 0 ? mix(fold, base, -.66 * traces) : mix(fold, basePalette.cavityDeep, .35 * traces);
   }
 
+  // 千人斬那一端（外觀痕跡 70 以上）：小陰唇與口緣本身的底色也往深褐混，到 100 就是俗稱的黑木耳
+  function pigmentAccent(color, strength = 1) {
+    const pigment = Math.max(0, Number(fields['visual-traces'].value) - 70) / 30;
+    return pigment ? mix(color, '#3b2421', .62 * strength * pigment) : color;
+  }
+
   function polygon(color, points, context = ctx) {
     const path = new Path2D();
     path.moveTo(...points[0]);
@@ -656,12 +662,12 @@ export function createVulvaRenderer(canvas, options = {}) {
       ...basePalette,
       wall: skin,
       wallDark: surfaceAccent(skin, skin === basePalette.wall ? basePalette.wallDark : mix(skin, basePalette.cavityDeep, .48)),
-      wallLight: surfaceAccent(skin, mix(tone, basePalette.cavity, tint), true),
+      wallLight: pigmentAccent(surfaceAccent(skin, mix(tone, basePalette.cavity, tint), true), .75),
       lining: mix(tone === basePalette.wallLight ? basePalette.lining : mix(tone, basePalette.shine, .25), basePalette.cavity, tint),
     };
     const fold = { band: 0, recessed: -4, leaf: 5, butterfly: 10, slit: -6 }[shape];
     const [outerWidth, outerLength] = { oval: [0, 0], slender: [-5, 4], rounded: [6, -4], shield: [4, 1] }[fields['outer-shape'].value];
-    const tissue = mix(tone === basePalette.wallLight ? basePalette.wall : mix(tone, palette.cavity, .32), palette.cavity, tint);
+    const tissue = pigmentAccent(mix(tone === basePalette.wallLight ? basePalette.wall : mix(tone, palette.cavity, .32), palette.cavity, tint));
     const vestibule = surfaceAccent(tissue, mix(tone === basePalette.wallLight ? basePalette.wallDark : mix(tone, palette.cavityDeep, .65), palette.cavity, tint));
     const outer = points => points.map(([x, y]) => {
       const distance = Math.min(1, Math.abs(x - 48) / 18);
@@ -1387,8 +1393,8 @@ export function createVulvaRenderer(canvas, options = {}) {
     const tipScale = tubeTipScale[tip];
     const skin = fields.skin.value;
     const stool = tube ? 0 : needs.stool.bulge;
-    const tone = surfaceAccent(skin, mix(mix(fields.tone.value, basePalette.cavity, pregnancy * .07 + recovery * .25),
-      basePalette.shine, stool * .15 + .30 * inletPressure), true);
+    const tone = pigmentAccent(surfaceAccent(skin, mix(mix(fields.tone.value, basePalette.cavity, pregnancy * .07 + recovery * .25),
+      basePalette.shine, stool * .15 + .30 * inletPressure), true), .8);
     const skinShadow = surfaceAccent(skin, mix(skin, basePalette.cavityDeep, .58));
     const skinLight = surfaceAccent(skin, mix(skin, basePalette.shine, .24), true);
     const laborSwelling = birthOpening ? birthOpening.width * .023 : descent === 1 ? stretch * .045 : 0;
