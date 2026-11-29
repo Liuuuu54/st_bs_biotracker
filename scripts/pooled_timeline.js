@@ -3,6 +3,7 @@ import { MENSTRUAL_STAGES, PREGNANCY_STAGES, PREGNANCY_STAGE_DAYS,
   POSTTERM_START_DAYS } from './stage_config.js';
 import { advancePooledConception, invalidatePooledSegment, isPooledConception,
   projectPooledSperms, syncPooledEggs } from './pooled_reproduction.js';
+import { getSuperfetationBreakpoints, getSuperfetationTimeScale } from './superfetation_curve.js';
 
 const DAY = 1440;
 const nonnegative = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -199,7 +200,7 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
     }
     if (pregnantStage && speed > 0) {
       const windowDays = nonnegative(hooks.superfetationWindowDays?.(profile));
-      const boundaries = [56, windowDays, ...pregnancyBounds.map(({ end: boundary }) => boundary)];
+      const boundaries = [56, windowDays, ...getSuperfetationBreakpoints(windowDays), ...pregnancyBounds.map(({ end: boundary }) => boundary)];
       if (stage === '延产期') boundaries.push(finiteLimit(pregnant.extensionUntilDays));
       for (const boundary of boundaries) {
         if (boundary > effectiveStart && !close(boundary, effectiveStart)) {
@@ -229,8 +230,8 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
       volumeFactor: hooks.volumeFactor ? hooks.volumeFactor(profile) : 1,
       sourceRate: (source) => hooks.sourceRate ? hooks.sourceRate(profile, source) : 1,
       canFertilize,
-      timeScale: superfetation ? { initial: 0.35 * (1 - effectiveStart / windowDays),
-        slopePerDay: -0.35 * speed / windowDays } : { initial: 1, slopePerDay: 0 },
+      // 异期复孕的折线曲线（与预设模式共用）；折点已在上面切段，每段内是直线
+      timeScale: superfetation ? getSuperfetationTimeScale(effectiveStart, windowDays, speed) : { initial: 1, slopePerDay: 0 },
       stopAtFirstEvent: true,
     });
     const stopped = pool.lastMinute;

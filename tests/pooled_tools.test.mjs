@@ -99,7 +99,7 @@ test('pooled drain uses per-contact quality and preserves mass, unlike legacy fl
   const chat = fixture({ eggs: 0 }); deposit(chat, 20, 'A'); deposit(chat, 20, 'B');
   const before = residual(chat);
   const result = call(chat, 'bsDrainSperm', { female: '母方', amount: 10 });
-  assert.equal(result.applied, true); assert.match(result.message, /实际排出/);
+  assert.equal(result.applied, true); assert.match(result.message, /体内还留着/);
   const contacts = baseOf(chat).spermContacts;
   assert.ok(contacts[0].value < contacts[1].value, 'lower quality is removed more readily');
   near(result.drainResult.before, before);

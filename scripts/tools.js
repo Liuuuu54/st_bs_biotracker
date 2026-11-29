@@ -9,6 +9,7 @@ import { drainSpermPool } from './sperm_pool.js';
 import { depositPooledSource, isPooledConception, invalidatePooledSegment, projectPooledSperms } from './pooled_reproduction.js';
 import { getSpermSources, getSpermSnapshotAmount, setSpermSources } from './sperm_sources.js';
 import { advancePooledTimeline } from './pooled_timeline.js';
+import { SUPERFETATION_CHANCE_FACTOR, getSuperfetationDecay } from './superfetation_curve.js';
 import { drainSpermSources } from './sperm_drain.js';
 import { getStageProgress } from './stage_progress.js';
 import { syncCardSettings } from './card_settings.js';
@@ -1054,11 +1055,6 @@ const SUPERFETATION_STAGE = '孕早期';
 const SUPERFETATION_FULL_TERM_DAYS = DUE_DATE_DAYS;
 /** 孕早期长度，也就是可以再受精的原始视窗。从阶段表推导，别再写死一次 */
 const SUPERFETATION_RAW_WINDOW_DAYS = Number(PREGNANCY_STAGE_DAYS['孕早期']) || 84;
-/**
- * 孕期受精的机率系数：人类同房后一天的单卵受精率约 23%，乘上 0.35 约为每天 8%，
- * 维持异期受孕「可能但罕见」的原意；不压低的话异期会变成常态。
- */
-const SUPERFETATION_CHANCE_FACTOR = 0.35;
 /**
  * 揭晓时机：孕中期一开始，也就是孕早期结束的那一刻。
  * 在此之前模型与追踪页都看不到这一胎。
@@ -2732,11 +2728,11 @@ function processSimpleConception(profile, tick, notify, name) {
   } else if (stage === SUPERFETATION_STAGE) {
     // 异期复孕。卵不是这里排的——高潮排卵本来就不挡妊娠，而孕期中卵子既不衰减
     // 也不清除，所以「这个周期没用掉的排卵留到孕早期」是现成行为，不必新增。
-    // 这里只把受精那一步的闸门打开，并按进度压低机率：越晚越难，视窗末端归零。
+    // 这里只把受精那一步的闸门打开，并按进度压低机率：前段照常，后段才掉，视窗末端归零（曲线见 superfetation_curve.js）。
     const windowDays = getSuperfetationWindowDays(profile);
     const conceivedAt = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
     if (windowDays > 0 && conceivedAt < windowDays) {
-      const decay = 1 - (conceivedAt / windowDays);
+      const decay = getSuperfetationDecay(conceivedAt, windowDays);
       base.eggs = attemptFertilization(profile, {
         deltaDays, stage, name, notify,
         chanceFactor: SUPERFETATION_CHANCE_FACTOR * decay,
@@ -9856,7 +9852,8 @@ function applyDrainSperm(chatState, args) {
     return { applied: true,
       drainResult: { minute: Number(chatState.minutesPassed) || 0, attempted: result.attempted,
         before: result.before, removed: result.removed, remaining: result.remaining, sources: result.details },
-      message: `bsDrainSperm applied to ${female}: 尝试量 ${amount}，实际排出 ${Number(result.removed.toFixed(6))}，剩余 ${Number(result.remaining.toFixed(6))}（按逐次品质连续结算，不推进时间、不撤销已受精结果）。`,
+      // 回覆跟预设模式同一套口吻（精确数值留在 drainResult）
+      message: describeDrainResult(female, result.remaining, result.sources),
     };
   }
   // amount 是绝对尝试量；沿当前比例连续分配，保留品质阻力，不逐笔取整或封顶尝试量。
@@ -9866,12 +9863,14 @@ function applyDrainSperm(chatState, args) {
   next.profile.base = base;
   chatState.characters[female] = next;
   const remaining = sperms.reduce((sum, item) => sum + item.value, 0);
-  if (remaining <= 0) return { applied: true, message: `bsDrainSperm cleared all sperm for ${female}.` };
-  const stubborn = [...new Set(drained.sources.filter((item) => item.value > 0 && getSpermQualityFactors(item.quality).drain < 1).map((item) => item.male))];
-  return {
-    applied: true,
-    message: `bsDrainSperm applied to ${female}: 体内还留着 ${Math.round(remaining)}${stubborn.length > 0 ? `（${stubborn.join('、')} 的精液浓稠难洗，比预期排得少）` : ''}.`,
-  };
+  return { applied: true, message: describeDrainResult(female, remaining, drained.sources) };
+}
+
+/** bsDrainSperm 的回覆：还留多少、谁的精液浓稠难洗（预设与混合池共用） */
+function describeDrainResult(female, remaining, sources) {
+  if (!(remaining > 0)) return `bsDrainSperm cleared all sperm for ${female}.`;
+  const stubborn = [...new Set((sources || []).filter((item) => item.value > 0 && getSpermQualityFactors(item.quality).drain < 1).map((item) => item.male))];
+  return `bsDrainSperm applied to ${female}: 体内还留着 ${Math.round(remaining)}${stubborn.length > 0 ? `（${stubborn.join('、')} 的精液浓稠难洗，比预期排得少）` : ''}.`;
 }
 
 /**

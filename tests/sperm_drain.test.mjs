@@ -171,7 +171,7 @@ test('actual tool: one 20 vs serialized two 10 returns the same removal and resi
   near(a.drainResult.remaining, 25.85786437626905); near(a.drainResult.remaining, c.drainResult.remaining);
   near(a.drainResult.removed, b.drainResult.removed + c.drainResult.removed);
   near(sum(base(one).spermContacts), sum(base(reloaded).spermContacts));
-  assert.equal(a.drainResult.minute, 0); assert.equal(one.minutesPassed, 0); assert.match(a.message, /尝试量 20/);
+  assert.equal(a.drainResult.minute, 0); assert.equal(one.minutesPassed, 0); assert.match(a.message, /体内还留着 26（.+浓稠难洗/);
 });
 test('actual tool: over-current-volume effort can clear in one call, matching four calls', () => {
   const one = fixture(), four = fixture();

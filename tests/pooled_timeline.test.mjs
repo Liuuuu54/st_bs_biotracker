@@ -3,6 +3,7 @@ import test from 'node:test';
 import { advancePooledTimeline } from '../scripts/pooled_timeline.js';
 import { enablePooledConception, projectPooledSperms } from '../scripts/pooled_reproduction.js';
 import { integrateSpermPoolRisk } from '../scripts/sperm_pool.js';
+import { getSuperfetationTimeScale } from '../scripts/superfetation_curve.js';
 import { getNextMenstrualStage, getStageLimit } from '../scripts/tools.js';
 
 // 这些模拟回调只证明调度顺序和钟，不代替宿主真实生物学验收。
@@ -219,7 +220,7 @@ test('满一天融合边界只查一次且之后的新普通受精立刻重查',
 test('异期首事件立即改变孕速并让后续受精读取当前连续孕龄', () => {
   const initial = make({ stage: '孕早期', days: 55.5, eggs: 2, sources: [source()],
     pregnantDays: 55.5, effectiveDays: 55.5, fetuses: [{ eggId: '主胎' }] });
-  const scale = { initial: 0.35 * (1 - 55.5 / 90), slopePerDay: -0.35 / 90 };
+  const scale = getSuperfetationTimeScale(55.5, 90, 1);
   setThreshold(initial, 0, 0.1, { timeScale: scale });
   setThreshold(initial, 1, 0.3, { timeScale: scale });
   const run = (sliced) => {
@@ -252,12 +253,12 @@ test('异期首事件立即改变孕速并让后续受精读取当前连续孕�
   assert.equal(whole.profile.base.eggs, 0);
 });
 
-test('异期窗口线性风险到W归零而物理清除继续且孕期无每日卵损失', () => {
+test('异期窗口风险到W归零而物理清除继续且孕期无每日卵损失', () => {
   const profile = make({ stage: '孕早期', days: 89, eggs: 1, sources: [source()],
     pregnantDays: 89, effectiveDays: 89, fetuses: [{ eggId: '主胎' }] });
   const original = copy(profile.base.spermContacts);
   Object.assign(profile.base.spermPool.eggs[0], { threshold: 1e6, remainingHazard: 1e6 });
-  const scale = { initial: 0.35 * (1 - 89 / 90), slopePerDay: -0.35 / 90 };
+  const scale = getSuperfetationTimeScale(89, 90, 1);
   const expected = integrateSpermPoolRisk(original, 3, { timeScale: scale });
   const plan = advancePooledTimeline(profile, { fromMinute: 0, toMinute: 3 * DAY }, mockHooks());
   close(plan.spans[0].toMinute, DAY);
@@ -266,11 +267,11 @@ test('异期窗口线性风险到W归零而物理清除继续且孕期无每日�
   assert.equal(profile.base.eggs, 1);
 });
 
-test('孕日56窗口与全部孕阶段边界分段并累计准确孕期分钟', () => {
+test('孕日56、异期曲线折点、窗口与全部孕阶段边界分段并累计准确孕期分钟', () => {
   const profile = make({ stage: '孕早期', days: 55, pregnantDays: 55, effectiveDays: 55,
     fetuses: [{ eggId: '主胎' }] });
   const plan = advancePooledTimeline(profile, { fromMinute: 0, toMinute: 250 * DAY }, mockHooks());
-  assert.deepEqual(plan.spans.map((span) => Math.round(span.effectiveDaysEnd)), [56, 90, 98, 196, 259, 294, 305]);
+  assert.deepEqual(plan.spans.map((span) => Math.round(span.effectiveDaysEnd)), [56, 84, 90, 98, 196, 259, 294, 305]);
   assert.deepEqual(plan.transitions.map((event) => event.to), ['孕中期', '孕晚期', '临产期', '逾期']);
   assert.equal(plan.pregnancyMinutes, 250 * DAY);
   assert.equal(profile.base.stage, '逾期');

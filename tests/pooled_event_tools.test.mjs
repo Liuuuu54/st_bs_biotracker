@@ -6,6 +6,7 @@ import { applyToolCall } from '../scripts/tools.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
 import { getFetalLoadFactor } from '../scripts/fetal_growth.js';
+import { getSuperfetationTimeScale } from '../scripts/superfetation_curve.js';
 
 // 全部生殖行为经过真实公开分发器；只有完整角色入口计数使用无逻辑替换的内存插桩。
 const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -58,13 +59,15 @@ function pregnantFixture({ age = 50, eggs = 0, stage = '孕早期', pending = fa
 }
 
 // 此积分只用于同品质人类独立期望：不调用生产风险积分或反解实现。
-function humanHazard(days, { volume = 20, initial = 1, slope = 0 } = {}) {
+// from：从第几天积到 days（系数 initial + slope × (t − from)），给跨折点的分段积分用
+function humanHazard(days, { volume = 20, initial = 1, slope = 0, from = 0 } = {}) {
   const end = Math.min(days, volume / 10);
+  if (end <= from) return 0;
   const n = 2000;
-  const value = (t) => 0.3 * Math.min(2, Math.sqrt(Math.max(0, volume - 10 * t) / 20)) * Math.max(0, initial + slope * t);
-  let sum = value(0) + value(end);
-  for (let i = 1; i < n; i += 1) sum += value(end * i / n) * (i % 2 ? 4 : 2);
-  return sum * end / n / 3;
+  const value = (t) => 0.3 * Math.min(2, Math.sqrt(Math.max(0, volume - 10 * t) / 20)) * Math.max(0, initial + slope * (t - from));
+  let sum = value(from) + value(end);
+  for (let i = 1; i < n; i += 1) sum += value(from + (end - from) * i / n) * (i % 2 ? 4 : 2);
+  return sum * (end - from) / n / 3;
 }
 function budget(chat, hazard) {
   for (const egg of base(chat).spermPool.eggs) egg.threshold = egg.remainingHazard = hazard;
@@ -155,14 +158,18 @@ test('真实工具一日、小时、小数及JSON恢复保持事件、父方和�
   assert.equal(results[0].cursor, 1440);
 });
 
-test('异期线性风险穿过56日后才创建嵌套胎，连续首穿吻合独立同品质积分', () => {
+test('异期风险穿过56日后才创建嵌套胎，连续首穿吻合独立同品质积分', () => {
   const chat = pregnantFixture({ age: 55.5, eggs: 1 });
   fetuses(chat)[0].weight = 1.6;
   deposit(chat, 150);
   const volume = base(chat).spermContacts.reduce((sum, source) => sum + source.value, 0);
   assert.ok(volume > 110, '嵌套fixture须满足大宿主和事件时超过100的物料门槛');
   const W = 92;
-  budget(chat, humanHazard(0.75, { volume, initial: 0.35 * (1 - 55.5 / W), slope: -0.35 / W }));
+  // 第 8 周（有效孕日 56）是曲线折点：55.5→56 与 56→56.25 分两段积
+  const before = getSuperfetationTimeScale(55.5, W, 1);
+  const after = getSuperfetationTimeScale(56, W, 1);
+  budget(chat, humanHazard(0.5, { volume, initial: before.initial, slope: before.slopePerDay })
+    + humanHazard(0.75, { volume, initial: after.initial, slope: after.slopePerDay, from: 0.5 }));
   const result = pass(chat, { day: 1 });
   assert.equal(result.conceptionEvents.length, 1);
   near(result.conceptionEvents[0].atMinute, 0.75 * 1440, 2e-8);
