@@ -12,7 +12,8 @@ function one(stage = '卵泡期', metabolism = {}, base = {}) {
   const chat = state.createEmptyChatState();
   const ch = state.createDefaultFemaleState('A');
   ch.initialized = true;
-  Object.assign(ch.profile.base, { stage, age: 24, race: '人类', ...base });
+  // 天数固定：预设角色的天数是随机的，超过阶段长度时生殖时间线会当场推进到下一阶段
+  Object.assign(ch.profile.base, { stage, days: 0, age: 24, race: '人类', ...base });
   ch.profile.metabolism = { ...ch.profile.metabolism, ...metabolism };
   syncNeedTotals(ch.profile);
   chat.characters.A = ch;

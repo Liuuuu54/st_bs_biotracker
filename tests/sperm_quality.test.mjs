@@ -53,7 +53,7 @@ test('射精当下记品质快照；之后改档案不影响已射进去的；�
   assert.equal(chat.characters['艾拉'].profile.base.sperms.find((x) => x.male === '路人').quality, 1);
 });
 
-test('留存：一天后品质 4 剩得比品质 1 多（流失 5 对 10）', () => {
+test('留存：同一池一起流失，品质 4 的份额流得慢（每份流失 ÷√品质）', () => {
   const chat = chatWithMother();
   chat.characters['艾拉'].profile.base.sperms = [{ male: 'A', race: '人类', value: 30, quality: 4 }, { male: 'B', race: '人类', value: 30, quality: 1 }];
   chat.characters['艾拉'].profile.base.eggs = 0;
@@ -63,8 +63,9 @@ test('留存：一天后品质 4 剩得比品质 1 多（流失 5 对 10）', ()
   const sperms = chat.characters['艾拉'].profile.base.sperms;
   const a = sperms.find((x) => x.male === 'A')?.value ?? 0;
   const b = sperms.find((x) => x.male === 'B')?.value ?? 0;
-  assert.ok(Math.abs(a - 25) < 0.5, `A ${a}`);
-  assert.ok(Math.abs(b - 20) < 0.5, `B ${b}`);
+  // 共池整池每天流失 10（人类）按份额分摊，再除以 √品质：A 流得只有 B 的一半
+  assert.ok(a > b, `A ${a} B ${b}`);
+  assert.ok(Math.abs((30 - a) * 2 - (30 - b)) < 0.5, `A 流失 ${30 - a}，B 流失 ${30 - b}`);
 });
 
 test('难洗：品质 4 排一次约七成，回覆写明还留多少；品质 1 全排照旧清空', () => {

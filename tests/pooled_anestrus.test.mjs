@@ -43,7 +43,7 @@ function fixedRandom(draw, operation) {
 }
 const climax = (chat) => fixedRandom(0.01, () => call(chat, 'bsUpdateCharacterStatus', { female: '母方', options: { orgasm: true } }));
 
-for (const pooled of [false, true]) {
+for (const pooled of [true]) { // 1.6.1 起只剩混合池
   const mode = pooled ? '混合池' : '默认';
   test(`${mode}乏情期没有自然排卵，现存卵仍按日过期`, () => {
     const chat = setup(pooled, { eggs: 2 });
@@ -155,7 +155,7 @@ function fetusRandom(seed, eggId) {
   };
 }
 
-for (const pooled of [false, true]) {
+for (const pooled of [true]) { // 1.6.1 起只剩混合池
   const mode = pooled ? '混合池' : '默认';
   test(`${mode}仍处乏情期时受精：初重不看阶段，乏情期的时机系数 0.8 乘在初始健康上`, () => {
     const chat = setup(pooled, { race: '精灵', eggs: 1, seed: '乏情初重固定通道' });

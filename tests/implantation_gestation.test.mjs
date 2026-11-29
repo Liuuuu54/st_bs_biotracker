@@ -5,6 +5,7 @@ import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { getRacePhysiologyProfile } from '../scripts/race_config.js';
 import { applyToolCall } from '../scripts/tools.js';
+import { forceEggsToConceive } from './conception_helpers.mjs';
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
@@ -23,6 +24,8 @@ function conceive(race = '人类') {
   chatState.characters.A = character;
   applyToolCall(chatState, { name: 'bsAddSperm', arguments: { female: 'A', male: 'M', race, action: 'insert', amount: 0 } });
   applyToolCall(chatState, { name: 'bsAddSperm', arguments: { female: 'A', male: 'M', race, action: 'deposit', amount: 20 } });
+  // 固定种子：着床失败（约 5%）也是种子决定的，这里取一个会着床的
+  forceEggsToConceive(chatState, 'A', { seed: 'gestation' });
   return chatState;
 }
 
@@ -41,9 +44,10 @@ test('受精后一次推进 30 天与每天推进一样：受精 30 天加产科
 
 test('人类著床当下仍是第 20 天', () => {
   const chatState = conceive();
-  let days = 0;
-  while (pregnancy(chatState).base.stage !== '孕早期' && days < 30) { pass(chatState, 1); days += 1; }
-  assert.equal(days, 6);
+  // 逐小时推进：受精落在第一拍开头那一瞬间，着床在受精 6 天后（第 145 个小时跨过去）
+  let hours = 0;
+  while (pregnancy(chatState).base.stage !== '孕早期' && hours < 30 * 24) { applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } }); hours += 1; }
+  assert.equal(hours, 6 * 24 + 1);
   assert.equal(Math.round(pregnancy(chatState).pregnant.effectivePregnantDays), 20);
 });
 

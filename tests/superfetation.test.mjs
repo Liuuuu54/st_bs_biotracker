@@ -8,6 +8,7 @@ import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { applyToolCall, isFetusKnownToCharacter } from '../scripts/tools.js';
 import { deriveFetusTags } from '../scripts/fetus_tags.js';
+import { forceEggsToConceive } from './conception_helpers.mjs';
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
@@ -50,9 +51,14 @@ const P = (chatState) => chatState.characters['A'].profile;
 const step = (chatState, day = 1) => applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day } });
 const lateOf = (chatState) => P(chatState).pregnant.fetuses.find((f) => f.conceivedAtDays !== undefined);
 
+/** 灌一份新精液、补一颗卵，并把这颗卵的门槛压到极低：闸门开着就一定中 */
 function armSperm(chatState) {
-  P(chatState).base.sperms = [{ male: '乙', race: '人类', value: 100 }];
-  P(chatState).base.eggs = 1;
+  const base = P(chatState).base;
+  delete base.spermPool;
+  base.spermContacts = [];
+  base.sperms = [{ male: '乙', race: '人类', value: 100 }];
+  base.eggs = 1;
+  forceEggsToConceive(chatState, 'A');
 }
 
 test('孕早期可以再次受精，新胚胎带 superfetation 标签且待著床', () => {
@@ -76,12 +82,13 @@ test('胎重按落后进度打折，且乘在既有的种族混血偏移之上',
   step(chatState);
   const late = lateOf(chatState);
   // 1.3.0 起受精胎重只剩性别与体型系数（时机与天生变异移到健康上限）：
-  // 性别为男 ×1.05，同族的 weightRatio 为 1.0；再乘上异期折扣 (1 − 落后/280)²
+  // 男 ×1.05、女 ÷1.05，同族的 weightRatio 为 1.0；再乘上异期折扣 (1 − 落后/280)²
   const penalty = (1 - (late.conceivedAtDays / 280)) ** 2;
-  const expected = 1.05 * penalty;
+  const sex = late.gender === '男' ? 1.05 : late.gender === '女' ? 1 / 1.05 : 1;
+  const expected = sex * penalty;
   assert.ok(Math.abs(late.weight - expected) < 0.01,
     `应为 ${expected.toFixed(3)}，实际 ${late.weight.toFixed(3)}`);
-  assert.ok(late.weight < 1.05, '落后的胎应比没打折的胎轻');
+  assert.ok(late.weight < sex, '落后的胎应比没打折的胎轻');
 });
 
 test('孕中期以后不再受精，即使机率全中', () => {
@@ -185,13 +192,20 @@ test('待著床的胚胎撞上孕中期会被清掉，不会活到分娩变成�
 });
 
 test('异期胎著床失败时只掉自己，先来那胎不受影响', () => {
-  // 卵子品质 0.25 → 著床失败率 0.4（1.5.3 起照卵子品质，不看活力）；random 0.7 > 1 − 0.4 必定失败
-  Math.random = () => 0.7;
-  const chatState = one({ stage: '孕早期', fertilizationDays: 99 }, {
+  // 卵子品质 0.25 → 著床失败率 0.4（1.5.3 起照卵子品质，不看活力）；着床骰子由池的种子决定，
+  // 依序试种子，取第一个会失败的（找得到是确定的，不靠运气）
+  const make = () => one({ stage: '孕早期', fertilizationDays: 99 }, {
     pregnantDays: 30, effectivePregnantDays: 30, fetusesCount: 2,
     fetuses: [fetus(), lateFetus({ conceivedAtDays: 25, pendingImplantation: true, revealed: undefined, eggQuality: 0.25 })],
   });
-  step(chatState);
+  let chatState = null;
+  for (let index = 0; index < 50 && !chatState; index += 1) {
+    const candidate = make();
+    forceEggsToConceive(candidate, 'A', { seed: `implant-fail-${index}`, threshold: 1e9 });
+    step(candidate);
+    if (P(candidate).pregnant.fetuses.length === 1) chatState = candidate;
+  }
+  assert.ok(chatState, '五十个种子里总有失败的（失败率 40%）');
   assert.equal(P(chatState).pregnant.fetuses.length, 1, '只该掉待著床那一颗');
   assert.equal(P(chatState).pregnant.fetuses[0].fathers, '甲');
   assert.equal(P(chatState).base.stage, '孕早期', '先来那胎的妊娠不该被清掉');

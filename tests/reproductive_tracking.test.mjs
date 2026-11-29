@@ -4,6 +4,7 @@ import * as state from '../scripts/state.js';
 import { applyToolCall, ensureNaturalNoticeSample, TOOL_DEFINITIONS } from '../scripts/tools.js';
 import { applyRegistryResult, applyBreedingInferenceResult, inferPendingPsychology, runRegistryBreedingInference, runRegistry, buildRegistrySystemPrompt, buildBreedingInferenceSystemPrompt } from '../scripts/registry.js';
 import { migrateCharacters } from '../scripts/state_migration.js';
+import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { buildTrackerPayload, buildMainFlowPrompt } from '../scripts/tracker.js';
 import { normalizeReproductiveSettings, naturalNoticeDays, experienceFactor, experienceSnapshot, normalizeExperience } from '../scripts/reproductive.js';
 
@@ -15,6 +16,8 @@ function setup(stage = '卵泡期') {
   s.characters.A.profile.base.days = 0;
   s.characters.A.profile.base.psyStress = 0;
   s.characters.A.profile.base.libido = 0;
+  // 实际存档载入时已接上共池（1.6.1 迁移）；先接上，「被拒的呼叫不改状态」才比得准
+  enablePooledConception(s.characters.A.profile.base, 0, { seed: 'tracking' });
   return s;
 }
 const call = (s, name, args, sourceId) => applyToolCall(s, { name, arguments: args, sourceId });
@@ -435,7 +438,8 @@ test('pseudo expiry carries overflow through menstruation and refreshes even if 
   assert.equal(repeat.characters.A.profile.base.stage, '假孕期');
   assert.equal(repeat.characters.A.profile.cognitionRecords.length, 0);
   assert.equal(repeat.characters.A.profile.psychology.pendingSide, 'preg');
-  assert.equal(repeat.characters.A.profile.psychology.generation, 2);
+  // 生殖时间线在每个真实边界同步心理：假孕结束回到周期一次、再次进入假孕又一次
+  assert.equal(repeat.characters.A.profile.psychology.generation, 3);
 });
 
 

@@ -345,7 +345,8 @@ test('真实混合开关多角色长跳每角色只完整推进一次，32、180
         near(character.profile.base.days, days);
         if (character.profile.base.spermPool) assert.equal(character.profile.base.spermPool.lastMinute, chat.minutesPassed);
       }
-      assert.equal('spermPool' in base(chat, '旧模式'), false);
+      // 还没接上共池的角色这一拍就接上，时钟跟大家一样
+      assert.equal(base(chat, '旧模式').spermPool.lastMinute, chat.minutesPassed);
     }
   } finally { globalThis.__nativePooledBatchCalls = previous; }
 });

@@ -1,5 +1,6 @@
 // 子宫图的画面事件：每个角色只记最近一笔 { type, seq }，介面比 seq 决定要不要播特写。
 import assert from 'node:assert/strict';
+import { findSeed, setPoolSeed } from './conception_helpers.mjs';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
@@ -55,7 +56,7 @@ test('自然排卵与高潮额外排卵都记为 ovulation', () => {
   assert.equal(cue(orgasm)?.type, 'ovulation');
 });
 
-function implant(embryoType, eggQuality = 4) {
+function implant(embryoType, eggQuality = 4, seed = 'implant-ok-0') {
   // 着床照这一轮的卵子品质（1.5.3）；4 的失败率不到 1%
   const chatState = setup('黄体期', {
     base: { cycleEggQuality: eggQuality, fertilizationDays: 30 },
@@ -67,6 +68,8 @@ function implant(embryoType, eggQuality = 4) {
       }],
     },
   });
+  // 着床骰子由共池的种子决定
+  setPoolSeed(chatState, 'A', seed);
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });
   return chatState;
 }
@@ -81,8 +84,9 @@ test('着床成功不分胚型，一律记为 implantation', () => {
 });
 
 test('卵子品质差导致着床失败时记为 implantationFailed', () => {
-  Math.random = () => 0.99;
-  const chatState = implant('胎生', 0.25);
+  // 品质 0.25 的失败率 40%：依序试种子，取第一个会失败的
+  const seed = findSeed('implant-fail', (candidate) => P(implant('胎生', 0.25, candidate)).pregnant.fetuses.length === 0);
+  const chatState = implant('胎生', 0.25, seed);
   assert.equal(P(chatState).pregnant.fetuses.length, 0);
   assert.equal(cue(chatState)?.type, 'implantationFailed');
 });

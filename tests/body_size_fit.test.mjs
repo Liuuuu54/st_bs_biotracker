@@ -1,5 +1,6 @@
 // 体型第二段：个体体型、插入时的体型契合、精液纪录与胎儿的父方体型、注册抽样。
 import assert from 'node:assert/strict';
+import { forceEggsToConceive } from './conception_helpers.mjs';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
@@ -119,7 +120,7 @@ test('射精把个体体型记在精液纪录，受孕时存进胎儿的父方�
   applyToolCall(chatState, { name: 'bsAddSperm', arguments: { female: '冒险者', male: '大蟑螂', race: '怪虫类-蟑螂', action: 'withdraw', amount: 0 } });
   assert.equal(P(chatState).base.penetrationFit, null);
 
-  Math.random = () => 0;
+  forceEggsToConceive(chatState, '冒险者');
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 2 } });
   const fetus = P(chatState).pregnant.fetuses[0];
   assert.ok(fetus, '应已受精');
@@ -160,9 +161,9 @@ test('受精胎重：有体型看体型差，没有就退回承载耐受，两�
   const conceive = (race, bodySize = null) => {
     const chatState = chatWith({ stage: '排卵期', days: 0, eggs: 1, sperms: [{ male: '父', race, bodySize, value: 30 }] });
     P(chatState).bio.breedTolerance = 1;
-    Math.random = () => 0;
+    // 同一个种子：两次受孕的胎儿随机通道相同，只剩体型差在作用
+    forceEggsToConceive(chatState, '冒险者', { seed: 'fit' });
     applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 2 } });
-    Math.random = REAL_RANDOM;
     return P(chatState).pregnant.fetuses[0].weight;
   };
   // 巨人父亲（+3 级）系数 2^0.75、哥布林父亲（−2 级）2^-0.5：同样乱数下胎重差 2^1.25 倍

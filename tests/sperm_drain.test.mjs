@@ -234,12 +234,12 @@ test('actual tool: body size does not silently multiply the absolute effort', ()
   const a = fixture(), b = fixture(); base(b).bodySize = 7;
   near(drain(a, 20).drainResult.remaining, drain(b, 20).drainResult.remaining);
 });
-test('默认模式保留第一PR的连续排出修复，但不暗中启用混合池', () => {
+test('还没接上共池的角色（新注册）排出时当场接上共池再排', () => {
   const chat = fixture(); delete base(chat).spermPool;
   const result = drain(chat, 80);
-  assert.equal(result.applied, true); assert.equal('drainResult' in result, false);
-  assert.deepEqual(base(chat).sperms, []);
-  assert.equal(base(chat).spermPool, undefined);
+  assert.equal(result.applied, true); assert.ok('drainResult' in result);
+  assert.equal(base(chat).spermPool?.model, 'pooled-v1');
+  assert.equal(result.drainResult.remaining, 0);
 });
 test('actual tool rejects invalid amounts with no physical or budget mutation', () => {
   const chat = fixture();

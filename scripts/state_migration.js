@@ -16,12 +16,13 @@ import {
 } from './race_config.js';
 import { MENSTRUAL_STAGE_DAYS } from './stage_config.js';
 import { eggQualityFromVitalityLevel, normalizeEggQuality } from './egg_quality.js';
+import { enablePooledConception } from './pooled_reproduction.js';
 
 /**
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 19;
+export const CHAT_STATE_SCHEMA_VERSION = 20;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -374,6 +375,18 @@ function migrateCharacterV18ToV19(character) {
   if (!Number.isFinite(Number(base.cycleLengthFactor))) base.cycleLengthFactor = 1;
 }
 
+/**
+ * v19 → v20（1.6.1）：混合池成为唯一的受孕模型。每个角色从这一刻起接上共池：
+ * 现有残精转成接触、现有的卵各抽固定门槛；不补算过去，已有胎儿不动。
+ * 种子照「角色名＋系统时钟」定下，同一时刻的楼层快照迁出来是同一个池。
+ */
+function migrateCharacterV19ToV20(character, context = {}) {
+  const base = character?.profile?.base;
+  if (!base || typeof base !== 'object') return;
+  const minutes = Math.max(0, Number(context.minutesPassed) || 0);
+  enablePooledConception(base, minutes, { seed: `${String(character?.name || '')}@${minutes}` });
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -400,6 +413,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   16: migrateCharacterV16ToV17,
   17: migrateCharacterV17ToV18,
   18: migrateCharacterV18ToV19,
+  19: migrateCharacterV19ToV20,
 });
 
 export function getChatStateSchemaVersion(chatState) {

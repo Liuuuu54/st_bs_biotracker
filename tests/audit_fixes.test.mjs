@@ -102,7 +102,8 @@ test('bsPassedTime 极端时间快速返回且时间推进语义不被截断', (
   });
   const elapsed = Date.now() - start;
   assert.equal(result.applied, true);
-  assert.ok(elapsed < 2000, `极端时间应快速返回（实际 ${elapsed}ms），不得冻结 UI`);
+  // 1.6.1 起生殖时间线逐个周期推进（每轮重抽卵子品质、季节计数），约 3.5ms／年；这里约 500 年，单跑约 1.8 秒，整套测试并行时会慢一倍
+  assert.ok(elapsed < 6000, `极端时间应快速返回（实际 ${elapsed}ms），不得冻结 UI`);
   // 时间本身不该被 cap 掉：推进的分钟数应反映传入的量级
   assert.ok(cs.minutesPassed > 60 * 24 * 365, `时间推进不应被截断（实际 ${cs.minutesPassed}）`);
 });

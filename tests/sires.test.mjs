@@ -1,5 +1,6 @@
 // 精方档案（1.2.0）：顶层 sires、v8 → v9 迁移、楼层快照与卵方一样还原；扶她读卵方。
 import assert from 'node:assert/strict';
+import { forceEggsToConceive } from './conception_helpers.mjs';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
@@ -9,7 +10,7 @@ const ctxOf = (chatId) => ({ chatId, chat: [{ name: 'A', is_user: false, mes: '�
 
 test('新聊天有空的精方表，存档为最新版本', () => {
   const chat = state.createEmptyChatState();
-  assert.equal(chat.schemaVersion, 19);
+  assert.equal(chat.schemaVersion, 20);
   assert.equal(Object.getPrototypeOf(chat.sires), null);
   assert.deepEqual(Object.keys(chat.sires), []);
 });
@@ -24,7 +25,7 @@ test('v8 存档迁移到最新版：补上空精方表，旧快照还原成空�
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 19);
+  assert.equal(migrated.schemaVersion, 20);
   assert.equal(Object.getPrototypeOf(migrated.sires), null);
   state.restoreChatStateFromSnapshot(migrated, migrated.snapshots[0]);
   assert.deepEqual(Object.keys(migrated.sires), []);
@@ -320,15 +321,10 @@ test('自然受孕时胎儿带父母的先天天赋；精方档案的天赋、�
   const mother = chat.characters['艾拉'].profile;
   mother.talents = [{ skillId: 7, level: 1, exp: 0 }];
   Object.assign(mother.base, { stage: '排卵期', days: 0, eggs: 1 });
-  const original = Math.random;
-  Math.random = () => 0;
-  try {
-    call(chat, 'bsAddSperm', { female: '艾拉', male: '凯', race: '精灵', action: 'insert', amount: 0 });
-    call(chat, 'bsAddSperm', { female: '艾拉', male: '凯', race: '精灵', action: 'deposit', amount: 30 });
-    call(chat, 'bsPassedTime', { hour: 12 });
-  } finally {
-    Math.random = original;
-  }
+  call(chat, 'bsAddSperm', { female: '艾拉', male: '凯', race: '精灵', action: 'insert', amount: 0 });
+  call(chat, 'bsAddSperm', { female: '艾拉', male: '凯', race: '精灵', action: 'deposit', amount: 30 });
+  forceEggsToConceive(chat, '艾拉');
+  call(chat, 'bsPassedTime', { hour: 12 });
   const fetus = chat.characters['艾拉'].profile.pregnant.fetuses[0];
   assert.ok(fetus, '应该受孕');
   // 母 Lv1 = 100 点，父 Lv2 = 200 点（talentLevelThreshold），各 25%：25 + 50 = 75

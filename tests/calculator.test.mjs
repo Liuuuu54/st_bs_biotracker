@@ -7,11 +7,8 @@ import {
   calculateImplantationPreview,
   calculateOffspringPreview,
   calculateRaceImplantationDays,
-  calculateSpermExposure,
-  FERTILIZATION_RATE,
   getDerivedInheritanceSeed,
 } from '../scripts/calculator.js';
-import { getSpermDoseDifficultyBonus } from '../scripts/race_config.js';
 
 test('fertilization calculator removes source-order bias while preserving source shares', () => {
   const result = calculateFertilizationPreview({
@@ -25,10 +22,10 @@ test('fertilization calculator removes source-order bias while preserving source
   assert.equal(result.totalSperm, 40);
   assert.equal(result.sources.length, 2);
   const [first, second] = result.sources;
-  assert.equal(first.chance, second.chance, '同量同族的两个精源机率相同');
-  assert.ok(Math.abs(result.successChance - (first.chance + second.chance)) < 1e-12, '材料份额相加，不把拆记录当独立抽签');
-  assert.ok(Math.abs(first.winChance - result.successChance / 2) < 1e-12);
-  assert.ok(Math.abs(second.winChance - result.successChance / 2) < 1e-12);
+  assert.ok(Math.abs(first.winChance - second.winChance) < 1e-12, '同量同族的两个精源胜出率相同');
+  assert.ok(Math.abs(result.successChance - (first.winChance + second.winChance)) < 1e-12, '各源胜出率相加就是总受精率，拆记录不是额外抽签');
+  const merged = calculateFertilizationPreview({ eggRace: '人类', elapsedDays: 1, spermSources: [{ race: '人类', value: 40 }] });
+  assert.ok(Math.abs(merged.successChance - result.successChance) < 1e-9, '同条件物料合成一笔或拆成两笔，总机率不变');
 });
 test('fertilization chance saturates toward certainty without capping at it', () => {
   const day = calculateFertilizationPreview({ eggRace: '人类', elapsedDays: 1, spermSources: [{ race: '人类', value: 20 }] });
@@ -40,21 +37,13 @@ test('fertilization chance saturates toward certainty without capping at it', ()
   assert.ok(longer.successChance > day.successChance, '暴露越久越高');
 });
 test('fertilization uses only the time before residual sperm naturally reaches zero', () => {
-  assert.deepEqual(calculateSpermExposure(1, 1), {
-    startingValue: 1,
-    endingValue: 0,
-    exposureDays: 0.1,
-    exposureAmountDays: 0.05,
-  });
-  const trace = calculateFertilizationPreview({
-    eggRace: '人类',
-    elapsedDays: 1,
-    spermSources: [{ race: '人类', value: 1 }],
-  });
-  assert.equal(trace.effectiveExposureDays, 0.1);
-  assert.equal(trace.effectiveTotalSperm, 0.5);
-  const expected = 1 - Math.exp(-FERTILIZATION_RATE * 0.1 / (1 / getSpermDoseDifficultyBonus(0.5)));
-  assert.ok(Math.abs(trace.successChance - expected) < 1e-12, '只按残留实际存在的 0.1 天计算');
+  // 人类每天流失 10：残留 1 在 0.1 天后就没了，之后再久也不会多一分机会
+  const short = calculateFertilizationPreview({ eggRace: '人类', elapsedDays: 0.1, spermSources: [{ race: '人类', value: 1 }] });
+  const day = calculateFertilizationPreview({ eggRace: '人类', elapsedDays: 1, spermSources: [{ race: '人类', value: 1 }] });
+  const week = calculateFertilizationPreview({ eggRace: '人类', elapsedDays: 7, spermSources: [{ race: '人类', value: 1 }] });
+  assert.ok(short.successChance > 0);
+  assert.ok(Math.abs(day.successChance - short.successChance) < 1e-9);
+  assert.ok(Math.abs(week.successChance - short.successChance) < 1e-9);
 });
 test('cross-race difficulty uses a moderate geometric penalty instead of adding both difficulties', () => {
   const result = calculateFertilizationPreview({
@@ -63,12 +52,10 @@ test('cross-race difficulty uses a moderate geometric penalty instead of adding 
     spermSources: [{ race: '石像鬼', value: 20 }],
   });
   const source = result.sources[0];
-  const formerAdditiveDifficulty = (result.femaleDifficulty + source.maleDifficulty) * 1.5 / result.spermDoseBonus;
+  const formerAdditiveDifficulty = (source.femaleDifficulty + source.maleDifficulty) * 1.5;
   assert.equal(source.sameRace, false);
   assert.equal(source.embryoTypeMismatch, true);
   assert.ok(source.effectiveDifficulty < formerAdditiveDifficulty);
-  const additiveChance = 1 - Math.exp(-FERTILIZATION_RATE * result.effectiveExposureDays / formerAdditiveDifficulty);
-  assert.ok(result.successChance > additiveChance, '异种受精不应被双重难度压得更低');
   const sameRace = calculateFertilizationPreview({ eggRace: '人类', elapsedDays: 1, spermSources: [{ race: '人类', value: 20 }] });
   assert.ok(result.successChance < sameRace.successChance, '异种仍比同族难');
 });
@@ -81,13 +68,12 @@ test('fertilization calculator uses race difficulty when override is blank', () 
   });
   const explicit = calculateFertilizationPreview({
     eggRace: '精灵',
-    impregnationDifficulty: automatic.femaleDifficulty,
+    impregnationDifficulty: automatic.sources[0].femaleDifficulty,
     elapsedDays: 0.01,
     spermSources: [{ race: '精灵', value: 20 }],
   });
-  assert.equal(automatic.sources[0].chance, explicit.sources[0].chance);
+  assert.equal(automatic.sources[0].winChance, explicit.sources[0].winChance);
 });
-
 test('implantation calculator reports deadline and vitality chance', () => {
   const result = calculateImplantationPreview({ cycleLength: 35, vitality: 60, elapsedDays: 7 });
   assert.equal(result.requiredDays, 7.5);

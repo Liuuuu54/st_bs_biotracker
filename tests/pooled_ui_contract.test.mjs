@@ -5,22 +5,12 @@ import test from 'node:test';
 import * as state from '../scripts/state.js';
 import { buildMainFlowPrompt, buildTrackerPayload } from '../scripts/tracker.js';
 import { calculateFertilizationPreview } from '../scripts/calculator.js';
-import { advancePooledConception, enablePooledConception, isPooledConception, projectPooledSperms } from '../scripts/pooled_reproduction.js';
-import { getSpermSources } from '../scripts/sperm_sources.js';
+import { advancePooledConception, enablePooledConception, projectPooledSperms } from '../scripts/pooled_reproduction.js';
 
 const root = new URL('../', import.meta.url);
 const controller = await readFile(new URL('index.js', root), 'utf8');
 const html = await readFile(new URL('settings.html', root), 'utf8');
 const tracker = await readFile(new URL('scripts/tracker.js', root), 'utf8');
-
-// 注入宿主与界面依赖后执行真实控制器函数；这不是浏览器端到端测试。
-function controllerFunction(name, nextName, dependencies) {
-  const start = controller.indexOf(`function ${name}(`);
-  const end = controller.indexOf(`function ${nextName}(`, start);
-  assert.ok(start >= 0 && end > start, `controller function ${name} exists`);
-  const names = Object.keys(dependencies);
-  return new Function(...names, `${controller.slice(start, end)}; return ${name};`)(...Object.values(dependencies));
-}
 
 function setup(nowMinutes = 123) {
   let saves = 0;
@@ -45,75 +35,13 @@ function setup(nowMinutes = 123) {
   return { ctx, settings, chatState, character, saves: () => saves };
 }
 
-test('full-state pooled opt-in is an explicit, disabled-by-default control with no downgrade toggle', () => {
-  assert.match(html, /id="bs-bt-full-state-enable-pooled"[^>]*type="button"[^>]*disabled>启用实验性混合池/);
-  assert.match(controller, /import \{ enablePooledConception, isPooledConception \} from '\.\/scripts\/pooled_reproduction\.js'/);
-  assert.match(controller, /getElementById\('bs-bt-full-state-enable-pooled'\)\?\.addEventListener\('click',[\s\S]*?enableSelectedPooledConception\(ctx\)/);
-  assert.doesNotMatch(controller, /disablePooledConception|spermPool\s*=\s*null/);
-  assert.match(html, /快照.*24.*无一键降级/);
+test('混合池是唯一模型：没有启用按钮与实验说明，提示词照样拿掉池的内部资料', () => {
+  assert.doesNotMatch(html, /bs-bt-full-state-enable-pooled|启用实验性混合池/);
+  assert.doesNotMatch(controller, /enableSelectedPooledConception|isPooledConception/);
   assert.match(tracker, /delete profile\.base\.spermPool/);
   assert.match(tracker, /delete profile\.base\?\.spermContacts/);
-  assert.match(html, /连续真实时刻[\s\S]*显示分钟向上取整/);
-  assert.match(html, /其他生理系统仍按批次结算[\s\S]*验收尚未完成/);
-  assert.match(controller, /真实受精在连续时刻结算，显示分钟向上取整/);
+  assert.match(controller, /真实受精在连续时刻结算/);
   assert.doesNotMatch(`${html}\n${controller}`, /仅接受整数分钟|最多(?:推进)?\s*31\s*天|真实事件按分钟结算/);
-});
-
-test('full-state button disables missing selection, sire selection and already-enabled characters', () => {
-  const { ctx, character } = setup();
-  for (const [name, kind, enabled, disabled] of [
-    ['', 'character', false, true], ['A', 'sire', false, true],
-    ['A', 'character', false, false], ['A', 'character', true, true],
-  ]) {
-    if (enabled) enablePooledConception(character.profile.base, 123, { seed: 'controls' });
-    const nodes = new Map();
-    const document = { getElementById(id) { if (!nodes.has(id)) nodes.set(id, {}); return nodes.get(id); } };
-    const update = controllerFunction('updateFullStateControls', 'updateFullStateSubpage', {
-      document, selectedFullStateName: name, selectedFullStateKind: kind,
-      getChatState: state.getChatState, getSettings: state.getSettings, isPooledConception,
-    });
-    update(ctx);
-    const button = nodes.get('bs-bt-full-state-enable-pooled');
-    assert.equal(button.disabled, disabled, `${name || 'none'}/${kind}/${enabled}`);
-    assert.equal(button.textContent, enabled ? '实验性混合池已启用' : '启用实验性混合池');
-  }
-});
-
-for (const nowMinutes of [123, 123.25]) test(`explicit opt-in at ${nowMinutes} preserves pre/post snapshots and saves before rendering without reseeding`, async () => {
-  const { ctx, chatState, character, saves } = setup(nowMinutes);
-  const before = structuredClone(character);
-  const events = [];
-  const status = [];
-  const enable = controllerFunction('enableSelectedPooledConception', 'applyFullStateManualEdit', {
-    selectedFullStateName: 'A', selectedFullStateKind: 'character',
-    getSettings: state.getSettings, getChatState: state.getChatState, isPooledConception,
-    recordChatStateSnapshot(...args) { events.push(args[2].reason); return state.recordChatStateSnapshot(...args); },
-    enablePooledConception(...args) { events.push('enable'); assert.equal(args[1], nowMinutes); return enablePooledConception(...args); },
-    saveSettings(...args) { events.push('save'); return state.saveSettings(...args); },
-    renderStatusPanel() { events.push('renderStatus'); }, renderFullStatePage() { events.push('renderFull'); },
-    updateMainFlowPrompt() {}, resetPoller() {}, trackerDeps: {},
-    setFullStateEditStatus(...args) { status.push(args); },
-  });
-  assert.equal(isPooledConception(character.profile.base), false, 'setup does not opt in');
-  enable(ctx);
-  assert.deepEqual(events, ['before_enable_pooled_conception', 'enable', 'manual_enable_pooled_conception', 'save', 'renderStatus', 'renderFull']);
-  assert.equal(isPooledConception(character.profile.base), true);
-  assert.equal(character.profile.base.spermPool.epochMinute, nowMinutes);
-  assert.equal(character.profile.base.spermPool.lastMinute, nowMinutes);
-  assert.equal(character.profile.base.spermPool.eggs[0].createdMinute, nowMinutes);
-  // 刷新已有宿主保存夹具，不将调用计数当作真实磁盘写入验证。
-  await state.saveSettingsNow(ctx);
-  assert.ok(saves() > 0);
-  const snapshots = state.listChatStateSnapshots(chatState);
-  const pre = snapshots.find((entry) => entry.reason === 'before_enable_pooled_conception');
-  const post = snapshots.find((entry) => entry.reason === 'manual_enable_pooled_conception');
-  assert.deepEqual(state.getSnapshotCharacter(chatState, pre.index, 'A').profile.base, before.profile.base);
-  assert.equal(state.getSnapshotCharacter(chatState, post.index, 'A').profile.base.spermPool.model, 'pooled-v1');
-  assert.equal(status.at(-1)[1], 'success');
-  const persisted = JSON.stringify(character);
-  enable(ctx);
-  assert.equal(events.length, 6);
-  assert.equal(JSON.stringify(character), persisted, 'repeated click never downgrades/reseeds');
 });
 
 function panelPreview(base, immune = {}) {
@@ -121,35 +49,21 @@ function panelPreview(base, immune = {}) {
   const end = controller.indexOf('  const rawFetuses = ', start);
   assert.ok(start > 0 && end > start);
   let options;
-  const result = new Function('base', 'bio', 'immune', 'MENSTRUAL_STAGES', 'isPooledConception', 'getSpermSources', 'getUterusVolumeFactor', 'calculateFertilizationPreview',
+  const result = new Function('base', 'bio', 'immune', 'MENSTRUAL_STAGES', 'getUterusVolumeFactor', 'calculateFertilizationPreview',
     `${controller.slice(start, end)}; return { conceptionPreview, totalSperm };`)(
-    base, {}, immune, ['卵泡期', '排卵期', '黄体期', '月经期'], isPooledConception, getSpermSources, () => 1,
+    base, {}, immune, ['卵泡期', '排卵期', '黄体期', '月经期'], () => 1,
     (args) => { options = args; return calculateFertilizationPreview(args); },
   );
   return { ...result, options };
 }
 
-test('default legacy panel keeps the merged source-reconciliation fix and crossSpecies setting without opting in', () => {
-  const { character } = setup();
-  const base = character.profile.base;
-  const original = { eggRace: base.race, impregnationDifficulty: undefined, elapsedDays: 1, chanceFactor: 1, spermSources: getSpermSources(base), uterusVolumeFactor: 1, crossSpecies: true };
-  const { options, conceptionPreview, totalSperm } = panelPreview(base, { crossSpecies: true });
-  assert.deepEqual(options, original, 'default fix uses reconciled sources and the existing compatibility switch');
-  assert.equal(isPooledConception(base), false);
-  assert.equal(base.spermPool, undefined);
-  assert.deepEqual(conceptionPreview, calculateFertilizationPreview(original));
-  assert.equal(totalSperm, 20);
-  assert.match(controller, /sperms: Array\.isArray\(base\.sperms\) \? base\.sperms : \[\]/);
-});
-
-test('pooled panel reads canonical contacts and passes model, 24h and the existing crossSpecies switch', () => {
+test('panel reads canonical contacts and passes 24h and the existing crossSpecies switch', () => {
   const { character } = setup();
   const base = character.profile.base;
   enablePooledConception(base, 123, { seed: 'panel' });
   base.sperms = []; // 过期汇总视图不应屏蔽权威接触预览。
   const { options, conceptionPreview, totalSperm } = panelPreview(base, { crossSpecies: true });
   assert.equal(options.spermSources, base.spermContacts);
-  assert.equal(options.model, 'pooled-v1');
   assert.equal(options.crossSpecies, true);
   assert.equal(options.elapsedDays, 1);
   assert.ok(conceptionPreview.successChance > 0);
@@ -157,7 +71,7 @@ test('pooled panel reads canonical contacts and passes model, 24h and the existi
   assert.equal(panelPreview(base, {}).options.crossSpecies, false);
 });
 
-test('legacy sperm prompt projection remains unchanged, including upstream extension fields', () => {
+test('sperm prompt projection keeps upstream extension fields', () => {
   const { ctx, settings, character } = setup();
   const sperm = character.profile.base.sperms[0];
   Object.assign(sperm, { legacyExtension: 'LEGACY_EXTENSION', sourceIds: [99], pooledView: 'LEGACY_FIELD', qualityAtDeposit: 2 });

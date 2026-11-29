@@ -11,7 +11,6 @@ import {
   getFetalBulkRatioByRace,
   getRacePhysiologyProfile,
   getSpermDoseCompanionMultiplier,
-  getSpermDoseDifficultyBonus,
   rollCompanionEggCount,
   setRacePhysiologyOverrides,
 } from '../scripts/race_config.js';
@@ -59,10 +58,6 @@ test('精液有效量影响受孕难度与伴生卵，但不会突破 0 的硬�
   assert.equal(getSpermDoseCompanionMultiplier(30), 1.25);
   assert.equal(getSpermDoseCompanionMultiplier(40), 1.5);
   assert.equal(getSpermDoseCompanionMultiplier(1000), 1.5, '剂量倍率必须封顶');
-  assert.equal(getSpermDoseDifficultyBonus(5), 0.5);
-  assert.equal(getSpermDoseDifficultyBonus(20), 1);
-  assert.equal(getSpermDoseDifficultyBonus(80), 2);
-  assert.equal(getSpermDoseDifficultyBonus(1000), 2, '受孕加成必须封顶');
 
   assert.equal(rollCompanionEggCount('怪鸟类', () => 0.5, 10), 2);
   assert.equal(rollCompanionEggCount('怪鸟类', () => 0.5, 20), 3);

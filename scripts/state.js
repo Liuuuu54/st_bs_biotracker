@@ -801,7 +801,7 @@ export function syncCharacterStageFromProfile(characterState, { seasonPhase = nu
     }
 
     const derived = derivePregnancyStageState(pregnant.effectivePregnantDays, 1,
-      { ...pregnant, rightContinuous: base.spermPool?.model === 'pooled-v1' });
+      { ...pregnant, rightContinuous: true });
     next.profile.base = {
       ...base,
       stage: derived.stage,

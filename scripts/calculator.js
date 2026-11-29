@@ -1,6 +1,4 @@
-import { getSpermQualityFactors } from './sires.js';
 import { integrateSpermPool } from './sperm_pool.js';
-import { getSpermDecayKey } from './sperm_sources.js';
 import {
   deriveFetusRace,
   deriveFetusAncestry,
@@ -14,20 +12,13 @@ import {
   getRaceComponents,
   getRaceInheritanceMode,
   getSpermDoseCompanionMultiplier,
-  getSpermDoseDifficultyBonus,
 } from './race_config.js';
 import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGE_DAYS } from './stage_config.js';
 import { CONCEPTION_WEIGHT_LOG_SD, resolveConceptionWeightRatio } from './body_size.js';
 import { FETAL_HEALTH_INITIAL_MAX, FETAL_HEALTH_INITIAL_MIN, getConceptionTimingFactor } from './fetal_health.js';
 
-export const SPERM_DECAY_PER_DAY = 10;
 export const CROSS_RACE_DIFFICULTY_MULTIPLIER = 1.5;
 export const EMBRYO_TYPE_MISMATCH_MULTIPLIER = 1.25;
-/**
- * 受精率常数：每颗卵的机率 = 1 − e^(−k × 有效暴露天数 ÷ 有效难度)。
- * 以「人类在排卵期同房一次（精液量 20）整个周期受孕约 30%」校准，见 plan/done/FERTILIZATION_CALIBRATION_PLAN.md。
- */
-export const FERTILIZATION_RATE = 0.3;
 
 function clampNumber(value, min, max, fallback = min) {
   const numeric = Number(value);
@@ -44,59 +35,11 @@ function isSameRaceGroup(raceA, raceB) {
 }
 
 /**
- * 精液以固定速度线性流失。受精判定发生在整段时间推进之前，因此必须在这里截断
- * 实际可暴露时长；否则只剩 1 的残留在推进 1 天时仍会被当成完整作用一整天。
- */
-export function calculateSpermExposure(value, elapsedDays, decayPerDay = SPERM_DECAY_PER_DAY) {
-  const startingValue = clampNumber(value, 0, 999999, 0);
-  const requestedDays = Math.max(0, Number(elapsedDays) || 0);
-  const decay = clampNumber(decayPerDay, 0.000001, 999999, SPERM_DECAY_PER_DAY);
-  const exposureDays = Math.min(requestedDays, startingValue / decay);
-  const endingValue = Math.max(0, startingValue - (decay * exposureDays));
-  const exposureAmountDays = ((startingValue + endingValue) / 2) * exposureDays;
-  return { startingValue, endingValue, exposureDays, exposureAmountDays };
-}
-
-/**
- * 同父方、同品质只临时合计物理量来计算原有线性衰减，再按残量分回每笔接触。
- * 不合并存档记录，不共享不同父方或不同品质的自然衰减；失活来源照常参与物理衰减。
- */
-export function calculateSpermSourceExposures(spermSources = [], elapsedDays = 1, uterusVolumeFactor = 1) {
-  const volumeFactor = clampNumber(uterusVolumeFactor, 0.01, 100, 1);
-  const sources = (Array.isArray(spermSources) ? spermSources : []).map((source, sourceIndex) => ({
-    ...source,
-    sourceIndex,
-    race: String(source?.race || '人类'),
-    value: clampNumber(source?.value, 0, 999999, 0),
-    quality: getSpermQualityFactors(source?.quality).quality,
-  }));
-  const totals = new Map();
-  for (const source of sources) {
-    const key = getSpermDecayKey(source);
-    totals.set(key, (totals.get(key) || 0) + source.value);
-  }
-  return sources.map((source) => {
-    const total = totals.get(getSpermDecayKey(source));
-    const factors = getSpermQualityFactors(source.quality);
-    const decay = SPERM_DECAY_PER_DAY * volumeFactor * factors.decay;
-    const exposureDays = source.value > 0 ? Math.min(Math.max(0, Number(elapsedDays) || 0), total / decay) : 0;
-    const remainingRatio = total > 0 ? Math.max(0, 1 - decay * exposureDays / total) : 0;
-    const endingValue = source.value * remainingRatio;
-    return {
-      ...source, startingValue: source.value, endingValue, exposureDays,
-      exposureAmountDays: (source.value + endingValue) / 2 * exposureDays * factors.amount,
-    };
-  });
-}
-
-/**
- * 只计算一次自然受精判定的概率，不抽随机数、不写角色状态。
- * 多精源先计算整体受精率，再按各精源的 chance 权重分配胜出率，避免阵列顺序偏差。
- * uterusVolumeFactor 是女方子宫容积倍率（见 body_size.js）：每天排掉的量与剂量加成都按容积换算，
- * 同体型的一对与人类一样难易。
+ * 受精预览（不抽随机数、不写角色状态）：共池在 elapsedDays 内的连续风险积分，
+ * 回传至少一颗受精的机率与各精源胜出率。共池流失、剂量倍率与失活都照正式推进算。
+ * uterusVolumeFactor 是女方子宫容积倍率（见 body_size.js）。
  */
 export function calculateFertilizationPreview({
-  model = 'legacy',
   eggRace = '人类',
   impregnationDifficulty = null,
   elapsedDays = 1,
@@ -106,83 +49,9 @@ export function calculateFertilizationPreview({
   // 卵方万族相容（immune.crossSpecies）：异族与胚型不同都不加难度，与同族一样只看卵方
   crossSpecies = false,
 } = {}) {
-  if (model === 'pooled-v1') return calculatePooledFertilizationPreview({
+  return calculatePooledFertilizationPreview({
     eggRace, impregnationDifficulty, elapsedDays, chanceFactor, spermSources, uterusVolumeFactor, crossSpecies,
   });
-  const volumeFactor = clampNumber(uterusVolumeFactor, 0.01, 100, 1);
-  const eggProfile = getMergedRacePhysiologyProfile(eggRace) || {};
-  const femaleDifficulty = impregnationDifficulty === null || impregnationDifficulty === undefined || impregnationDifficulty === ''
-    ? clampNumber(eggProfile.impregnationDifficulty, 0.1, 100, 1)
-    : clampNumber(impregnationDifficulty, 0.1, 100, 1);
-  const validSources = calculateSpermSourceExposures(spermSources, elapsedDays, volumeFactor)
-    .filter((source) => source.value > 0 && source.exposureDays > 0 && !source.blocked);
-  const totalSperm = validSources.reduce((sum, source) => sum + source.value, 0);
-  const effectiveExposureDays = validSources.reduce((max, source) => Math.max(max, source.exposureDays), 0);
-  const totalExposureAmountDays = validSources.reduce((sum, source) => sum + source.exposureAmountDays, 0);
-  const effectiveTotalSperm = effectiveExposureDays > 0
-    ? totalExposureAmountDays / effectiveExposureDays
-    : 0;
-  const spermDoseBonus = getSpermDoseDifficultyBonus(effectiveTotalSperm / volumeFactor);
-  const sources = validSources.map((source) => {
-    const share = totalExposureAmountDays > 0 ? source.exposureAmountDays / totalExposureAmountDays : 0;
-    const maleProfile = getMergedRacePhysiologyProfile(source.race, source.bloodline) || {};
-    const maleDifficulty = clampNumber(maleProfile.impregnationDifficulty, 0.1, 100, 1);
-    const sameRace = crossSpecies || isSameRaceGroup(eggRace, source.race);
-    let effectiveDifficulty = sameRace
-      ? femaleDifficulty
-      : Math.sqrt(femaleDifficulty * maleDifficulty) * CROSS_RACE_DIFFICULTY_MULTIPLIER;
-    const eggEmbryoType = getEmbryoTypeByRace(eggRace);
-    const spermEmbryoType = getEmbryoTypeByRace(source.race);
-    const embryoTypeMismatch = !crossSpecies && eggEmbryoType !== spermEmbryoType;
-    if (embryoTypeMismatch) effectiveDifficulty *= EMBRYO_TYPE_MISMATCH_MULTIPLIER;
-    effectiveDifficulty /= spermDoseBonus;
-
-    // 指数饱和：暴露越久越接近必中但不会顶到 1，难度照比例拉长所需的暴露。
-    // 旧式「天数 × 6 ÷ 难度」在人类身上暴露 4 小时就封顶 100%，每颗卵必定受精。
-    const baseChance = clampNumber(
-      1 - Math.exp(-FERTILIZATION_RATE * effectiveExposureDays / effectiveDifficulty),
-      0.001,
-      1,
-      0.001,
-    );
-    const chance = baseChance * share * clampNumber(chanceFactor, 0, 999999, 0);
-    return {
-      ...source,
-      share,
-      maleDifficulty,
-      sameRace,
-      embryoTypeMismatch,
-      effectiveDifficulty,
-      chance,
-    };
-  });
-
-  // 接触记录是同一次判定中的材料份额，不是彼此独立的额外抽签机会。
-  // 直接相加可保持单来源原校准；只在最后截断总率，避免放大系数使拆记录重新有利。
-  const rawChanceWeight = sources.reduce((sum, source) => sum + source.chance, 0);
-  const successChance = Math.min(1, rawChanceWeight);
-  const failureChance = 1 - successChance;
-  const totalChanceWeight = successChance;
-  const weightedSources = sources.map((source) => {
-    const winnerWeight = rawChanceWeight > 0 ? source.chance / rawChanceWeight : 0;
-    const winChance = successChance * winnerWeight;
-    return { ...source, chance: winChance, winnerWeight, winChance };
-  });
-
-  return {
-    eggRace,
-    femaleDifficulty,
-    totalSperm,
-    effectiveTotalSperm,
-    effectiveExposureDays,
-    totalExposureAmountDays,
-    spermDoseBonus,
-    uterusVolumeFactor: volumeFactor,
-    sources: weightedSources,
-    totalChanceWeight,
-    successChance,
-    failureChance,
-  };
 }
 
 /** 沿用原种族与胚型相容规则；此处不含剂量和曝光时间倍率。 */
@@ -207,7 +76,7 @@ export function getFertilizationSourceRates({
   });
 }
 
-/** 显式启用的池预览；默认算法的平均剂量诊断不混入新模型。 */
+/** 共池的受精预览：在 elapsedDays 内积分连续风险，流失、剂量与失活都照正式推进算。 */
 export function calculatePooledFertilizationPreview(options = {}) {
   const metadata = getFertilizationSourceRates(options);
   const volumeFactor = clampNumber(options.uterusVolumeFactor ?? 1, 0.01, 100, 1);

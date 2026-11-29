@@ -1,6 +1,7 @@
 // 孕中孕：异期受精的那一颗落进另一颗胎儿体内，成为胎中胎。
 // 走同一条高潮排卵的异期路径，额外三个条件同时成立才会触发。
 import assert from 'node:assert/strict';
+import { clearSpermAndEggs, forceEggsToConceive } from './conception_helpers.mjs';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
@@ -55,11 +56,9 @@ const lateOf = (chatState) => P(chatState).pregnant.fetuses.find((f) => f.concei
 
 /** 让这一拍必定受精，之后交还真实随机 */
 function conceiveOnce(chatState) {
-  Math.random = () => 0;
+  forceEggsToConceive(chatState, 'A');
   step(chatState);
-  Math.random = REAL_RANDOM;
-  P(chatState).base.sperms = [];
-  P(chatState).base.eggs = 0;
+  clearSpermAndEggs(chatState, 'A');
 }
 
 test('三个条件同时成立才会变成孕中孕', () => {

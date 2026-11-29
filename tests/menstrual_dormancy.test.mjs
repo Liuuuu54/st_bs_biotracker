@@ -104,7 +104,8 @@ test('乏情期诱发排卵：子宫灌满且八成以上是异种精液，高�
 });
 
 test('异种占比按血统重叠：衍生类型与子项算同族，半精灵算一半异种', () => {
-  const profile = (sperms) => ({ base: { race: '精灵', bloodline: null, sperms } });
+  // 读的是逐次接触（共池的权威资料），不是父方汇总
+  const profile = (spermContacts) => ({ base: { race: '精灵', bloodline: null, spermContacts } });
   assert.equal(getForeignSemenShare(profile([{ race: '[血族]精灵', value: 10 }])), 0);
   assert.equal(getForeignSemenShare(profile([{ race: '精灵x人类', value: 10 }])), 0.5);
   assert.equal(getForeignSemenShare(profile([{ race: '人类', value: 80 }, { race: '精灵', value: 20 }])), 0.8);

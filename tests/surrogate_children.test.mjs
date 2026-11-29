@@ -1,5 +1,6 @@
 // 代孕／寄生：胎儿带 provider 时，孩子必须归到提供者名下而不是凭空消失。
 import assert from 'node:assert/strict';
+import { findSeed, forceEggsToConceive, setPoolSeed } from './conception_helpers.mjs';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
@@ -404,13 +405,15 @@ test('an implanted pregnancy carried to term hands the children back', () => {
     name: 'bsImplantEmbryo',
     arguments: { female: '代孕者', provider: '委托母亲', fathers: '委托父亲', count: 2 },
   });
-  const originalRandom = Math.random;
-  Math.random = () => 0.99;
-  try {
-    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 7 } });
-  } finally {
-    Math.random = originalRandom;
-  }
+  // 着床骰子由共池的种子决定（失败率约 5%）：取第一个会着床的种子
+  const seed = findSeed('surrogate-term', (candidate) => {
+    const trial = structuredClone(chatState);
+    setPoolSeed(trial, '代孕者', candidate);
+    applyToolCall(trial, { name: 'bsPassedTime', arguments: { day: 7 } });
+    return trial.characters['代孕者'].profile.base.stage === '孕早期';
+  });
+  setPoolSeed(chatState, '代孕者', seed);
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 7 } });
   assert.equal(chatState.characters['代孕者'].profile.base.stage, '孕早期');
   applyToolCall(chatState, { name: 'bsChildbirth', arguments: { female: '代孕者' } });
 
@@ -463,30 +466,40 @@ test('chimera probability applies derived and embryo-system modifiers', () => {
 });
 
 test('two early embryos can fuse across races and keep dual parents under the carrier', () => {
-  const chatState = state.createEmptyChatState();
-  chatState.characters['孕母'] = makeHost('孕母');
-  chatState.characters['母A'] = makeHost('母A', '獸耳族-兔');
-  chatState.characters['母B'] = makeHost('母B', '精靈-木');
-
-  applyToolCall(chatState, {
-    name: 'bsImplantEmbryo',
-    arguments: { female: '孕母', provider: '母A', fathers: '父A', race: '獸耳族-兔' },
-  });
-  applyToolCall(chatState, {
-    name: 'bsImplantEmbryo',
-    arguments: { female: '孕母', provider: '母B', fathers: '父B', race: '精靈-木' },
-  });
-  const before = chatState.characters['孕母'].profile.pregnant.fetuses;
-  before[0].gender = '男';
-  before[1].gender = '女';
-
-  const originalRandom = Math.random;
-  Math.random = () => 0;
-  try {
+  const make = (seed) => {
+    const chatState = state.createEmptyChatState();
+    chatState.characters['孕母'] = makeHost('孕母');
+    chatState.characters['母A'] = makeHost('母A', '獸耳族-兔');
+    chatState.characters['母B'] = makeHost('母B', '精靈-木');
+    applyToolCall(chatState, {
+      name: 'bsImplantEmbryo',
+      arguments: { female: '孕母', provider: '母A', fathers: '父A', race: '獸耳族-兔' },
+    });
+    applyToolCall(chatState, {
+      name: 'bsImplantEmbryo',
+      arguments: { female: '孕母', provider: '母B', fathers: '父B', race: '精靈-木' },
+    });
+    const before = chatState.characters['孕母'].profile.pregnant.fetuses;
+    before[0].gender = '男';
+    before[1].gender = '女';
+    // 融合骰子由共池的种子决定：依序试种子，取第一个会融合的（确定的，不靠运气）
+    forceEggsToConceive(chatState, '孕母', { seed });
     applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 2 } });
-  } finally {
-    Math.random = originalRandom;
+    return chatState;
+  };
+  // 还要着床成功、异性嵌合体解析成「双」（40/40/20 的那两成）：一起看
+  const settles = (candidate) => {
+    const later = structuredClone(candidate);
+    applyToolCall(later, { name: 'bsPassedTime', arguments: { day: 5 } });
+    const profile = later.characters['孕母'].profile;
+    return profile.base.stage === '孕早期' && profile.pregnant.fetuses[0]?.gender === '双';
+  };
+  let chatState = null;
+  for (let index = 0; index < 400 && !chatState; index += 1) {
+    const candidate = make(`fusion-${index}`);
+    if (candidate.characters['孕母'].profile.pregnant.fetuses.length === 1 && settles(candidate)) chatState = candidate;
   }
+  assert.ok(chatState, '四百个种子里总有会融合、着床并解析成双的');
 
   const profile = chatState.characters['孕母'].profile;
   assert.equal(profile.pregnant.fetuses.length, 1);
@@ -498,12 +511,7 @@ test('two early embryos can fuse across races and keep dual parents under the ca
   assert.match(chimera.race, /精灵-木/);
   assert.equal(chimera.chimera.sourceCount, 2);
 
-  Math.random = () => 0.99;
-  try {
-    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 5 } });
-  } finally {
-    Math.random = originalRandom;
-  }
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 5 } });
   const implanted = chatState.characters['孕母'].profile;
   assert.equal(implanted.base.stage, '孕早期');
   assert.equal(implanted.pregnant.fetuses[0].gender, '双', '异性嵌合体按 40/40/20 在着床时解析');
@@ -516,22 +524,22 @@ test('two early embryos can fuse across races and keep dual parents under the ca
 });
 
 test('a failed fusion pair is checked only once', () => {
-  const chatState = state.createEmptyChatState();
-  chatState.characters['孕母'] = makeHost('孕母');
-  applyToolCall(chatState, {
-    name: 'bsImplantEmbryo', arguments: { female: '孕母', provider: '母A', fathers: '父A' },
-  });
-  applyToolCall(chatState, {
-    name: 'bsImplantEmbryo', arguments: { female: '孕母', provider: '母B', fathers: '父B' },
-  });
-
-  const originalRandom = Math.random;
-  Math.random = () => 0.999;
-  try {
+  const make = (seed) => {
+    const chatState = state.createEmptyChatState();
+    chatState.characters['孕母'] = makeHost('孕母');
+    applyToolCall(chatState, {
+      name: 'bsImplantEmbryo', arguments: { female: '孕母', provider: '母A', fathers: '父A' },
+    });
+    applyToolCall(chatState, {
+      name: 'bsImplantEmbryo', arguments: { female: '孕母', provider: '母B', fathers: '父B' },
+    });
+    // 融合骰子由共池的种子决定：取第一个「这一对没融合」的种子
+    setPoolSeed(chatState, '孕母', seed);
     applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 2 } });
-  } finally {
-    Math.random = originalRandom;
-  }
+    return chatState;
+  };
+  const chatState = make(findSeed('fusion-miss', (seed) => make(seed).characters['孕母'].profile.pregnant.fetuses.length === 2));
+  const originalRandom = Math.random;
   const fetuses = chatState.characters['孕母'].profile.pregnant.fetuses;
   assert.equal(fetuses.length, 2);
   assert.deepEqual(fetuses[0].fusionCheckedWith, [fetuses[1].embryoId]);

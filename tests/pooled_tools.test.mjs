@@ -176,13 +176,13 @@ test('pooled integration preserves upstream 1.2.3 alternate-form condom and uter
   assert.equal(call(alternate, 'bsPassedTime', { minute: 1 }).applied, true);
   assert.ok(residual(alternate) <= residual(normal) + 1e-6, 'on the next minute normal-form capacity applies again');
 });
-test('实验模式不限制长跳，默认模式仍不自动获得混合池状态', () => {
+test('长跳不设上限；还没接上共池的角色推进时当场接上', () => {
   const pooled = fixture({ eggs: 0 });
   assert.equal(call(pooled, 'bsPassedTime', { day: 32 }).applied, true);
   assert.equal(pooled.minutesPassed, 32 * 1440);
   assert.equal(baseOf(pooled).spermPool.lastMinute, pooled.minutesPassed);
-  const legacy = fixture({ eggs: 0, pooled: false }); deposit(legacy, 20);
-  const result = call(legacy, 'bsPassedTime', { hour: 1 });
-  assert.equal(result.applied, true); assert.equal('conceptionEvents' in result, false);
-  assert.equal('spermPool' in baseOf(legacy), false);
+  const fresh = fixture({ eggs: 0, pooled: false }); deposit(fresh, 20);
+  const result = call(fresh, 'bsPassedTime', { hour: 1 });
+  assert.equal(result.applied, true); assert.deepEqual(result.conceptionEvents, []);
+  assert.equal(baseOf(fresh).spermPool.lastMinute, fresh.minutesPassed);
 });

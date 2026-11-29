@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { findSeed, setPoolSeed } from './conception_helpers.mjs';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
@@ -226,8 +227,15 @@ test('异期受孕只在孕早期追加并保留原胎', () => {
   assert.ok(added.every((fetus) => fetus.pendingImplantation && fetus.tags.includes('superfetation')));
   assert.deepEqual(added.map((fetus) => fetus.conceivedAtDays), [25, 25]);
 
-  Math.random = () => 0;
-  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 7 } });
+  // 着床骰子由共池的种子决定（失败率约 5%）：取第一个会着床的种子，只看「不再分裂」
+  const advance = (state, seed) => {
+    setPoolSeed(state, Object.keys(state.characters)[0], seed);
+    applyToolCall(state, { name: 'bsPassedTime', arguments: { day: 7 } });
+    return state;
+  };
+  const seed = findSeed('identical-implant', (candidate) => profileOf(advance(structuredClone(chatState), candidate)).pregnant.fetuses
+    .every((fetus) => !fetus.pendingImplantation));
+  advance(chatState, seed);
   assert.equal(profileOf(chatState).pregnant.fetuses.length, 3, '强制同卵组着床时不可再次随机分裂');
 });
 

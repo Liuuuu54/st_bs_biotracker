@@ -140,15 +140,15 @@ test('已有受精胚胎及其父系关联保留，清空只阻断其余卵的�
   empty(chat);
 });
 
-test('默认模式仍通过同一清空工具保持正常，不自动启用混合池', () => {
+test('还没接上共池的角色清空时当场接上，之后推进也不会长回残留', () => {
   const chat = fixture({ pooled: false });
   assert.equal(clear(chat).applied, true);
-  assert.equal(base(chat).spermPool, undefined);
-  assert.deepEqual(base(chat).sperms, []);
+  assert.equal(base(chat).spermPool?.model, 'pooled-v1');
+  assert.ok(base(chat).sperms.every((source) => source.value === 0));
   for (const minute of [1, 60]) {
     const result = pass(chat, minute);
-    assert.equal('conceptionEvents' in result, false);
-    assert.deepEqual(base(chat).sperms, []);
+    assert.deepEqual(result.conceptionEvents, []);
+    assert.ok(base(chat).sperms.every((source) => source.value === 0));
     assert.deepEqual(profile(chat).pregnant.fetuses, []);
   }
 });

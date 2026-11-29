@@ -2779,11 +2779,6 @@ export function getSpermDoseCompanionMultiplier(spermValue = 20) {
   return Math.max(0.5, Math.min(1.5, 0.5 + (dose / 40)));
 }
 
-export function getSpermDoseDifficultyBonus(totalSperm) {
-  const dose = Number.isFinite(Number(totalSperm)) ? Math.max(0, Number(totalSperm)) : 0;
-  return Math.max(0.5, Math.min(2, Math.sqrt(dose / 20)));
-}
-
 /**
  * 每个独立受精形成的有效胚胎抽一次并落盘。在「整群＝伴生卵＋1」的尺度上乘精液倍率与 ±10% 波动，
  * 取整后再减一，分布与旧卵群完全相同。均值 0 是硬特例：任何浮动或倍率都不会凭空产生伴生卵。

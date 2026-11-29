@@ -120,7 +120,8 @@ test('第一产程每个胎囊都承受全部胎儿的总负担；同卵组只�
   assert.equal(twinA, twinB, '同卵组同步');
   // 第一产程一定有一胎入盆（这里是编号最小的 1）：入盆的胎囊吃满总扣量，还在 -2 的减半
   const drain = P(chatState).pregnant.fetalEnergyDrain;
-  assert.ok(Math.abs((100 - single) - Math.max(1, drain) * 2 * 0.35) < 1e-6, `入盆胎囊吃满总扣量：${100 - single}`);
+  // amnion() 取到两位小数，比较也只看到两位
+  assert.ok(Math.abs((100 - single) - Math.max(1, drain) * 2 * 0.35) < 0.006, `入盆胎囊吃满总扣量：${100 - single}`);
   // 耐久照两位小数显示，减半后可能差最后一位
   assert.ok(Math.abs((100 - twinA) * 2 - (100 - single)) < 0.02, '高位胎囊按深度减半');
 });
@@ -192,15 +193,17 @@ test('破水记一笔画面事件：助产破水与产程磨穿都算', () => {
   assert.equal(P(worn).visualCue?.type, 'rupture');
 });
 
-test('未揭晓的隐藏胎破水不记画面事件', () => {
+test('到了产程，异期胎早已过了揭晓孕龄：这一拍先揭晓，破水照常记画面事件', () => {
   Math.random = () => 0.99; // 避开宫缩微弱的停滞与胎位随机变动
+  // 共用孕龄 280 远超异期揭晓的 98（孕中孕 203），产程里不会还藏着胎
   const chatState = setup('第一产程', [
     fetus(1),
     fetus(2, { amnionDurability: 0.2, conceivedAtDays: 100, tags: ['superfetation'] }),
   ], { pregnant: { laborPhase: '潜伏期' } });
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
-  const [visible, hidden] = P(chatState).pregnant.fetuses;
-  assert.equal(hidden.amnionDurability <= 0, true, '隐藏胎的胎囊确实破了');
+  const [visible, late] = P(chatState).pregnant.fetuses;
+  assert.equal(late.revealed, true);
+  assert.equal(late.amnionDurability <= 0, true, '异期胎的胎囊确实破了');
   assert.equal(visible.amnionDurability > 0, true);
-  assert.equal(P(chatState).visualCue ?? null, null);
+  assert.equal(P(chatState).visualCue?.type, 'rupture');
 });
