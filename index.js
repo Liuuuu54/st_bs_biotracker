@@ -92,6 +92,8 @@ import { initializeCalculatorUi } from './scripts/calculator_ui.js'; import { li
 import { createRacePaletteSelection, appendRacePaletteTag, removeRacePaletteTag, equalizeRacePalette,
   setRacePalettePercent, palettePercentText, buildRacePaletteValue } from './scripts/race_palette.js';
 import { createDocViewer, parseDocHref } from './scripts/doc_viewer.js';
+import { openApiLogViewer, setApiLogSettingsHandler, toastApiFailure } from './scripts/api_log_view.js';
+import { getApiLogCalls } from './scripts/api_log.js';
 import { calculateDerivedInheritancePreview, calculateFertilizationPreview, DERIVED_INHERITANCE_THRESHOLD } from './scripts/calculator.js';
 import {
   LABOR_STAGES,
@@ -603,9 +605,7 @@ function clearRegistryBusyToast(key) {
 
 /** 流程失败的提示：使用者主动终止显示为警告，其余才是错误 */
 function toastOperationFailure(error) {
-  const message = String(error?.message || error);
-  if (isApiUserAbortError(error)) globalThis.toastr?.warning?.(message, '[BS BioTracker]');
-  else globalThis.toastr?.error?.(message, '[BS BioTracker]');
+  toastApiFailure(error, { warning: isApiUserAbortError(error) });
 }
 
 function beginRegistryOperation(key, message) {
@@ -1079,7 +1079,7 @@ function writeRegistrySkillSetup(ctx) {
   } catch (error) {
     const message = String(error?.message || error);
     setRegisterSkillStatus(message, true);
-    globalThis.toastr?.error?.(message, '[BS BioTracker]');
+    toastApiFailure(error);
   }
 }
 
@@ -1232,7 +1232,7 @@ function writeRegistryOutfit(ctx) {
   } catch (error) {
     const message = String(error?.message || error);
     setRegisterOutfitStatus(message, true);
-    globalThis.toastr?.error?.(message, '[BS BioTracker]');
+    toastApiFailure(error);
   }
 }
 
@@ -9575,6 +9575,8 @@ function renderStatusPanel(ctx) {
     // 轮询待命提示是暂态：只读模块级状态，不动最后一次真实追踪结果
     pollWait.textContent = getPollWaitStatus(ctx)?.message || '';
   }
+  // 最近一次追踪失败时把「API 日志」钮标亮，提醒可以看原始回应
+  document.getElementById('bs-bt-track-open-api-log')?.classList.toggle('is-alert', Boolean(chatState.lastRawResult?.error));
   if (latestCall) {
     const toolCalls = Array.isArray(chatState.lastRawResult?.tool_calls) ? chatState.lastRawResult.tool_calls : [];
     const characterChecks = Array.isArray(chatState.lastRawResult?.character_checks) ? chatState.lastRawResult.character_checks : [];
@@ -11194,6 +11196,11 @@ function applyTheme(settings) {
   updateClock();
 }
 
+/** 最近一笔失败的 API 调用（日志只在这个分页的记忆体里，重新整理后就没有） */
+function getLatestFailedApiLogId() {
+  return getApiLogCalls().find((call) => call.status === 'error')?.id || 0;
+}
+
 /**
  * 讯号格（1.5.4）：没填好 API 打叉闪烁；还没发过请求三格；最近一次请求成功满格、失败一格。
  * 「跟随酒馆设定」不必填网址与模型，照请求结果。点它进 SYSTEM。
@@ -11210,7 +11217,7 @@ function updateSignalIndicator(settings = getSettings(getContextSafe())) {
     : state === 'ok'
       ? '连线正常（最近一次请求成功）'
       : state === 'fail'
-        ? `最近一次请求失败${signal.message ? `：${signal.message}` : ''}`
+        ? `最近一次请求失败${signal.message ? `：${signal.message}` : ''}${getLatestFailedApiLogId() ? '（点这里看 API 日志）' : ''}`
         : '已设定 API，还没发过请求';
   button.dataset.signal = state;
   button.title = `SYSTEM · ${text}`;
@@ -12681,7 +12688,18 @@ async function ensureModal(ctx) {
       setView('theme');
     }),
   );
-  document.getElementById('bs-bt-system-button')?.addEventListener('click', () => setView('system'));
+  // 讯号格（1.6.2）：最近一次请求失败、日志里也有那一笔时，点它直接看日志（日志的「设定 API」再回系统页）；其余照旧进系统页
+  document.getElementById('bs-bt-system-button')?.addEventListener('click', () => {
+    const failed = getConnectionSignal().state === 'fail' ? getLatestFailedApiLogId() : 0;
+    if (failed) openApiLogViewer(failed);
+    else setView('system');
+  });
+  document.getElementById('bs-bt-track-open-api-log')?.addEventListener('click', () => openApiLogViewer(getLatestFailedApiLogId()));
+  setApiLogSettingsHandler(async () => {
+    await ensureModal(ctx);
+    openModal(ctx);
+    setView('system');
+  });
   // 每次请求结束更新讯号格
   globalThis.addEventListener?.(CONNECTION_SIGNAL_EVENT, () => updateSignalIndicator());
   document.getElementById('bs-bt-home-button')?.addEventListener('click', () => setView('home'));
@@ -13106,6 +13124,7 @@ async function ensureModal(ctx) {
       if (button) button.disabled = false;
     }
   });
+  document.getElementById('bs-bt-open-api-log')?.addEventListener('click', () => openApiLogViewer());
   document.getElementById('bs-bt-save')?.addEventListener('click', () => {
     readSettingsFromForm(ctx);
     globalThis.toastr?.success?.('[BS BioTracker] 设置已保存');

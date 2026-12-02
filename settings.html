@@ -441,6 +441,11 @@
             </div>
 
             <div class="settings_section">
+              <button id="bs-bt-open-api-log" class="menu_button" type="button">API 日志</button>
+              <small>最近 20 次 API 调用的请求与原始回应，追踪或注册出错时可以在这里看模型实际回了什么，也能汇出给作者。只存在这个分页，重新整理就清空。</small>
+            </div>
+
+            <div class="settings_section">
               <label for="bs-bt-api-timeout-sec">请求超时（秒，0 = 不限制）</label>
               <input id="bs-bt-api-timeout-sec" class="text_pole" type="number" min="0" max="1800" step="10" />
             </div>
@@ -970,7 +975,7 @@
             </div>
 
             <div class="settings_section">
-              <div class="bs-bt-status-title">最新工具调用</div>
+              <div class="bs-bt-status-title bs-bt-status-title--with-action">最新工具调用<button id="bs-bt-track-open-api-log" class="menu_button bs-bt-api-log-link" type="button" title="查看最近 API 请求的原始回应">API 日志</button></div>
               <div id="bs-bt-track-poll-wait" class="bs-bt-inline-status"></div>
               <div id="bs-bt-track-last-call" class="bs-bt-status-box">尚无数据</div>
             </div>

@@ -2,6 +2,7 @@ import { API_FORMATS, DEFAULT_SYSTEM_PROMPT, GOOGLE_AI_STUDIO_BASE_URL, appendUr
 import { resolveHostWorldInfo } from './worldinfo_resolve.js';
 import { markOwnRequest } from './own_requests.js';
 import { isNativeToolRejection, resolveNativeToolPlan } from './native_tools.js';
+import { finishApiLogCall, noteApiLogCall, recordApiExchange, startApiLogCall, tagErrorWithApiLog } from './api_log.js';
 import {
   getHostChatCompletionSettings,
   getHostContext,
@@ -1790,6 +1791,7 @@ async function requestChatCompletion(apiBase, settings, body, runContext = {}) {
     // 只报直连的错会把上游真正的状态码（401 key 错、404 模型或网址错…）丢掉
     let proxyFailure = null;
     let requestText = '';
+    const sentAt = Date.now();
     try {
       requestText = JSON.stringify(payloadForTransport);
       logApiDebug(`request:${attempt}`, {
@@ -1933,6 +1935,18 @@ async function requestChatCompletion(apiBase, settings, body, runContext = {}) {
         }));
       }
       traceRequestToUi('POST', displayUrl, response.status, transport);
+      recordApiExchange(runContext.log, {
+        phase: runContext.phase,
+        attempt,
+        transport,
+        url: redactApiUrl(url),
+        status: response.status,
+        ok: response.ok,
+        durationMs: Date.now() - sentAt,
+        requestText,
+        responseText,
+        previousHop: proxyFailure ? describeEarlierFailure(proxyFailure) : '',
+      });
       if (globalThis.__bs_biotracker_debug_api__) {
         globalThis[DEBUG_LAST_API_RESPONSE_KEY] = {
           capturedAt: Date.now(),
@@ -1961,6 +1975,18 @@ async function requestChatCompletion(apiBase, settings, body, runContext = {}) {
       return { response, responseText, requestText, format: fmt, sentResponseFormat, proxyFailure };
     } catch (error) {
       traceRequestToUi('POST', displayUrl, 0, transport);
+      recordApiExchange(runContext.log, {
+        phase: runContext.phase,
+        attempt,
+        transport,
+        url: redactApiUrl(url),
+        status: 0,
+        ok: false,
+        durationMs: Date.now() - sentAt,
+        requestText,
+        error: String(error?.message || error),
+        previousHop: proxyFailure ? describeEarlierFailure(proxyFailure) : '',
+      });
       logApiDebug(`error:${attempt}`, {
         transport,
         url: redactApiUrl(url),
@@ -2518,15 +2544,25 @@ function readHostGenerationText(result) {
  * retryOnBadJson 只给「API 格式选跟随酒馆」用：那是主连接，值得再要一次；
  * 最后兜底只跑一次，免得本来就连不上时又拖两轮。
  */
-async function runHostGeneration({ systemPrompt, payloadText, retryOnBadJson = false }) {
-  const first = readHostGenerationText(await generateThroughHost({ systemPrompt, payloadText }));
+async function runHostGeneration({ systemPrompt, payloadText, retryOnBadJson = false, log = null }) {
+  // 酒馆自己发的请求拿不到原始回包，日志只记得到送出的提示词与回来的正文
+  const generate = async (phase, text) => {
+    const sentAt = Date.now();
+    const requestText = JSON.stringify({ systemPrompt, prompt: text });
+    try {
+      const reply = readHostGenerationText(await generateThroughHost({ systemPrompt, payloadText: text }));
+      recordApiExchange(log, { phase, transport: 'host-generate', ok: true, status: 200, durationMs: Date.now() - sentAt, requestText, responseText: reply });
+      return reply;
+    } catch (error) {
+      recordApiExchange(log, { phase, transport: 'host-generate', durationMs: Date.now() - sentAt, requestText, error: String(error?.message || error) });
+      throw error;
+    }
+  };
+  const first = await generate('跟随酒馆设定', payloadText);
   let parsed = extractJson(first);
   if (parsed && typeof parsed === 'object') return parsed;
   if (retryOnBadJson) {
-    const retry = readHostGenerationText(await generateThroughHost({
-      systemPrompt,
-      payloadText: `${payloadText}\n\n上一条回覆不是可解析的 JSON。请只输出一个 JSON 对象，不要任何说明文字。`,
-    }));
+    const retry = await generate('跟随酒馆设定（纠错重试）', `${payloadText}\n\n上一条回覆不是可解析的 JSON。请只输出一个 JSON 对象，不要任何说明文字。`);
     parsed = extractJson(retry);
     if (parsed && typeof parsed === 'object') return parsed;
     throw new Error(`模型没有返回可解析的 JSON（跟随酒馆设定）。原始回覆：${summarizeModelText(retry || first)}`);
@@ -2540,12 +2576,13 @@ let hostFallbackNotified = false;
  * 最后兜底：主连接彻底失败时借酒馆设定再试一次；救不回来就返回 null，让调用方照原错误抛出。
  * 只在使用者明确打开这个开关、且宿主有 generateRaw 时才会走到这里。
  */
-async function tryHostFallback({ settings, systemPrompt, payloadText, originalError }) {
+async function tryHostFallback({ settings, systemPrompt, payloadText, originalError, log = null }) {
   if (isFollowHostFormat(settings?.apiFormat)) return null;
   if (!isHostFallbackEnabled(settings)) return null;
   if (!canUseHostFallback()) return null;
   try {
-    const result = await runHostGeneration({ systemPrompt, payloadText });
+    noteApiLogCall(log, '主连接失败，改用酒馆设定兜底');
+    const result = await runHostGeneration({ systemPrompt, payloadText, log });
     console.warn('[BS BioTracker] 主连接失败，已改用酒馆设定完成这次请求', originalError);
     if (!hostFallbackNotified) {
       hostFallbackNotified = true;
@@ -2576,17 +2613,29 @@ function reportConnectionSignal(state, message = '') {
 
 /** 所有请求都走这里：成功＝满格、失败＝一格；使用者自己取消的不算 */
 export async function callOpenAICompatible(settings, payload, systemPrompt = DEFAULT_SYSTEM_PROMPT, options = {}) {
+  // API 日志（1.6.2）：每次调用一笔，出错时错误带上编号，提示框可以直接打开
+  const flow = String(options?.flow || (payload?.target_character ? 'registry' : 'tracker'));
+  const log = startApiLogCall({
+    flow,
+    label: API_FLOW_LABELS[flow] || flow,
+    model: isFollowHostFormat(settings?.apiFormat) ? '（跟随酒馆设定）' : String(settings?.model || '').trim(),
+    format: String(settings?.apiFormat || ''),
+    secrets: [settings?.apiKey],
+  });
   try {
-    const result = await callOpenAICompatibleCore(settings, payload, systemPrompt, options);
+    const result = await callOpenAICompatibleCore(settings, payload, systemPrompt, options, log);
+    finishApiLogCall(log);
     reportConnectionSignal('ok');
     return result;
   } catch (error) {
+    finishApiLogCall(log, { error });
+    tagErrorWithApiLog(error, log);
     if (error?.name !== 'AbortError') reportConnectionSignal('fail', error?.message || error);
     throw error;
   }
 }
 
-async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAULT_SYSTEM_PROMPT, options = {}) {
+async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAULT_SYSTEM_PROMPT, options = {}, log = null) {
   const apiBase = getApiBase(settings);
   const model = String(settings.model || '').trim();
   const stCtx = getSillyTavernContext();
@@ -2606,7 +2655,7 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
   if (followHost) {
     // 主连接就是酒馆的连接：提示词结构与普通请求一致（系统提示词 + 要分析的 JSON），
     // 只是最后由酒馆自己发出去；解析失败时值得再要一次 JSON
-    return await runHostGeneration({ systemPrompt: safeSystemPrompt, payloadText, retryOnBadJson: true });
+    return await runHostGeneration({ systemPrompt: safeSystemPrompt, payloadText, retryOnBadJson: true, log });
   }
   // Never stage an internal payload in the active chat to resolve presets: hosts
   // and extensions may persist that synthetic message as visible chat content.
@@ -2683,6 +2732,16 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
     recordTextRequestDebug();
   }
   const callLabel = safePayload?.target_character ? '注册请求' : '追踪请求';
+  // 文本请求收到 tool_calls 时的读法：与原生工具同一套（追踪、备装、着衣才有），本会话停用原生工具后照样认得
+  const toolCallPlan = nativePlan || (nativeToolsUnavailable ? null : resolveNativeToolPlan(options, safePayload));
+  const readToolCallsFromTextReply = (data) => {
+    if (!toolCallPlan || extractReplyJson(data).text.trim()) return null;
+    const read = toolCallPlan.read(data);
+    // 文本请求本来就没给工具，没有「调用一个就停下等结果」的问题：没交检查清单也收下
+    const result = read?.result || (read?.incomplete ? { tool_calls: read.toolCalls } : null);
+    if (result) noteApiLogCall(log, `文本请求的正文是空的，答案在 tool_calls 里：已照工具调用读回（${Array.isArray(result.tool_calls) ? result.tool_calls.length : 1} 个）`);
+    return result;
+  };
 
   // 整轮总时限：一个信号统管全部重试与子请求，到点后中止在飞的 fetch 并停止重试，
   // 让手动按钮无论后端多离谱都能在有限时间内解禁。单次超时为 0 时它是唯一的终点保障。
@@ -2701,6 +2760,8 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
     : null;
   if (requestEntry) activeApiRequests.set(requestEntry.id, requestEntry);
   const runContext = {
+    log,
+    phase: '',
     signal: overallController?.signal || null,
     deadlineMs,
     // opencode 会话 ID 按 flow×卡×聊天推导：同 flow 同卡同聊天多轮复用同一会话，
@@ -2717,11 +2778,13 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
     return await withGlobalApiRetries(async (globalAttempt) => {
       if (nativeBody && !nativeFallback && !isNativeToolsDisabled(sessionKey, flow)) {
         let nativeData = null;
+        runContext.phase = `原生工具（第 ${globalAttempt + 1} 轮）`;
         try {
           nativeData = await requestChatCompletion(apiBase, settings, nativeBody, runContext);
         } catch (error) {
           if (!isNativeToolRejection(error)) throw error;
           nativeFallback = 'rejected';
+          noteApiLogCall(log, `带工具调用的请求被上游拒绝（HTTP ${error?.status}），改用文本 JSON`);
           console.warn('[BS BioTracker] 带工具调用的请求被上游拒绝，这次改用文本 JSON', error);
         }
         if (nativeData) {
@@ -2730,18 +2793,22 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
           if (native?.incomplete) {
             // 调用没发完（追踪没交检查清单）：不用这份残缺结果，改发文本请求
             nativeFallback = 'incomplete';
+            noteApiLogCall(log, `模型的工具调用没发完（${native.toolCalls?.length || 0} 个调用，没交检查清单），改用文本 JSON`);
             console.warn('[BS BioTracker] 模型的工具调用没发完（没交检查清单），这次改用文本 JSON', native.toolCalls);
           } else if (native?.invalid) {
             // 有工具参数解析不了：整批不用，改发文本请求。多半是偶发的截断或转义错误，不记住
+            noteApiLogCall(log, `工具参数解析不了（${(native.toolCalls || []).join('、')}），改用文本 JSON`);
             console.warn('[BS BioTracker] 工具调用的参数解析不了，这次改用文本 JSON', native.toolCalls);
           } else {
             // 模型没用工具，但正文里照文本协议写了 JSON：直接采用
             const nativeContent = extractReplyJson(nativeData).parsed;
             if (nativePlan.acceptsContent(nativeContent)) return nativeContent;
+            noteApiLogCall(log, '模型没用工具，正文里也没有可用的 JSON，改用文本 JSON');
           }
         }
         recordTextRequestDebug();
       }
+      runContext.phase = `文本 JSON（第 ${globalAttempt + 1} 轮）`;
       const data = await requestChatCompletion(apiBase, settings, body, runContext);
       if (nativeFallback && !isNativeToolsDisabled(sessionKey, flow)) {
         rememberNativeToolsDisabled(nativeFallback === 'rejected' ? getNativeToolsKey(sessionKey) : getNativeToolsKey(sessionKey, flow));
@@ -2752,6 +2819,10 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
       const content = first.text;
       let parsed = first.parsed;
       if (parsed && typeof parsed === 'object') return parsed;
+      // 文本请求没带 tools，回包却是 tool_calls（finish_reason: tool_calls、正文空）：
+      // 有些中转会把模型写出的调用格式转成结构化的 tool_calls，答案其实都在里面，照原生工具的读法收回来
+      const rescuedFirst = readToolCallsFromTextReply(data);
+      if (rescuedFirst) return rescuedFirst;
 
       // 同一轮全局尝试内：先做一次「请只输出 JSON」纠错请求
       const retryBody = stripTemperatureField(settings, {
@@ -2767,11 +2838,14 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
         ],
         ...(useFormattedOutputV4 ? { response_format: { type: 'json_object' } } : {}),
       });
+      runContext.phase = `纠错重试（第 ${globalAttempt + 1} 轮）`;
       const retryData = await requestChatCompletion(apiBase, settings, retryBody, runContext);
       const retry = extractReplyJson(retryData);
       const retryContent = retry.text;
       parsed = retry.parsed;
       if (parsed && typeof parsed === 'object') return parsed;
+      const rescuedRetry = readToolCallsFromTextReply(retryData);
+      if (rescuedRetry) return rescuedRetry;
 
       // 两次都空：写出为什么空（额度、审查、上游空壳…），而不是只说「返回为空」
       const emptyDiagnosis = !String(retryContent || '').trim() && !String(content || '').trim()
@@ -2795,6 +2869,7 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
       systemPrompt: safeSystemPrompt,
       payloadText,
       originalError: error,
+      log,
     });
     if (rescued) return rescued;
     throw error;

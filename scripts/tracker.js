@@ -19,6 +19,7 @@ import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
 import { buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
+import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
 import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
@@ -2648,8 +2649,7 @@ export async function runTracker(ctx, deps, reason = 'manual') {
     saveSettings(ctx);
     deps.renderStatusPanel(ctx);
     // 使用者主动终止不是错误；与失败一样在对话没变化前不自动重试，免得刚按掉又自己发出去
-    if (isApiUserAbortError(error)) globalThis.toastr?.warning?.(String(error?.message || error), '[BS BioTracker]');
-    else globalThis.toastr?.error?.(String(error?.message || error), '[BS BioTracker]');
+    toastApiFailure(error, { warning: isApiUserAbortError(error) });
     throw error;
   } finally {
     // 中途放弃（对话被改动）与失败路径都会走到这里，常驻提示不能留在屏幕上
