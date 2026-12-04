@@ -226,11 +226,16 @@ try {
   results.capture = await page.evaluate(`(async()=>{
     const { assert, mods } = __v; const { o } = await mods();
     const send = (content, own) => {
-      const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) };
+      const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'normal', messages: [{ role: 'user', content }] }) };
       return fetch('/api/bs116-capture-probe', own ? o.markOwnRequest(init) : init).catch(() => null);
     };
     const snap = () => (globalThis.__bs_biotracker_mainflow_context_snapshot__?.messages || []).map(m => m.content).join('|');
+    // 1.4.x 起只在宿主正式生成期间抓（mainflow_capture_gate.js）：模拟宿主开门，请求带 type
+    const c = __v.ctx(); const types = c.eventTypes || c.event_types || {};
+    const startGeneration = () => c.eventSource.emit(types.GENERATION_STARTED || 'generation_started', 'normal', {}, false);
+    await startGeneration();
     await send('来自其他扩充的请求', false);
+    await startGeneration();
     assert(snap().includes('来自其他扩充的请求'), 'Foreign request not captured: ' + snap());
     await send('插件自己的请求', true);
     assert(!snap().includes('插件自己的请求'), 'Own request captured');
