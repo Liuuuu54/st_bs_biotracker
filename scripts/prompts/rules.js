@@ -697,6 +697,7 @@ const BASE_FIELD_NOTES = Object.freeze([
   ['penetrationChannel', 'penetrationChannel=both 表示双剑一根插产道一根插肛门'],
   ['analPenetration', 'analPenetration 是肛门那一格（谁插着、inserted／spent、locked 锁住），可以跟产道那一格是不同的人（3P）'],
   ['analSemen', 'analSemen 肛内残精（几小时内慢慢流出，排便时一起排出）'],
+  ['spermStore', 'spermStore 储精囊（她能把精子存起来，之后用 bsDrainSperm mode=release 放出来受精；mode=store 主动收进去；加 male 只收／只放那位的。每次排卵囊里会自己漏出约两成）'],
   ['prolapse', 'prolapse 宫脱（几度、怎么描写、有没有托住）'],
   ['penetrationLocked', 'penetrationLocked 为 true 表示精方的剑射精后锁住了（结住），消退前拔不出来、精液排不出来、别人也插不进来'],
   ['sword', 'sword 是她自己（扶她、孕夫）的剑'],
@@ -1042,6 +1043,12 @@ function formatCycleDays(ratio) {
 }
 
 /** 经期加上乏情：乏情期在月经之后，不排卵、不受孕；没有乏情就只报经期。季内多轮的写出发情季长短 */
+/** 储精（1.6.3）的白话：多少天减半、多久剩一成 */
+export function formatSpermStorage(days) {
+  const value = Math.max(0, Number(days) || 0);
+  return `有储精囊：射进来的会自动收一小份，也能主动收进去、看准时机再放出来受精；囊里的精子约 ${formatNumber(value)} 天减半、约 ${Math.round(value * Math.log2(10))} 天剩一成。收放由她控制：存着的不会受孕，月经、排精也带不走；放回子宫才会受孕，之后也照常会被月经或排精带走。自然排卵时囊会自己漏出约两成`;
+}
+
 function formatCycleWithDormancy(ratio, dormancyDays, seasonCycles = 1) {
   const dormancy = Math.round(Math.max(0, Number(dormancyDays) || 0));
   if (dormancy <= 0) return formatCycleDays(ratio);
@@ -1297,6 +1304,7 @@ export function describeRaceFieldValue(field, value, { autoFetalBulkRatio = null
     case 'seasonCycles': return empty || !(num >= 1) ? '' : Math.round(num) <= 1 ? '一季只有一轮：每次月经后就进入乏情期（乏情天数为 0 时不影响）。' : `繁殖季内连续 ${Math.round(num)} 轮周期，跑满才进入乏情期（乏情天数为 0 时不影响）。`;
     case 'gestationSpeciesSpeed': return empty || !(num > 0) ? '' : `足月${formatGestation(num)}。`;
     case 'fetalGrowthShape': return normalizeFetalGrowthShape(value) ? `${FETAL_GROWTH_SHAPE_HINTS[normalizeFetalGrowthShape(value)]}。` : '';
+    case 'spermStorageDays': return empty ? '' : num > 0 ? `${formatSpermStorage(num)}。` : '不能储精。';
     case 'recoveryCoefficient': return empty || !(num > 0) ? '' : `产后${formatRecoveryDays(computePostpartumRecoveryDays({ recoveryCoefficient: num }))}才回到月经周期（实际再依活力、经产与胎数调整）。`;
     case 'birthDifficulty': return empty ? '' : getBirthDifficultyText(num);
     case 'breedTolerance': return empty ? '' : getBreedToleranceText(num);
@@ -1395,6 +1403,7 @@ function buildSingleRacePhysiologyBlock(race, { growthDetail = false } = {}) {
     `- 经期长度: ${formatCycleWithDormancy(profile.menstrualLengthRatio, profile.dormancyDays, profile.seasonCycles)}`,
     `- 妊娠长度: ${formatGestation(profile.gestationSpeciesSpeed)}`,
     `- 产后恢复时间: ${formatRecoveryBaseline(profile.recoveryCoefficient)}`,
+    Number(profile.spermStorageDays) > 0 ? `- 储精: ${formatSpermStorage(profile.spermStorageDays)}` : '',
     `- 分娩难度: ${getBirthDifficultyText(profile.birthDifficulty)}`,
     `- 承载耐受: ${getBreedToleranceText(profile.breedTolerance)}（数值 ${formatNumber(profile.breedTolerance)}；越高则孕期越不被削弱）`,
     `- 受精难度: ${getImpregnationDifficultyText(profile.impregnationDifficulty)}`,
@@ -1471,6 +1480,7 @@ export function buildRaceEncyclopediaView(race) {
           { label: '多产性', value: firstSentence(prolific), note: `高潮额外排卵 ${formatNumber(profile.orgasmOvulationAmount)} 颗，同卵分裂 ${formatNumber(profile.identicalProbability)}%。${prolific.split('。')[1] || ''}。`.replace('。。', '。') },
           { label: '性别比', value: gender, note: getGenderRatioText(profile.genderRatio) },
           { label: '遗传核型', value: inheritanceLabel, note: inheritanceNote },
+          ...(Number(profile.spermStorageDays) > 0 ? [{ label: '储精', value: `约 ${formatNumber(profile.spermStorageDays)} 天减半`, note: `${formatSpermStorage(profile.spermStorageDays)}。` }] : []),
         ],
       },
       {
@@ -1531,6 +1541,7 @@ function buildHybridAverageBlock(race, bloodline = null) {
     `- 平均经期长度: ${formatCycleWithDormancy(merged.menstrualLengthRatio, merged.dormancyDays, merged.seasonCycles)}`,
     `- 平均妊娠长度: ${formatGestation(merged.gestationSpeciesSpeed)}`,
     `- 平均产后恢复时间: ${formatRecoveryBaseline(merged.recoveryCoefficient)}`,
+    Number(merged.spermStorageDays) > 0 ? `- 储精参考: ${formatSpermStorage(merged.spermStorageDays)}（取血脉占比最大那一族，不加权）` : '',
     `- 平均分娩难度: ${getBirthDifficultyText(merged.birthDifficulty)}`,
     `- 平均承载耐受: ${getBreedToleranceText(merged.breedTolerance)}`,
     `- 平均受精难度: ${getImpregnationDifficultyText(merged.impregnationDifficulty)}`,
@@ -2097,7 +2108,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '你只需要填写角色注册时真正需要声明的内容，不需要补充其他无关信息。',
     '不要扩写额外分类，不要发散到注册步骤之外的内容。',
     '你只需要填写以下声明内容：',
-    '1. 角色基础注册：base.age、base.race、base.bodySize、base.sheathOffset、base.outletLayout、base.pouch、base.build、base.bust、base.hip、base.allocationBias、base.bustGain、base.hipGain、base.vitalityLevel、base.eggQuality、base.psyStressLevel、base.libido、base.uterinePressure、base.latestSexDays、base.penetrationState、base.penetrationSource、base.sperms、metabolism',
+    '1. 角色基础注册：base.age、base.race、base.bodySize、base.sheathOffset、base.outletLayout、base.spermStorageDays、base.pouch、base.build、base.bust、base.hip、base.allocationBias、base.bustGain、base.hipGain、base.vitalityLevel、base.eggQuality、base.psyStressLevel、base.libido、base.uterinePressure、base.latestSexDays、base.penetrationState、base.penetrationSource、base.sperms、metabolism',
     '2. 情感与妊娠经验：experience',
     ...(includeBreedingPsychology ? ['3. 繁育心理：psychology.mens 或 psychology.preg（二选一，互斥）'] : []),
     '4. 既有孩子记录：children',
@@ -2117,6 +2128,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     `- base.bodySize: 常态（人态）的个体体型，1–7 级，人类为 4，可带一位小数。依角色卡写明的身高或身材换算：约 30 cm＝1.5、120 cm＝2.5、150 cm＝3.5、170 cm＝4、190 cm＝4.5、220 cm＝5、250 cm＝5.5、4 m＝6、6 m 以上＝7，锚点之间按比例内插；萝莉体型约 3–3.5，八尺约 5.3。半人马、拉弥亚等大型下半身看整体量体，以种族体型为准再增减。能变形的种族只填常态，变化态由系统按种族推算。未成年角色填当下的体型。卡上没写身材就省略，系统按种族分布抽取；种族体型为依个体时（${getIndividualBodySizeRaces().join('、')}）必须按子项或描述填写；种族体型为可变时省略。`,
     '- base.sheathOffset: 鞘（阴道）的个人偏移，−1～+1，步长 0.25，一般为 0。代表实际舒适的插入深度，不只是解剖长度：鞘长与身高只有弱相关，系统已按体型算好平均，这里只写个人差异。角色卡写明很浅、一顶就到底、子宫后倾或子宫颈偏低、深了会痛，往负填（约 −0.5～−1）；写明很深、吞得下特别大的，往正填（约 +0.5～+1）。卡上没写就省略（视为 0），不要凭身材猜；原因写进私处描述。',
     '- base.outletLayout: 外口布局，只在角色卡明写下身构造与种族预设不同时才给，没写就省略（照种族预设）：separate 阴道、尿道、肛门分开（人形下身，例如拉弥亚化出人腿）；cloaca 泄殖腔，只有一个外口（鸟、爬虫的真身）；tube 产道末端是一根管（产卵管、伪阴茎）。系统只收这个种族的可选范围（每族都能选 separate；龙、凤凰、雷鸟、羽蛇、海德拉与虫系另可选 cloaca 或 tube），范围外的丢掉。注册后锁住，之后只有身体转化会改。',
+    '- base.spermStorageDays: 储精（1.6.3），选填，只在角色卡明写她能（或不能）把精子存在体内、之后再用时才给：数字是存着的精子多少天减半（鸟约 7、爬虫 60–240、虫后可达数百），0＝不能。没写就省略（照种族：鸟、爬虫、虫系、媚魔、星繭族等能储精，人类不能）。',
     '- base.pouch: 有没有育儿袋（下腹的袋子，产后幼体在袋里），true／false。只在角色卡明写时给，没写就省略（照种族预设：袋兽族、甲壳族与奇美拉系有）。注册后锁住。',
     '- base.selfCareLevel: 自理档位，日常吃喝拉撒在镜头外拖到哪一级才处理：diligent 勤快（有点需要就去）、normal 一般、lax 拖延（邋遢、懒、专注时顾不上）、enduring 忍耐（羞耻、好强、怕麻烦，习惯憋到极限）。照角色卡的个性判断，没写就给 normal。',
     '- base.build: 体重比例 0–100，50 匀称、20 纤瘦、80 丰满肥硕。只管身上的量；是肉还是肌肉看 vitalityLevel。卡上没写身材就填 50。',

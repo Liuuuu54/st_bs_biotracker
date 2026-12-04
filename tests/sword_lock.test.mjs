@@ -143,6 +143,7 @@ test('channel=both 只给双剑精方；泄殖腔与孕夫两根挤进同一条�
   assert.match(refused.message, /只给双剑/);
   const cloaca = setup({ swordLock: false, swordTwin: true });
   base(cloaca).race = '蛇人';
+  base(cloaca).spermStorageDays = 0;   // 只看通道，不看储精
   const routed = sperm(cloaca, '狼', { action: 'insert', channel: 'both' });
   assert.match(routed.message, /两根挤进同一条产道/);
   assert.equal(base(cloaca).penetrationChannel, undefined);

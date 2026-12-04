@@ -564,6 +564,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     ctx.save();
     ctx.translate(0, -lifted);
     drawUterus(tick);
+    drawSpermStore();
     ctx.save();
     cavityPath();
     ctx.clip();
@@ -877,6 +878,206 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     }
   }
 
+  // ---- 储精囊（1.6.3）：照预览页的画法。囊挂在左输卵管上方，导管垂下接在输卵管靠子宫那一段（峡部）；
+  // 右侧留给泄殖腔扶她的鞘。F 外框、W 囊壁、L 亮面、c 可填的囊腔 ----
+  const SAC_MASK = [
+    '..FFFFF..',
+    '.FWLLLWF.',
+    'FWcccccWF',
+    'FWcccccWF',
+    'FWcccccWF',
+    'FWcccccWF',
+    '.FWcccWF.',
+    '..FWWWF..',
+    '...FFF...',
+  ];
+  // 孕晚期子宫撑满画框、卵巢造型又大时换小一号的；连小的都放不下就不画（已封住，追踪页照样看得到囊里有什么）
+  const SAC_MASK_SMALL = [
+    '.FFF.',
+    'FWLWF',
+    'FcccF',
+    'FcccF',
+    '.FWF.',
+    '..F..',
+  ];
+  let sacCache = { layout: null, palette: null, art: null, place: null };
+
+  /** 左输卵管：子宫端（start）到卵巢端（end），与 drawUterus 同一条线 */
+  function leftTube() {
+    const { womb } = layout;
+    const { cx, rx, ry, top } = womb;
+    const tubeY = top + Math.round(ry * 0.48);
+    const start = cx - wombRadius(womb, tubeY);
+    const end = cx - Math.min(42, rx + 10);
+    const at = (t) => ({ x: Math.round(start + (end - start) * t), y: Math.round(tubeY - 5 * t) });
+    return { start: { x: start, y: tubeY }, end: { x: end, y: tubeY - 5 }, at };
+  }
+
+  /** 从 a 走到 b 的像素（不含 b） */
+  function stepLine(a, b) {
+    const steps = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+    const out = [];
+    for (let i = 0; i < steps; i += 1) out.push({ x: Math.round(a.x + (b.x - a.x) * i / steps), y: Math.round(a.y + (b.y - a.y) * i / steps) });
+    return out;
+  }
+
+  /**
+   * 囊放在哪：锚点（输卵管上的接点）正上方留 3 格导管，照画好的像素找一块空地，
+   * 囊与外围一格都不碰子宫、卵巢、量尺；导管一路只走空地，碰到输卵管就停（不压到卵巢造型）。
+   * 锚点先试从卵巢端算起约六成处，走不通再沿输卵管换位置。同一张图只找一次。
+   */
+  function spermStoreGeometry() {
+    const tube = leftTube();
+    if (sacCache.layout === layout && sacCache.palette === P && sacCache.art === art) {
+      return sacCache.place ? { ...sacCache.place, tube } : null;
+    }
+    let isFree = () => true;
+    try {
+      const pixels = ctx.getImageData(0, 0, UTERUS_CANVAS.width, UTERUS_CANVAS.height).data;
+      const bg = [pixels[0], pixels[1], pixels[2]];
+      isFree = (x, y) => {
+        if (x < 0 || y < 0 || x >= UTERUS_CANVAS.width || y >= UTERUS_CANVAS.height) return false;
+        const i = (y * UTERUS_CANVAS.width + x) * 4;
+        return Math.abs(pixels[i] - bg[0]) + Math.abs(pixels[i + 1] - bg[1]) + Math.abs(pixels[i + 2] - bg[2]) < 6;
+      };
+    } catch { /* 读不到像素（离屏测试）就照目标位置画 */ }
+    const sacFits = (mask, left, topY) => {
+      for (let dy = -1; dy <= mask.length; dy += 1) {
+        for (let dx = -1; dx <= mask[0].length; dx += 1) {
+          const near = [-1, 0, 1].some((oy) => [-1, 0, 1].some((ox) => (mask[dy + oy]?.[dx + ox] ?? '.') !== '.'));
+          if (near && !isFree(left + dx, topY + dy)) return false;
+        }
+      }
+      return true;
+    };
+    // 导管：从囊底往锚点走，只铺空地；碰到的第一个非空像素必须是锚点本身（离一格内），不能是卵巢或量尺
+    const ductTo = (exit, anchor) => {
+      const duct = [];
+      for (const cell of stepLine(exit, anchor)) {
+        if (!isFree(cell.x, cell.y)) return Math.abs(cell.x - anchor.x) <= 1 && Math.abs(cell.y - anchor.y) <= 1 ? duct : null;
+        duct.push(cell);
+      }
+      return duct;
+    };
+    // 锚点：先试输卵管上（从卵巢端算起约六成处最好）；孕晚期子宫撑到画框边、输卵管被大卵巢盖住时，
+    // 改接左侧宫角（子宫肩上缘，输卵管本来就从这里接进子宫）
+    const { womb } = layout;
+    const anchors = [0.4, 0.5, 0.3, 0.6, 0.2, 0.7, 0.15].map((t) => ({ point: tube.at(t), penalty: Math.abs(t - 0.4) * 20 }));
+    for (let y = tube.start.y - 1; y >= Math.ceil(womb.top) + 1; y -= 1) {
+      const edge = wombRadius(womb, y, 3);
+      if (edge) anchors.push({ point: { x: Math.round(womb.cx - edge), y }, penalty: 30 + (tube.start.y - y) });
+    }
+    // 越靠近锚点正上方越好；锚点偏离六成处、离得越远越扣分。孕晚期子宫撑满、卵巢造型又大时往外找，导管跟着拉长
+    const options = [];
+    for (const { point, penalty } of anchors) {
+      for (let dy = -26; dy <= 4; dy += 1) {
+        for (let dx = -18; dx <= 18; dx += 1) options.push({ anchor: point, dx, dy, score: Math.hypot(dx * 1.4, dy) + penalty });
+      }
+    }
+    options.sort((p, q) => p.score - q.score);
+    let found = null;
+    for (const mask of [SAC_MASK, SAC_MASK_SMALL]) {
+      const bottomX = Math.floor(mask[0].length / 2);
+      for (const { anchor, dx, dy } of options) {
+        const left = anchor.x - bottomX + dx;
+        const topY = anchor.y - mask.length - 3 + dy;
+        if (!sacFits(mask, left, topY)) continue;
+        const exit = { x: left + bottomX, y: topY + mask.length };
+        const duct = ductTo(exit, anchor);
+        if (duct) {
+          found = { mask, place: { left, topY }, exit, anchor, duct, center: { x: left + bottomX, y: topY + Math.floor(mask.length / 2) } };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    sacCache = { layout, palette: P, art, place: found };
+    return found ? { ...found, tube } : null;
+  }
+
+  function storeLayerColors() {
+    // 每位精方一层：亮、偏肉色、偏暗，照主题色表调，换主题也分得出来
+    return [P.fluidLight, mixColor(P.fluidLight, P.wallLight, 0.65), mixColor(P.fluidLight, P.cavity, 0.5)];
+  }
+
+  function drawSpermStore() {
+    const store = layout.spermStore;
+    if (!store) return;
+    const { px } = pen;
+    const geometry = spermStoreGeometry();
+    if (!geometry) return;
+    const { mask, place, duct } = geometry;
+    // 导管：从囊底垂下接到输卵管
+    for (const cell of duct) px(cell.x, cell.y, 1, 1, P.wallDark);
+    const tone = { F: P.wallDark, W: P.wall, L: P.wallLight, c: P.cavityDeep };
+    const cavity = [];
+    mask.forEach((row, dy) => [...row].forEach((code, dx) => {
+      if (code === '.') return;
+      px(place.left + dx, place.topY + dy, 1, 1, tone[code]);
+      if (code === 'c') cavity.push({ x: place.left + dx, y: place.topY + dy });
+    }));
+    // 由下往上填：先存的在底，每位精方一层；每一列最上面那格提亮
+    cavity.sort((a, b) => b.y - a.y || a.x - b.x);
+    const filled = Math.round(cavity.length * store.fill);
+    if (filled > 0) {
+      const colors = storeLayerColors();
+      const bounds = [];
+      let acc = 0;
+      for (const share of store.layers.length ? store.layers : [1]) { acc += share; bounds.push(acc); }
+      const tops = new Map();
+      cavity.slice(0, filled).forEach((cell, index) => {
+        const level = (index + 0.5) / filled;
+        const color = colors[Math.max(0, bounds.findIndex((b) => level <= b + 1e-9)) % colors.length];
+        px(cell.x, cell.y, 1, 1, color);
+        if (!tops.has(cell.x) || tops.get(cell.x).y > cell.y) tops.set(cell.x, { ...cell, color });
+      });
+      for (const cell of tops.values()) px(cell.x, cell.y, 1, 1, mixColor(cell.color, P.shine, 0.35));
+    }
+    // 封着（孕中期起）：导管接输卵管处一颗暗点
+    const seal = duct.at(-1);
+    if (!store.open && seal) px(seal.x, seal.y, 1, 1, P.frame);
+  }
+
+  /** 沿折线走的几颗点：phase 0..1，count 颗错开 */
+  function drawStoreStream(points, phase, count, color) {
+    const lengths = [];
+    let total = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      const d = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      lengths.push(d);
+      total += d;
+    }
+    if (!(total > 0)) return;
+    for (let k = 0; k < count; k += 1) {
+      const s = phase * (1 + 0.6) - k * (0.6 / count);
+      if (s < 0 || s > 1) continue;
+      let at = s * total;
+      let i = 0;
+      while (i < lengths.length - 1 && at > lengths[i]) { at -= lengths[i]; i += 1; }
+      const u = lengths[i] > 0 ? Math.min(1, at / lengths[i]) : 0;
+      const a = points[i];
+      const b = points[i + 1];
+      pen.px(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, 1, 1, k % 2 ? P.shine : color);
+    }
+  }
+
+  /** 收进：产道→宫腔→宫角→输卵管峡部→导管→囊；放出：囊→导管→输卵管往卵巢端（壶腹），不回产道 */
+  function drawStoreCue(type, elapsed, limit = CUE_MS) {
+    const store = layout.spermStore;
+    if (!store || !store.open) return;
+    const { womb, tract } = layout;
+    const geometry = spermStoreGeometry();
+    if (!geometry) return;
+    const { exit, center, anchor, tube } = geometry;
+    const phase = Math.min(1, elapsed / limit);
+    if (type === 'in') {
+      drawStoreStream([{ x: womb.cx, y: tract.neckTop + 2 }, { x: womb.cx - 4, y: womb.cy }, { x: tube.start.x + 2, y: tube.start.y },
+        anchor, exit, center], phase, 6, P.fluidLight);
+    } else {
+      drawStoreStream([center, exit, anchor, { x: tube.end.x + 3, y: tube.end.y + 1 }], phase, 5, P.fluidLight);
+    }
+  }
+
   function drawFluid() {
     const { womb, wallInset, fluidHeight } = layout;
     if (!fluidHeight) return;
@@ -1158,7 +1359,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     return condomPalette;
   }
 
-  /** condom=true 时外面再包一层膜，前端留储精囊；回传头部 y，供储精囊鼓胀与破口定位 */
+  /** condom=true 时外面再包一层膜，前端留套尖；回传头部 y，供套尖鼓胀与破口定位 */
   /**
    * 产道此刻的形状：长度、经产松宽、被撑开的量。
    * 剑比鞘大时插入把壁往外撑（明显不合 1 像素、极不相称 2 像素、体型悬殊只撑开入口）；
@@ -1212,7 +1413,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     return Math.max(tract.canalTop, tract.canalTop + length - fit.swordLength);
   }
 
-  /** condom=true 时外面再包一层膜，前端留储精囊；回传头部 y，供储精囊鼓胀与破口定位。宽度照契合（剑对鞘的落差） */
+  /** condom=true 时外面再包一层膜，前端留套尖；回传头部 y，供套尖鼓胀与破口定位。宽度照契合（剑对鞘的落差） */
   function shaft(tip, condom = false, sway = 0) {
     const { womb, tract, penetrationFit: fit } = layout;
     // 尺寸有落差时剑照它自己的长度画（长度跟着粗细等比例）：大的伸出画布下缘，小的整支都在画面里；相称时照旧只画在产道里
@@ -1257,8 +1458,8 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
   }
 
   /**
-   * 正常射在套里：精液先积进前端的小储精囊，满了就沿龟头在膜里摊开，套子外形不变。
-   * fill 0..1；回传储精囊顶端 y。
+   * 正常射在套里：精液先积进前端的套尖，满了就沿龟头在膜里摊开，套子外形不变。
+   * fill 0..1；回传套尖顶端 y。
    */
   function teat(headY, fill) {
     const { womb } = layout;
@@ -1268,7 +1469,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     pen.px(womb.cx - 1, top + 1, 3, h - 1, P.cavityDeep);
     const tipRows = Math.min(h - 1, Math.round(fill * 1.6 * (h - 1)));
     if (tipRows > 0) pen.px(womb.cx - 1, top + 1, 3, tipRows, condomTones().semen);
-    // 储精囊满了以后，龟头周围的膜透出一圈精液，并沿柱身往下渗一点
+    // 套尖满了以后，龟头周围的膜透出一圈精液，并沿柱身往下渗一点
     const film = Math.max(0, Math.round((fill - 0.55) / 0.45 * 4));
     if (film > 0) {
       pen.px(womb.cx - 5, headY + 2, 1, film, condomTones().semen);
@@ -1279,7 +1480,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     return top;
   }
 
-  /** 撑爆专用：量超过容量时储精囊被撑成球；fill 0..1 决定鼓起多少 */
+  /** 撑爆专用：量超过容量时套尖被撑成球；fill 0..1 决定鼓起多少 */
   function reservoir(headY, fill, color = condomTones().semen) {
     const { womb } = layout;
     const r = 1 + Math.round(3 * fill);
@@ -1459,7 +1660,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
         px(cx + 10, bodyTop + 4, 1, Math.min(12, Math.round(torn / 80)), condomTones().semen);
       }
     } else if (type === 'condomOverflow') {
-      // 特写套子前端：储精囊越撑越薄，到点沿顶部裂开，碎膜翻开、精液从裂口喷出
+      // 特写套子前端：套尖越撑越薄，到点沿顶部裂开，碎膜翻开、精液从裂口喷出
       const tear = 900;
       const swell = Math.min(1, elapsed / tear);
       const tipY = y + 20;
@@ -1550,7 +1751,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
 
   // 套子失效都分两段：小窗特写先演失效的那一刻；小窗遮住产道中线，所以等它在 CONDOM_INSET_MS
   // 收起后，主画面才演精液冲进宫腔。机率破裂（condomBreak）不鼓胀，射到一半侧面裂开；
-  // 超过容量（condomOverflow）则储精囊先被撑成球，到 CONDOM_BURST_MS 才爆开。
+  // 超过容量（condomOverflow）则套尖先被撑成球，到 CONDOM_BURST_MS 才爆开。
   const CONDOM_TEAR_MS = 600;
   const CONDOM_BURST_MS = 900;
   const CONDOM_INSET_MS = 1500;
@@ -1629,17 +1830,21 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
           pen.px(qx, qy, 3, 1, P.shine); pen.px(qx + 2, qy + 1, 1, 1, P.shine); pen.px(qx + 1, qy + 2, 1, 1, P.shine); pen.px(qx + 1, qy + 4, 1, 1, P.shine);
         }
       }
-    } else if (cue.type === 'ejaculate') {
+    } else if (cue.type === 'spermStore') drawStoreCue('in', elapsed);
+    else if (cue.type === 'spermRelease') drawStoreCue('out', elapsed);
+    else if (cue.type === 'ejaculate') {
       // 射精从头部所在的位置出来：进不到底、够不到宫颈口时，就从停住的地方往上喷
       const headY = shaft(tract.canalTop + 1);
       spray(headY + 1, elapsed);
+      // 有储精囊的：后半段一小份沿输卵管上去（自动收的那 15%）
+      if (elapsed > 900) drawStoreCue('in', elapsed - 900, CUE_MS - 900);
     } else if (cue.type === 'ejaculateCondom') {
-      // 一股一股积进储精囊，满了在膜里摊开；宫腔里不出现任何飞沫
+      // 一股一股积进套尖，满了在膜里摊开；宫腔里不出现任何飞沫
       const headY = shaft(tract.canalTop + 4, true);
       teat(headY, spurtFill(elapsed));
     } else if (cue.type === 'condomBreak') {
       const headY = shaft(tract.canalTop + 4, true);
-      // 裂开前只积了一两股；裂开后从侧面漏掉，储精囊不再变满
+      // 裂开前只积了一两股；裂开后从侧面漏掉，套尖不再变满
       teat(headY, spurtFill(Math.min(elapsed, CONDOM_TEAR_MS)));
       if (elapsed >= CONDOM_TEAR_MS) {
         const gap = Math.min(3, 1 + Math.floor((elapsed - CONDOM_TEAR_MS) / 200));

@@ -3,7 +3,8 @@
 // 几何沿用 Sol 6 试作：子宫在画框中央随孕程从小长到大，胎儿按左右顺序排格、
 // 按下降位置分高度，再做有轮数上限的推挤。
 import { LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
-import { describeFetalPosition, getFetusGrowthShape, getLaborObstruction, getPregnancyPressureRisk, isFetusKnownToCharacter } from './tools.js';
+import { describeFetalPosition, getFetusGrowthShape, getLaborObstruction, getPregnancyPressureRisk, isFetusKnownToCharacter, isSpermStoreOpen } from './tools.js';
+import { getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './sperm_store.js';
 import { getFetalGrowth } from './fetal_growth.js';
 import {
   EMPTY_STAGES,
@@ -131,6 +132,32 @@ function getSharedSacKey(fetus) {
  * @param options.libidoCap、options.pressureCap 由呼叫端依阶段算好的上限
  * @param options.stageProgress 未孕阶段的进度 0～1（月经期出血量、内膜厚度用）
  */
+/**
+ * 储精囊（1.6.3）：有能力才画。fill 是囊里的量对囊容量的比例；layers 由先存的到后存的（画在底下的先），
+ * 每位精方一层、最多三层；open 为 false 时（孕中期起、产后恢复）宫颈封着，收放的动画不播。
+ */
+function spermStoreView(profile) {
+  const capacity = getSpermStoreCapacity(profile);
+  if (!(getSpermStorageDays(profile) > 0)) return null;
+  const groups = new Map();
+  for (const entry of getSpermStoreEntries(profile?.base)) {
+    const male = String(entry.male || '');
+    const group = groups.get(male) || { value: 0, at: Infinity };
+    group.value += Number(entry.value) || 0;
+    group.at = Math.min(group.at, Number(entry.storedAtMinute) || 0);
+    groups.set(male, group);
+  }
+  const total = [...groups.values()].reduce((sum, group) => sum + group.value, 0);
+  const ordered = [...groups.values()].sort((a, b) => a.at - b.at);
+  const layers = ordered.slice(0, 2).map((group) => group.value / (total || 1));
+  if (ordered.length > 2) layers.push(1 - layers.reduce((sum, value) => sum + value, 0));
+  return {
+    fill: total > 0 ? clamp(total / Math.max(1, capacity), 0.08, 1) : 0,
+    layers,
+    open: isSpermStoreOpen(profile),
+  };
+}
+
 export function computeUterusLayout(profile, options = {}) {
   const base = profile?.base || {};
   const pregnant = profile?.pregnant || {};
@@ -358,6 +385,7 @@ export function computeUterusLayout(profile, options = {}) {
     semenFull,
     semenSoaked,
     semenOverflow,
+    spermStore: spermStoreView(profile),
     lateBulge: days >= LATE_TRIMESTER_DAYS,
     // 延产期在宫颈画封口；子宫乏力在宫壁画妊娠纹似的细纹（都不改宫壁颜色，免得跟宫压变色混在一起）
     extensionSeal: stage === '延产期',

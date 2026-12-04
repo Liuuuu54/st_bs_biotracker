@@ -115,8 +115,8 @@ test('home grid and manual skill/wardrobe controls stay wired in markup and cont
   assert.match(controller, /function updateWardrobeAddTypeFields\(\)/);
   assert.match(controller, /function renderFetalTalentDebugEditor\(/);
   assert.match(controller, /function renderTrackDebug\(viewModel, fetalTalentHtml = '', sireCheatHtml = ''\)/);
-  assert.match(controller, /function renderSpermShareSection\(sperms, \{ badge = '', badgeClass = '', conceptionChance = null, capacity = null, previewNote = '' \} = \{\}\)/);
-  assert.match(controller, /24h 数值是当前已有卵的单卵静态预览/);
+  assert.match(controller, /function renderSpermShareSection\(sperms, \{ badge = '', badgeClass = '', conceptionChance = null, capacity = null, help = '' \} = \{\}\)/);
+  assert.match(controller, /help: '24h 受孕率是当前已有卵的单卵静态预览/, '静态预览的说明收进标题旁的问号对话泡');
   assert.match(controller, /renderSpermShareSection\(data\.sperms, \{/);
   assert.doesNotMatch(controller, /renderCardCarouselSection\(\s*'精液来源'/, '精液来源不应再走卡片轮播');
   assert.match(controller, /if \(items\.length === 0\) return '';/, '单一精液来源也必须显示占比环');

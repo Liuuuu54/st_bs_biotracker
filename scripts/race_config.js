@@ -29,6 +29,7 @@ export const RACE_PHYSIOLOGY_FIELDS = Object.freeze([
   "companionEggsMean",
   "fetalBulkRatio",
   "recoveryCoefficient",
+  "spermStorageDays",
   "genderRatio"
 ]);
 
@@ -38,6 +39,22 @@ export const RACE_PHYSIOLOGY_FIELDS = Object.freeze([
  */
 /** 乏情天数上限：十年一次 */
 export const DORMANCY_DAYS_MAX = 3650;
+/** 储精半衰期上限（天） */
+export const SPERM_STORAGE_DAYS_MAX = 3650;
+/** 注册页把不会储精的种族指定成「有」时用的半衰期（天），与媚魔相同 */
+export const SPERM_STORAGE_DAYS_DEFAULT = 30;
+/**
+ * 储精（1.6.3）：卵方把精子存在储精囊里，之后再放出来受精。数值是囊里精子的半衰期（天），0＝不能储精。
+ * 现实依据：鸟一两周、爬虫数月到数年、社会性昆虫的女王终生、鲨与蝙蝠数月；
+ * 媚魔是种族天性；母系主导的星繭族、炉蚜也适合。没列的种族不能储精（个体可另外写明）。
+ */
+const BUILTIN_SPERM_STORAGE_DAYS = Object.freeze({
+  鸟族: 7, 怪鸟类: 7, 仙鹤: 7, 夜枭: 7, 天狗: 7, 赛壬: 7, 雷鸟: 14, 鸡蛇族: 14,
+  蜥蜴人: 60, 怪爬虫类: 60, 恐龙族: 30, 蛇人: 120, 梅杜莎: 120, 龟族: 240,
+  群居虫人: 730, 独居虫人: 60, 怪虫类: 30, 圣甲虫: 60, 双生螳螂: 30, 蝇魔: 14, 蜚蠊族: 60,
+  炉蚜: 180, 阿拉克涅: 120, 百足氏: 60, 甲壳族: 60, 蝎罗氏: 120,
+  鲛人: 120, 蝾螈族: 90, 卡玛佐兹: 60, 媚魔: 30, 星繭族: 365,
+});
 export const SEASON_CYCLES_MAX = 99;
 export const FETAL_BULK_RATIO_MIN = 0.05;
 export const FETAL_BULK_RATIO_MAX = 3;
@@ -84,6 +101,7 @@ export const RACE_BODY_PLAN_LABELS = Object.freeze({ humanoid: "人形", hybrid:
  *   内置表不写＝自动，由额外排卵、同卵率与伴生卵推出一窝的大小（见 getAutoFetalBulkRatio）；百科填了才覆写
  * - fetalGrowthShape：胎儿生长型（胎量什么时候长，见 fetal_growth.js）；内置表只写有依据的例外，
  *   没写的照胚型预设：胎生人类型、卵生早熟型、卵胎生均匀型、胎转卵生两段型、不定型均匀型
+ * - spermStorageDays：储精囊里精子的半衰期（天），0＝不能储精；内置值见 BUILTIN_SPERM_STORAGE_DAYS
  * - recoveryCoefficient：产后恢复系数，以人类 56 天为 1，只看母体物种（混血取各成分平均），衍生类型不参与；
  *   实际天数在分娩／流产当下再乘活力、经产与胎数因子，见 computePostpartumRecoveryDays
  * - bodySize：常态（人态）体型 1–7 级，人类为 4；null 为可变（随对象调整，与任何对象都恰好契合）；
@@ -1554,12 +1572,13 @@ export const METOVIVIPAROUS_RACES = racesByEmbryoType("胎转卵生");
 export const AMORPHOUS_RACES = racesByEmbryoType("不定型");
 
 /** 大多数物种不写的栏位：没有乏情、每季一轮 */
-const PHYSIOLOGY_FIELD_DEFAULTS = Object.freeze({ dormancyDays: 0, seasonCycles: 1, fetalBulkRatio: null });
+const PHYSIOLOGY_FIELD_DEFAULTS = Object.freeze({ dormancyDays: 0, seasonCycles: 1, fetalBulkRatio: null, spermStorageDays: 0 });
 const BASE_PHYSIOLOGY_FIELDS = RACE_PHYSIOLOGY_FIELDS.filter((field) => field !== "companionEggsMean" && field !== "recoveryCoefficient" && field !== "fetalBulkRatio");
 /** 只含八项基础生理数值的内置表（伴生卵、恢复系数、核型与胚型见 getBuiltinRacePhysiologyProfile） */
 export const RACE_PHYSIOLOGY_PROFILES = Object.freeze(Object.fromEntries(ALL_BUILTIN_RACES.map((race) => [
   race,
-  Object.fromEntries(BASE_PHYSIOLOGY_FIELDS.map((field) => [field, RACE_DEFINITIONS[race][field] ?? PHYSIOLOGY_FIELD_DEFAULTS[field]])),
+  Object.fromEntries(BASE_PHYSIOLOGY_FIELDS.map((field) => [field, RACE_DEFINITIONS[race][field]
+    ?? (field === "spermStorageDays" ? BUILTIN_SPERM_STORAGE_DAYS[race] : undefined) ?? PHYSIOLOGY_FIELD_DEFAULTS[field]])),
 ])));
 
 export const DERIVED_TYPE_RACES = Object.freeze([
@@ -1855,6 +1874,7 @@ export function sanitizeRacePhysiologyProfilePatch(profile) {
     else if (field === 'identicalProbability') result[field] = Math.max(0, Math.min(100, value));
     else if (field === 'recoveryCoefficient') result[field] = Math.max(0.01, Math.min(100, value));
     else if (field === 'dormancyDays') result[field] = Math.max(0, Math.min(DORMANCY_DAYS_MAX, value));
+    else if (field === 'spermStorageDays') result[field] = Math.max(0, Math.min(SPERM_STORAGE_DAYS_MAX, value));
     else if (field === 'seasonCycles') result[field] = Math.max(1, Math.min(SEASON_CYCLES_MAX, Math.round(value)));
     else result[field] = Math.max(0, value);
   }
@@ -2058,6 +2078,7 @@ export function getBuiltinRacePhysiologyProfile(race) {
   return {
     ...PHYSIOLOGY_FIELD_DEFAULTS,
     ...profile,
+    spermStorageDays: profile.spermStorageDays ?? BUILTIN_SPERM_STORAGE_DAYS[key] ?? 0,
     [RACE_METABOLISM_FIELD]: BUILTIN_METABOLISM_TYPE[key] || "warm",
     [RACE_AQUATIC_FIELD]: BUILTIN_AQUATIC_RACES.has(key),
     [RACE_SOLITARY_FIELD]: BUILTIN_SOLITARY_RACES.has(key),
@@ -2541,7 +2562,7 @@ export function getMergedRacePhysiologyProfile(race, bloodline = null) {
 
   const merged = {};
   for (const field of RACE_PHYSIOLOGY_FIELDS) {
-    if (field === 'genderRatio' || field === 'companionEggsMean' || field === 'fetalBulkRatio') continue;
+    if (field === 'genderRatio' || field === 'companionEggsMean' || field === 'fetalBulkRatio' || field === 'spermStorageDays') continue;
     const values = profiles
       .map(({ profile, weight }) => ({ value: Number(profile[field]), weight }))
       .filter(({ value }) => Number.isFinite(value));
@@ -2556,6 +2577,7 @@ export function getMergedRacePhysiologyProfile(race, bloodline = null) {
   }
 
   merged.companionEggsMean = getCompanionEggsMeanByRace(race, bloodline);
+  merged.spermStorageDays = getRaceSpermStorageDays(race, bloodline);
   merged.fetalBulkRatio = getFetalBulkRatioByRace(race, bloodline);
   merged[RACE_GROWTH_SHAPE_FIELD] = getFetalGrowthShapeByRace(race, bloodline);
   merged.genderRatio = mergeWeightedGenderRatio(profiles.map(({ profile, weight }) => ({ value: profile.genderRatio, weight })));
@@ -2694,6 +2716,16 @@ export function pickDominantRaceName(race, bloodline = null, motherRace = null, 
   }
   if (pick) return pick.name;
   return motherParts.reduce((best, part) => (part.weight > best.weight + EPSILON ? part : best), motherParts[0]).name;
+}
+
+/**
+ * 储精（1.6.3）：混血不加权，看血统占比最大的那一族（平手取写在后面的母系，同外口布局）。
+ * 主血统会储精就有一个完整的囊、照那一族的半衰期；不会就没有。
+ */
+export function getRaceSpermStorageDays(race, bloodline = null) {
+  const dominant = pickDominantRaceName(race, bloodline) || race;
+  const value = Number(getRacePhysiologyProfile(dominant)?.spermStorageDays);
+  return Number.isFinite(value) ? Math.max(0, Math.min(SPERM_STORAGE_DAYS_MAX, value)) : 0;
 }
 
 export function getFetalGrowthShapeByRace(race, bloodline = null, motherRace = null, motherBloodline = null) {

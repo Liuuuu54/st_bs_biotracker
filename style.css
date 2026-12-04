@@ -2762,6 +2762,28 @@
   min-width: 0;
 }
 
+/* 区块标题旁的小问号：说明走主题对话泡（installThemedTooltips） */
+#bs-biotracker-settings .bs-bt-track-help {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 1.15em;
+  height: 1.15em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.78em;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.62;
+  cursor: help;
+}
+
+#bs-biotracker-settings .bs-bt-track-help:hover,
+#bs-biotracker-settings .bs-bt-track-help:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
 #bs-biotracker-settings .bs-bt-track-title-main {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -5702,6 +5724,14 @@
   white-space: nowrap;
   font-size: 0.85em;
   opacity: 0.62;
+}
+
+/* 储精囊那一列的「几天前存」：自己一行，可以折行，不被种族挤成省略号 */
+#bs-biotracker-settings .bs-bt-sperm-share__detail {
+  display: block;
+  font-size: 0.85em;
+  opacity: 0.62;
+  overflow-wrap: anywhere;
 }
 
 #bs-biotracker-settings .bs-bt-sperm-share__val {

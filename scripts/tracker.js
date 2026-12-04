@@ -11,7 +11,7 @@ import { describeReproductiveInterventionTool } from './prompts/tool_definitions
 import { describeMovementCue } from './fetal_activity.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
-import { describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, listPendingRoutineEvents } from './tools.js';
+import { describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
@@ -64,6 +64,7 @@ import {
 } from './state.js';
 import { OUTLET_LAYOUT_LABELS, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture } from './race_config.js';
 import { describeOutletLook, describePouch } from './outlet_look.js';
+import { describeSpermStore } from './sperm_store.js';
 import { getPouchView } from './belly_pouch.js';
 import { LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGES } from './stage_config.js';
 import { DESCRIPTION_FIELDS, descriptionListToObject, getStaleDescriptionFields } from './descriptions.js';
@@ -1279,6 +1280,11 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.base.pouchBrood;
   delete profile.base.pouch;
   if (pouchText) profile.base.pouch = pouchText;
+  // 储精囊（1.6.3）：有能力才送一句，原始栏位不送
+  delete profile.base.spermStore;
+  delete profile.base.spermStorageDays;
+  const spermStoreText = describeSpermStore(item.profile, minutesPassed, { open: isSpermStoreOpen(item.profile) });
+  if (spermStoreText) profile.base.spermStore = spermStoreText;
   // 肛内残精（1.6.0）：取整，没有就不送
   if (Number(base.analSemen) >= 1) profile.base.analSemen = Math.round(Number(base.analSemen));
   else delete profile.base.analSemen;
@@ -1775,7 +1781,7 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       if (sword && view?.profile?.base) view.profile.base.sword = sword;
       // 生殖器细节关着（1.6.0）：外口、外观、内壁与肛门那一格都不送
       if (settings?.genitalDetail !== true && view?.profile?.base) {
-        for (const key of ['outletLayout', 'outletLook', 'canalTexture', 'analPenetration', 'penetrationChannel', 'analSemen', 'penetrationLocked']) delete view.profile.base[key];
+        for (const key of ['outletLayout', 'outletLook', 'canalTexture', 'analPenetration', 'penetrationChannel', 'analSemen', 'penetrationLocked', 'spermStore']) delete view.profile.base[key];
       }
       return [name, pruneEmptyFields(trimPaternityClaims(skillOn ? view : stripSkillFields(view)))];
     }),

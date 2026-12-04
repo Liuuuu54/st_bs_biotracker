@@ -56,7 +56,7 @@ test('非血肉的通道纹理才有一句，血肉的没有', () => {
 });
 
 test('泄殖腔的肛交就是插进产道：照产道受孕，不留肛内残精', () => {
-  const chat = setup({ race: '蛇人' });
+  const chat = setup({ race: '蛇人', spermStorageDays: 0 });   // 只看通道，不看储精
   const inserted = sperm(chat, { action: 'insert', channel: 'anal' });
   assert.equal(inserted.applied, true, inserted.message);
   assert.match(inserted.message, /泄殖腔，只有一个外口/);
@@ -97,7 +97,7 @@ test('纯精方长出子宫：分离开口的种族默认肛门分娩，泄殖�
 });
 
 test('泄殖腔兼精方：被插入时又插着别人，回传讯息提醒单孔只能用一边', () => {
-  const chat = setup({ race: '蛇人' });
+  const chat = setup({ race: '蛇人', spermStorageDays: 0 });   // 只看通道，不看储精
   chat.characters.B = state.createDefaultFemaleState('B');
   chat.characters.B.initialized = true;
   Object.assign(chat.characters.B.profile.base, { stage: '卵泡期', days: 0, race: '人类', bodySize: 4 });

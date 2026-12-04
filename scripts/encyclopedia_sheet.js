@@ -105,6 +105,7 @@ export function buildRaceTraitTags(race) {
   if (metabolism && profile.metabolismType !== 'warm') tags.push(metabolism.label);
   if (profile.aquatic) tags.push('水栖');
   if (profile.solitary) tags.push('独居');
+  if (Number(profile.spermStorageDays) > 0) tags.push('储精');
   if (Number(profile.dormancyDays) > 0) tags.push(Number(profile.seasonCycles) > 1 ? '繁殖季' : '有乏情');
   if (profile.genderRatio === null) tags.push('雌雄同体');
   else if (profile.genderRatio === -1) tags.push('无性');

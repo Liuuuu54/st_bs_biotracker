@@ -81,7 +81,7 @@ export const ROSTER_NOTES = {
   塞拉菲: '排卵期｜天使，繁殖季中（十二月二十一日起一轮约 42 天，之后乏情到明年同一天）',
   朵拉: '黄体期｜卵子品质很差（×0.3）、周期不规律：这一轮偏短；下一次月经日子已定（实心），再往后每次月经前约 4 天画淡色的可能范围；着床失败率约 30%',
   伊芙: '乏情期｜兽耳族-狼，乏情中、一月二十五日进繁殖季（季内三轮），日历页看得到对齐',
-  索菲亚: '卵泡期｜未孕综合：技能天赋、三源精液灌满、族谱分支、未孕心理、日记、关系',
+  索菲亚: '卵泡期｜媚魔，未孕综合：技能天赋、三源精液灌满、储精囊（三位精方分层）、族谱分支、未孕心理、日记、关系',
   小茉: '黄体期｜人类x兽耳族-兔，族谱第三代，刚受精特写',
   银月: '孕早期｜转化中（被卡蜜拉初拥，进度条）；饥饿咕噜；衣着余裕',
   诺艾尔: '孕中期｜兽化；纪录堆、孕期心理、虚弱胎、未揭露的异期复孕；泄意扭动；特制孕妇装',
@@ -115,7 +115,7 @@ export function buildRoster() {
       base: { stage: '月经期', days: 1, age: 1200, race: '人类', derivedType: '血族', bodySize: 3, build: 28, bust: 25, hip: 32 },
       display: { skinColor: '#ebe7ee', nippleColor: '#eaa3a3' },
       descriptions: { normalDescription: desc([['外貌', '银发红瞳、娇小苍白，看上去不过十四五岁'], ['神态', '慵懒地托着腮，眼底是活了千年的厌倦']]) },
-      children: [kid({ id: 'cam-1', name: '索菲亚', gender: '女', race: '人类', fathers: '古老的骑士', fatherRace: '人类', age: 40, registeredAs: '索菲亚' })],
+      children: [kid({ id: 'cam-1', name: '索菲亚', gender: '女', race: '媚魔', fathers: '古老的骑士', fatherRace: '人类', age: 40, registeredAs: '索菲亚' })],
       metabolism: { hunger: 40, flux: 60 },
     }),
     // 第二代：未孕综合
@@ -147,13 +147,23 @@ export function buildRoster() {
     }),
     // 卵子品质很差、周期不规律（1.5.3）
     索菲亚: female('索菲亚', {
+      bio: getRacePhysiologyProfile('媚魔'),
       base: {
-        stage: '卵泡期', days: 3, age: 40, eggs: 2, build: 35, bust: 40, hip: 45,
+        race: '媚魔', stage: '卵泡期', days: 3, age: 40, eggs: 2, build: 35, bust: 40, hip: 45,
         sperms: [
           { male: '凯', race: '人类', derivedType: null, value: 70 },
           { male: '泽塔', race: '灰人', derivedType: '星际', value: 40 },
           { male: '深渊之触', race: '触手怪', derivedType: null, value: 20 },
         ],
+        // 储精（1.6.3）：媚魔照种族能存精（30 天减半）；囊里三位精方分层
+        spermStore: {
+          entries: [
+            { male: '凯', race: '人类', derivedType: null, quality: 1, value: 9, storedAtMinute: 0 },
+            { male: '泽塔', race: '灰人', derivedType: '星际', quality: 1, value: 5, storedAtMinute: 0 },
+            { male: '深渊之触', race: '触手怪', derivedType: null, quality: 1, value: 2, storedAtMinute: 0 },
+          ],
+          lastMinute: 0,
+        },
       },
       descriptions: { normalDescription: desc([['外貌', '黑发碧眼，身形修长'], ['神态', '从容微笑']]) },
       cognitionRecords: [{ time: '旅途第六日', method: 'guess', content: '她猜测自己可能怀孕，但还没确认。' }],
@@ -179,7 +189,7 @@ export function buildRoster() {
         // 嵌合：两位父源
         kid({ id: 'so-4', name: '融合儿', gender: '双', race: '人类x灰人', fathers: '凯×泽塔', fatherRace: '人类x灰人', chimera: { fatherSources: ['凯', '泽塔'], maternalSources: ['索菲亚'] }, age: 1 }),
         // 自交
-        kid({ id: 'so-5', name: '孤生子', gender: '女', race: '人类', fathers: '索菲亚', fatherRace: '人类', age: 0 }),
+        kid({ id: 'so-5', name: '孤生子', gender: '女', race: '媚魔', fathers: '索菲亚', fatherRace: '媚魔', age: 0 }),
         // 扶她当父亲
         kid({ id: 'so-6', name: '狐丸', gender: '男', race: '人类x妖狐', fathers: '晴岚', fatherRace: '妖狐', fatherDerivedType: '妖怪', age: 2 }),
       ],

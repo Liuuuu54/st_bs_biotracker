@@ -43,6 +43,9 @@ import {
   getRaceOutletOptions,
   parseRaceDescriptor,
   rollCompanionEggCount,
+  SPERM_STORAGE_DAYS_MAX,
+  SPERM_STORAGE_DAYS_DEFAULT,
+  getRaceSpermStorageDays,
 } from './race_config.js';
 import { getFetalLoadFactor } from './fetal_growth.js';
 import {
@@ -1461,6 +1464,11 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
       }
     }
     if (typeof profile.base.pouch === 'boolean') nextBase.pouch = profile.base.pouch;
+    // 储精（1.6.3）：角色卡写明的个体值，盖过种族；没写不存
+    if (profile.base.spermStorageDays !== undefined && profile.base.spermStorageDays !== null && profile.base.spermStorageDays !== ''
+      && Number.isFinite(Number(profile.base.spermStorageDays))) {
+      nextBase.spermStorageDays = Math.round(clampNumber(Number(profile.base.spermStorageDays), 0, SPERM_STORAGE_DAYS_MAX, 0) * 10) / 10;
+    }
     // 自理档位（1.6.2 叙事导演）：注册时照角色卡的个性判断，认不得的不收（照预设「一般」）；之后完整变量页可改，不锁
     if (['diligent', 'normal', 'lax', 'enduring'].includes(String(profile.base.selfCareLevel || ''))) nextBase.selfCareLevel = String(profile.base.selfCareLevel);
     // 身材（1.3.1）：模型照角色卡填，没写就省略；给了就夹值
@@ -2385,6 +2393,14 @@ export async function runRegistry(ctx, options = {}) {
       result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};
       if (options.outletLayout) result.profile.base.outletLayout = String(options.outletLayout);
       if (typeof options.pouch === 'boolean') result.profile.base.pouch = options.pouch;
+    }
+    // 储精囊（1.6.3）：注册页选了就以使用者为准。有＝照种族的半衰期，种族本来不会储精就用预设 30 天；没有＝0
+    if (options.spermStorage === 'on' || options.spermStorage === 'off') {
+      result.profile = result.profile && typeof result.profile === 'object' ? result.profile : {};
+      result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};
+      const race = String(result.profile.base.race || options.declaredRace || '人类');
+      const raceDays = getRaceSpermStorageDays(race, result.profile.base.bloodline ?? null);
+      result.profile.base.spermStorageDays = options.spermStorage === 'off' ? 0 : (raceDays > 0 ? raceDays : SPERM_STORAGE_DAYS_DEFAULT);
     }
     // 卵子品质拉杆（1.5.3）：勾了就盖过模型
     if (options.eggQuality !== null && options.eggQuality !== undefined && Number.isFinite(Number(options.eggQuality))) {

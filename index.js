@@ -122,7 +122,8 @@ import {
   describeBirthRecord,
 } from './scripts/tools.js';
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, writeDiaryEntry } from './scripts/tools.js';
-import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, setNeedHolding } from './scripts/tools.js';
+import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
+import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
 import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
@@ -132,7 +133,7 @@ import { FETAL_EVENT_KINDS, describeFetalEventKind, describeFetalEventSummary, d
 import { PSY_AXIS_LABELS } from './scripts/registry_psy_config.js';
 import { computeUterusLayout, getFetusSpriteSpec, getUterusGaugeColumns } from './scripts/uterus_layout.js';
 import { getBodySizeSigma } from './scripts/body_size.js';
-import { getFetalBulkRatioByRace, getRaceSwordSuggestion } from './scripts/race_config.js';
+import { SPERM_STORAGE_DAYS_DEFAULT, getFetalBulkRatioByRace, getRaceSpermStorageDays, getRaceSwordSuggestion } from './scripts/race_config.js';
 import { FETAL_GROWTH_SHAPES, FETAL_GROWTH_SHAPE_LABELS, getDefaultFetalGrowthShape, getFetalGrowth, normalizeFetalGrowthShape } from './scripts/fetal_growth.js';
 import { buildGrowthThumbSvg } from './scripts/growth_chart.js';
 import { renderRaceSheetHtml, renderSheetHtml } from './scripts/encyclopedia_sheet.js';
@@ -405,6 +406,7 @@ const RACE_PHYSIOLOGY_FIELD_LABELS = Object.freeze({
   companionEggsMean: '典型伴生卵数量',
   fetalBulkRatio: '胎儿份量倍率',
   recoveryCoefficient: '产后恢复系数',
+  spermStorageDays: '储精半衰期(天)',
   genderRatio: '男胎比例',
 });
 /** 百科编辑器每一栏底下固定显示的白话说明：影响什么、越大越怎样、人类是多少 */
@@ -424,6 +426,7 @@ const RACE_FIELD_DESCRIPTIONS = Object.freeze({
   companionEggsMean: '每名后代旁边伴随几颗不会发育的背景卵，也就是一窝的大小，人类为 0。胎生与胎转卵生恒为 0。',
   fetalBulkRatio: '每一胎占肚子多少，标准胎为 1。只影响孕肚大小、足月宫压累积与子宫容量，不改胎重。留空自动：一窝越大（额外排卵、同卵率、伴生卵越多）每只越小，月兔约 0.68，多产性不高于人类的为 1。',
   recoveryCoefficient: '分娩或流产后多久才回到月经周期、能再怀孕，人类为 1（约 56 天）。',
+  spermStorageDays: '卵方能不能把精子存进储精囊、之后再放出来受精：囊里的精子多少天减半，人类为 0（不能储精）。鸟约一周、爬虫数月、社会性昆虫的女王可达数年。收放由她控制：存着的月经、排精都带不走，放回子宫后才会受孕、也才会被冲掉。混血不加权，看血统占比最大的那一族；个体可在注册时另外写明。',
   genderRatio: '后代是雄性的百分比，人类为 50。留空是雌雄同体，-1 是无性。',
   bodySize: '常态（人态）的大小，1–7 级，人类为 4。影响体型契合、子宫容量、射精量与受精胎重。',
   bodySizeSd: '同族个体之间的高矮差异（级），人类为 0.4。',
@@ -463,6 +466,7 @@ const RACE_PHYSIOLOGY_FIELD_HINTS = Object.freeze({
   fetalBulkRatio: '空白=自动；0.05-3',
   recoveryCoefficient: '人类预设 56 天为 1；实际再依活力、经产与胎数调整',
   dormancyDays: '0=没有乏情期',
+  spermStorageDays: '0=不能储精',
   seasonCycles: '整数，至少 1',
 });
 const EDITABLE_RACE_PHYSIOLOGY_FIELDS = RACE_PHYSIOLOGY_FIELDS;
@@ -2046,6 +2050,7 @@ function getRegisterFormValues(ctx = getContextSafe()) {
     sheathOffset: readOverrideSlider('bs-bt-register-sheath'),
     outletLayout: String(document.getElementById('bs-bt-register-outlet')?.value || '') || null,
     pouch: ({ on: true, off: false })[String(document.getElementById('bs-bt-register-pouch')?.value || '')] ?? null,
+    spermStorage: ['on', 'off'].includes(String(document.getElementById('bs-bt-register-sperm-storage')?.value || '')) ? document.getElementById('bs-bt-register-sperm-storage').value : null,
     eggQuality: readOverrideSlider('bs-bt-register-egg-quality'),
     birthday: readBirthdayPicker('bs-bt-register-birthday'),
     bodyOverrides: readRegisterBodyOverrides(),
@@ -5697,6 +5702,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       fertilizationDays: Number(base.fertilizationDays) || 0,
       totalSperm,
       sperms: Array.isArray(base.sperms) ? base.sperms : [],
+      spermStore: buildSpermStoreView(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
       conceptionChance: conceptionPreview?.successChance ?? null,
       hasFertilizedEmbryo,
       hasPendingImplantation,
@@ -5974,6 +5980,12 @@ function renderTrackTitle(title, badge = '') {
   return `<span class="bs-bt-track-title-main">${escapeHtml(title)}</span>${badgeHtml}`;
 }
 
+/** 区块标题旁的小问号：说明收进主题对话泡（滑鼠移上、键盘聚焦、触控点一下） */
+function renderTrackHelp(text) {
+  const tip = String(text || '').trim();
+  return tip ? `<span class="bs-bt-track-help" tabindex="0" role="note" aria-label="说明" title="${escapeHtml(tip)}">?</span>` : '';
+}
+
 function formatOneBasedDay(value) {
   return Math.max(1, Math.floor(Math.max(0, Number(value) || 0)) + 1);
 }
@@ -6155,11 +6167,12 @@ function renderTrackPsychology(viewModel) {
  */
 const SPERM_SHARE_STEPS = [1, 0.68, 0.46, 0.32, 0.22, 0.16];
 
-function renderSpermShareChart(sperms, conceptionChance = null, capacity = null) {
+function renderSpermShareChart(sperms, conceptionChance = null, capacity = null, unitLabel = '总残留') {
   const items = (Array.isArray(sperms) ? sperms : [])
     .map((item) => ({
       male: String(item?.male || '未知'),
       raceLabel: formatRaceLabel(item?.race, item?.derivedType),
+      detail: String(item?.detail || ''),
       value: Math.max(0, Number(item?.value) || 0),
     }))
     .filter((item) => item.value > 0)
@@ -6191,6 +6204,7 @@ function renderSpermShareChart(sperms, conceptionChance = null, capacity = null)
       <span class="bs-bt-sperm-share__identity">
         <span class="bs-bt-sperm-share__name">${escapeHtml(item.male)}</span>
         <span class="bs-bt-sperm-share__race">${escapeHtml(item.raceLabel)}</span>
+        ${item.detail ? `<span class="bs-bt-sperm-share__detail">${escapeHtml(item.detail)}</span>` : ''}
       </span>
       <span class="bs-bt-sperm-share__val">${Math.round(item.value)}</span>
     </div>
@@ -6207,9 +6221,9 @@ function renderSpermShareChart(sperms, conceptionChance = null, capacity = null)
           <g transform="rotate(-90 40 40)">${segments}</g>
           ${Number(capacity) > 0
     ? `<text x="40" y="39" text-anchor="middle"><tspan class="bs-bt-sperm-share__total">${Math.round(total)}</tspan><tspan class="bs-bt-sperm-share__capacity">/${Math.round(Number(capacity))}</tspan></text>
-          <text x="40" y="51" text-anchor="middle" class="bs-bt-sperm-share__unit">总残留</text>`
+          <text x="40" y="51" text-anchor="middle" class="bs-bt-sperm-share__unit">${escapeHtml(unitLabel)}</text>`
     : `<text x="40" y="38" text-anchor="middle" class="bs-bt-sperm-share__total">${Math.round(total)}</text>
-          <text x="40" y="50" text-anchor="middle" class="bs-bt-sperm-share__unit">总残留</text>`}
+          <text x="40" y="50" text-anchor="middle" class="bs-bt-sperm-share__unit">${escapeHtml(unitLabel)}</text>`}
         </svg>
         ${chanceHtml}
       </div>
@@ -6218,7 +6232,44 @@ function renderSpermShareChart(sperms, conceptionChance = null, capacity = null)
   `;
 }
 
-function renderSpermShareSection(sperms, { badge = '', badgeClass = '', conceptionChance = null, capacity = null, previewNote = '' } = {}) {
+/** 储精囊（1.6.3）：有能力才有；按精方汇总，种族取第一份，另记最早那份是多久以前存的 */
+function buildSpermStoreView(profile, nowMinute) {
+  const days = getSpermStorageDays(profile);
+  if (!(days > 0)) return null;
+  const groups = new Map();
+  for (const entry of getSpermStoreEntries(profile?.base)) {
+    const male = String(entry.male || '未知');
+    const group = groups.get(male) || { male, race: entry.race, derivedType: entry.derivedType, value: 0, storedAtMinute: Infinity };
+    group.value += Number(entry.value) || 0;
+    group.storedAtMinute = Math.min(group.storedAtMinute, Number(entry.storedAtMinute) || 0);
+    groups.set(male, group);
+  }
+  const items = [...groups.values()].sort((a, b) => b.value - a.value)
+    .map((group) => ({ ...group, age: describeStoredAge(group.storedAtMinute, nowMinute) }));
+  return { days, open: isSpermStoreOpen(profile), capacity: getSpermStoreCapacity(profile), items, total: items.reduce((sum, item) => sum + item.value, 0) };
+}
+
+function renderSpermStoreSection(store) {
+  if (!store) return '';
+  // 每位精方那一列的种族后面接「几天前存的」
+  const chart = renderSpermShareChart(store.items.map((item) => ({ ...item, detail: `${item.age}存` })), null, store.capacity, '囊内');
+  const help = [
+    `约 ${Math.round(store.days * 10) / 10} 天减半，自然排卵时漏出约两成`,
+    '收放由她控制：存着的不会受孕，月经、排精也带不走；放回子宫后才会',
+    store.open ? '' : '现在宫颈封着，收不进也放不出',
+  ].filter(Boolean).join('\n');
+  return `
+    <div class="bs-bt-track-section">
+      <div class="bs-bt-track-section-title bs-bt-track-section-title--split">
+        <span class="bs-bt-track-title-left">${renderTrackTitle('储精囊')}${renderTrackHelp(help)}</span>
+        ${store.open ? '' : '<span class="bs-bt-track-title-badge">封着</span>'}
+      </div>
+      ${chart || `<div class="bs-bt-track-card-empty">囊是空的（最多约 ${Math.round(store.capacity)}）</div>`}
+    </div>
+  `;
+}
+
+function renderSpermShareSection(sperms, { badge = '', badgeClass = '', conceptionChance = null, capacity = null, help = '' } = {}) {
   const chart = renderSpermShareChart(sperms, conceptionChance, capacity);
   const emptyText = Number(capacity) > 0 ? `当前无精液残留（最大 ${Math.round(Number(capacity))}）` : '当前无精液残留';
   const statusBadge = String(badge || '').trim()
@@ -6227,11 +6278,10 @@ function renderSpermShareSection(sperms, { badge = '', badgeClass = '', concepti
   return `
     <div class="bs-bt-track-section">
       <div class="bs-bt-track-section-title bs-bt-track-section-title--split">
-        <span class="bs-bt-track-title-left">${renderTrackTitle('精液来源')}</span>
+        <span class="bs-bt-track-title-left">${renderTrackTitle('精液来源')}${renderTrackHelp(help)}</span>
         ${statusBadge}
       </div>
       ${chart || `<div class="bs-bt-track-card-empty">${emptyText}</div>`}
-      ${previewNote ? `<div class="bs-bt-track-card-empty">${escapeHtml(previewNote)}</div>` : ''}
     </div>
   `;
 }
@@ -7104,8 +7154,9 @@ function renderTrackPregnancy(viewModel) {
       badgeClass: hasPendingImplantation ? 'is-conceived' : '',
       conceptionChance: data.conceptionChance,
       capacity: data.womb?.semenCapacity,
-      previewNote: '24h 数值是当前已有卵的单卵静态预览，不含未来排卵、阶段切换或新行动；真实受精在连续时刻结算。',
+      help: '24h 受孕率是当前已有卵的单卵静态预览，不含未来排卵、阶段切换或新行动；真实受精在连续时刻结算。',
     })}
+    ${renderSpermStoreSection(data.spermStore)}
     ${data.showPregnantFields
       ? `          ${renderDescriptionGroup('孕态描述', data.pregnantBlocks, pregnantDescriptionOptions)}`
       : ''
@@ -8641,12 +8692,13 @@ function setupRegisterGestationSlider() {
 }
 
 /**
- * 注册页的外口布局与育儿袋（1.6.0）：预设「交给模型」（照角色卡，没写照种族）；选了就以使用者为准。
+ * 注册页的外口布局、育儿袋（1.6.0）与储精囊（1.6.3）：预设「交给模型」（照角色卡，没写照种族）；选了就以使用者为准。
  * 外口布局只列这个种族的可选范围，种族栏改了就重列。注册后两项都锁住。
  */
 function setupRegisterOutletSelects() {
   const outlet = document.getElementById('bs-bt-register-outlet');
   const pouch = document.getElementById('bs-bt-register-pouch');
+  const storage = document.getElementById('bs-bt-register-sperm-storage');
   if (!outlet || !pouch || outlet.dataset.ready === 'true') return;
   outlet.dataset.ready = 'true';
   const raceInput = document.getElementById('bs-bt-register-race');
@@ -8664,12 +8716,20 @@ function setupRegisterOutletSelects() {
     const keepPouch = pouch.value;
     pouch.innerHTML = `<option value="">交给模型（种族预设：${getPouchDefault(race) === 'on' ? '有' : '没有'}）</option><option value="on">有</option><option value="off">没有</option>`;
     pouch.value = keepPouch;
+    if (storage) {
+      const keepStorage = storage.value;
+      const days = getRaceSpermStorageDays(race);
+      storage.innerHTML = `<option value="">交给模型（种族预设：${days > 0 ? `有，约 ${Math.round(days * 10) / 10} 天减半` : '没有'}）</option>`
+        + `<option value="on">有${days > 0 ? '' : `（约 ${SPERM_STORAGE_DAYS_DEFAULT} 天减半）`}</option><option value="off">没有</option>`;
+      storage.value = keepStorage;
+    }
   };
   raceInput?.addEventListener('input', sync);
   raceInput?.addEventListener('change', sync);
   // 种族调色盘改值不一定发事件：打开选单前再对一次
   outlet.addEventListener('focus', sync);
   pouch.addEventListener('focus', sync);
+  storage?.addEventListener('focus', sync);
   sync();
 }
 
@@ -13539,7 +13599,7 @@ async function ensureModal(ctx) {
       globalThis.toastr?.info?.('[BS BioTracker] 注册请求正在进行中，请等待完成');
       return;
     }
-    const { targetName, declaredRace, customNotes, initialCognitionRecords, sourceChild, specialFetus, useGestationModifier, gestationModifierMultiplier, sheathOffset, outletLayout, pouch, eggQuality, birthday, bodyOverrides } = getRegisterFormValues();
+    const { targetName, declaredRace, customNotes, initialCognitionRecords, sourceChild, specialFetus, useGestationModifier, gestationModifierMultiplier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides } = getRegisterFormValues();
     if (specialFetus?.error) {
       setRegisterStatus(specialFetus.error, true);
       globalThis.toastr?.warning?.(specialFetus.error, '[BS BioTracker]');
@@ -13579,7 +13639,7 @@ async function ensureModal(ctx) {
     const bundleReport = {};
     try {
       const character = await runRegistry(ctx, {
-        targetName, customNotes, initialCognitionRecords, declaredRace, breedingInference, sourceChild, specialFetus: specialFetusRequest, useGestationModifier, sheathOffset, outletLayout, pouch, eggQuality, birthday, bodyOverrides, bodyOnly,
+        targetName, customNotes, initialCognitionRecords, declaredRace, breedingInference, sourceChild, specialFetus: specialFetusRequest, useGestationModifier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides, bodyOnly,
         ...(useGestationModifier ? { gestationModifierMultiplier } : {}),
         ...(bundleOptions ? { bundle: bundleOptions, bundleReport } : {}),
       });

@@ -474,6 +474,8 @@ export const VISUAL_CUE_TYPES = Object.freeze([
   'implantation', 'implantationFailed', 'rupture', 'falseContraction', 'deflower',
   // 只在孕体特写上演的（子宫图不演）：高潮、两胎互动
   'orgasm', 'siblingKick', 'siblingShove', 'siblingCuddle',
+  // 储精囊（1.6.3）：收进去、放出来
+  'spermStore', 'spermRelease',
 ]);
 
 // 一轮追踪可能连发好几个事件，但只留一个：同一轮里顺位低的不盖掉顺位高的（数字大的优先）。
@@ -485,7 +487,7 @@ const VISUAL_CUE_PRIORITY = Object.freeze({
   // 破处（1.6.0）一辈子只有一次，同一轮又射精时也留破处（实机：插入与射精几乎总在同一轮）
   deflower: 6.5,
   insert: 5, insertCondom: 5,
-  ovulation: 4, fertilization: 4, surrogacy: 4, chimera: 4, rebirth: 4, implantation: 4, implantationFailed: 4,
+  ovulation: 4, fertilization: 4, spermStore: 4, spermRelease: 4, surrogacy: 4, chimera: 4, rebirth: 4, implantation: 4, implantationFailed: 4,
   orgasm: 3,
   siblingKick: 2, siblingShove: 2, siblingCuddle: 2,
   falseContraction: 1,
