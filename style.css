@@ -8151,14 +8151,15 @@
   box-shadow: 0 0 0 1px rgba(60, 60, 67, 0.18);
 }
 
-/* API 日志（1.6.2）：挂在 body 上，设定面板没开也能打开，配色跟酒馆主题走 */
+/* API 日志（1.6.2）：挂在 body 上，设定面板没开也能打开，配色跟酒馆主题走。
+   高度照这一层（= 实际看得到的范围）算，不用 vh：手机的 100vh 含网址列，对话框会比画面高、置中后标题列与关闭钮被推出上缘 */
 .bs-bt-apilog {
   position: fixed;
   inset: 0;
   z-index: 10100;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 8px;
+  box-sizing: border-box;
   font-size: 13px;
   color: var(--SmartThemeBodyColor, #ddd);
 }
@@ -8177,8 +8178,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(1100px, calc(100vw - 16px));
-  height: min(86vh, 900px);
+  width: min(1100px, 100%);
+  height: min(86%, 900px);
+  max-height: 100%;
+  margin: auto;
   background: var(--SmartThemeBlurTintColor, #1b1b22);
   border: 1px solid var(--SmartThemeBorderColor, #555);
   border-radius: 8px;
@@ -8356,7 +8359,7 @@
 
 @media (max-width: 700px) {
   .bs-bt-apilog-dialog {
-    height: calc(100vh - 16px);
+    height: 100%;
   }
 
   .bs-bt-apilog-main {
