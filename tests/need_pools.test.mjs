@@ -10,6 +10,8 @@ afterEach(() => { Math.random = REAL_RANDOM; });
 
 function one(stage = '卵泡期', metabolism = {}, base = {}) {
   const chat = state.createEmptyChatState();
+  // 这里量的是需求本身怎么累积：描写密度「沉浸」不做镜头外自理（叙事导演另有测试）
+  chat.narrativeDensity = 'immersive';
   const ch = state.createDefaultFemaleState('A');
   ch.initialized = true;
   // 天数固定：预设角色的天数是随机的，超过阶段长度时生殖时间线会当场推进到下一阶段
@@ -61,13 +63,13 @@ test('提醒写主导的那一池：便意', () => {
   assert.match(chat.characters.A.profile.notify.thirdly, /便意:/);
 });
 
-test('孕期子宫压着膀胱：宫压越高尿池越小（满宫压剩六成）', () => {
+test('孕期不再压缩尿池（1.6.2）：宫压满时尿池仍是 150，孕期改成撑不住得快', () => {
   const chat = one('孕晚期', { urine: 140 }, { uterinePressure: 0 });
   chat.characters.A.profile.pregnant = { ...chat.characters.A.profile.pregnant, pregnantDays: 230, effectivePregnantDays: 230, fetuses: [{ embryoId: 1, race: '人类', weight: 1 }] };
   applyToolCall(chat, { name: 'bsUpdateCharacterStatus', arguments: { female: 'A', options: { uterinePressure: 999 } } });
   syncNeedTotals(chat.characters.A.profile);
-  assert.equal(M(chat).urine, 90);
-  assert.equal(M(chat).excretionCap, 90);
+  assert.equal(M(chat).urine, 140);
+  assert.equal(M(chat).excretionCap, 150);
 });
 
 test('孕期症状只落在合理的池：扩容没有尿池，快积没有便池', () => {

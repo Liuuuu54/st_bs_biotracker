@@ -6,10 +6,13 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { applyToolCall, syncNeedTotals } from '../scripts/tools.js';
+import { applyToolCall, setRoutineFetalEventsEnabled, syncNeedTotals } from '../scripts/tools.js';
 import { FETAL_CARE_GAIN_SCALE as G, FETAL_CARE_LOSS_SCALE as L } from '../scripts/fetal_health.js';
 import { buildRacePhysiologyPrompt } from '../scripts/prompts/rules.js';
 import { getFetalGrowthRate } from '../scripts/fetal_growth.js';
+
+// 这里量的是周回归等机制本身：关掉镜头外胎儿事件（1.6.2，另有 routine_fetal_events.test.mjs）
+setRoutineFetalEventsEnabled(false);
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
@@ -18,6 +21,8 @@ const needs = (over = {}) => ({ excretion: 0, hunger: 0, sleep: 0, milk: 0, odor
 
 function one({ base = {}, pregnant = {}, metabolism = {}, immune = {} } = {}) {
   const chatState = state.createEmptyChatState();
+  // 量的是照料计分本身：「沉浸」不做镜头外自理（叙事导演另有测试）
+  chatState.narrativeDensity = 'immersive';
   chatState.characters['A'] = {
     name: 'A', initialized: true,
     profile: {

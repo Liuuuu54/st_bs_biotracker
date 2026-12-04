@@ -10,12 +10,13 @@ import { depositPooledSource, enablePooledConception, invalidatePooledSegment, p
 import { advancePooledTimeline } from './pooled_timeline.js';
 import { getStageProgress } from './stage_progress.js';
 import { syncCardSettings } from './card_settings.js';
+import { getHostChat } from './host.js';
 import {
   FETAL_BURST_MAX_DAYS_PER_PASS, FETAL_CARE_GAIN_SCALE, FETAL_CARE_LOSS_SCALE, FETAL_EVENT_AFFINITY, FETAL_EVENT_CHANGES,
   FETAL_EVENT_DAILY_AFFINITY_CAP, FETAL_EVENT_DAILY_CARE_CAP, FETAL_EVENT_DECAY_DAYS, FETAL_EVENT_HEALTH, FETAL_EVENT_KINDS,
   FETAL_EVENT_NESTED_FACTOR, FETAL_EVENT_PRESSURE, FETAL_HEALTH_BASE, FETAL_HEALTH_FLOOR_RATIO, addFetalHealth, buildPrenatalLogDraft, buildPrenatalSummary, compactFetalEvents,
   createFetalHealthFields, describeFetalEventKind, describeFetalEventMagnitude, getChangeMagnitude, getChangeSign,
-  applyFetalGuardRegen, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getFetalHarmFactor, getFetalHealthRatio, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
+  applyFetalGuardRegen, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
   settleFetalHealthWeek,
   getConceptionTimingFactor,
 } from './fetal_health.js';
@@ -42,6 +43,7 @@ import {
   getSettings,
   getVitalityInitByLevel,
   isSkillSystemEnabled,
+  normalizeNarrativeDensity,
   isWardrobeSystemEnabled,
   saveSettings,
   setVisualCue,
@@ -2615,8 +2617,12 @@ function applyDerivedMetabolismExemptions(profile) {
 
 const BASE_METABOLISM_CAP = 150;
 const EXPANDED_METABOLISM_CAP = 200;
-/** 子宫压着膀胱（1.5.4）：怀孕到产程，尿池容量随宫压缩小，宫压满时剩六成 */
-const BLADDER_PRESSURE_SQUEEZE = 0.4;
+/**
+ * 妊娠降低忍耐（1.6.2，叙事导演）：不再压缩任何一池的容量（1.5.4 起尿池随宫压缩小，已拿掉），
+ * 改成「撑到爆以后还撑得了多久」统一乘这个系数：宫压满时剩六成，产兆前驱与产程再减半。
+ */
+const PREGNANCY_HOLD_SQUEEZE = 0.4;
+const LABOR_HOLD_FACTOR = 0.5;
 
 /** 旧存档的症状是挂在整个泄意／食意上：照症状种类换成对应的那一池 */
 function normalizeSymptomKey(type, key) {
@@ -2625,14 +2631,14 @@ function normalizeSymptomKey(type, key) {
   return key;
 }
 
-function getBladderFactor(profile) {
-  // 宫脱（1.6.0）：II 度起每级少一成（压力性尿失禁），与孕期子宫压膀胱叠乘
-  const prolapse = getProlapseUrineFactor(profile);
+/** 妊娠让人更撑不住（1.6.2）：真妊娠到产程，照宫压比例；假孕不算 */
+function getPregnancyHoldFactor(profile) {
   const stage = String(profile?.base?.stage || '');
-  if (!isTruePregnancyStage(stage) && stage !== '产兆前驱' && !LABOR_STAGES.includes(stage)) return prolapse;
+  if (!isTruePregnancyStage(stage)) return 1;
   const cap = Math.max(1, getUterinePressureCap(profile));
   const ratio = clampNumber(profile?.base?.uterinePressure, 0, cap, 0) / cap;
-  return (1 - BLADDER_PRESSURE_SQUEEZE * ratio) * prolapse;
+  const labor = stage === '产兆前驱' || LABOR_STAGES.includes(stage) ? LABOR_HOLD_FACTOR : 1;
+  return (1 - PREGNANCY_HOLD_SQUEEZE * ratio) * labor;
 }
 
 /**
@@ -2733,7 +2739,7 @@ export function getNeedLeadLabel(metabolism, parent) {
 
 function getPoolCap(profile, pool) {
   const base = getActiveExpansion(profile, pool) ? EXPANDED_METABOLISM_CAP : BASE_METABOLISM_CAP;
-  return pool === 'urine' ? Math.round(base * getBladderFactor(profile) * 100) / 100 : base;
+  return base;
 }
 
 /**
@@ -2756,7 +2762,7 @@ function addPoolValue(profile, pool, delta, { accelerate = true } = {}) {
 
 /**
  * 八意（1.5.4）：尿、便、饿、渴、困、乳、臭、伴。bsAdjustMetabolism 加减同一种写法——分级，不给数字；
- * 幅度照那一项当下的容量算（扩容、膀胱被压时跟着缩放）。
+ * 幅度照那一项当下的容量算（扩容时跟着缩放）。
  */
 export const METABOLISM_NEED_KEYS = Object.freeze(['urine', 'stool', 'food', 'thirst', 'sleep', 'milk', 'odor', 'companionship']);
 export const METABOLISM_GRADE_RATIO = Object.freeze({ slight: 0.15, significant: 0.4, severe: 0.8 });
@@ -2858,7 +2864,7 @@ function applyMetabolismCapacityLimits(profile) {
     metabolism.flux = clampNumber(flux, -cap, cap, 0);
   }
   profile.metabolism = metabolism;
-  // 两池各自夹在容量内（尿池会随宫压缩小），再算回一池
+  // 两池各自夹在容量内，再算回一池
   syncNeedTotals(profile);
 }
 
@@ -3026,7 +3032,7 @@ function canHavePregnancyBlockage(profile) {
 
 /**
  * 每种症状能落在哪几池（1.5.4）：快积＝频尿、口渴、嘴馋；阻塞＝便秘、尿不干净、孕吐；
- * 扩容＝肠胃变慢胀气、怪口味（饥渴）。尿池不扩容：膀胱被子宫压着只会变小。
+ * 扩容＝肠胃变慢胀气、怪口味（饥渴）。尿池不扩容（孕期改成撑不住得快，见 getPregnancyHoldFactor）。
  */
 const SYMPTOM_POOL_KEYS = Object.freeze({
   blockage: Object.freeze(['stool', 'urine', 'food']),
@@ -3219,7 +3225,8 @@ function settleRoutineNeeds(profile, hours) {
   const pace = getNeedPace(profile);
   const total = Math.max(0, Number(hours) || 0);
   for (const [key, rate] of Object.entries(HOURLY_NEED_RATE)) {
-    if (isMetabolismExempt(profile, key)) continue;
+    // 忍着的需求（1.6.2）她一直在撑，不算照常生活
+    if (isMetabolismExempt(profile, key) || isNeedHeld(profile, key)) continue;
     const speed = pace[key] || 1;
     const interval = ROUTINE_INTERVAL_HOURS[key] / speed;
     const since = total % interval;
@@ -3227,14 +3234,14 @@ function settleRoutineNeeds(profile, hours) {
     metabolism[key] = Math.round(Math.min(ceiling, rate * speed * since) * 100) / 100;
   }
   // 乳意（1.5.4）：会产奶时照常生活约三小时挤或喂一次；不产奶的不动（周期胀痛另算）
-  if (canProduceMilk(profile) && !isMetabolismExempt(profile, 'milk')) {
+  if (canProduceMilk(profile) && !isMetabolismExempt(profile, 'milk') && !isNeedHeld(profile, 'milk')) {
     const milkRate = MILK_HOURLY_BASE * getMilkGainMultiplier(profile);
     if (milkRate > 0) {
       const ceiling = getMetabolismCap(profile, 'milk') * ROUTINE_NEED_RATIO;
       metabolism.milk = Math.round(Math.min(ceiling, milkRate * (total % ROUTINE_MILK_INTERVAL_HOURS)) * 100) / 100;
     }
   }
-  if (hasDerivedMetabolism(profile)) {
+  if (hasDerivedMetabolism(profile) && !isNeedHeld(profile, 'flux')) {
     // 极性需求同样换成「上次解放后又过了多久」，方向不变
     const flux = Number(metabolism.flux) || 0;
     const direction = getDerivedFluxDirection(flux, 1);
@@ -3264,10 +3271,8 @@ export function getNeedPace(profile) {
   return result;
 }
 
-function applyPassiveMetabolism(profile, tick) {
-  if (profile?.immune?.metabolism) return;
-  const hours = Math.max(0, tick.passedHours);
-  if (hours <= 0) return;
+/** 某段时间的自然累积（八意、乳意、周期胀痛、衍生极性）；hours 可以是 1（逐小时）或整段 */
+function accrueNeeds(profile, hours) {
   applyCycleBreastNeedGain(profile, hours);
   applyMilkGain(profile, MILK_HOURLY_BASE * hours);
   const pace = getNeedPace(profile);
@@ -3277,7 +3282,326 @@ function applyPassiveMetabolism(profile, tick) {
     else addMetabolismValue(profile, key, amount, 0, 150);
   }
   driftDerivedFlux(profile, HOURLY_FLUX_RATE * hours);
+}
+
+/**
+ * 时间推进时的需求（1.6.2 叙事导演）：
+ * - 有镜头外自理（描写密度不是「沉浸」）或有需求忍着时，逐小时累积，每小时结束看要不要自理、忍着的有没有撑到极限；
+ * - 否则照旧整段一次累积。
+ * 一次推进 12 小时以上仍照「照常生活」结算，忍着的需求不在其内（她一直在撑）。
+ */
+function applyPassiveMetabolism(profile, tick) {
+  if (profile?.immune?.metabolism) return;
+  const hours = Math.max(0, tick.passedHours);
+  const holding = hasHeldNeeds(profile);
+  const now = Number(tick.nowMinutes) || 0;
+  // 忍着的需求撑到极限照确切的分钟算：不到一小时的推进、以及整点之间的零头也要看（实测：差 3 分钟没触发）
+  if (hours <= 0) {
+    if (holding) applyHoldingStep(profile, now, tick.characterName || '她');
+    return;
+  }
+  const selfCare = tick.selfCare !== false;
+  const stepwise = (selfCare && hours < ROUTINE_SKIP_HOURS) || holding;
+  if (!stepwise) {
+    accrueNeeds(profile, hours);
+    if (hours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, hours);
+    return;
+  }
+  const steps = Math.min(hours, MAX_NEED_STEPS);
+  const startMinute = (Number(tick.nowMinutes) || 0) - (Number(tick.deltaMinutes) || hours * 60);
+  for (let step = 1; step <= steps; step += 1) {
+    accrueNeeds(profile, step === steps ? hours - steps + 1 : 1);
+    const minute = Math.min(now, startMinute + step * 60);
+    if (selfCare && hours < ROUTINE_SKIP_HOURS) applySelfCareStep(profile);
+    if (holding) applyHoldingStep(profile, minute, tick.characterName || '她');
+  }
+  if (holding && hasHeldNeeds(profile)) applyHoldingStep(profile, now, tick.characterName || '她');
   if (hours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, hours);
+}
+
+// ---- 叙事导演（1.6.2）：镜头外自理、忍着、撑到极限 ----
+
+/** 自理档位：镜头外到哪一级就自己处理掉（勤快、一般、拖延、忍耐） */
+export const SELF_CARE_LEVELS = Object.freeze({
+  diligent: Object.freeze({ label: '勤快', threshold: '中' }),
+  normal: Object.freeze({ label: '一般', threshold: '高' }),
+  lax: Object.freeze({ label: '拖延', threshold: '满' }),
+  enduring: Object.freeze({ label: '忍耐', threshold: '爆' }),
+});
+export const DEFAULT_SELF_CARE_LEVEL = 'normal';
+const NEED_LEVEL_ORDER = Object.freeze(['无', '低', '中', '高', '满', '爆']);
+/** 镜头外自理的需求：一趟厕所尿便一起解、一顿饭吃喝一起解；衍生极性另算 */
+const SELF_CARE_GROUPS = Object.freeze([Object.freeze(['urine', 'stool']), Object.freeze(['food', 'thirst'])]);
+/** 可以标「忍着」的需求：八意与衍生极性 */
+export const HOLDABLE_NEEDS = Object.freeze(['urine', 'stool', 'food', 'thirst', 'sleep', 'milk', 'odor', 'companionship', 'flux']);
+/** 没指定哪几项时，忍着的是吃喝拉撒 */
+const DEFAULT_HELD_NEEDS = Object.freeze(['urine', 'stool', 'food', 'thirst']);
+/** 撑到爆以后还撑得了多久（小时，人类、未孕）；臭、伴没有极限事件 */
+const HOLD_BASE_HOURS = Object.freeze({ urine: 1, stool: 3, sleep: 4, food: 12, thirst: 12, milk: 3, flux: 6 });
+const MIN_HOLD_MINUTES = 15;
+/** 撑不住之后需求已经解掉的几项（饥渴除外：头晕虚弱不会解饿解渴） */
+const BREAK_RELEASES_HOLD = new Set(['urine', 'stool', 'sleep', 'milk', 'flux']);
+/** 衍生极性解放到这个量（预设的一次解放）以上才算处理了、放开忍着；少于它是偷偷泄一点 */
+const FLUX_HOLD_RELEASE_AMOUNT = 40;
+/** 忍耐的人习惯撑，撑得比较久 */
+const ENDURING_HOLD_FACTOR = 1.5;
+/** 逐小时推进的上限：忍着时一次跳很久也只逐小时算一个月 */
+const MAX_NEED_STEPS = 24 * 30;
+
+export function getSelfCareLevel(profile) {
+  const key = String(profile?.base?.selfCareLevel || '');
+  return Object.hasOwn(SELF_CARE_LEVELS, key) ? key : DEFAULT_SELF_CARE_LEVEL;
+}
+
+function levelAtLeast(level, threshold) {
+  return NEED_LEVEL_ORDER.indexOf(level) >= NEED_LEVEL_ORDER.indexOf(threshold);
+}
+
+function getHolding(profile) {
+  const holding = profile?.metabolism?.holding;
+  return holding && typeof holding === 'object' && !Array.isArray(holding) ? holding : {};
+}
+
+function hasHeldNeeds(profile) {
+  return Object.keys(getHolding(profile)).some((key) => HOLDABLE_NEEDS.includes(key) && !isMetabolismExempt(profile, key));
+}
+
+export function isNeedHeld(profile, key) {
+  return Boolean(getHolding(profile)[key]) && !isMetabolismExempt(profile, key);
+}
+
+/** 某一项需求现在的分级（两池各看各的；衍生极性看绝对值） */
+function getNeedLevel(profile, key) {
+  const metabolism = profile?.metabolism || {};
+  if (key === 'flux') {
+    const flux = Number(metabolism.flux) || 0;
+    return getDerivedFluxLevel(flux, getMetabolismCap(profile, 'flux', flux));
+  }
+  const cap = POOL_PARENT[key] ? getPoolCap(profile, key) : getMetabolismCap(profile, key);
+  return getMetabolismLevel(Number(metabolism[key]) || 0, cap);
+}
+
+/** 镜头外自理一次：到了档位门槛的那一组整组解掉（走解除的共用流程：连锁、阻塞、回弹、照料分照算） */
+function applySelfCareStep(profile) {
+  const threshold = SELF_CARE_LEVELS[getSelfCareLevel(profile)].threshold;
+  const metabolism = profile.metabolism || (profile.metabolism = {});
+  let handled = 0;
+  for (const group of SELF_CARE_GROUPS) {
+    const free = group.filter((key) => !isMetabolismExempt(profile, key) && !isNeedHeld(profile, key));
+    if (!free.some((key) => levelAtLeast(getNeedLevel(profile, key), threshold))) continue;
+    // 忍耐的人撑到爆才去：进了爆先照规矩扣一次，再去处理
+    if (threshold === '爆') syncNutritionBurst(profile);
+    const reductions = Object.fromEntries(free.map((key) => [key, METABOLISM_GRADE_RATIO.severe * getPoolCap(profile, key)]));
+    const levelsBefore = getNutritionNeedLevels(profile);
+    relieveNeeds(profile, reductions);
+    applyNutritionReliefGain(profile, levelsBefore);
+    handled += 1;
+  }
+  if (hasDerivedMetabolism(profile) && !isMetabolismExempt(profile, 'flux') && !isNeedHeld(profile, 'flux')
+    && levelAtLeast(getNeedLevel(profile, 'flux'), threshold)) {
+    releaseFluxQuietly(profile, 40);
+    handled += 1;
+  }
+  if (handled) metabolism.selfCareCount = (Number(metabolism.selfCareCount) || 0) + handled;
+}
+
+/** 镜头外的极性解放：照阻塞打折，不越过 0（不翻转），不写通知 */
+function releaseFluxQuietly(profile, amount) {
+  const metabolism = profile.metabolism || {};
+  const flux = Number(metabolism.flux) || 0;
+  if (!flux) return;
+  const retention = getActiveBlockageRetention(profile, flux > 0 ? 'fluxPositive' : 'fluxNegative', flux);
+  const power = applyRetention(amount, retention);
+  metabolism.flux = Math.sign(flux) * Math.max(0, Math.abs(flux) - power);
+}
+
+/** 用角色种子抽 0～1（同样的输入同样的结果：推进怎么切都一样） */
+function seededUnit(profile, ...parts) {
+  const text = JSON.stringify([profile?.base?.spermPool?.seed ?? profile?.base?.name ?? '', ...parts]);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b);
+  hash ^= hash >>> 16;
+  return ((hash >>> 0) + 0.5) / 4294967296;
+}
+
+/**
+ * 撑到爆以后还撑得了多少分钟（1.6.2）：基准 × 个体（种族步调、活力、忍耐）× 妊娠（统一系数）× 症状 × 抖动，最少 15 分钟。
+ * 宫脱（II 度起每级少一成）是撑尿的系数：压力性尿失禁＝撑不住，不是膀胱变小。
+ */
+export function getHoldMinutes(profile, key, atMinute = 0) {
+  const baseHours = HOLD_BASE_HOURS[key];
+  if (!baseHours) return Infinity;
+  const pace = getNeedPace(profile);
+  const vitality = 0.7 + (clampNumber(profile?.base?.vitalityLevel, 1, 7, 4) - 1) * 0.1;
+  let factor = vitality / (key === 'flux' ? getFluxStressMultiplier(profile) : (pace[key] || 1));
+  if (getSelfCareLevel(profile) === 'enduring') factor *= ENDURING_HOLD_FACTOR;
+  factor *= getPregnancyHoldFactor(profile);
+  if (key === 'urine') factor *= getProlapseUrineFactor(profile);
+  const flux = Number(profile?.metabolism?.flux) || 0;
+  factor /= getActiveAccelerationMultiplier(profile, key, flux);
+  if (key === 'stool') factor *= 1 + getActiveBlockageRetention(profile, 'stool');
+  const jitter = 0.8 + 0.4 * seededUnit(profile, 'hold', key, Math.round(Number(atMinute) || 0));
+  return Math.max(MIN_HOLD_MINUTES, baseHours * 60 * factor * jitter);
+}
+
+/** 忍着的需求撑到爆：记下进爆的时刻，撑满时限就发生系统事件；降到爆以下就重新计时 */
+function applyHoldingStep(profile, minute, female) {
+  const holding = getHolding(profile);
+  for (const [key, entry] of Object.entries(holding)) {
+    if (!entry || typeof entry !== 'object' || !HOLDABLE_NEEDS.includes(key) || isMetabolismExempt(profile, key)) continue;
+    if (key === 'flux' && !hasDerivedMetabolism(profile)) continue;
+    if (getNeedLevel(profile, key) !== '爆') {
+      delete entry.burstAt;
+      delete entry.breakAt;
+      continue;
+    }
+    if (!Number.isFinite(Number(entry.burstAt))) {
+      entry.burstAt = minute;
+      const limit = getHoldMinutes(profile, key, minute);
+      if (Number.isFinite(limit)) entry.breakAt = Math.round(minute + limit);
+      continue;
+    }
+    if (!Number.isFinite(Number(entry.breakAt)) || minute < Number(entry.breakAt)) continue;
+    applyHoldingBreak(profile, key, female);
+    // 撑不住就是没忍住：失禁、睡着、溢奶、暴走都已经把那一项解掉了，忍着跟着放开（实测：追踪模型看到失禁仍续标忍着、再加尿意）
+    if (BREAK_RELEASES_HOLD.has(key)) {
+      delete holding[key];
+      continue;
+    }
+    // 饥渴撑不住只是头晕，需求还在：仍停在爆就从现在重新计时；降下来了就等下次再进爆
+    if (getNeedLevel(profile, key) === '爆') {
+      entry.burstAt = minute;
+      const next = getHoldMinutes(profile, key, minute);
+      if (Number.isFinite(next)) entry.breakAt = Math.round(minute + next);
+      else delete entry.breakAt;
+    } else {
+      delete entry.burstAt;
+      delete entry.breakAt;
+    }
+  }
+  if (profile?.metabolism?.holding && !Object.keys(holding).length) delete profile.metabolism.holding;
+}
+
+function raisePsyStress(profile, amount) {
+  const base = profile.base || {};
+  const cap = Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2);
+  base.psyStress = clampNumber((Number(base.psyStress) || 0) + amount, 0, cap, base.psyStress || 0);
+}
+
+/** 撑不住的系统事件：写成不由自主的身体反应（主模型不必替谁决定什么） */
+function applyHoldingBreak(profile, key, female) {
+  const metabolism = profile.metabolism || {};
+  const cap = (pool) => (POOL_PARENT[pool] ? getPoolCap(profile, pool) : getMetabolismCap(profile, pool));
+  let message = '';
+  if (key === 'urine') {
+    relieveNeeds(profile, { urine: METABOLISM_GRADE_RATIO.severe * cap('urine') });
+    applyOdorGain(profile, 20, { accelerate: false });
+    message = `${female}憋不住，尿了出来`;
+  } else if (key === 'stool') {
+    relieveNeeds(profile, { stool: METABOLISM_GRADE_RATIO.severe * cap('stool') });
+    applyOdorGain(profile, 40, { accelerate: false });
+    message = `${female}憋不住，失禁弄脏了身下`;
+  } else if (key === 'sleep') {
+    relieveNeeds(profile, { sleep: 0.5 * cap('sleep') });
+    message = `${female}撑不住，睡着了`;
+  } else if (key === 'food' || key === 'thirst') {
+    raisePsyStress(profile, 10);
+    message = key === 'food' ? `${female}饿得头晕眼花、手脚发软` : `${female}渴得嘴唇干裂、一阵阵发晕`;
+  } else if (key === 'milk') {
+    relieveNeeds(profile, { milk: 0.5 * cap('milk') });
+    applyOdorGain(profile, 10, { accelerate: false });
+    message = `${female}的乳房胀到极限，奶水溢了出来`;
+  } else if (key === 'flux') {
+    const flux = Number(metabolism.flux) || 0;
+    metabolism.flux = Math.sign(flux) * Math.min(Math.abs(flux), 5);
+    raisePsyStress(profile, 10);
+    message = flux >= 0 ? `${female}压不住正极需求，失控暴走了` : `${female}压不住负极需求，彻底枯竭了`;
+  }
+  syncNeedTotals(profile);
+  if (!message) return;
+  metabolism.holdingBreakCount = (Number(metabolism.holdingBreakCount) || 0) + 1;
+  // 叙事提示也带上（1.6.2 实测：只放在 notify 里，主模型当没发生，继续写她在排队）
+  metabolism.recentBreaks = [...(Array.isArray(metabolism.recentBreaks) ? metabolism.recentBreaks : []), message].slice(-6);
+  // 原地改：时间推进时 applyTimeToCharacter 还握着同一个 notify 物件
+  const notify = profile.notify || (profile.notify = {});
+  const current = String(notify.secondly || '').trim();
+  notify.secondly = current ? `${current}；${message}` : message;
+}
+
+/**
+ * 标「忍着」或放开（1.6.2）：needs 没给是吃喝拉撒；source 是 story（追踪模型照剧情）、user（玩家手动）。
+ * 回传实际动到的需求。
+ */
+export function setNeedHolding(profile, { needs, reason = '', release = false, source = 'story', now = 0 } = {}) {
+  if (!profile) return [];
+  const metabolism = profile.metabolism || (profile.metabolism = {});
+  const list = (Array.isArray(needs) && needs.length ? needs : DEFAULT_HELD_NEEDS)
+    .map((key) => String(key || '').trim())
+    .filter((key) => HOLDABLE_NEEDS.includes(key) && !isMetabolismExempt(profile, key) && (key !== 'flux' || hasDerivedMetabolism(profile)));
+  const holding = { ...getHolding(profile) };
+  for (const key of list) {
+    if (release) delete holding[key];
+    else {
+      // 重新标一次就算续上（拿掉这一轮的「待续」记号）
+      const { stale: _stale, ...previous } = holding[key] || {};
+      holding[key] = { ...previous, reason: String(reason || previous.reason || '').trim().slice(0, 60), source, since: previous.since ?? Math.round(Number(now) || 0) };
+    }
+  }
+  if (Object.keys(holding).length) metabolism.holding = holding;
+  else delete metabolism.holding;
+  return list;
+}
+
+/**
+ * 剧情标的忍着要每轮续（1.6.2 实测：巴士上四人都标了忍尿，下车后只放开两人，另外两人一路「忍」到隔天）。
+ * 每轮追踪开始时把剧情标的先记成待续；这一轮模型又给了 hold 就续上。玩家手动标的不受影响。
+ */
+function markStoryHoldsStale(chatState) {
+  for (const character of Object.values(chatState?.characters || {})) {
+    for (const entry of Object.values(getHolding(character?.profile))) {
+      if (entry && typeof entry === 'object' && entry.source === 'story') entry.stale = true;
+    }
+  }
+}
+
+/** 这一轮结束：推进了时间却没再标的剧情忍着就放开（她已经能处理了）；没推进时间就照旧留着。回传放开的「名字:需求」 */
+function expireStaleStoryHolds(chatState, timePassed) {
+  const released = [];
+  for (const [name, character] of Object.entries(chatState?.characters || {})) {
+    const profile = character?.profile;
+    const holding = getHolding(profile);
+    for (const [key, entry] of Object.entries(holding)) {
+      if (!entry?.stale) continue;
+      if (timePassed) {
+        delete holding[key];
+        released.push(`${name}:${key}`);
+      } else {
+        delete entry.stale;
+      }
+    }
+    if (profile?.metabolism?.holding && !Object.keys(holding).length) delete profile.metabolism.holding;
+  }
+  return released;
+}
+
+/** 剧情处理了某一项（降它）就不必再忍：那一项自动放开 */
+function releaseHeldOnRelief(profile, keys) {
+  const holding = getHolding(profile);
+  let changed = false;
+  for (const key of keys) {
+    const targets = key === 'excretion' ? ['urine', 'stool'] : key === 'hunger' ? ['food', 'thirst'] : [key];
+    for (const target of targets) {
+      if (holding[target]) {
+        delete holding[target];
+        changed = true;
+      }
+    }
+  }
+  if (changed && !Object.keys(holding).length) delete profile.metabolism.holding;
 }
 
 function applyMilkFromLibido(profile, changeValue) {
@@ -3504,6 +3828,8 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null) {
   const target = shiftCareTarget(getPrenatalCareTarget(pregnant), getAllocationAlpha(profile));
   for (let k = from + 1; k <= week; k += 1) {
     const at = speed > 0 ? Math.max(0, days - (eff - k * 7) / speed) : days;
+    // 镜头外胎儿事件（1.6.2）：这一个孕周照产前护理抽几件，先结算再周结算
+    applyRoutineFetalWeek(profile, k);
     for (const fetus of fetuses) {
       if (!isImplantedFetus(fetus)) continue;
       normalizeFetalHealthFields(fetus);
@@ -3512,6 +3838,326 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null) {
   }
   // 血脉排斥期间不判见底：危机结束时一次定生死（1.5.0）
   if (pregnant.rejectionCrisis) holdRejectionFloors(pregnant);
+}
+
+// ---- 镜头外胎儿事件（1.6.2 叙事导演）----
+
+const ROUTINE_MAX_PER_WEEK = 12;
+/** 测试量周回归等机制本身时关掉镜头外事件（正式环境一律开着） */
+let routineFetalEventsEnabled = true;
+export function setRoutineFetalEventsEnabled(enabled) {
+  routineFetalEventsEnabled = enabled !== false;
+}
+
+/**
+ * 这一个孕周的镜头外事件：泊松抽件数、再抽每件的方向与类别，全用角色种子 × 这一胎（第一个着床胎的编号）× 孕周，
+ * 所以推进怎么切都一样。回传 [{ kind, change }]。
+ */
+export function drawRoutineFetalWeek(profile, week) {
+  const pregnant = profile?.pregnant;
+  const routine = getPrenatalRoutine(pregnant);
+  const lambda = Math.max(0, Number(routine?.perWeek) || 0);
+  if (!lambda) return [];
+  const anchor = (Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : []).find(isImplantedFetus)?.embryoId ?? 0;
+  const unit = (...parts) => seededUnit(profile, 'fetal-routine', anchor, week, ...parts);
+  const u = unit('count');
+  let count = 0;
+  let term = Math.exp(-lambda);
+  let cdf = term;
+  while (u > cdf && count < ROUTINE_MAX_PER_WEEK) {
+    count += 1;
+    term *= lambda / count;
+    cdf += term;
+  }
+  const events = [];
+  for (let i = 0; i < count; i += 1) {
+    const positive = unit(i, 'direction') < (Number(routine.positive) || 0);
+    const kinds = positive ? ROUTINE_FETAL_EVENT_KINDS.positive : ROUTINE_FETAL_EVENT_KINDS.negative;
+    const kind = kinds[Math.min(kinds.length - 1, Math.floor(unit(i, 'kind') * kinds.length))];
+    const change = positive ? 'slight_increase'
+      : (unit(i, 'severity') < (Number(routine.significant) || 0) ? 'significant_decrease' : 'slight_decrease');
+    events.push({ kind, change });
+  }
+  return events;
+}
+
+/** 一件镜头外事件作用到全部着床的胎（多胎都算）；伤害照样乘种族敏感度与耐受，不受每天上限与递减限制 */
+function applyRoutineFetalEffect(profile, kind, change, stage) {
+  const meta = FETAL_EVENT_KINDS[kind];
+  const pregnant = profile.pregnant || {};
+  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+  const magnitude = getChangeMagnitude(change);
+  const effects = {};
+  for (const fetus of fetuses.filter(isImplantedFetus)) {
+    normalizeFetalHealthFields(fetus);
+    const nested = getEnclosingHost(fetus, fetuses) ? FETAL_EVENT_NESTED_FACTOR : 1;
+    let amount = FETAL_EVENT_HEALTH[magnitude] * nested;
+    if (meta?.group === 'harm') amount = -amount * getFetalEventSensitivity(kind, stage) * getFetalHarmFactor(profile, fetus);
+    const applied = addFetalHealth(fetus, amount);
+    if (applied) effects[String(fetus.embryoId ?? '')] = applied;
+  }
+  return effects;
+}
+
+/** 一个孕周的镜头外事件：结算并攒进这次推进的草稿（profile.__routineCollect，推进结束时写成一条） */
+function applyRoutineFetalWeek(profile, week) {
+  if (!routineFetalEventsEnabled) return;
+  const events = drawRoutineFetalWeek(profile, week);
+  if (!events.length) return;
+  // 敏感度看这一周落在哪个孕期（不是推进结束时的阶段），一次跳很久也和逐日推进一样
+  const day = week * 7;
+  const stage = day < PREGNANCY_STAGE_DAYS.孕早期 ? '孕早期' : day < PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_DAYS.孕中期 ? '孕中期' : '孕晚期';
+  const collect = profile.__routineCollect || (profile.__routineCollect = { kinds: {}, positive: 0, negative: 0, effects: {} });
+  for (const { kind, change } of events) {
+    const effects = applyRoutineFetalEffect(profile, kind, change, stage);
+    collect.kinds[kind] = (collect.kinds[kind] || 0) + 1;
+    if (getChangeSign(change) > 0) collect.positive += 1;
+    else collect.negative += 1;
+    for (const [id, value] of Object.entries(effects)) collect.effects[id] = (collect.effects[id] || 0) + value;
+  }
+}
+
+const ROUTINE_KIND_LABELS = Object.freeze({ rest: '休养', other_care: '进补', overexertion: '过劳', substance: '吃喝了不该碰的', other_harm: '作息' });
+/** 补写退路：连续这么多轮追踪没补，就换成通用句 */
+export const ROUTINE_FILL_ROUNDS = 2;
+const ROUTINE_FALLBACK_TEXT = '日常作息的起伏';
+
+function describeRoutineSpan(minutes) {
+  const days = Math.max(0, Number(minutes) || 0) / 1440;
+  return days >= 1 ? `${Math.round(days)} 天` : `${Math.max(1, Math.round(days * 24))} 小时`;
+}
+
+function describeRoutineTally(entry) {
+  const parts = Object.entries(entry.routine?.kinds || {}).map(([kind, count]) => `${ROUTINE_KIND_LABELS[kind] || kind} ${count}`);
+  return parts.join('、');
+}
+
+/** 推进结束：这次的镜头外事件写成一条（待补写），等追踪模型照剧情编一句 */
+function finalizeRoutineFetalEvents(profile, tick) {
+  const collect = profile.__routineCollect;
+  delete profile.__routineCollect;
+  if (!collect || !(collect.positive + collect.negative)) return;
+  const pregnant = profile.pregnant;
+  if (!pregnant || typeof pregnant !== 'object') return;
+  const events = normalizeFetalEventList(pregnant.fetalEvents);
+  const now = Math.max(0, Number(tick.nowMinutes) || 0);
+  const sequence = (events.at(-1)?.sequence || 0) + 1;
+  const dominant = Object.entries(collect.kinds).sort((a, b) => b[1] - a[1])[0][0];
+  const net = collect.positive - collect.negative;
+  const calendar = getActiveCalendar();
+  const span = describeRoutineSpan(tick.deltaMinutes);
+  const entry = {
+    id: `${sequence}`,
+    sequence,
+    origin: 'routine',
+    pending: true,
+    pendingRounds: 0,
+    time: calendar ? formatStoryDate(calendar, now) : `第${getStoryDayIndex(now) + 1}天`,
+    minutesPassed: now,
+    storyDayIndex: getStoryDayIndex(now),
+    kind: dominant,
+    change: net >= 0 ? 'slight_increase' : 'slight_decrease',
+    scope: 'all',
+    embryoIds: Object.keys(collect.effects).map((id) => (Number.isFinite(Number(id)) ? Number(id) : id)),
+    routine: { span, kinds: collect.kinds, positive: collect.positive, negative: collect.negative },
+    effects: Object.fromEntries(Object.entries(collect.effects).map(([id, value]) => [id, { health: Math.round(value * 100) / 100 }])),
+    counted: true,
+  };
+  entry.content = `（镜头外 ${span}，待补写）${describeRoutineTally(entry)}`;
+  events.push(entry);
+  pregnant.fetalEvents = events;
+  compactFetalEvents(pregnant, tick.reproductiveSettings, now);
+}
+
+/** 待补写的镜头外事件（给追踪模型）：她知不知道怀孕决定补写的口吻 */
+export function listPendingRoutineEvents(profile) {
+  const events = normalizeFetalEventList(profile?.pregnant?.fetalEvents);
+  const aware = Boolean(profile?.pregnant?.prenatalCare);
+  return events.filter((event) => event.origin === 'routine' && event.pending).map((event) => ({
+    routineId: event.id,
+    span: event.routine?.span || '',
+    direction: (event.routine?.positive || 0) >= (event.routine?.negative || 0) ? '有利' : '不利',
+    kinds: describeRoutineTally(event),
+    aware,
+  }));
+}
+
+/** 追踪模型补写（bsFetalEvent 给 routineId）：只换内容，数值早已结算 */
+function fillRoutineFetalEvent(chatState, female, routineId, content) {
+  const character = chatState.characters?.[female];
+  const pregnant = character?.profile?.pregnant;
+  const events = normalizeFetalEventList(pregnant?.fetalEvents);
+  const target = events.find((event) => event.origin === 'routine' && String(event.id) === String(routineId));
+  if (!target) return { applied: false, message: `bsFetalEvent skipped for ${female}: 找不到待补写的 routineId ${routineId}。` };
+  if (!target.pending) return { applied: false, unchanged: true, message: `bsFetalEvent: routineId ${routineId} 已补写过。` };
+  const text = String(content || '').trim().replace(/^（镜头外[^）]*）/, '').slice(0, 200);
+  if (!text) return { applied: false, message: `bsFetalEvent skipped for ${female}: 补写需要 content。` };
+  target.content = `（镜头外 ${target.routine?.span || ''}）${text}`;
+  target.pending = false;
+  delete target.pendingRounds;
+  pregnant.fetalEvents = events;
+  return { applied: true, message: `bsFetalEvent applied to ${female}: 补写镜头外事件 ${routineId}。` };
+}
+
+// ---- 叙事提示（1.6.2 叙事导演）：每轮追踪结束时决定这一楼给写剧情的模型哪几句 ----
+
+/** 平衡模式：全对话共用，每这么多楼最多一则日常需求提示（在场人数再多也一样） */
+export const ROUTINE_CUE_FLOORS = 15;
+const CUE_LEVEL_TEXT = Object.freeze({ 高: '开始难耐', 满: '很难受了', 爆: '快到极限' });
+const ROUTINE_CUE_TEXT = Object.freeze({
+  urine: '想上厕所', stool: '想去大号', food: '饿了', thirst: '渴了', sleep: '困了',
+  milk: '胀奶了', odor: '想洗个澡', companionship: '想有人陪', flux: '体内的极性需求在躁动',
+});
+const ENDURING_REASON = '习惯忍着';
+/** 撑不住的事件在叙事提示里的开头：主线照它知道这是已经发生的事 */
+export const BREAK_CUE_PREFIX = '刚刚发生：';
+
+function needLabelFor(profile, key) {
+  return key === 'flux' ? getDerivedFluxNeedLabel(Number(profile?.metabolism?.flux) || 0) : HELD_NEED_LABELS[key];
+}
+
+function levelRank(level) {
+  return NEED_LEVEL_ORDER.indexOf(level);
+}
+
+/**
+ * 忍着的需求（含天性「忍耐」的自理需求）：每升一级给一则，同一级不重复；降回高以下就重来。
+ * 回到场上那一轮，已在高以上的再给一则（同一人这一轮最多一则回场提示）。离场不提示。
+ */
+function collectHeldCues(name, profile, { present, returned }) {
+  // 同一个原因的合成一则（1.6.2 实测：忍耐的人一楼同时冒出尿、饿、渴三则）
+  const items = [];
+  const metabolism = profile.metabolism || {};
+  const enduring = getSelfCareLevel(profile) === 'enduring';
+  const enduringCued = { ...(metabolism.enduringCued || {}) };
+  let returnCue = false;
+  for (const key of HOLDABLE_NEEDS) {
+    if (isMetabolismExempt(profile, key) || (key === 'flux' && !hasDerivedMetabolism(profile))) continue;
+    const held = isNeedHeld(profile, key);
+    const trait = !held && enduring && (SELF_CARE_GROUPS.some((group) => group.includes(key)) || key === 'flux');
+    if (!held && !trait) {
+      continue;
+    }
+    const level = getNeedLevel(profile, key);
+    const entry = held ? getHolding(profile)[key] : null;
+    const previous = held ? String(entry.cued || '') : String(enduringCued[key] || '');
+    const setCued = (value) => {
+      if (held) {
+        if (value) entry.cued = value;
+        else delete entry.cued;
+      } else if (value) enduringCued[key] = value;
+      else delete enduringCued[key];
+    };
+    if (!levelAtLeast(level, '高')) {
+      setCued('');
+      continue;
+    }
+    if (!present) continue;
+    const rose = levelRank(level) > levelRank(previous || '中');
+    if (!rose && !(returned && !returnCue)) continue;
+    if (!rose) returnCue = true;
+    setCued(level);
+    const reason = held ? String(entry.reason || '').trim() : ENDURING_REASON;
+    items.push({ label: needLabelFor(profile, key), level, reason });
+  }
+  if (Object.keys(enduringCued).length) metabolism.enduringCued = enduringCued;
+  else delete metabolism.enduringCued;
+  const groups = new Map();
+  for (const item of items) {
+    const group = groups.get(item.reason) || { labels: [], level: '高' };
+    group.labels.push(item.label);
+    if (levelRank(item.level) > levelRank(group.level)) group.level = item.level;
+    groups.set(item.reason, group);
+  }
+  return [...groups.entries()].map(([reason, group]) => `${name}正忍着${group.labels.join('、')}${reason ? `（${reason}）` : ''}，${CUE_LEVEL_TEXT[group.level] || `已到${group.level}`}`);
+}
+
+/** 平衡模式的日常提示：在场、没忍着的需求到高以上，挑最急的一类，同类的人合成一则 */
+function pickRoutineCue(candidates) {
+  if (!candidates.length) return '';
+  const byKey = new Map();
+  for (const item of candidates) {
+    const group = byKey.get(item.key) || { key: item.key, names: [], rank: -1, ratio: 0 };
+    group.names.push(item.name);
+    group.rank = Math.max(group.rank, item.rank);
+    group.ratio = Math.max(group.ratio, item.ratio);
+    byKey.set(item.key, group);
+  }
+  const top = [...byKey.values()].sort((a, b) => b.rank - a.rank || b.ratio - a.ratio)[0];
+  const who = top.names.length > 1 ? `${top.names.join('、')}都` : top.names[0];
+  return `${who}${ROUTINE_CUE_TEXT[top.key]}（日常需求，可一笔带过）`;
+}
+
+/** 每轮追踪结束：算出这一楼的叙事提示，存在 chatState.narrativeCues（主线每次生成都读它） */
+export function updateNarrativeCues(chatState, floor = 0) {
+  if (!chatState) return [];
+  const density = normalizeNarrativeDensity(chatState.narrativeDensity);
+  const director = chatState.narrativeDirector && typeof chatState.narrativeDirector === 'object' ? chatState.narrativeDirector : {};
+  const wasHere = { ...(director.wasHere || {}) };
+  const cues = [];
+  const routine = [];
+  for (const [name, character] of Object.entries(chatState.characters || {})) {
+    const profile = character?.profile;
+    if (!character?.initialized || !profile?.metabolism || profile.immune?.metabolism) continue;
+    const present = profile.base?.isHere !== false;
+    const returned = present && wasHere[name] === false;
+    wasHere[name] = present;
+    // 撑不住的系统事件：已经发生的事，正文要写到（不受密度与冷却限制，只给一次）；人不在场就不要求这一幕写，notify 仍留给追踪模型
+    const breaks = Array.isArray(profile.metabolism.recentBreaks) ? profile.metabolism.recentBreaks : [];
+    if (present) for (const text of breaks) cues.push(`${BREAK_CUE_PREFIX}${text}`);
+    delete profile.metabolism.recentBreaks;
+    cues.push(...collectHeldCues(name, profile, { present, returned }));
+    if (!present || density !== 'balanced') continue;
+    for (const key of HOLDABLE_NEEDS) {
+      if (isMetabolismExempt(profile, key) || isNeedHeld(profile, key) || (key === 'flux' && !hasDerivedMetabolism(profile))) continue;
+      if (getSelfCareLevel(profile) === 'enduring' && (SELF_CARE_GROUPS.some((group) => group.includes(key)) || key === 'flux')) continue;
+      const level = getNeedLevel(profile, key);
+      if (!levelAtLeast(level, '高')) continue;
+      const cap = key === 'flux' ? getMetabolismCap(profile, 'flux', Number(profile.metabolism.flux) || 0) : (POOL_PARENT[key] ? getPoolCap(profile, key) : getMetabolismCap(profile, key));
+      const value = key === 'flux' ? Math.abs(Number(profile.metabolism.flux) || 0) : Number(profile.metabolism[key]) || 0;
+      routine.push({ name, key, rank: levelRank(level), ratio: value / Math.max(1, cap) });
+    }
+  }
+  const last = Number(director.lastRoutineCueFloor);
+  if (density === 'balanced' && routine.length && (!Number.isFinite(last) || floor - last >= ROUTINE_CUE_FLOORS)) {
+    const cue = pickRoutineCue(routine);
+    if (cue) {
+      cues.push(cue);
+      director.lastRoutineCueFloor = floor;
+    }
+  }
+  chatState.narrativeDirector = { ...director, wasHere };
+  chatState.narrativeCues = cues;
+  return cues;
+}
+
+/** 这一轮开始时就在等补写的（角色名:编号） */
+function collectPendingRoutineIds(chatState) {
+  const ids = new Set();
+  for (const [name, character] of Object.entries(chatState?.characters || {})) {
+    for (const event of Array.isArray(character?.profile?.pregnant?.fetalEvents) ? character.profile.pregnant.fetalEvents : []) {
+      if (event?.origin === 'routine' && event.pending) ids.add(`${name}:${event.id}`);
+    }
+  }
+  return ids;
+}
+
+/** 每轮追踪结束：这一轮之前就在等、这一轮还是没补的算一轮，满了换成通用句（这一轮才产生的不算） */
+export function ageRoutineFetalEvents(chatState, pendingBefore = null) {
+  for (const [name, character] of Object.entries(chatState?.characters || {})) {
+    const pregnant = character?.profile?.pregnant;
+    if (!pregnant || !Array.isArray(pregnant.fetalEvents)) continue;
+    for (const event of pregnant.fetalEvents) {
+      if (event?.origin !== 'routine' || !event.pending) continue;
+      if (pendingBefore && !pendingBefore.has(`${name}:${event.id}`)) continue;
+      event.pendingRounds = (Number(event.pendingRounds) || 0) + 1;
+      if (event.pendingRounds >= ROUTINE_FILL_ROUNDS) {
+        event.content = `（镜头外 ${event.routine?.span || ''}）${ROUTINE_FALLBACK_TEXT}`;
+        event.pending = false;
+        delete event.pendingRounds;
+      }
+    }
+  }
 }
 
 /** 见底警告中的提醒（每轮由 updateAdvisoryNotify 重算，回升后自动消失）；角色还不知道的那一胎不点名 */
@@ -3794,7 +4440,7 @@ function getDerivedFluxNeedLabel(value) {
   return (Number(value) || 0) >= 0 ? '正极释放需求' : '负极释放需求';
 }
 
-// 照料点数来自需求：在「高」时处理到「无」+1，拖到「爆」−1、停在爆每满 24 小时再 −1（点数再按种族归一化），
+// 照料点数来自需求：在「高」时处理到「无」+1（1.6.2 起在「中」处理到「无」+0.5），拖到「爆」−1、停在爆每满 24 小时再 −1（点数再按种族归一化），
 // 再由 addNutrition 换成胎儿健康。「满」是中性区；产程中已无周结算，计分到产兆前驱为止。
 const NUTRITION_NEED_KEYS = Object.freeze(['excretion', 'hunger', 'sleep', 'milk', 'odor', 'companionship']);
 const NUTRITION_BURST_REPEAT_MINUTES = 24 * 60;
@@ -3841,9 +4487,12 @@ function getNutritionPointScale(levels) {
 function applyNutritionReliefGain(profile, levelsBefore) {
   if (!canScoreNutrition(profile)) return 0;
   const levelsAfter = getNutritionNeedLevels(profile);
+  // 1.6.2：「爆」之前处理掉都算照料——处理前在「高」一份、在「中」半份（勤快的人不该比一般人养得差）
   let count = 0;
   for (const [key, before] of Object.entries(levelsBefore)) {
-    if (before === '高' && levelsAfter[key] === '无') count += 1;
+    if (levelsAfter[key] !== '无') continue;
+    if (before === '高') count += 1;
+    else if (before === '中') count += 0.5;
   }
   if (count === 0) return 0;
   // 1.5.4：除以胎儿的胃口而不是耗能——孕期需求涨多快看胃口（不含承载耐受），除数跟着它
@@ -3911,12 +4560,39 @@ function syncAllNutritionBurst(chatState) {
   }
 }
 
+/** 这一次工具调用的描写密度（applyToolCall 开头从 chatState 取）：提醒照它决定送哪些需求 */
+let activeNarrativeDensity = 'balanced';
+
+const HELD_NEED_LABELS = Object.freeze({ ...POOL_LABELS, sleep: '困意', milk: '乳意', odor: '臭意', companionship: '伴意' });
+
+/**
+ * 需求提醒（1.6.2 叙事导演）：日常需求在镜头外自理，不再推「应优先处理」。
+ * 只提忍着的需求（到高以上，附原因）与到爆的需求；「沉浸」维持旧写法（每项到高都提）。
+ */
+function describeNeedReminders(profile, female) {
+  const reminders = [];
+  const parts = [];
+  for (const key of HOLDABLE_NEEDS) {
+    if (isMetabolismExempt(profile, key) || (key === 'flux' && !hasDerivedMetabolism(profile))) continue;
+    const level = getNeedLevel(profile, key);
+    const held = isNeedHeld(profile, key);
+    if (held ? !levelAtLeast(level, '高') : level !== '爆') continue;
+    const flux = Number(profile?.metabolism?.flux) || 0;
+    const label = key === 'flux' ? getDerivedFluxNeedLabel(flux) : HELD_NEED_LABELS[key];
+    const reason = held ? String(getHolding(profile)[key]?.reason || '').trim() : '';
+    parts.push(`${held ? '忍着' : ''}${label}:${level}${reason ? `（${reason}）` : ''}`);
+  }
+  if (parts.length) reminders.push(`${female}的生理需求（${parts.join('、')}）`);
+  return reminders;
+}
+
 function updateAdvisoryNotify(profile, female) {
   const notify = profile?.notify || {};
   const metabolism = profile?.metabolism || {};
   const base = profile?.base || {};
   const pregnant = profile?.pregnant || {};
   const needs = [];
+  const immersive = activeNarrativeDensity === 'immersive';
 
   const excretionLevel = getMetabolismLevel(metabolism.excretion, getMetabolismCap(profile, 'excretion'));
   const hungerLevel = getMetabolismLevel(metabolism.hunger, getMetabolismCap(profile, 'hunger'));
@@ -3936,8 +4612,10 @@ function updateAdvisoryNotify(profile, female) {
   maybePushNeed('odor', '臭意', odorLevel);
   maybePushNeed('companionship', '伴意', companionshipLevel);
 
-  const reminders = [];
-  if (hasDerivedMetabolism(profile)) {
+  const reminders = immersive ? [] : describeNeedReminders(profile, female);
+  if (!immersive) {
+    // 日常需求镜头外已处理：下面这段旧提醒只在「沉浸」送
+  } else if (hasDerivedMetabolism(profile)) {
     const fluxCap = getMetabolismCap(profile, 'flux', Number(metabolism.flux) || 0);
     const flux = clampNumber(metabolism.flux, -fluxCap, fluxCap, 0);
     if (Math.abs(flux) >= 75) {
@@ -3949,14 +4627,16 @@ function updateAdvisoryNotify(profile, female) {
   } else if (needs.length > 0) {
     reminders.push(`${female}有强烈的生理需求（${needs.join('、')}），应优先使用 bsAdjustMetabolism 缓解生理不适`);
   }
-  if (!isMetabolismExempt(profile, 'companionship') && ['高', '满', '爆'].includes(companionshipLevel)) {
+  if (immersive && !isMetabolismExempt(profile, 'companionship') && ['高', '满', '爆'].includes(companionshipLevel)) {
     reminders.push(odorLevel === '高' || odorLevel === '满' || odorLevel === '爆'
       ? `${female}渴望陪伴，但当前臭意会妨碍社交舒适度；清洁后再给予陪伴或安抚更有效`
       : `${female}渴望陪伴，可优先给予陪伴、交流或安抚`);
   }
   if (canScoreNutrition(profile)) {
     const levels = getNutritionNeedLevels(profile);
-    if (Object.values(levels).includes('高')) {
+    // 1.6.2：自理的照料分已在镜头外算了，只有忍着的需求到「高」才提
+    const heldHigh = HOLDABLE_NEEDS.some((key) => isNeedHeld(profile, key) && getNeedLevel(profile, key) === '高');
+    if (immersive ? Object.values(levels).includes('高') : heldHigh) {
       reminders.push(`${female}有需求正处于「高」：趁现在彻底处理能让胎儿更健康，拖到「爆」则会伤到胎儿`);
     }
   }
@@ -4163,8 +4843,9 @@ function applyAdjustMetabolism(chatState, args) {
     .map((key) => ({ key, grade: parseMetabolismGrade(options[key]) }))
     .filter((item) => item.grade);
   const invalid = METABOLISM_NEED_KEYS.filter((key) => options[key] !== undefined && !parseMetabolismGrade(options[key]));
-  if (!grades.length && options.flux === undefined) {
-    return { applied: false, message: `bsAdjustMetabolism skipped for ${female || '(empty)'}: options 要给八意的分级（例如 urine: "severe_decrease"）${invalid.length ? `；认不出：${invalid.join('、')}` : ''}。` };
+  const hold = options.hold && typeof options.hold === 'object' && !Array.isArray(options.hold) ? options.hold : null;
+  if (!grades.length && options.flux === undefined && !hold) {
+    return { applied: false, message: `bsAdjustMetabolism skipped for ${female || '(empty)'}: options 要给八意的分级（例如 urine: "severe_decrease"）或 hold${invalid.length ? `；认不出：${invalid.join('、')}` : ''}。` };
   }
   const reason = String(args?.reason || '').trim().slice(0, 120);
   return withMetabolismProfile(chatState, female, 'bsAdjustMetabolism', (profile, next) => {
@@ -4175,6 +4856,16 @@ function applyAdjustMetabolism(chatState, args) {
     const reductions = {};
     for (const { key, grade } of grades) if (grade.sign < 0) reductions[key] = grade.ratio * getMetabolismCap(profile, key);
     relieveNeeds(profile, reductions);
+    // 剧情处理了那一项就不必再忍（1.6.2）；偷偷释放一点（slight）不算，她还在忍（实测：放映厅里偷挤一点奶，乳意的忍着就被放开了）
+    const handled = grades.filter(({ grade }) => grade.sign < 0 && grade.level !== 'slight').map(({ key }) => key);
+    if (options.flux !== undefined && Number(options.flux) >= FLUX_HOLD_RELEASE_AMOUNT) handled.push('flux');
+    releaseHeldOnRelief(profile, handled);
+    let holdNote = '';
+    if (hold) {
+      const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+      const touched = setNeedHolding(profile, { needs: hold.needs, reason: hold.reason, release: hold.release === true, source: 'story', now });
+      holdNote = touched.length ? `${hold.release === true ? '不再忍着' : '忍着'}：${touched.join('、')}${hold.reason && hold.release !== true ? `（${String(hold.reason).slice(0, 60)}）` : ''}` : 'hold 没有可用的需求';
+    }
     // 排便把肛内残精一起带出来
     const analFlushed = reductions.stool > 0 && Number(profile.base?.analSemen) > 0;
     if (analFlushed) delete profile.base.analSemen;
@@ -4196,6 +4887,7 @@ function applyAdjustMetabolism(chatState, args) {
       }
     }
     const parts = grades.map(({ key }) => `${key} ${options[key]}`);
+    if (holdNote) parts.push(holdNote);
     if (refundNote) parts.push(refundNote);
     if (analFlushed) parts.push('排便时肛内残精一起排出');
     if (invalid.length) parts.push(`认不出：${invalid.join('、')}`);
@@ -7169,13 +7861,13 @@ const MINUTES_PER_DAY = 1440;
 /** 同一胎、同一 kind 在最近 7 天内已结算过几次（递减用） */
 function countRecentFetalEvents(events, embryoId, kind, minutesPassed) {
   const since = minutesPassed - FETAL_EVENT_DECAY_DAYS * MINUTES_PER_DAY;
-  return events.filter((event) => event.kind === kind && event.counted !== false && Number(event.minutesPassed) > since
+  return events.filter((event) => event.origin !== 'routine' && event.kind === kind && event.counted !== false && Number(event.minutesPassed) > since
     && event.effects?.[embryoId]).length;
 }
 
 /** 这一胎今天已用掉的额度：亲和取绝对值加总、照料取正值加总 */
 function sumTodayFetalEffect(events, embryoId, today, field, group) {
-  return events.filter((event) => Number(event.storyDayIndex) === today && FETAL_EVENT_KINDS[event.kind]?.group === group)
+  return events.filter((event) => event.origin !== 'routine' && Number(event.storyDayIndex) === today && FETAL_EVENT_KINDS[event.kind]?.group === group)
     .reduce((sum, event) => sum + Math.abs(Number(event.effects?.[embryoId]?.[field]) || 0), 0);
 }
 
@@ -7633,6 +8325,10 @@ function applyFetalEvent(chatState, args, source = '') {
   const character = chatState.characters?.[female];
   const skip = (reason) => ({ applied: false, message: `bsFetalEvent skipped for ${female || '(empty)'}: ${reason}` });
   if (!female || !character) return skip('unknown character.');
+  // 补写镜头外事件（1.6.2）：只取 content，kind、change 等照那一条，不另结算
+  if (args?.routineId !== undefined && args?.routineId !== null && String(args.routineId).trim()) {
+    return fillRoutineFetalEvent(chatState, female, String(args.routineId).trim(), args?.content);
+  }
   const kind = String(args?.kind || '').trim();
   const meta = FETAL_EVENT_KINDS[kind];
   if (!meta) return skip(`unknown kind ${kind || '(empty)'}.`);
@@ -7678,7 +8374,8 @@ function applyFetalEvent(chatState, args, source = '') {
   for (const fetus of targets) {
     normalizeFetalHealthFields(fetus);
     const id = String(fetus.embryoId ?? '');
-    const sameToday = events.some((event) => event.kind === kind && event.counted !== false
+    // 镜头外事件（1.6.2）不占「同类一天一次」的名额
+    const sameToday = events.some((event) => event.origin !== 'routine' && event.kind === kind && event.counted !== false
       && Number(event.storyDayIndex) === today && event.effects?.[id]);
     if (sameToday) {
       blocked.push(fetus);
@@ -8243,8 +8940,9 @@ function applyTimeToCharacter(character, tick) {
     }
   }
 
-  if (isHere) applyPassiveMetabolism(profile, tick);
-  // 人不在场：不累积，但离开够久就当作照常生活（需求最多停在「中」）
+  // 人不在场：不累积，但离开够久就当作照常生活（需求最多停在「中」）；
+  // 在幕外还忍着（例如被关着，1.6.2）就照常累积、照样会撑不住
+  if (isHere || hasHeldNeeds(profile)) applyPassiveMetabolism(profile, tick);
   else if (tick.passedHours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, tick.passedHours);
   applyNaturalMetabolismRecovery(profile, tick);
   applyWeeklyMetabolismRoutine(profile, tick, { enteredFollicular, stage });
@@ -8302,6 +9000,7 @@ function applyTimeToCharacter(character, tick) {
     siblingInteractionUsed: tick.passedHours > 0 ? false : Boolean(cooldown.siblingInteractionUsed),
   };
   accrueNutritionBurst(profile, tick.deltaMinutes);
+  finalizeRoutineFetalEvents(profile, tick);
   reconcileFetalDescent(profile);
   updateAdvisoryNotify(profile, next.name);
   if (tick.passedDays > 0) {
@@ -8446,6 +9145,9 @@ function applyPassedTime(chatState, args) {
     tick.minutesBefore = Math.max(0, Number(chatState.minutesPassed) || 0);
     tick.onDerivedTransformed = (who, type) => syncSireDerivedType(chatState, who, type);
     tick.onBodyTransformDue = (who, record) => dueBodyTransforms.push([who, record]);
+    // 叙事导演（1.6.2）：描写密度「沉浸」时不在镜头外自理
+    tick.selfCare = chatState.narrativeDensity !== 'immersive';
+    tick.characterName = name;
     const needsBefore = readSleepRefundSource(subject.profile);
     const advanced = applyTimeToCharacter(subject, tick).character;
     recordNeedGainAfterPass(advanced, needsBefore, tick.minutesBefore, tick.nowMinutes);
@@ -10372,6 +11074,7 @@ function applyProlapseExperience(chatState, args) {
 }
 
 export function applyToolCall(chatState, call) {
+  activeNarrativeDensity = normalizeNarrativeDensity(chatState?.narrativeDensity);
   // 先让每个母体的编号计数器越过现存号码，再执行可能移除胎儿的操作；
   // 否则从未发过号的母体减胎后，会把被移除那胎的号码重发给下一个新胎
   for (const character of Object.values(chatState?.characters || {})) {
@@ -10585,6 +11288,11 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
   // 生殖器细节（1.6.0，系统页开关）：工具照它决定记不记肛交、双穴与剑锁住
   chatState.genitalDetail = settings.genitalDetail === true;
   const batchFetusOrder = captureVisibleFetusOrder(chatState);
+  // 叙事导演（1.6.2）：描写密度决定镜头外自理与提醒；镜头外胎儿事件这一轮之前就待补写的，结束时才算一轮没补
+  chatState.narrativeDensity = normalizeNarrativeDensity(settings.narrativeDensity);
+  const pendingBefore = collectPendingRoutineIds(chatState);
+  markStoryHoldsStale(chatState);
+  let timePassed = false;
   const notifyBaseline = readNotifyParts(chatState);
   let notifyPrevious = notifyBaseline;
   const notifyLost = {};
@@ -10600,6 +11308,7 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
       ? { applied: false, message: disabledMessage }
       : applyToolCall(chatState, normalizedCall);
     if (appliedResult?.notify?.text) globalThis.toastr?.info?.(appliedResult.notify.text, '[BS BioTracker]');
+    if (normalizedCall.name === 'bsPassedTime' && appliedResult?.applied) timePassed = true;
     const notifyCurrent = readNotifyParts(chatState);
     trackNotifyLoss(notifyBaseline, notifyPrevious, notifyCurrent, notifyLost, normalizedCall.name === 'bsPassedTime');
     notifyPrevious = notifyCurrent;
@@ -10610,6 +11319,9 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
     });
   }
   restoreLostNotify(chatState, notifyLost);
+  ageRoutineFetalEvents(chatState, pendingBefore);
+  expireStaleStoryHolds(chatState, timePassed);
+  updateNarrativeCues(chatState, getHostChat(ctx).length);
   if (result?.scene_summary !== undefined) chatState.sceneSummary = String(result.scene_summary || '');
   chatState.lastRawResult = summarizeRawResult(result);
   chatState.lastOperationLogs = summarizeOperationLogs(logs);

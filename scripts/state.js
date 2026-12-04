@@ -49,6 +49,12 @@ import {
   flushHostChatStateSave,
   scheduleHostChatStateSave,
 } from './host.js';
+/** 描写密度（1.6.2 叙事导演）：写不写进剧情，不是累积速度 */
+export const NARRATIVE_DENSITIES = Object.freeze(['story', 'balanced', 'immersive']);
+export function normalizeNarrativeDensity(value) {
+  return NARRATIVE_DENSITIES.includes(value) ? value : 'balanced';
+}
+
 export { DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT };
 
 export const MODULE_NAME = 'bs_biotracker';
@@ -315,6 +321,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   wombAnimation: true,
   // 生殖器细节（1.6.0）：外阴分页、处女膜、外口与剑外形的提示词、肛交／双穴／3P 与剑锁住。预设关，系统页打开才有
   genitalDetail: false,
+  // 描写密度（1.6.2 叙事导演）：story 剧情优先、balanced 平衡（预设）、immersive 沉浸（不在镜头外自理，需求全送）
+  narrativeDensity: 'balanced',
   // 孕体特写（身体侧面像素画）
   bellyCloseup: true,
   wardrobeSystemEnabled: true,
@@ -645,7 +653,7 @@ export function normalizeCharacterPsychologyState(characterState) {
       if (metabolism[key] === undefined) continue;
       metabolism[key] = sanitizeNumber(metabolism[key], { min: 0, max: expansionKey === key ? 200 : 150 }) ?? 0;
     }
-    // 泄意、食意与底下的两池（1.5.4）：这里只挡坏值，真正的容量（扩容、宫压压缩膀胱）由引擎按各池算
+    // 泄意、食意与底下的两池（1.5.4）：这里只挡坏值，真正的容量（扩容）由引擎按各池算
     for (const key of ['excretion', 'hunger', 'urine', 'stool', 'food', 'thirst']) {
       if (metabolism[key] === undefined) continue;
       metabolism[key] = sanitizeNumber(metabolism[key], { min: 0, max: 200 }) ?? 0;
@@ -951,6 +959,8 @@ export function createDefaultFemaleState(name = '') {
       },
       base: {
         isHere: true,
+        // 自理档位（1.6.2 叙事导演）：镜头外拖到哪一级才处理；注册时照角色卡判断
+        selfCareLevel: 'normal',
         days: 0,
         fertilizationDays: 0,
         latestSexDays: null,
@@ -1337,6 +1347,11 @@ export function getSettings(ctx) {
   const genitalDetail = settings.genitalDetail === true;
   if (settings.genitalDetail !== genitalDetail) {
     settings.genitalDetail = genitalDetail;
+    shouldSave = true;
+  }
+  const narrativeDensity = normalizeNarrativeDensity(settings.narrativeDensity);
+  if (settings.narrativeDensity !== narrativeDensity) {
+    settings.narrativeDensity = narrativeDensity;
     shouldSave = true;
   }
   const apiProfiles = normalizeApiProfiles(settings.apiProfiles);
@@ -2570,6 +2585,9 @@ function exportChatStateSnapshotPayload(chatState) {
     dormant: cloneValue(chatState.dormant && typeof chatState.dormant === 'object' ? chatState.dormant : { characters: {}, sires: {} }),
     lastRawResult: summarizeRawResult(chatState.lastRawResult),
     lastOperationLogs: summarizeOperationLogs(chatState.lastOperationLogs),
+    // 叙事导演（1.6.2）：这一楼的生理提示与冷却跟着楼层走，删楼、重骰才不会拿到被删那一楼的提示
+    narrativeCues: Array.isArray(chatState.narrativeCues) ? [...chatState.narrativeCues] : [],
+    narrativeDirector: cloneValue(chatState.narrativeDirector && typeof chatState.narrativeDirector === 'object' ? chatState.narrativeDirector : {}),
   };
 }
 
@@ -2929,6 +2947,9 @@ export function restoreChatStateFromSnapshot(chatState, snapshot) {
   chatState.dormant = payload.dormant && typeof payload.dormant === 'object' ? cloneValue(payload.dormant) : { characters: {}, sires: {} };
   chatState.lastRawResult = payload.lastRawResult || null;
   chatState.lastOperationLogs = Array.isArray(payload.lastOperationLogs) ? payload.lastOperationLogs : [];
+  // 1.6.2 以前的快照没有生理提示：还原成空的
+  chatState.narrativeCues = Array.isArray(payload.narrativeCues) ? [...payload.narrativeCues] : [];
+  chatState.narrativeDirector = payload.narrativeDirector && typeof payload.narrativeDirector === 'object' ? cloneValue(payload.narrativeDirector) : {};
 }
 
 export function recordChatStateSnapshot(ctx, chatState, options = {}) {

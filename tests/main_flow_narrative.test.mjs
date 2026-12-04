@@ -24,6 +24,8 @@ function setup(characters) {
 
 test('high needs reach the narrator as a neutral body state, not as a tool order', () => {
   const { ctx, settings, chatState } = setup([['甲', '卵泡期', (p) => { p.metabolism = { ...p.metabolism, excretion: 149, hunger: 120 }; }]]);
+  // 描写密度「沉浸」（1.6.2）维持旧写法：每项到高都提
+  chatState.narrativeDensity = 'immersive';
   assert.equal(applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } }).applied, true);
   const original = chatState.characters['甲'].profile.notify.thirdly;
   assert.match(original, /应优先使用 bsAdjustMetabolism/);
@@ -34,6 +36,18 @@ test('high needs reach the narrator as a neutral body state, not as a tool order
   assert.match(prompt, /甲有明显的生理需求（尿意:爆、饿意:满）：可自然体现身体状态，不要求本轮处理/);
   // 追踪模型仍要知道该用哪个工具
   assert.equal(buildTrackerPayload(ctx, settings, 'manual').existing_state['甲'].profile.notify.thirdly, original);
+});
+
+test('描写密度平衡（1.6.2）：日常需求不推「应优先处理」，只提到爆的与忍着的（附原因）', () => {
+  const { chatState } = setup([['甲', '卵泡期', (p) => { p.metabolism = { ...p.metabolism, excretion: 149, hunger: 120 }; }]]);
+  chatState.narrativeDensity = 'balanced';
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  const notify = chatState.characters['甲'].profile.notify.thirdly;
+  assert.doesNotMatch(notify, /应优先/);
+  assert.match(notify, /甲的生理需求（尿意:爆）/);
+  assert.doesNotMatch(notify, /饿意:满/, '没忍着、没到爆的不提');
+  applyToolCall(chatState, { name: 'bsAdjustMetabolism', arguments: { female: '甲', options: { hold: { needs: ['food'], reason: '斋戒' } }, reason: '斋戒中' } });
+  assert.match(chatState.characters['甲'].profile.notify.thirdly, /忍着饿意:满（斋戒）/);
 });
 
 test('narrator rewrite drops nutrition rewards and care advice but keeps rupture bans', () => {
@@ -251,6 +265,8 @@ test('事后避孕走生殖干预后，结果照样只给主线看一轮（1.5.3
 test('主线状态把数值换成文字，追踪模型照旧给数字（1.5.3）', async () => {
   const { applyToolCall: apply } = await import('../scripts/tools.js');
   const { ctx, settings, chatState } = setup([['甲', '卵泡期', (p) => { p.base.vitality = 20; p.base.psyStress = 100; p.metabolism = { ...p.metabolism, hunger: 120, sleep: 10 }; }]]);
+  // 「沉浸」才把每项分级都送（1.6.2）；平衡与剧情优先只送忍着与到爆的，另有测试
+  settings.narrativeDensity = 'immersive';
   apply(chatState, { name: 'bsDebugInjectPregnancy', arguments: { female: '甲', mode: 'normal', father: 'U', race: '人类', fetusCount: 1, genders: '女', equivalentDays: 150 } });
   const narrated = JSON.parse(buildMainFlowPrompt(ctx, settings).match(/\[当前已注册角色状态\]\n(.+)/)[1].split('<\/').join('</'))['甲'].profile;
   assert.equal(narrated.base.vitality, '筋疲力尽', '20／125');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { applyToolCall, getBellySize, getCurrentBody } from '../scripts/tools.js';
+import { applyToolCall, getBellySize, getCurrentBody, setRoutineFetalEventsEnabled } from '../scripts/tools.js';
 import { normalizeReproductiveSettings } from '../scripts/reproductive.js';
 import { getMergedRacePhysiologyProfile } from '../scripts/race_config.js';
 import { buildMainFlowStatePrompt } from '../scripts/prompts/rules.js';
@@ -212,7 +212,7 @@ test('v14 → v15：补身材（按名字固定抽样，主档与快照一致）
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 20);
+  assert.equal(migrated.schemaVersion, 21);
   const base = migrated.characters.A.profile.base;
   const traits = deterministicBodyTraits('A');
   assert.deepEqual([base.build, base.bust, base.hip], [50, 40, 50]);
@@ -345,6 +345,9 @@ test('主线看不到精方的身材锚点', () => {
 // ── 体态：半人形、非人形的人类等效身材 ─────────────────────────────
 
 import { getBodyPlan, hasHumanFigure } from '../scripts/maternal_body.js';
+
+// 这里量的是周回归等机制本身：关掉镜头外胎儿事件（1.6.2，另有 routine_fetal_events.test.mjs）
+setRoutineFetalEventsEnabled(false);
 
 test('体态：半人形照人类等效写罩杯与臀，非人形只写胖瘦', () => {
   assert.equal(getBodyPlan({ race: '半人马' }), 'hybrid');

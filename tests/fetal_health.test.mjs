@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { applyToolCall, TOOL_DEFINITIONS } from '../scripts/tools.js';
+import { applyToolCall, setRoutineFetalEventsEnabled, TOOL_DEFINITIONS } from '../scripts/tools.js';
 import { buildTrackerPayload } from '../scripts/tracker.js';
 import { projectNarrativeState } from '../scripts/prompts/rules.js';
 import { normalizeReproductiveSettings } from '../scripts/reproductive.js';
@@ -14,6 +14,9 @@ import {
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
+
+// 这里量的是周回归等机制本身：关掉镜头外胎儿事件（1.6.2，另有 routine_fetal_events.test.mjs）
+setRoutineFetalEventsEnabled(false);
 
 const fetus = (embryoId, over = {}) => ({
   embryoId, fathers: '甲', race: '人类', gender: '女', embryoType: '胎生', weight: 1, tendencyAngle: 0, affinity: 0,
@@ -309,7 +312,7 @@ test('v12 → v13：每周供养池换成健康（50 ＋ 池换算），母胎�
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 20);
+  assert.equal(migrated.schemaVersion, 21);
   const [a, b] = migrated.characters.A.profile.pregnant.fetuses;
   assert.equal('healthMax' in a, false);
   near(a.health, 50 + 20 * 0.18);
@@ -381,26 +384,19 @@ test('产前护理：随认知设定，跟着这次妊娠；没有已着床胎�
   assert.match(applyToolCall(chatState, { name: 'bsRecordExperience', arguments: { female: 'A', action: 'date', time: '一日', partner: '乙', prenatalCare: 'normal' } }).message, /不属于该 action/);
 });
 
-test('产前护理六档改周回归的目标：虐孕 20、疏忽 35、未察觉（没设定）45、一般 50、用心 60、悉心安胎 80；妊娠结束时清掉', () => {
+test('产前护理（1.6.2）改管镜头外事件：周回归六档一律往 50 拉；妊娠结束时清掉', () => {
   const run = (level) => {
     const chatState = setup();
     if (level) care(chatState, level);
     applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 84 } });
     return F(chatState)[0];
   };
-  // 12 个孕周、每周拉回两成：离目标还剩约 7%
-  const near12 = (fetusState, target, label) => assert.ok(Math.abs(fetusState.health - target) <= Math.abs(50 - target) * 0.08 + 1e-6, `${label} ${fetusState.health}`);
-  const [abusive, neglect, none, normal, attentive, devoted] = [run('abusive'), run('neglect'), run(null), run('normal'), run('attentive'), run('devoted')];
-  near12(abusive, 20, '虐孕');
-  near12(neglect, 35, '疏忽');
-  near12(none, 45, '没设定（未察觉）');
-  assert.ok(Math.abs(normal.health - 50) < 1e-6, `一般 ${normal.health}`);
-  near12(attentive, 60, '用心');
-  near12(devoted, 80, '悉心安胎');
-  assert.ok(abusive.health > 10, '虐孕单独不见底');
-  assert.ok(devoted.health >= 75, '安胎补到健壮');
-  assert.ok(abusive.weight < neglect.weight && neglect.weight < none.weight && none.weight < normal.weight);
-  assert.ok(normal.weight === 1 && attentive.weight > 1 && devoted.weight > attentive.weight);
+  // 关掉镜头外事件时，档位不再改周回归的目标：六档都停在 50、胎重不变（档位差别由事件带出来，见 routine_fetal_events.test.mjs）
+  for (const level of ['abusive', 'neglect', null, 'normal', 'attentive', 'devoted']) {
+    const fetusState = run(level);
+    assert.ok(Math.abs(fetusState.health - 50) < 1e-6, `${level} ${fetusState.health}`);
+    assert.equal(fetusState.weight, 1);
+  }
   const ended = setup({ fetuses: [fetus(1, { health: 2 })] });
   care(ended, 'neglect');
   passWeek(ended);

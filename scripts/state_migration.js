@@ -22,7 +22,7 @@ import { enablePooledConception } from './pooled_reproduction.js';
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 20;
+export const CHAT_STATE_SCHEMA_VERSION = 21;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -387,6 +387,17 @@ function migrateCharacterV19ToV20(character, context = {}) {
   enablePooledConception(base, minutes, { seed: `${String(character?.name || '')}@${minutes}` });
 }
 
+/**
+ * v20 → v21（1.6.2 叙事导演）：补上自理档位（预设「一般」：需求到「高」就在镜头外自己处理）。
+ * 孕期不再压缩尿池容量：两池的容量每次同步都重算，这里不必动；
+ * 旧的胎儿事件没有 origin，一律当作剧情事件；产前护理的键不变（档位改管镜头外事件的频率）。
+ */
+function migrateCharacterV20ToV21(character) {
+  const base = character?.profile?.base;
+  if (!base || typeof base !== 'object') return;
+  if (!['diligent', 'normal', 'lax', 'enduring'].includes(base.selfCareLevel)) base.selfCareLevel = 'normal';
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -414,6 +425,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   17: migrateCharacterV17ToV18,
   18: migrateCharacterV18ToV19,
   19: migrateCharacterV19ToV20,
+  20: migrateCharacterV20ToV21,
 });
 
 export function getChatStateSchemaVersion(chatState) {

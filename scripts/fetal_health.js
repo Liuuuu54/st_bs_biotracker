@@ -211,19 +211,28 @@ export function addFetalHealth(fetus, amount) {
 /**
  * 产前护理：角色知道（或相信）自己怀孕后，整体怎么养胎——饮食、作息、休养、产检的日常习惯。
  * 由模型照剧情用 bsRecordExperience（cognition 附 prenatalCare）设定，跟着这次妊娠，妊娠结束时清掉；
- * 没设定（还不知道怀孕）当「未察觉」，照常过日子、没有特别照顾。它只改周回归往哪里拉：镜头外的长时间推进也照这个养，
- * 单独作用不会让胎儿见底（虐孕收敛在 20，见底线是 10），也没有点数可刷；需求照料与胎儿事件照常叠在上面。
- * 悉心安胎 80 跨过健壮门槛 75：养得太好胎儿偏大。
- * 用真实引擎校准（人类单胎、需求不计分，逐日或一次跳 60 天结果相同）：足月胎重疏忽约 0.77、一般 1、用心约 1.19，
- * 与「需求拖到满才处理」约 0.8、「一到高就处理」约 1.2 同一个量级。
+ * 没设定（还不知道怀孕）当「未察觉」：照常过日子，偶尔无意间做了不利孕育的事。
+ *
+ * 1.6.2（叙事导演）起，档位改管「镜头外胎儿事件」的频率与方向：每个孕周照 routine 抽几件（泊松，用角色种子，推进怎么切都一样），
+ * 正面是休养、进补（rest、other_care），负面是过劳、有害物质、作息（overexertion、substance、other_harm），数值当下结算、
+ * 内容由追踪模型补写。周回归保留，但各档一律往 50 拉回两成；档位的差别全由事件带出来。
+ * 用真实引擎校准（人类单胎、需求不计分，tools/calibrate-prenatal-care.mjs，多种子取平均，逐日或一次跳一周结果相同），
+ * 足月胎重对齐 1.6.1 的周回归目标版本：虐孕约 0.58、疏忽 0.76、未察觉 0.91、一般 1、用心 1.2、悉心安胎 1.7。
+ * perWeek 是每个孕周平均几件、positive 是正面的比例、significant 是负面事件里程度到 significant 的比例。
  */
 export const PRENATAL_CARE_LEVELS = Object.freeze({
-  abusive: { label: '虐孕', target: 20 },
-  neglect: { label: '疏忽', target: 35 },
-  unaware: { label: '未察觉', target: 45 },
-  normal: { label: '一般', target: 50 },
-  attentive: { label: '用心', target: 60 },
-  devoted: { label: '悉心安胎', target: 80 },
+  abusive: { label: '虐孕', target: 50, routine: Object.freeze({ perWeek: 1.26, positive: 0, significant: 0.3 }) },
+  neglect: { label: '疏忽', target: 50, routine: Object.freeze({ perWeek: 0.9, positive: 0, significant: 0 }) },
+  unaware: { label: '未察觉', target: 50, routine: Object.freeze({ perWeek: 0.42, positive: 0.15, significant: 0 }) },
+  normal: { label: '一般', target: 50, routine: Object.freeze({ perWeek: 0.5, positive: 0.5, significant: 0 }) },
+  attentive: { label: '用心', target: 50, routine: Object.freeze({ perWeek: 0.8, positive: 0.85, significant: 0 }) },
+  devoted: { label: '悉心安胎', target: 50, routine: Object.freeze({ perWeek: 1.9, positive: 1, significant: 0 }) },
+});
+
+/** 镜头外胎儿事件的类别：正面、负面各两三种，都是不必有人、有药、有法术也会发生的日常 */
+export const ROUTINE_FETAL_EVENT_KINDS = Object.freeze({
+  positive: Object.freeze(['rest', 'other_care']),
+  negative: Object.freeze(['overexertion', 'substance', 'other_harm']),
 });
 
 /** 没设定时当「未察觉」：规则只让模型在她知道或相信怀孕后才给，没设定就等于还没认定她知道 */
@@ -236,6 +245,10 @@ export function getPrenatalCareKey(pregnant) {
 
 export function getPrenatalCareTarget(pregnant) {
   return PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].target;
+}
+
+export function getPrenatalRoutine(pregnant) {
+  return PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].routine;
 }
 
 /**

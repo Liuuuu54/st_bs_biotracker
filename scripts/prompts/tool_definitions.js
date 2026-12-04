@@ -350,7 +350,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
       + '降：小解、大号、吃、喝、睡、哺乳或挤奶、清洗、陪伴；汤、粥这种带料的算吃也算喝，food 与 thirst 都降。吃饱一顿、尿干净、睡饱一觉用 severe_decrease；只解出一点、只吃几口也要记（slight_decrease），阻塞症状会自动打折。升：只在剧情写到身体上的原因时用（喝了大量的水、吃坏肚子、劳动奔波、吃太咸、熬夜、乳房被刺激、弄脏、被冷落），单纯过时间由系统累积，不要加；胀、渗、饿得咕噜叫只是累积的表现，也不要加；同一项一轮只调一次。水栖角色离水太久会干渴（thirst 升），泡回水里再降。'
       + '连锁由系统算：降渴会加尿、降饿会加便与少量困意、睡觉会加少量饿与渴、排泄与产乳会加臭意，高臭意会降低陪伴的缓解效果。'
       + 'pregnant.blockage 会让降的效果打折，pregnant.acceleration 会加快自然累积并让刚降的对应需求较快回升，pregnant.expansion 会使对应需求容量由 150 扩为 200。'
-      + '带 derivedType 的角色以 options.flux（数值）进行极性解放，并处理未抵免的普通需求。清洁可缓解 odor；若也支持体内冲洗，可另用 bsDrainSperm，但不自动排精。',
+      + '带 derivedType 的角色以 options.flux（数值）进行极性解放，并处理未抵免的普通需求。清洁可缓解 odor；若也支持体内冲洗，可另用 bsDrainSperm，但不自动排精。'
+      + '日常吃喝拉撒系统会在镜头外自己处理，不必记；剧情写到她有需求却不能或不准处理（找不到厕所、被命令不准去、考试中想睡、斋戒、被关着、被封印）时用 options.hold 标忍着：needs 是哪几项（省略＝尿、便、饿、渴），reason 一句原因；忍着的需求系统不再自动处理，撑到极限会自己发生（失禁、睡着……）并告诉你。user 只是随口一说、没有真的阻碍就不要标。她这一轮仍在忍就每轮再给一次 hold（这一轮推进了时间却没再给，系统当作她已经能处理、自动放开）；只给真的还被拦着的人，不要整群一起标。剧情真的处理了那一项（significant 或 severe 的降）会自动放开；偷偷释放一点（slight_decrease，例如偷挤一点奶、漏了几滴）不放开，她还在忍。也可以给 hold.release=true。',
     input_schema: {
       type: 'object',
       properties: {
@@ -367,6 +368,15 @@ export const TOOL_DEFINITIONS = Object.freeze([
             odor: { type: 'string', enum: GRADES },
             companionship: { type: 'string', enum: GRADES },
             flux: { type: 'number', minimum: 0, maximum: 400 },
+            hold: {
+              type: 'object',
+              properties: {
+                needs: { type: 'array', items: { type: 'string', enum: ['urine', 'stool', 'food', 'thirst', 'sleep', 'milk', 'odor', 'companionship', 'flux'] } },
+                reason: { type: 'string' },
+                release: { type: 'boolean' },
+              },
+              additionalProperties: false,
+            },
           },
           additionalProperties: false,
         },
@@ -531,7 +541,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
       + '程度按母胎双方的种族与世界设定判断，不按人类常识：对该族无害的不记（矮人照常豪饮、火系胎儿不怕高温），格外致命的加重（魔族遇圣水、狼人遇银）。'
       + 'fetusIndex 按可见的 fetuses 从 0 起算；省略时伤害与照料作用于全部胎儿，亲和作用于随机一胎。角色不知道自己怀孕也照样结算。'
       + '同一天同一 kind 只结算一次；亲和与照料 7 天内重复会递减，每胎每天亲和最多 ±2、照料最多 +10。'
-      + 'time 为故事日期；content 一句白描，例如「她不知道自己怀孕，在酒馆喝了半夜」；pin=true 用于之后每轮都该看到的大事（中了诅咒、确诊重病）。',
+      + 'time 为故事日期；content 一句白描，例如「她不知道自己怀孕，在酒馆喝了半夜」；pin=true 用于之后每轮都该看到的大事（中了诅咒、确诊重病）。'
+      + '补写镜头外事件：pregnant.pendingOffscreen 是系统照产前护理在镜头外补上的日常起伏，数值已结算；给 routineId 补一句 content，写她这段时间可能做了什么（照时段、有利或不利、她知不知道自己怀孕，贴合世界观与处境；不知道怀孕时写她不知情的平常举动），不要写成具体场景，不能改方向或否决；kind、change 照那条填，系统只取 content。',
     input_schema: {
       type: 'object',
       properties: {
@@ -542,6 +553,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         fetusIndex: { type: 'integer', minimum: 0 },
         content: { type: 'string', minLength: 1 },
         pin: { type: 'boolean' },
+        routineId: { type: 'string' },
       },
       required: ['female', 'time', 'kind', 'change', 'content'],
       additionalProperties: false,

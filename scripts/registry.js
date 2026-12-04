@@ -1,4 +1,5 @@
 import { dateAt, describeCalendarForPrompt, fromLocalYears, getActiveCalendar, registrationEarthAge } from './calendar.js';
+import { normalizeIntimacySeeds, seedIntimacy } from './intimacy.js';
 import { eggQualityFromVitalityLevel, normalizeEggQuality } from './egg_quality.js';
 
 /** 对话历法（1.5.2）：注册与日记请求也要知道今天是哪天，没指定日期的日记照历法写今天 */
@@ -659,6 +660,8 @@ export function sanitizeSireExtractionResult(result) {
     // 剑的外形与锁住（1.6.0）：只收设定写到的项，没写的留给档案原本的值
     sword: sanitizeSwordExtraction(value.sword),
     isHere: value.isHere !== false,
+    // 初始契合度（1.6.2）：[{ female, level }]，名字对不上已注册卵方的在套用时略过
+    bodyFamiliarity: normalizeIntimacySeeds((Array.isArray(value.bodyFamiliarity) ? value.bodyFamiliarity : []).map((item) => ({ partner: item?.female, level: item?.level }))),
     descriptions,
   };
 }
@@ -683,6 +686,8 @@ export async function runRegistrySireExtraction(ctx, options = {}) {
   // 卵方状态与精方无关；有旧档案时附上，让模型在原有描述上补
   payload.existing_state = null;
   payload.existing_sire = getSireRecord(chatState, targetName);
+  // 初始契合度（1.6.2）：模型只能从已注册的卵方里挑
+  payload.registered_females = Object.keys(chatState.characters || {});
   payload.father_snapshot = options.prefill ? {
     race: options.prefill.race ?? null,
     bloodline: options.prefill.bloodline ?? null,
@@ -1456,6 +1461,8 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
       }
     }
     if (typeof profile.base.pouch === 'boolean') nextBase.pouch = profile.base.pouch;
+    // 自理档位（1.6.2 叙事导演）：注册时照角色卡的个性判断，认不得的不收（照预设「一般」）；之后完整变量页可改，不锁
+    if (['diligent', 'normal', 'lax', 'enduring'].includes(String(profile.base.selfCareLevel || ''))) nextBase.selfCareLevel = String(profile.base.selfCareLevel);
     // 身材（1.3.1）：模型照角色卡填，没写就省略；给了就夹值
     for (const [key, min, max] of REGISTRY_BODY_FIELDS) {
       const value = profile.base[key];
@@ -1758,6 +1765,10 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     }
   }
   chatState.characters[name] = normalizeCharacterPsychologyState(synchronized);
+  // 初始契合度（1.6.2）：角色卡写明身体和谁很熟（多年夫妻、长期情人）就补上，对象不必是已建档的精方
+  for (const { partner, level } of normalizeIntimacySeeds(result?.profile?.bodyFamiliarity)) {
+    seedIntimacy(chatState.characters[name].profile, partner, level, { minutesPassed: Number(chatState.minutesPassed) || 0, reproductiveSettings: chatState.reproductiveSettings });
+  }
   ensureNaturalNoticeSample(chatState.characters[name].profile, chatState.reproductiveSettings);
   // 同名精方档案（扶她）此后一律以卵方为准，只留精子品质
   pruneFutaSireRecord(chatState, name);

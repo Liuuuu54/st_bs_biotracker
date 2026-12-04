@@ -469,6 +469,16 @@
             </div>
 
             <div class="settings_section">
+              <label for="bs-bt-narrative-density">生理描写密度</label>
+              <select id="bs-bt-narrative-density" class="text_pole">
+                <option value="story">剧情优先</option>
+                <option value="balanced">平衡（预设）</option>
+                <option value="immersive">沉浸</option>
+              </select>
+              <small>只调「写不写进剧情」，不改需求累积的速度。剧情优先与平衡：日常吃喝拉撒由角色照自理档位在镜头外自己处理，正文只写她正忍着（不能或不准处理）或已到极限的需求；平衡另外每 15 楼最多提一则日常需求（在场的人共用，同类合成一则）。沉浸：不在镜头外处理，每项需求都送给正文（旧版做法）。</small>
+            </div>
+
+            <div class="settings_section">
               <div class="bs-bt-setting-toggle-row">
                 <input id="bs-bt-genital-detail" type="checkbox" />
                 <label for="bs-bt-genital-detail">生殖器细节</label>

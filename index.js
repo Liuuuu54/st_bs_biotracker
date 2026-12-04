@@ -102,7 +102,7 @@ import {
   GESTATION_SPEED_MAX,
   GESTATION_SPEED_MIN,
 } from './scripts/stage_config.js';
-import { buildMainFlowPrompt, resetPoller, runTracker, getPollWaitStatus } from './scripts/tracker.js';
+import { buildMainFlowCuePrompt, buildMainFlowPrompt, resetPoller, runTracker, getPollWaitStatus } from './scripts/tracker.js';
 import { buildLineageView, relatedNodeIds } from './scripts/lineage_view.js';
 import { deriveFetusTags, getFetusTagLabels } from './scripts/fetus_tags.js';
 import {
@@ -122,7 +122,8 @@ import {
   describeBirthRecord,
 } from './scripts/tools.js';
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, writeDiaryEntry } from './scripts/tools.js';
-import { getIntimacyLevel, getIntimacyRanking, getSheathStretch } from './scripts/intimacy.js';
+import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, setNeedHolding } from './scripts/tools.js';
+import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
 import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
 import { buildRaceCatalogHint, describeRaceFieldValue } from './scripts/prompts/rules.js';
@@ -148,7 +149,7 @@ import { getEggQualityTier } from './scripts/egg_quality.js';
 import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
-import { getPsyStressInitByLevel, listSnapshotCharacterTimeline } from './scripts/state.js';
+import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrativeDensity } from './scripts/state.js';
 import { buildBellyCloseupState, getBellyCueAction, getBellyThrustReach, resolveBellyCuePair } from './scripts/belly_state.js';
 import { createVulvaRenderer } from './scripts/vulva_render.js';
 import { buildVulvaParams, buildVulvaTheme, buildWombAppearance, getHymenState, getLockKnot } from './scripts/vulva_params.js';
@@ -244,6 +245,8 @@ const MODAL_ID = 'bs-biotracker-modal';
 const MENU_ITEM_ID = 'bs-biotracker-menu-item';
 const MENU_API_ID = 'bs-biotracker-menu-api';
 const MAINFLOW_PROMPT_KEY = `${MODULE_NAME}_mainflow`;
+/** 本楼生理提示（1.6.2）：单独一段，注入在最近一则讯息之前 */
+const MAINFLOW_CUE_KEY = `${MODULE_NAME}_mainflow_cues`;
 const LAST_VIEW_STORAGE_KEY = `${MODULE_NAME}_last_view`;
 const TRACK_SUBPAGES = ['overview', 'description', 'pregnancy', 'experience', 'diary'];
 const WARDROBE_DIMENSION_LABELS = Object.freeze({ masking: '掩形', support: '支撑', capacity: '容身', convenience: '便捷' });
@@ -1867,6 +1870,11 @@ async function registerSireFromForm(ctx) {
     if (!result.applied) {
       setSireStatus(result.message, true);
       return;
+    }
+    // 初始契合度（1.6.2）：设定写明和已注册卵方有长期的性关系，就补在那位卵方身上（对象是这个精方）
+    for (const { partner: female, level } of extracted.bodyFamiliarity || []) {
+      const profile = latest.characters?.[female]?.profile;
+      if (profile) seedIntimacy(profile, name, level, { minutesPassed: Number(latest.minutesPassed) || 0, reproductiveSettings: latest.reproductiveSettings });
     }
     if (childSource) {
       const linked = applyRegistryChildToSire(latest, name, { motherName: childSource.motherName, childIndex: childSource.childIndex });
@@ -4801,7 +4809,7 @@ function normalizeMetabolismNeed(key, metabolism = {}, blockage = null, accelera
   const expanded = key === 'flux'
     ? (rawValue > 0 && expansionKey === 'fluxPositive') || (rawValue < 0 && expansionKey === 'fluxNegative')
     : symptomHits(expansionKey, key);
-  // 泄意、食意的容量跟着比较急的那一池（引擎同步时记下，膀胱被压时会小于 150）
+  // 泄意、食意的容量跟着比较急的那一池（引擎同步时记下）
   const cap = pools && Number(metabolism[`${key}Cap`]) > 0 ? Number(metabolism[`${key}Cap`]) : (expanded ? 200 : 150);
   const value = key === 'flux'
     ? clampUiNumber(metabolism[key], -cap, cap, 0)
@@ -4871,7 +4879,7 @@ function getMetabolismNeedItems(summary) {
 function renderMetabolismNeedIcon(item) {
   const key = String(item?.key || '');
   const value = Number(item?.value) || 0;
-  // 容量不只 150／200（1.5.4 起膀胱被宫压缩小时尿意会更小）：「满」的门槛照容量比例算
+  // 容量不只 150（扩容时 200）：「满」的门槛照容量比例算
   const cap = Number(item?.cap) > 0 ? Number(item.cap) : 150;
   const full = (100 * cap) / 150;
   const fillValue = key === 'flux' ? Math.abs(value) : value;
@@ -4906,6 +4914,99 @@ function renderMetabolismNeedIcon(item) {
       <span class="bs-bt-need-value">${escapeHtml(displayValue)}</span>
     </div>
   `;
+}
+
+// ---- 忍着（1.6.2 叙事导演）：追踪页手动标记，与剧情标记写同一个栏位 ----
+const HOLDING_NEED_LABELS = Object.freeze({
+  urine: '尿意', stool: '便意', food: '饿意', thirst: '渴意', sleep: '困意', milk: '乳意', odor: '臭意', companionship: '伴意', flux: '极性',
+});
+
+function buildHoldingView(profile) {
+  const holding = profile?.metabolism?.holding && typeof profile.metabolism.holding === 'object' ? profile.metabolism.holding : {};
+  const derived = Boolean(String(profile?.base?.derivedType || '').trim());
+  const needs = HOLDABLE_NEEDS.filter((key) => key !== 'flux' || derived).map((key) => ({
+    key,
+    label: HOLDING_NEED_LABELS[key],
+    held: isNeedHeld(profile, key),
+    reason: String(holding[key]?.reason || ''),
+  }));
+  const reason = needs.find((need) => need.held && need.reason)?.reason || '';
+  return { needs, reason, selfCare: SELF_CARE_LEVELS[getSelfCareLevel(profile)].label };
+}
+
+function renderHoldingControl(name, view) {
+  if (!view) return '';
+  const held = view.needs.filter((need) => need.held);
+  const summary = held.length ? `忍着：${held.map((need) => need.label).join('、')}${view.reason ? `（${escapeHtml(view.reason)}）` : ''}` : '没有忍着的需求';
+  return `
+    <div class="bs-bt-track-section bs-bt-holding" style="margin-top: 10px;" data-holding-for="${escapeHtml(name)}">
+      <div class="bs-bt-track-section-title">忍着</div>
+      <div class="bs-bt-track-debug-hint">${summary} · 自理：${escapeHtml(view.selfCare)}。平常由追踪模型照剧情标（找不到厕所、被命令不准去、考试中想睡……）；这里是模型漏判时手动补。勾选的需求不在镜头外处理，照常累积、撑到极限会自己发生；剧情里处理了那一项会自动放开。自理档位在 JSON 的 base.selfCareLevel 改。</div>
+      <div class="bs-bt-holding-needs">${view.needs.map((need) => `<label><input type="checkbox" data-holding-need="${need.key}"${need.held ? ' checked' : ''} />${need.label}</label>`).join('')}</div>
+      <div class="bs-bt-holding-row">
+        <input type="text" class="text_pole" data-holding-reason maxlength="60" placeholder="原因（例如：被命令不准去）" value="${escapeHtml(view.reason)}" />
+        <button type="button" class="menu_button" data-holding-apply>套用</button>
+      </div>
+    </div>`;
+}
+
+/** 调试页的「契合度」（1.6.2）：手动把某个对象的身体熟悉度设到某一级（往下调也行），之后照常衰减、累积 */
+function renderIntimacySeedControl(name, partners = []) {
+  const options = (Array.isArray(partners) ? partners : []).map((item) => `<option value="${escapeHtml(item.name)}">${escapeHtml(item.name)}（${escapeHtml(item.label)}）</option>`).join('');
+  return `
+    <div class="bs-bt-track-section bs-bt-holding" style="margin-top: 10px;" data-intimacy-seed-for="${escapeHtml(name)}">
+      <div class="bs-bt-track-section-title">契合度</div>
+      <div class="bs-bt-track-debug-hint">身体对某个对象有多熟。注册时照角色卡判断（多年夫妻给默契……），之后靠剧情里的交合累积、照半衰期淡掉；这里手动设定，往下调也行。对象不必已建档。</div>
+      <div class="bs-bt-holding-row">
+        <input type="text" class="text_pole" data-intimacy-partner list="bs-bt-intimacy-partners-${escapeHtml(name)}" maxlength="60" placeholder="对象名字" />
+        <datalist id="bs-bt-intimacy-partners-${escapeHtml(name)}">${options}</datalist>
+        <select class="text_pole" data-intimacy-level>${Object.keys(INTIMACY_SEED_FITS).map((level) => `<option value="${level}">${level}</option>`).join('')}</select>
+        <button type="button" class="menu_button" data-intimacy-apply>设定</button>
+      </div>
+    </div>`;
+}
+
+function applyIntimacySeedFromPanel(ctx, root) {
+  const name = String(root?.dataset?.intimacySeedFor || '');
+  const partner = String(root.querySelector('[data-intimacy-partner]')?.value || '').trim();
+  const level = String(root.querySelector('[data-intimacy-level]')?.value || '');
+  if (!partner) {
+    globalThis.toastr?.warning?.('[BS BioTracker] 请填对象名字');
+    return;
+  }
+  const settings = getSettings(ctx);
+  const chatState = getChatState(ctx, settings);
+  const profile = chatState.characters?.[name]?.profile;
+  if (!profile) return;
+  seedIntimacy(profile, partner, level, { minutesPassed: Number(chatState.minutesPassed) || 0, reproductiveSettings: chatState.reproductiveSettings, force: true });
+  recordChatStateSnapshot(ctx, chatState, { reason: 'manual_intimacy' });
+  saveSettings(ctx);
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  updateMainFlowPrompt(ctx);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${name} 对 ${partner} 的契合度设为${level}`);
+}
+
+/** 追踪页的「忍着」：勾了没忍的开始忍、没勾但正在忍的放开（来源记为玩家手动） */
+function applyHoldingFromPanel(ctx, root) {
+  const name = String(root?.dataset?.holdingFor || '');
+  const settings = getSettings(ctx);
+  const chatState = getChatState(ctx, settings);
+  const profile = chatState.characters?.[name]?.profile;
+  if (!profile) return;
+  const reason = String(root.querySelector('[data-holding-reason]')?.value || '').trim();
+  const checked = new Set([...root.querySelectorAll('[data-holding-need]')].filter((input) => input.checked).map((input) => input.dataset.holdingNeed));
+  const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+  const start = [...checked];
+  const stop = HOLDABLE_NEEDS.filter((key) => !checked.has(key) && isNeedHeld(profile, key));
+  if (start.length) setNeedHolding(profile, { needs: start, reason, source: 'user', now });
+  if (stop.length) setNeedHolding(profile, { needs: stop, release: true, source: 'user', now });
+  recordChatStateSnapshot(ctx, chatState, { reason: 'manual_holding' });
+  saveSettings(ctx);
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  updateMainFlowPrompt(ctx);
+  globalThis.toastr?.success?.(start.length ? `[BS BioTracker] ${name} 忍着：${start.map((key) => HOLDING_NEED_LABELS[key]).join('、')}` : `[BS BioTracker] ${name} 不再忍着`);
 }
 
 function renderMetabolismSummary(summary) {
@@ -5583,6 +5684,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         { label: '宫压', value: Number(base.uterinePressure) || 0, cap: getUterinePressureCap(stage, profile) },
       ],
       metabolismSummary: getMetabolismSummary(profile.metabolism, immune, base.derivedType, pregnant.blockage, pregnant.acceleration, pregnant.expansion),
+      holding: immune.metabolism ? null : buildHoldingView(profile),
     },
     description: {
       normalBlocks: parseDescriptionBlocks(descriptions.normalDescription, minutesPassed),
@@ -5750,6 +5852,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
     },
     outfit: outfitView,
     debug: {
+      // 契合度（1.6.2）：调试页手动设定用的对象清单
+      intimacyPartners: intimacyRanking.map((item) => ({ name: item.name, label: `${getIntimacyLevel(item.fit).name} ${Math.round(item.fit * 100)}%` })),
       body: { ...getBodyBaseline(base), sheathOffset: normalizeSheathOffset(base.sheathOffset), bodyChangedAtAge: Number(base.bodyChangedAtAge), vitalityLevel: base.vitalityLevel, age: Number(base.age), nowMinutes: Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0 },
       // 生殖药物（1.5.4）：生效中的药（文字与辨认用的键）＋名录（手动服用用）
       drugs: (() => {
@@ -7853,6 +7957,8 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
       </fieldset>
       <div class="bs-bt-track-debug-hint">阻塞、快积与扩容不能作用于同一需求；设置冲突项时会自动替换原症状。</div>
     </div>
+    ${renderHoldingControl(viewModel.name, viewModel.overview?.holding)}
+    ${renderIntimacySeedControl(viewModel.name, viewModel.debug?.intimacyPartners)}
     <div class="bs-bt-track-section" style="margin-top: 10px;">
       <div class="bs-bt-track-section-title">生理周期强制切換</div>
       <fieldset class="bs-bt-track-debug-form"${hasProtectedPregnancyState ? ' disabled' : ''}>
@@ -8738,7 +8844,7 @@ function clampSelectedTrackExpansionCapacity(profile) {
   if (!metabolism || typeof metabolism !== 'object') return;
   const expansionKey = String(profile?.pregnant?.expansion?.key || '');
   for (const key of METABOLISM_DISPLAY_ORDER) {
-    // 泄意、食意由引擎按两池重算（扩容落在池上、尿池随宫压缩小）
+    // 泄意、食意由引擎按两池重算（扩容落在池上）
     if (key === 'excretion' || key === 'hunger') continue;
     const cap = expansionKey === key ? 200 : 150;
     metabolism[key] = Math.max(0, Math.min(cap, Number(metabolism[key]) || 0));
@@ -8958,6 +9064,12 @@ function bindDebugPanelControls(ctx, root, refresh = () => renderFullStatePage(c
       const key = root.querySelector('#bs-bt-debug-blockage-select')?.value || '';
       setSelectedTrackBlockage(ctx, key);
     }),
+  );
+  root.querySelectorAll('[data-holding-apply]').forEach((node) =>
+    node.addEventListener('click', () => applyHoldingFromPanel(ctx, node.closest('[data-holding-for]'))),
+  );
+  root.querySelectorAll('[data-intimacy-apply]').forEach((node) =>
+    node.addEventListener('click', () => applyIntimacySeedFromPanel(ctx, node.closest('[data-intimacy-seed-for]'))),
   );
   root.querySelectorAll('[data-debug-action="set-acceleration"]').forEach((node) =>
     node.addEventListener('click', () => {
@@ -10244,6 +10356,9 @@ function validateManualCharacterState(next, currentName) {
   if (profile.base?.sperms !== undefined && !Array.isArray(profile.base.sperms)) errors.push('profile.base.sperms 必须是数组。');
   if (profile.pregnant?.fetuses !== undefined && !Array.isArray(profile.pregnant.fetuses)) errors.push('profile.pregnant.fetuses 必须是数组。');
   if (profile.base?.stage !== undefined && typeof profile.base.stage !== 'string') errors.push('profile.base.stage 必须是文字。');
+  if (profile.base?.selfCareLevel !== undefined && !['diligent', 'normal', 'lax', 'enduring'].includes(profile.base.selfCareLevel)) {
+    errors.push('profile.base.selfCareLevel 只能是 diligent（勤快）、normal（一般）、lax（拖延）、enduring（忍耐）。');
+  }
 
   const numericPaths = [
     ['profile', 'base', 'days'],
@@ -11367,6 +11482,7 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-luker-multi-agent-manual-only', settings.lukerMultiAgentManualOnly);
   setValue('bs-bt-womb-animation', settings.wombAnimation !== false);
   setValue('bs-bt-genital-detail', settings.genitalDetail === true);
+  setValue('bs-bt-narrative-density', normalizeNarrativeDensity(settings.narrativeDensity));
   setValue('bs-bt-belly-closeup', settings.bellyCloseup !== false);
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   setValue('bs-bt-wardrobe-system-enabled', isWardrobeSystemEnabled(settings));
@@ -11914,6 +12030,7 @@ function updateMainFlowPrompt(ctx) {
   globalThis[MAINFLOW_PROMPT_TOKEN_INPUT_KEY] = { capturedAt: Date.now(), prompt };
   try {
     ctx.setExtensionPrompt?.(MAINFLOW_PROMPT_KEY, prompt, 1, Math.max(2, Number(settings.contextSize) || 12), false);
+    ctx.setExtensionPrompt?.(MAINFLOW_CUE_KEY, settings.enabled ? buildMainFlowCuePrompt(ctx, settings) : '', 1, 1, false);
   } catch (error) {
     console.warn('[BS BioTracker] setExtensionPrompt failed', error);
   }
@@ -11958,6 +12075,7 @@ function readSettingsFromForm(ctx) {
   settings.lukerMultiAgentManualOnly = Boolean(document.getElementById('bs-bt-luker-multi-agent-manual-only')?.checked);
   settings.wombAnimation = Boolean(document.getElementById('bs-bt-womb-animation')?.checked);
   settings.genitalDetail = Boolean(document.getElementById('bs-bt-genital-detail')?.checked);
+  settings.narrativeDensity = normalizeNarrativeDensity(document.getElementById('bs-bt-narrative-density')?.value);
   settings.bellyCloseup = document.getElementById('bs-bt-belly-closeup') ? Boolean(document.getElementById('bs-bt-belly-closeup').checked) : settings.bellyCloseup !== false;
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);

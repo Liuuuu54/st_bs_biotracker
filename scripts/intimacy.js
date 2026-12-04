@@ -95,6 +95,47 @@ export function recordIntimacySemen(profile, partner, { minutesPassed = 0, quali
   return applied;
 }
 
+/**
+ * 初始契合度（1.6.2）：注册时照角色卡判断「身体有多熟」，只给分级，系统换成累积量。
+ * 目标是那一级的中间：初识 22%、熟悉 40%、默契 60%、刻骨 80%（其他对象照算在分母里）。
+ */
+export const INTIMACY_SEED_FITS = Object.freeze({ 初识: 0.22, 熟悉: 0.4, 默契: 0.6, 刻骨: 0.8 });
+
+/**
+ * 把某个对象的契合度补到这一级（已经更熟的不降，剧情里做出来的不洗掉）。之后照常衰减、照常累积。
+ * 回传是否有变动。
+ */
+export function seedIntimacy(profile, partner, level, { minutesPassed = 0, reproductiveSettings = null, force = false } = {}) {
+  const name = String(partner || '').trim();
+  const fit = INTIMACY_SEED_FITS[String(level || '').trim()];
+  if (!profile || !name || !fit) return false;
+  const { halfLifeMinutes, baseline } = getIntimacyConfig(reproductiveSettings);
+  const now = Math.max(0, Number(minutesPassed) || 0);
+  const intimacy = ensureIntimacy(profile);
+  for (const record of Object.values(intimacy)) if (record && typeof record === 'object') decayTo(record, now, halfLifeMinutes);
+  const others = Object.entries(intimacy).filter(([key]) => key !== name).reduce((sum, [, record]) => sum + (Number(record?.effective) || 0), 0);
+  // 契合度 = e ÷ (Σe + c) → e = f × (其他 + c) ÷ (1 − f)
+  const target = (fit * (others + baseline)) / (1 - fit);
+  const record = intimacy[name] && typeof intimacy[name] === 'object' ? intimacy[name] : { count: 0, effective: 0, lastMinutes: now };
+  // force（调试页手动设定）：往下调也照设，不只补高
+  if (!force && (Number(record.effective) || 0) >= target) {
+    intimacy[name] = record;
+    return false;
+  }
+  record.effective = target;
+  record.lastMinutes = now;
+  record.seeded = String(level).trim();
+  intimacy[name] = record;
+  return true;
+}
+
+/** 注册结果里的初始契合度：[{ partner, level }]，认不得的丢掉 */
+export function normalizeIntimacySeeds(value) {
+  return (Array.isArray(value) ? value : [])
+    .map((item) => ({ partner: String(item?.partner || item?.name || '').trim().slice(0, 60), level: String(item?.level || '').trim() }))
+    .filter((item) => item.partner && INTIMACY_SEED_FITS[item.level]);
+}
+
 /** 契合度排行：衰减到现在再算比例，由高到低；不改存档 */
 export function getIntimacyRanking(profile, { minutesPassed = 0, reproductiveSettings = null } = {}) {
   const entries = Object.entries(profile?.intimacy && typeof profile.intimacy === 'object' ? profile.intimacy : {});

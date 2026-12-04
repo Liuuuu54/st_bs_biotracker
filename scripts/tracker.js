@@ -11,12 +11,12 @@ import { describeReproductiveInterventionTool } from './prompts/tool_definitions
 import { describeMovementCue } from './fetal_activity.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
-import { describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap } from './tools.js';
+import { describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, listPendingRoutineEvents } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
-import { buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
+import { buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
 import { toastApiFailure } from './api_log_view.js';
@@ -59,6 +59,7 @@ import {
   normalizeWorldbookMode,
   getPsyStressInitByLevel,
   getVitalityInitByLevel,
+  normalizeNarrativeDensity,
   normalizeAutoTrackEveryReplies,
 } from './state.js';
 import { OUTLET_LAYOUT_LABELS, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture } from './race_config.js';
@@ -1315,6 +1316,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       ...(amnion.uniform === null ? {} : { amnionDurability: amnion.uniform }),
       ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant)),
       ...(fetalEventWindow ? { fetalEvents: fetalEventWindow } : {}),
+      // 待补写的镜头外胎儿事件（1.6.2）：数值已结算，追踪模型用 bsFetalEvent 给 routineId 补一句
+      ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
       // 产前护理（文字）：没设定时是「未察觉」，有着床的胎儿才送
       // 还没设定时写明要做什么：实机验证时模型记了「确认怀孕」的认知却没附护理
       ...(visibleFetuses.some((fetus) => !fetus?.pendingImplantation)
@@ -1555,6 +1558,7 @@ function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true) {
           fetusesCount: hasFetuses ? pregnant.fetuses.filter(isFetusKnownToCharacter).length : 0,
           ...(getBellySize(profile) > 0 ? { bellySize: Number(getBellySize(profile).toFixed(1)) } : {}),
           ...(metabolismImmune ? {} : getPromptFacingMetabolismSymptoms(pregnant)),
+          ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
         },
       } : {}),
       ...(metabolismImmune || profile.immune?.crossSpecies || profile.immune?.lactating ? { immune: { ...(metabolismImmune ? { metabolism: true } : {}), ...(profile.immune?.crossSpecies ? { crossSpecies: true } : {}), ...(profile.immune?.lactating ? { lactating: true } : {}) } } : {}),
@@ -1662,8 +1666,25 @@ function describeSpermAmount(value) {
   return num < 10 ? '残留少许' : num < 40 ? '一些' : num < 100 ? '不少' : '大量';
 }
 
+/** 合并的需求（泄意、食意）底下的两池：任一池忍着就算忍着 */
+const NARRATIVE_NEED_CHILDREN = Object.freeze({ excretion: ['urine', 'stool'], hunger: ['food', 'thirst'] });
+
+/**
+ * 描写密度（1.6.2 叙事导演）：「沉浸」之外，日常需求已在镜头外处理，主线只看忍着的需求与到爆的需求
+ * （分级字串可能带括号，例如「爆（尿意）」）。
+ */
+function filterNarrativeNeeds(levels, source, density) {
+  if (density === 'immersive') return levels;
+  return Object.fromEntries(Object.entries(levels).filter(([key, level]) => {
+    const text = String(level || '');
+    if (/(^|:)爆/.test(text)) return true;
+    const children = NARRATIVE_NEED_CHILDREN[key] || [key];
+    return children.some((child) => isNeedHeld(source, child));
+  }));
+}
+
 /** 一位角色的主线状态：view 是送出的那份（会被改写），source 是原始档案（拿上限） */
-function narrateProfileNumbers(view, source) {
+function narrateProfileNumbers(view, source, density = 'balanced') {
   const base = view?.base;
   const raw = source?.base || {};
   if (base) {
@@ -1679,7 +1700,7 @@ function narrateProfileNumbers(view, source) {
   }
   if (view.metabolism && typeof view.metabolism === 'object') {
     // 两池数值只给追踪模型；主线看合并后的分级，主导的那一池已经写在括号里
-    const levels = getNarrativeNeedLevels(source);
+    const levels = filterNarrativeNeeds(getNarrativeNeedLevels(source), source, density);
     view.metabolism = Object.fromEntries(Object.entries(levels).filter(([, level]) => level !== '无'));
     if (!Object.keys(view.metabolism).length) delete view.metabolism;
   }
@@ -1709,10 +1730,10 @@ function narrateProfileNumbers(view, source) {
 }
 
 /** 主线用：每位角色的数值换成文字（只动送出的那份，不碰存档） */
-export function narrateStateNumbers(state, sourceCharacters = {}) {
+export function narrateStateNumbers(state, sourceCharacters = {}, density = 'balanced') {
   for (const [name, item] of Object.entries(state || {})) {
     const source = sourceCharacters?.[name]?.profile;
-    if (item?.profile && source) narrateProfileNumbers(item.profile, source);
+    if (item?.profile && source) narrateProfileNumbers(item.profile, source, density);
   }
   return state;
 }
@@ -1969,6 +1990,11 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     })(),
     ...(settings?.timeFlowEnabled === false ? { time_frozen: true } : {}),
     world_baseline_prompt: String(settings?.worldBaselinePrompt || '').trim(),
+    // 叙事导演（1.6.2）：主线用的描写密度与这一楼的生理提示（上一轮追踪结束时算好）
+    ...(reason === 'mainflow' ? {
+      narrative_density: normalizeNarrativeDensity(settings?.narrativeDensity),
+      ...(Array.isArray(chatState.narrativeCues) && chatState.narrativeCues.length ? { narrative_cues: [...chatState.narrativeCues] } : {}),
+    } : {}),
     contraception_levels: contraceptionLevels(settings?.reproductiveSettings),
     ...(psychologyEnabled ? { breeding_psychology_enabled: true } : {}),
     wardrobe_enabled: isWardrobeSystemEnabled(settings),
@@ -1997,7 +2023,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
       recentText: recentMessages.map((message) => message.text).join('\n'),
       guide: settings?.registryDescriptionGuides?.sireDescription ?? DEFAULT_REGISTRY_DESCRIPTION_GUIDES.sireDescription,
     }), getActiveCalendar()),
-    existing_state: (reason === 'mainflow' ? narrateStateNumbers : (state) => state)(localizeStateAges(buildTrackerStateView(existingState, settings, Number(chatState.minutesPassed) || 0, chatState.reproductiveSettings, (fetus) => getGuardingSire(chatState, fetus), (name) => (getSireRecord(chatState, name) ? describeSireSword(getSireRecord(chatState, name), Number(chatState.minutesPassed) || 0, existingState[name]?.profile?.base?.race || '人类', { detail: settings?.genitalDetail === true }) : '')), getActiveCalendar(), Number(chatState.minutesPassed) || 0), existingState),
+    existing_state: (reason === 'mainflow' ? (state, source) => narrateStateNumbers(state, source, normalizeNarrativeDensity(settings?.narrativeDensity)) : (state) => state)(localizeStateAges(buildTrackerStateView(existingState, settings, Number(chatState.minutesPassed) || 0, chatState.reproductiveSettings, (fetus) => getGuardingSire(chatState, fetus), (name) => (getSireRecord(chatState, name) ? describeSireSword(getSireRecord(chatState, name), Number(chatState.minutesPassed) || 0, existingState[name]?.profile?.base?.race || '人类', { detail: settings?.genitalDetail === true }) : '')), getActiveCalendar(), Number(chatState.minutesPassed) || 0), existingState),
     // 主线用：今天＋历法本身（主线提示词不在这里拼快取顺序）
     ...(getActiveCalendar() ? { calendar_note: describeCalendarForPrompt(getActiveCalendar(), Number(chatState.minutesPassed) || 0), calendar_today: describeCalendarToday(getActiveCalendar(), Number(chatState.minutesPassed) || 0) } : {}),
     recent_operation_results: (chatState.lastOperationLogs || []).filter((log) => (['bsAddSperm', 'bsAbortion'].includes(log.name) || (log.name === 'bsReproductiveIntervention' && String(log.message || '').includes('事后避孕'))) && Object.entries(existingState).some(([name, item]) => name === String(log.arguments?.female || '').trim() && item.profile?.base?.isHere !== false)).map(({ name, applied, message, arguments: args }) => ({ name, female: String(args?.female || '').trim(), applied, message })),
@@ -2009,6 +2035,13 @@ export function buildMainFlowPrompt(ctx, settings) {
   const chatState = getChatState(ctx, settings);
   reconcileChatStateSnapshots(ctx, chatState, settings);
   return buildMainFlowStatePrompt(buildTrackerPayload(ctx, settings, 'mainflow'));
+}
+
+/** 本楼生理提示（1.6.2）：单独注入在最近一则讯息之前；状态照旧由 buildMainFlowPrompt 注入在较深处 */
+export function buildMainFlowCuePrompt(ctx, settings) {
+  const chatState = getChatState(ctx, settings);
+  reconcileChatStateSnapshots(ctx, chatState, settings);
+  return buildMainFlowCueBlock(chatState.narrativeCues);
 }
 
 function normalizeTrackerCall(call) {

@@ -8406,3 +8406,44 @@
   opacity: 0.7;
   word-break: break-all;
 }
+
+/* 追踪页「忍着」（1.6.2 叙事导演） */
+#bs-biotracker-settings .bs-bt-holding {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+#bs-biotracker-settings .bs-bt-holding > summary {
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+#bs-biotracker-settings .bs-bt-holding-needs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 6px 0;
+}
+
+#bs-biotracker-settings .bs-bt-holding-needs label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+}
+
+#bs-biotracker-settings .bs-bt-holding-row {
+  display: flex;
+  gap: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-holding-row .text_pole {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+#bs-biotracker-settings .bs-bt-holding-row .menu_button {
+  margin: 0;
+  width: auto;
+}
