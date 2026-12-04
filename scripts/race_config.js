@@ -1162,10 +1162,10 @@ const RACE_DEFINITIONS = Object.freeze({
   },
   "魔像": {
     embryoType: "不定型",
-    introductionLine: "Golem，人类造物之一，以黏土、岩石或金属塑成、由核心驱动的无性种族；受精难度极高，繁殖基本限于同族。",
+    introductionLine: "Golem / Stone Folk，岩石之躯的无性种族：天生于山岩矿脉的石人，或以黏土、岩石、金属塑成、由核心驱动的造物；能与他族混血，但受孕偏难、孕期漫长。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 1, gestationSpeciesSpeed: 0.5, birthDifficulty: 2, breedTolerance: 3,
-    impregnationDifficulty: 6, orgasmOvulationAmount: 0, identicalProbability: 5, genderRatio: -1,
+    impregnationDifficulty: 3, orgasmOvulationAmount: 0, identicalProbability: 5, genderRatio: -1,
     companionEggsMean: 0, recoveryCoefficient: 1.3,
     bodySize: 5, bodySizeSd: 0.6, altFormBodySize: null, bodyPlan: "humanoid",
   },
