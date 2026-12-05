@@ -11440,6 +11440,9 @@ function applyTheme(settings) {
   updateClock();
 }
 
+/** 讯号格已经替哪一笔失败自动开过日志 */
+let signalLogShownId = 0;
+
 /** 最近一笔失败的 API 调用（日志只在这个分页的记忆体里，重新整理后就没有） */
 function getLatestFailedApiLogId() {
   return getApiLogCalls().find((call) => call.status === 'error')?.id || 0;
@@ -11461,7 +11464,7 @@ function updateSignalIndicator(settings = getSettings(getContextSafe())) {
     : state === 'ok'
       ? '连线正常（最近一次请求成功）'
       : state === 'fail'
-        ? `最近一次请求失败${signal.message ? `：${signal.message}` : ''}${getLatestFailedApiLogId() ? '（点这里看 API 日志）' : ''}`
+        ? `最近一次请求失败${signal.message ? `：${signal.message}` : ''}${getLatestFailedApiLogId() && getLatestFailedApiLogId() !== signalLogShownId ? '（点这里看 API 日志）' : '（点这里到 SYSTEM）'}`
         : '已设定 API，还没发过请求';
   button.dataset.signal = state;
   button.title = `SYSTEM · ${text}`;
@@ -12936,10 +12939,15 @@ async function ensureModal(ctx) {
     }),
   );
   // 讯号格（1.6.2）：最近一次请求失败、日志里也有那一笔时，点它直接看日志（日志的「设定 API」再回系统页）；其余照旧进系统页
+  // 请求失败后第一次点讯号格先看那笔失败的日志；同一笔只自动开一次，再点就进 SYSTEM 改设定
+  // （之前每次都开日志，要等下一次请求成功才进得去，连线设定坏着就一直进不去）
   document.getElementById('bs-bt-system-button')?.addEventListener('click', () => {
     const failed = getConnectionSignal().state === 'fail' ? getLatestFailedApiLogId() : 0;
-    if (failed) openApiLogViewer(failed);
-    else setView('system');
+    if (failed && failed !== signalLogShownId) {
+      signalLogShownId = failed;
+      openApiLogViewer(failed);
+      updateSignalIndicator();
+    } else setView('system');
   });
   document.getElementById('bs-bt-track-open-api-log')?.addEventListener('click', () => openApiLogViewer(getLatestFailedApiLogId()));
   setApiLogSettingsHandler(async () => {
