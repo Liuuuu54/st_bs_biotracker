@@ -5,7 +5,9 @@ import test from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
+import { setPoolSeed } from './conception_helpers.mjs';
 
+const SEED = 'contract-0';
 function chatWith(baseOver = {}) {
   const chatState = state.createEmptyChatState();
   chatState.characters['冒险者'] = {
@@ -23,6 +25,8 @@ function chatWith(baseOver = {}) {
       skills: [], talents: [], children: [], notify: {},
     },
   };
+  // 着床失败照共池种子掷：固定种子，结果不靠运气
+  setPoolSeed(chatState, '冒险者', SEED);
   return chatState;
 }
 const P = (chatState) => chatState.characters['冒险者'].profile;
@@ -141,4 +145,26 @@ test('她自己的卵：provider 给她本人，孩子归她、父亲照 fathers
   const [born] = P(chatState).pregnant.fetuses;
   assert.ok(born, '醒来着床');
   assert.ok(born.maternalDerivedTypeProgress >= 30, '她转成咒缚，跟契约主同型');
+});
+
+test('孕中种下契约胚胎、醒来时已过异期窗口：等这胎生完再说，不会消失；一般沉睡胚胎照旧没了', () => {
+  const pregnantHost = () => {
+    const chatState = chatWith({ stage: '孕中期', days: 10 });
+    Object.assign(P(chatState).pregnant, { pregnantDays: 120, effectivePregnantDays: 120, fetusesCount: 1,
+      fetuses: [{ embryoId: 1, fathers: '丈夫', race: '人类', gender: '女', embryoType: '胎生', weight: 1, health: 60, healthMax: 100, tendencyAngle: 0, affinity: 0 }] });
+    return chatState;
+  };
+  const chatState = pregnantHost();
+  assert.equal(transform(chatState, { hours: 48 }).applied, true);
+  assert.equal(implant(chatState, { wakeOnTransform: true }).applied, true);
+  pass(chatState, 72);
+  const [waiting] = P(chatState).base.dormantEmbryos || [];
+  assert.ok(waiting, '还睡着等');
+  assert.equal(waiting.postponed, true);
+  assert.equal(P(chatState).pregnant.fetuses.length, 1, '没有挤进这一胎');
+
+  const plain = pregnantHost();
+  implant(plain, { sleepDays: 2 });
+  pass(plain, 72);
+  assert.ok(!P(plain).base.dormantEmbryos, '一般沉睡胚胎着不上床就没了');
 });

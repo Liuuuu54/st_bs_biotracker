@@ -2678,6 +2678,8 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
     if (action === 'wait') { keep.push({ ...item, postponed: true }); continue; }
     const fetus = item.fetus;
     const pregnant = profile.pregnant || (profile.pregnant = {});
+    // 契约型（1.6.5）：醒来时她还怀着别胎、过了异期窗口，就等这胎生完、恢复到周期再着床（契约一定兑现）
+    if (action === 'lost' && item.mode === 'contract') { keep.push({ ...item, postponed: true }); continue; }
     if (action === 'lost') {
       // 第三栏在推进结束时会被提醒整个重写，结算消息放第二栏（1.6.4）
       notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎醒来时子宫已被占着、过了能着床的时候，没能着床（系统结算，不代表角色知情）`);
