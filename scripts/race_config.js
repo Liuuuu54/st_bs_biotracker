@@ -1318,6 +1318,21 @@ export const ALL_BUILTIN_RACES = Object.freeze(Object.keys(RACE_DEFINITIONS));
  * 种族不豁免需求（只有衍生类型能豁免），只调快慢；体型另乘系数（见 getBodySizePaceFactor）。
  * 臭意跟着排泄的连锁自然变，乳意归生殖、伴意归社会性，都不在这里。
  */
+/**
+ * 沉睡之种（1.6.4）：这族精方留下的胚胎会不会先睡（胚胎滞育）。看的是精方的种族，不是卵方的。
+ * none＝没有；season＝必睡，到这族的醒来季才醒，没定醒来季就睡 60～180 天（菌毒族的潜伏期就是这种）；condition＝看处境，受精当下母体差才睡。
+ * 百科可覆写（自订物种也能设）；规则见 diapause.js
+ */
+export const RACE_DIAPAUSE_FIELD = "diapauseMode";
+export const RACE_DIAPAUSE_MODES = Object.freeze(["none", "season", "condition"]);
+/** 内置带沉睡之种的种族（按基种族）；没列的为 none */
+export const BUILTIN_RACE_DIAPAUSE = Object.freeze({
+  熊人族: "season", 赛尔克族: "season", 镰鼬: "season", 半人鹿: "season", 雪族: "season", 巨魔: "season",
+  玛坦戈: "season", 怪蕈类: "season", 怪植类: "season", 沙虫族: "season", 怪虫类: "season", 怪鱼类: "season",
+  卡玛佐兹: "condition", 袋兽族: "condition", 哥布林: "condition", 深潜者: "condition",
+  怪兽类: "condition", 怪爬虫类: "condition", 绒虫族: "condition",
+  菌毒族: "season",
+});
 export const RACE_METABOLISM_FIELD = "metabolismType";
 /** 水栖：一直泡在水里，渴慢下来（×0.3） */
 export const RACE_AQUATIC_FIELD = "aquatic";
@@ -1898,6 +1913,7 @@ export function sanitizeRacePhysiologyProfilePatch(profile) {
     const type = normalizeMetabolismType(profile[RACE_METABOLISM_FIELD]);
     if (type) result[RACE_METABOLISM_FIELD] = type;
   }
+  if (RACE_DIAPAUSE_MODES.includes(profile[RACE_DIAPAUSE_FIELD])) result[RACE_DIAPAUSE_FIELD] = profile[RACE_DIAPAUSE_FIELD];
   if (typeof profile[RACE_AQUATIC_FIELD] === 'boolean') result[RACE_AQUATIC_FIELD] = profile[RACE_AQUATIC_FIELD];
   if (typeof profile[RACE_SOLITARY_FIELD] === 'boolean') result[RACE_SOLITARY_FIELD] = profile[RACE_SOLITARY_FIELD];
   if (Object.prototype.hasOwnProperty.call(profile, 'altFormBodySize')) {
@@ -2082,6 +2098,7 @@ export function getBuiltinRacePhysiologyProfile(race) {
     [RACE_METABOLISM_FIELD]: BUILTIN_METABOLISM_TYPE[key] || "warm",
     [RACE_AQUATIC_FIELD]: BUILTIN_AQUATIC_RACES.has(key),
     [RACE_SOLITARY_FIELD]: BUILTIN_SOLITARY_RACES.has(key),
+    [RACE_DIAPAUSE_FIELD]: BUILTIN_RACE_DIAPAUSE[key] || "none",
   };
 }
 

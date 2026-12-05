@@ -1781,9 +1781,9 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       // 扶她、孕夫自己的剑（1.6.0）：大小与外形，同名精方档案才有
       const sword = item?.profile?.base?.isHere === false ? '' : swordOf(name);
       if (sword && view?.profile?.base) view.profile.base.sword = sword;
-      // 生殖器细节关着（1.6.0）：外口、外观、内壁与肛门那一格都不送
+      // 生殖器细节关着（1.6.0）：外口、外观、内壁与肛门那一格都不送；储精囊是生殖功能、不是外观，照送（1.6.4）
       if (settings?.genitalDetail !== true && view?.profile?.base) {
-        for (const key of ['outletLayout', 'outletLook', 'canalTexture', 'analPenetration', 'penetrationChannel', 'analSemen', 'penetrationLocked', 'spermStore']) delete view.profile.base[key];
+        for (const key of ['outletLayout', 'outletLook', 'canalTexture', 'analPenetration', 'penetrationChannel', 'analSemen', 'penetrationLocked']) delete view.profile.base[key];
       }
       return [name, pruneEmptyFields(trimPaternityClaims(skillOn ? view : stripSkillFields(view)))];
     }),

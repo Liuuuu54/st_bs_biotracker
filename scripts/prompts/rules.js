@@ -20,6 +20,9 @@ import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES, MENSTRUAL_STAGE
 import { parseDescriptionGuideFields, stripDescriptionGuideStars } from '../descriptions.js';
 import { CROSS_RACE_DIFFICULTY_MULTIPLIER, EMBRYO_TYPE_MISMATCH_MULTIPLIER, calculateImplantationDays } from '../calculator.js';
 import { isRealisticWorld } from '../world_mode.js';
+import { DIAPAUSE_MODES, getRaceDiapauseMode } from '../diapause.js';
+import { getBaseRaceName } from '../race_config.js';
+import { getActiveCalendar } from '../calendar.js';
 
 // ═══ 一、追踪模型 ════════════════════════════════════════════════
 
@@ -93,8 +96,8 @@ const NARRATIVE_HIDDEN_FETUS_TAGS = new Set(['diapause']);
 function stripNarrativeHiddenTags(record) {
   if (!record || typeof record !== 'object') return record;
   const list = Array.isArray(record.tags) ? record.tags : [];
-  if (!record.diapause && !list.some((tag) => NARRATIVE_HIDDEN_FETUS_TAGS.has(tag))) return record;
-  const { tags: _tags, diapause: _diapause, ...rest } = record;
+  if (!record.diapause && !record.diapauseRecheck && !list.some((tag) => NARRATIVE_HIDDEN_FETUS_TAGS.has(tag))) return record;
+  const { tags: _tags, diapause: _diapause, diapauseRecheck: _recheck, ...rest } = record;
   const tags = list.filter((tag) => !NARRATIVE_HIDDEN_FETUS_TAGS.has(tag));
   return tags.length > 0 ? { ...rest, tags } : rest;
 }
@@ -1324,6 +1327,7 @@ export function describeRaceFieldValue(field, value, { autoFetalBulkRatio = null
     case 'seasonCycles': return empty || !(num >= 1) ? '' : Math.round(num) <= 1 ? '一季只有一轮：每次月经后就进入乏情期（乏情天数为 0 时不影响）。' : `繁殖季内连续 ${Math.round(num)} 轮周期，跑满才进入乏情期（乏情天数为 0 时不影响）。`;
     case 'gestationSpeciesSpeed': return empty || !(num > 0) ? '' : `足月${formatGestation(num)}。`;
     case 'fetalGrowthShape': return normalizeFetalGrowthShape(value) ? `${FETAL_GROWTH_SHAPE_HINTS[normalizeFetalGrowthShape(value)]}。` : '';
+    case 'diapauseMode': return DIAPAUSE_ENCYCLOPEDIA_NOTES[value] || '这族雄性留下的胚胎照常着床。';
     case 'spermStorageDays': return empty ? '' : num > 0 ? `${formatSpermStorage(num)}。` : '不能储精。';
     case 'recoveryCoefficient': return empty || !(num > 0) ? '' : `产后${formatRecoveryDays(computePostpartumRecoveryDays({ recoveryCoefficient: num }))}才回到月经周期（实际再依活力、经产与胎数调整）。`;
     case 'birthDifficulty': return empty ? '' : getBirthDifficultyText(num);
@@ -1413,6 +1417,30 @@ function describeShift(nextValue, baseValue, formatter = (value) => String(value
   return `${formatter(next)}（相较基准 ${direction} ${formatNumber(Math.abs(delta))}）`;
 }
 
+/** 百科「沉睡之种」一列的说明（给玩家看）：看的是这族雄性留下的胚胎，跟卵方是什么种族无关 */
+const DIAPAUSE_ENCYCLOPEDIA_NOTES = Object.freeze({
+  season: '这族雄性留下的胚胎每一胎都先睡，到这族的醒来季才着床（醒来季在历法里定，没定就睡两到六个月）。睡着时不算怀孕，周期照走、月经冲不掉。',
+  condition: '受精当下她虚弱、情压高、饿或渴时，这族雄性留下的胚胎会先睡一到四个周期才着床，处境越差睡越久；处境好就照常着床。',
+});
+
+/**
+ * 沉睡之种（1.6.4）的种族常识：这族精方留下的胚胎会不会先睡。是天性、不由谁决定，母体也没感觉；
+ * 只讲常识，不讲她肚里此刻有没有睡着的胚胎（那是系统藏着的状态）。
+ */
+function describeDiapauseLore(race) {
+  const mode = getRaceDiapauseMode(race);
+  if (!mode) return '';
+  const nature = '这是天性，不由谁决定，母体也没有感觉；她只能挑什么时候受孕，管不了胚胎什么时候醒，没着床前有没有睡着的胚胎谁也不知道';
+  if (mode === 'season') {
+    const cal = getActiveCalendar();
+    const wake = cal?.diapauseWakes?.[getBaseRaceName(race)] || cal?.diapauseWakes?.[race] || null;
+    const when = wake?.season ? `「${sanitizePromptText(wake.season)}」这一季` : (wake?.month ? `每年 ${wake.month} 月 ${wake.day || 1} 日前后` : '');
+    // 没定醒来季（菌毒族的潜伏期也是）：照实写先睡两到六个月
+    return when ? `这族精方留下的胚胎天生会先睡，到${when}才着床；${nature}` : `这族精方留下的胚胎天生会先睡两到六个月才着床；${nature}`;
+  }
+  return `受精当下母体虚弱、压力大、饿或渴时，这族精方留下的胚胎常先睡上一到几个周期才着床，处境好就照常着床；${nature}`;
+}
+
 function buildSingleRacePhysiologyBlock(race, { growthDetail = false } = {}) {
   const profile = getRacePhysiologyProfile(race);
   if (!profile) return '';
@@ -1424,6 +1452,7 @@ function buildSingleRacePhysiologyBlock(race, { growthDetail = false } = {}) {
     `- 妊娠长度: ${formatGestation(profile.gestationSpeciesSpeed)}`,
     `- 产后恢复时间: ${formatRecoveryBaseline(profile.recoveryCoefficient)}`,
     Number(profile.spermStorageDays) > 0 ? `- 储精: ${formatSpermStorage(profile.spermStorageDays)}` : '',
+    describeDiapauseLore(race) ? `- 沉睡之种: ${describeDiapauseLore(race)}` : '',
     `- 分娩难度: ${getBirthDifficultyText(profile.birthDifficulty)}`,
     `- 承载耐受: ${getBreedToleranceText(profile.breedTolerance)}（数值 ${formatNumber(profile.breedTolerance)}；越高则孕期越不被削弱）`,
     `- 受精难度: ${getImpregnationDifficultyText(profile.impregnationDifficulty)}`,
@@ -1501,6 +1530,7 @@ export function buildRaceEncyclopediaView(race) {
           { label: '性别比', value: gender, note: getGenderRatioText(profile.genderRatio) },
           { label: '遗传核型', value: inheritanceLabel, note: inheritanceNote },
           ...(Number(profile.spermStorageDays) > 0 ? [{ label: '储精', value: `约 ${formatNumber(profile.spermStorageDays)} 天减半`, note: `${formatSpermStorage(profile.spermStorageDays)}。` }] : []),
+          ...(getRaceDiapauseMode(race) ? [{ label: '沉睡之种', value: DIAPAUSE_MODES[getRaceDiapauseMode(race)].label, note: DIAPAUSE_ENCYCLOPEDIA_NOTES[getRaceDiapauseMode(race)] }] : []),
         ],
       },
       {

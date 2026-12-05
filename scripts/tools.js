@@ -7,7 +7,7 @@ import { recordExperience, normalizePaternityClaims, normalizeReproductiveSettin
 import { getEmptyLining, getPressureLevel, getProfileSemenCapacity } from './semen_capacity.js';
 import { drainSpermPool } from './sperm_pool.js';
 import { DIAPAUSE_IMPLANT_MAX_DAYS, DIAPAUSE_MAX_SLEEPING, getDormantEmbryos, getPoorConditions, getRaceDiapauseMode, getWakeAction, planDiapause } from './diapause.js';
-import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_OVULATION_LEAK, addToSpermStore, canStoreSperm, decaySpermStore, describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreRoom, getSpermStoreTotal, identityOf, listSpermStoreMales, summarizeSpermStore, takeFromSpermStore, takeFromUterus } from './sperm_store.js';
+import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_LEAK_RATE_BOOST, SPERM_STORE_OVULATION_LEAK, addToSpermStore, canStoreSperm, decaySpermStore, describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreRoom, getSpermStoreTotal, identityOf, listSpermStoreMales, summarizeSpermStore, takeFromSpermStore, takeFromUterus } from './sperm_store.js';
 import { depositPooledSource, enablePooledConception, invalidatePooledSegment, projectPooledSperms } from './pooled_reproduction.js';
 import { advancePooledTimeline } from './pooled_timeline.js';
 import { getStageProgress } from './stage_progress.js';
@@ -2489,7 +2489,7 @@ function processPooledConception(profile, tick, notify, name) {
     superfetationWindowDays: getSuperfetationWindowDays, volumeFactor: (p) => getUterusVolumeFactor(p.base),
     sourceRate: (p, source) => getFertilizationSourceRates({ eggRace: p.base.race,
       impregnationDifficulty: getEffectiveImpregnationDifficulty(p), spermSources: [source],
-      crossSpecies: Boolean(p.immune?.crossSpecies) })[0]?.rate || 0,
+      crossSpecies: Boolean(p.immune?.crossSpecies) })[0]?.rate * (source?.storeLeak ? SPERM_STORE_LEAK_RATE_BOOST : 1) || 0,
     onPhaseChange: phaseChange, onImplantation: implant,
     onOvulation: (p, atMinute) => {
       p.base.eggs = clampNumber(p.base.eggs, 0, 99, 0) + getOvulationEggCount(p);
@@ -2580,12 +2580,13 @@ function processPooledConception(profile, tick, notify, name) {
  * 受精当下决定胚胎睡不睡（1.6.4）。精方种族带沉睡之种、世界开着滞育、睡着的还没满才睡；
  * 看处境型只在她当下虚弱、情压高、饿或渴时睡。回传要存进 base.dormantEmbryos 的一笔，不睡回 null。
  */
-function planEmbryoDiapause(profile, fetus, { atMinute, spermAmount = 0, random = Math.random, settings } = {}) {
+function planEmbryoDiapause(profile, fetus, { atMinute, spermAmount = 0, random = Math.random, settings, recheck = false } = {}) {
   const sireRace = getBaseRaceName(String(fetus?.fatherRace || ''));
   const mode = getRaceDiapauseMode(sireRace);
   if (!mode) return null;
   const rate = normalizeReproductiveSettings(settings || {}).diapauseRate;
-  if (!(rate > 0) || random() >= rate) return null;
+  // 补判（recheck）沿用受精当下已经掷过的机率，不再掷一次
+  if (!recheck && (!(rate > 0) || random() >= rate)) return null;
   const base = profile.base || {};
   if (getDormantEmbryos(base).length >= DIAPAUSE_MAX_SLEEPING) return null;
   const metabolism = profile.metabolism || {};
@@ -2595,6 +2596,11 @@ function planEmbryoDiapause(profile, fetus, { atMinute, spermAmount = 0, random 
     food: metabolism.food, foodCap: getMetabolismCap(profile, 'food'),
     thirst: metabolism.thirst, thirstCap: getMetabolismCap(profile, 'thirst'),
   }) : [];
+  // 看处境型受精当下处境还好：先照常等着床，记一笔，这一轮追踪结束时再看一次（settleConditionDiapause）
+  if (mode === 'condition' && !poorConditions.length) {
+    if (!recheck) fetus.diapauseRecheck = true;
+    return null;
+  }
   const calendar = mode === 'season' ? getActiveCalendar() : null;
   const anchor = calendar ? getDiapauseWakeAnchor(calendar, sireRace) : null;
   const plan = planDiapause({
@@ -2609,10 +2615,53 @@ function planEmbryoDiapause(profile, fetus, { atMinute, spermAmount = 0, random 
 }
 
 /**
+ * 看处境型的补判（1.6.4）：追踪模型照规则先推进时间、才记下这段剧情里她受的惊吓与饥渴，
+ * 所以受精那一刻读到的常是旧状态。这一轮追踪结束时，这轮刚受精、还没着床、当时处境还好的看处境型胚胎，
+ * 照她此刻的处境再看一次：差就睡下（仍是一次定案，醒了不再睡）。只看这一轮，不会拖到之后；
+ * 孕中受孕（异期、胎中胎）不补判。
+ */
+export function settleConditionDiapause(chatState) {
+  const settings = chatState?.reproductiveSettings;
+  for (const [name, character] of Object.entries(chatState?.characters || {})) {
+    const profile = character?.profile;
+    const fetuses = profile?.pregnant?.fetuses;
+    if (!Array.isArray(fetuses) || !fetuses.some((fetus) => fetus?.diapauseRecheck)) continue;
+    const notImplanted = MENSTRUAL_STAGES.includes(String(profile.base?.stage || ''));
+    const keep = [];
+    const slept = [];
+    for (const fetus of fetuses) {
+      if (!fetus?.diapauseRecheck) { keep.push(fetus); continue; }
+      delete fetus.diapauseRecheck;
+      // 孕中受孕（异期、胎中胎）牵涉宿主与孕龄标记，不补判；只补第一胎还没着床的
+      const waiting = notImplanted && !fetus.pendingImplantation;
+      const entry = waiting ? planEmbryoDiapause(profile, fetus, {
+        atMinute: Number(fetus.pooledConception?.atMinute) || Number(chatState.minutesPassed) || 0,
+        settings, recheck: true,
+      }) : null;
+      if (entry) slept.push(entry);
+      else keep.push(fetus);
+    }
+    if (!slept.length) continue;
+    profile.pregnant.fetuses = keep;
+    profile.pregnant.fetusesCount = keep.length;
+    if (!keep.length) profile.base.fertilizationDays = 0;
+    profile.base.dormantEmbryos = [...getDormantEmbryos(profile.base), ...slept];
+    profile.notify = profile.notify || {};
+    const text = slept.map((entry) => `${name}受精后处境太差（${(entry.poorConditions || []).join('、')}），带着${entry.father}的种的胚胎先睡了（滞育，系统结算，不代表角色知情）`).join('；');
+    profile.notify.secondly = profile.notify.secondly ? `${profile.notify.secondly}；${text}` : text;
+  }
+}
+
+/**
  * 到点的沉睡胚胎醒来（1.6.4）：一次定案，醒了不再睡。
  * 月经周期里直接着床（等待天数已含在睡眠里）；孕早期窗口内照孕中受孕（够条件成胎中胎）；
  * 产后恢复、假孕、回归期顺延；其余孕程已过窗口，着不上床就消失。
  */
+function joinNotifyParts(current, message) {
+  const parts = String(current || '').split('；').map((part) => part.trim()).filter(Boolean);
+  return [...new Set([...parts, message])].join('；');
+}
+
 function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) {
   const base = profile.base;
   const sleeping = getDormantEmbryos(base);
@@ -2627,11 +2676,12 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
     const fetus = item.fetus;
     const pregnant = profile.pregnant || (profile.pregnant = {});
     if (action === 'lost') {
-      notify.thirdly = `${name}体内沉睡的胚胎醒来时子宫已被占着、过了能着床的时候，没能着床`;
+      // 第三栏在推进结束时会被提醒整个重写，结算消息放第二栏（1.6.4）
+      notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎醒来时子宫已被占着、过了能着床的时候，没能着床（系统结算，不代表角色知情）`);
       continue;
     }
     fetus.diapause = { mode: item.mode, conceivedMinute: item.conceivedMinute, wokeMinute: nowMinute };
-    notify.secondly = `${name}体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）`;
+    if (action !== 'pseudo') notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）`);
     fetus.tags = sanitizeFetusTagList([...(fetus.tags || []), 'diapause']);
     if (action === 'pseudo') {
       // 假孕成真（1.6.4）：她本来就以为怀上了，身体也在装；醒来的胚胎直接着床，没着上就照旧假孕。
@@ -2639,7 +2689,7 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
       const psychology = profile.psychology ? cloneValue(profile.psychology) : null;
       pregnant.fetuses = [fetus]; ensureEmbryoMetadata(pregnant);
       pregnant.fetusesCount = 1;
-      notify.secondly = `${name}体内沉睡的胚胎在假孕中醒了，开始着床（假孕可能成真，系统结算，不代表角色知情）`;
+      notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎在假孕中醒了，开始着床（假孕可能成真，系统结算，不代表角色知情）`);
       implant(profile, { atMinute: nowMinute, superfetation: false });
       if (psychology && isTruePregnancyStage(base.stage)) profile.psychology = psychology;
       continue;
@@ -2669,6 +2719,7 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
 /**
  * 排卵时储精囊自己漏出一部分（1.6.3）：囊里各份按比例放 SPERM_STORE_OVULATION_LEAK 回输卵管，照一般沉积进共池。
  * 剧情没写到也会发生，存着的精子才用得上（鸟类的储精管也是在排卵前后放精）。只有自然排卵算，高潮诱发的不算。
+ * 漏出的那份标 storeLeak，受孕力乘 SPERM_STORE_LEAK_RATE_BOOST（1.6.4）。
  */
 function leakSpermStoreAtOvulation(profile, atMinute) {
   const base = profile?.base;
@@ -2682,7 +2733,7 @@ function leakSpermStoreAtOvulation(profile, atMinute) {
   const capacity = getCharacterSemenCapacity(profile);
   let moved = 0;
   for (const part of parts) {
-    depositPooledSource(base, { ...identityOf(part), value: part.value, storedAtMinute: part.storedAtMinute, minutesPassed: now }, capacity, now);
+    depositPooledSource(base, { ...identityOf(part), value: part.value, storedAtMinute: part.storedAtMinute, minutesPassed: now, storeLeak: true }, capacity, now);
     moved += part.value;
   }
   return moved;
@@ -9294,9 +9345,57 @@ function requestedTimeMinutes(args, nowMinutes = 0) {
 }
 
 function applyPassedTime(chatState, args) {
-  const dueBodyTransforms = [];
   const totalMinutes = requestedTimeMinutes(args, Number(chatState.minutesPassed) || 0);
   if (totalMinutes <= 0) return { applied: false, message: 'bsPassedTime skipped: no positive duration.' };
+  return passTimeSplitAtWakes(chatState, totalMinutes);
+}
+
+/** 这段时间里最早一个沉睡胚胎的醒来时刻（不含两端）；没有回 null */
+function nextDormantWakeWithin(chatState, fromMinute, toMinute) {
+  let earliest = null;
+  for (const character of Object.values(chatState?.characters || {})) {
+    if (String(character?.profile?.base?.wombReturnHost || '').trim()) continue;
+    for (const item of getDormantEmbryos(character?.profile?.base)) {
+      const at = Math.ceil(Number(item.wakeMinute));
+      if (Number.isFinite(at) && at > fromMinute && at < toMinute && (earliest === null || at < earliest)) earliest = at;
+    }
+  }
+  return earliest;
+}
+
+/**
+ * 沉睡胚胎（1.6.4）要在自己醒来那一刻、照她当下的阶段决定着床、成为异期胎还是消失；
+ * 一次推进好几个月时，在醒来时刻切成前后两段（等于模型把时间拆成两次调用），前一段的通知接到后一段。
+ */
+function passTimeSplitAtWakes(chatState, totalMinutes) {
+  const start = Math.max(0, Number(chatState.minutesPassed) || 0);
+  const wake = nextDormantWakeWithin(chatState, start, start + totalMinutes);
+  if (wake === null) return passTimeMinutes(chatState, totalMinutes);
+  const first = passTimeMinutes(chatState, wake - start);
+  const carried = Object.fromEntries(Object.entries(chatState.characters || {})
+    .map(([name, character]) => [name, { ...(character?.profile?.notify || {}) }]));
+  const second = passTimeSplitAtWakes(chatState, start + totalMinutes - wake);
+  for (const [name, earlier] of Object.entries(carried)) {
+    const profile = chatState.characters?.[name]?.profile;
+    if (!profile) continue;
+    const notify = profile.notify || (profile.notify = {});
+    for (const key of ['firstly', 'secondly', 'thirdly']) {
+      const parts = [...String(earlier[key] || '').split('；'), ...String(notify[key] || '').split('；')]
+        .map((part) => part.trim()).filter(Boolean);
+      const merged = [...new Set(parts)].join('；');
+      if (merged) notify[key] = merged;
+    }
+  }
+  const pooledEvents = [...(first.conceptionEvents || []), ...(second.conceptionEvents || [])];
+  return { applied: true,
+    conceptionEvents: pooledEvents,
+    message: `bsPassedTime applied ${totalMinutes} minutes; accumulated ${chatState.minutesPassed} minutes.`
+      + (pooledEvents.length ? ` 受精：${pooledEvents.map((event) => `${event.female}@${event.minute}分钟（父方${event.father}）`).join('；')}。` : ''),
+  };
+}
+
+function passTimeMinutes(chatState, totalMinutes) {
+  const dueBodyTransforms = [];
   const pooledEvents = [];
 
   for (const name of Object.keys(chatState.characters || {})) {
@@ -11609,6 +11708,7 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
     });
   }
   restoreLostNotify(chatState, notifyLost);
+  settleConditionDiapause(chatState);
   ageRoutineFetalEvents(chatState, pendingBefore);
   expireStaleStoryHolds(chatState, timePassed);
   updateNarrativeCues(chatState, getHostChat(ctx).length);

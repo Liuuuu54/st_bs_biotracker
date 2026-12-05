@@ -124,7 +124,7 @@ import {
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
-import { getRaceDiapauseMode } from './scripts/diapause.js';
+import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
 import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
@@ -134,7 +134,7 @@ import { FETAL_EVENT_KINDS, describeFetalEventKind, describeFetalEventSummary, d
 import { PSY_AXIS_LABELS } from './scripts/registry_psy_config.js';
 import { computeUterusLayout, getFetusSpriteSpec, getUterusGaugeColumns } from './scripts/uterus_layout.js';
 import { getBodySizeSigma } from './scripts/body_size.js';
-import { SPERM_STORAGE_DAYS_DEFAULT, getFetalBulkRatioByRace, getRaceSpermStorageDays, getRaceSwordSuggestion } from './scripts/race_config.js';
+import { RACE_DIAPAUSE_FIELD, RACE_DIAPAUSE_MODES, SPERM_STORAGE_DAYS_DEFAULT, getFetalBulkRatioByRace, getRaceSpermStorageDays, getRaceSwordSuggestion } from './scripts/race_config.js';
 import { FETAL_GROWTH_SHAPES, FETAL_GROWTH_SHAPE_LABELS, getDefaultFetalGrowthShape, getFetalGrowth, normalizeFetalGrowthShape } from './scripts/fetal_growth.js';
 import { buildGrowthThumbSvg } from './scripts/growth_chart.js';
 import { renderRaceSheetHtml, renderSheetHtml } from './scripts/encyclopedia_sheet.js';
@@ -436,6 +436,7 @@ const RACE_FIELD_DESCRIPTIONS = Object.freeze({
   metabolismType: '吃、喝、尿、便、困随时间累积的快慢。恒温同人类；高代谢饿得快；冷血四五天吃一次；光合／吸收很少吃但要水；灵养以灵气、梦或精气为食；非生物的需求是补给与休眠。混血按血统加权；体型另外调：大的慢、小的快。',
   aquatic: '一直泡在水里的种族，渴意慢三倍多。混血看血统占比最大的那一族，平手随母。',
   solitary: '天性独来独往的种族，伴意慢三倍多。混血看血统占比最大的那一族，平手随母。',
+  diapauseMode: '沉睡之种：这族雄性留下的胚胎会不会先睡一阵子才着床（胚胎滞育），看的是父方种族。没有＝照常着床；必睡＝每胎都睡到这族的醒来季，没定醒来季就睡两到六个月（熊、鹿、雪族、菌毒族）；看处境＝受精时她虚弱、情压高、饿或渴才睡（哥布林、袋兽）。世界参数「精方诱发滞育机率」设 0 时全部不睡。',
 });
 
 /** 编辑器栏位底下的说明与即时换算：改数值就跟着更新 */
@@ -3807,6 +3808,17 @@ function renderRaceBodySizeEditorFields(editorNode, race) {
     appendField(field, text, box);
     box.className = 'bs-bt-race-editor-check';
   }
+  // 沉睡之种（1.6.4）：父方种族的胚胎滞育型别
+  const diapauseSelect = document.createElement('select');
+  diapauseSelect.id = `bs-bt-race-field-${RACE_DIAPAUSE_FIELD}`;
+  for (const mode of RACE_DIAPAUSE_MODES) {
+    const option = document.createElement('option');
+    option.value = mode;
+    option.textContent = mode === 'none' ? '没有' : DIAPAUSE_MODES[mode].label;
+    diapauseSelect.appendChild(option);
+  }
+  diapauseSelect.value = String(getRaceBodySizeInputValue(race, RACE_DIAPAUSE_FIELD) || 'none');
+  appendField(RACE_DIAPAUSE_FIELD, '沉睡之种', diapauseSelect);
 }
 
 function readRaceBodySizeEditorValues() {
@@ -3829,6 +3841,8 @@ function readRaceBodySizeEditorValues() {
     const box = document.querySelector(`[data-race-body-size-field="${field}"]`);
     if (box instanceof HTMLInputElement) values[field] = box.checked;
   }
+  const diapause = document.querySelector(`[data-race-body-size-field="${RACE_DIAPAUSE_FIELD}"]`);
+  if (diapause instanceof HTMLSelectElement && RACE_DIAPAUSE_MODES.includes(diapause.value)) values[RACE_DIAPAUSE_FIELD] = diapause.value;
   return values;
 }
 
@@ -4072,6 +4086,8 @@ function copyHumanPhysiologyToEditor() {
     const box = document.querySelector(`[data-race-body-size-field="${field}"]`);
     if (box instanceof HTMLInputElement) box.checked = human[field] === true;
   }
+  const diapause = document.querySelector(`[data-race-body-size-field="${RACE_DIAPAUSE_FIELD}"]`);
+  if (diapause instanceof HTMLSelectElement) diapause.value = human[RACE_DIAPAUSE_FIELD] || 'none';
 }
 
 function openRacePhysiologyEditor(ctx) {

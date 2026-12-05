@@ -57,7 +57,7 @@ function sanitizeOverrideMap(value, normalize, sanitize) {
     if (!safeKey(name)) continue;
     // Numeric strings are not trusted card numbers; sanitize reuses the runtime bounds.
     for (const key of Object.keys(profile)) {
-      if (typeof profile[key] === 'string' && !['introductionLine', 'fluxDefinition', 'inheritanceMode', 'embryoType', 'bodySize', 'bodyPlan', 'iconRace', 'metabolismType'].includes(key)) delete profile[key];
+      if (typeof profile[key] === 'string' && !['introductionLine', 'fluxDefinition', 'inheritanceMode', 'embryoType', 'bodySize', 'bodyPlan', 'iconRace', 'metabolismType', 'diapauseMode'].includes(key)) delete profile[key];
     }
     const patch = sanitize(profile);
     if (patch) result[name] = patch;

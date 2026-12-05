@@ -15,7 +15,7 @@ const SPERM_STORE_EPSILON = 0.01;
 /** 每个精方快照一份，超过时丢掉最少的 */
 const SPERM_STORE_MAX_ENTRIES = 24;
 /** 搬进、搬出时不跟着走的栏位：编号、接触时刻、子宫内的状态 */
-const TRANSIENT_FIELDS = ['id', 'sourceId', 'minutesPassed', 'qualityAtDeposit', 'value', 'storedAtMinute', 'fertilityStatus', 'pooledView', 'sourceIds'];
+const TRANSIENT_FIELDS = ['id', 'sourceId', 'minutesPassed', 'qualityAtDeposit', 'value', 'storedAtMinute', 'fertilityStatus', 'pooledView', 'sourceIds', 'storeLeak'];
 
 const amount = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0);
 const round = (value) => Math.round(value * 1e6) / 1e6;
@@ -142,6 +142,11 @@ const pick = (male) => {
 
 /** 排卵时储精囊自动漏出来的比例（鸟类储精管在排卵前后放精的简化） */
 export const SPERM_STORE_OVULATION_LEAK = 0.2;
+/**
+ * 排卵时漏出来那份的受孕力倍数（1.6.4）。共池的清除是一条线，漏出来的量少、跟阴道残精一起被冲淡，
+ * 不加成几乎不可能受孕；现实里储精管就放在卵旁边。只给自动漏出，她主动放出来的不加（那份量大，本来就够）
+ */
+export const SPERM_STORE_LEAK_RATE_BOOST = 10;
 
 /**
  * 从储精囊各份按比例取出 amount（不看品质），回传取出的各份 [{ ...身份, value, storedAtMinute }]。

@@ -1,23 +1,16 @@
 // 胚胎滞育（1.6.4）：精方的种让受精卵先睡，把「受精到着床」的等待拉长。
 // 受精当下一次定案睡多久，醒了就不再睡；睡着的胚胎不进 pregnant.fetuses，月经、排精、事后避孕都碰不到。
-import { getBaseRaceName } from './race_config.js';
+import { BUILTIN_RACE_DIAPAUSE, RACE_DIAPAUSE_FIELD, getRacePhysiologyProfile } from './race_config.js';
 
-/** 三型：必睡（到季）、看处境（母体差才睡）、潜伏（只抽天数） */
+/** 种族两型：必睡（到季，没季就抽天数）、看处境（母体差才睡）；另有植入工具的潜伏 */
 export const DIAPAUSE_MODES = Object.freeze({
   season: Object.freeze({ label: '必睡', hint: '每一胎都先睡，到这族的醒来季才醒' }),
   condition: Object.freeze({ label: '看处境', hint: '受精当下她虚弱、情压高、饿或渴才睡，处境越差睡越久' }),
-  latent: Object.freeze({ label: '潜伏', hint: '每一胎都先睡一段潜伏期，不看季节' }),
   implant: Object.freeze({ label: '植入潜伏', hint: '植入的胚体先潜伏，剧情给定天数后才着床' }),
 });
 
-/** 带「沉睡之种」的精方种族（按基种族）；没列的不睡 */
-export const RACE_DIAPAUSE = Object.freeze({
-  熊人族: 'season', 赛尔克族: 'season', 镰鼬: 'season', 半人鹿: 'season', 雪族: 'season', 巨魔: 'season',
-  玛坦戈: 'season', 怪蕈类: 'season', 怪植类: 'season', 沙虫族: 'season', 怪虫类: 'season', 怪鱼类: 'season',
-  卡玛佐兹: 'condition', 袋兽族: 'condition', 哥布林: 'condition', 深潜者: 'condition',
-  怪兽类: 'condition', 怪爬虫类: 'condition', 绒虫族: 'condition',
-  菌毒族: 'latent',
-});
+/** 内置带「沉睡之种」的精方种族（按基种族）；百科可覆写，实际判定走 getRaceDiapauseMode */
+export const RACE_DIAPAUSE = BUILTIN_RACE_DIAPAUSE;
 
 /** 同时睡着的上限；满了新的照常着床 */
 export const DIAPAUSE_MAX_SLEEPING = 3;
@@ -33,9 +26,10 @@ export const DIAPAUSE_HIGH_RATIO = 0.8;
 /** 植入工具的沉睡天数上限 */
 export const DIAPAUSE_IMPLANT_MAX_DAYS = 3650;
 
+/** 精方种族的沉睡之种型别；没有回传 null。照百科（含覆写与自订物种），混血看基种族 */
 export function getRaceDiapauseMode(race) {
-  const key = getBaseRaceName(String(race || ''));
-  return RACE_DIAPAUSE[key] || null;
+  const mode = getRacePhysiologyProfile(String(race || ''))?.[RACE_DIAPAUSE_FIELD];
+  return mode && mode !== 'none' && Object.prototype.hasOwnProperty.call(DIAPAUSE_MODES, mode) ? mode : null;
 }
 
 const ratio = (value, cap) => {
@@ -85,9 +79,6 @@ export function planDiapause({ mode, conceivedMinute, implantationDays = 6, cycl
     if (Number.isFinite(anchor)) {
       return { mode, conceivedMinute: start, wakeMinute: anchor, reason: 'season' };
     }
-    sleepDays = rollDays(DIAPAUSE_FALLBACK_DAYS);
-    reason = 'days';
-  } else {
     sleepDays = rollDays(DIAPAUSE_FALLBACK_DAYS);
     reason = 'days';
   }

@@ -269,7 +269,7 @@ export const DEFAULT_DRUG_CATALOG = Object.freeze([
   { name: '调经药', description: '调整月经周期，让周期回到规律（或世界观里的等效草药、法术）。', effects: [{ effect: 'regulate', strength: 'normal' }], days: 30 },
   // 1.5.4：春药与堕胎药现实都有，也放进通用名录
   { name: '春药', description: '催情药（或世界观里的等效药物、法术）：女方对刺激更敏感、更容易动情；男方很快又硬起来、精液也补了回来。药效约一个晚上。', effects: [{ effect: 'aphrodisiac', strength: 'light' }], days: 0.25 },
-  { name: '堕胎药', description: '药物流产（或世界观里的等效草药、法术）：只对已着床的妊娠，孕期越后越难，可能没流干净。', effects: [{ effect: 'abortifacient', strength: 'normal' }], days: 0 },
+  { name: '堕胎药', description: '药物流产（或世界观里的等效草药、法术）：孕期越后越难，可能没流干净；她怕自己怀上了就会吃，看起来没怀孕也照样调用。', effects: [{ effect: 'abortifacient', strength: 'normal' }], days: 0 },
 ]);
 /** 旧名：1.5.3 开发中写实世界专用，现在所有世界共用 */
 export const REALISTIC_DRUG_CATALOG = DEFAULT_DRUG_CATALOG;

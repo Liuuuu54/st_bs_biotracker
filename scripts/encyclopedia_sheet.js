@@ -6,6 +6,7 @@ import { METABOLISM_TYPES, OUTLET_LAYOUT_LABELS, getRaceCanalTexture, getRaceOut
 import { describeOutletLook } from './outlet_look.js';
 import { describeSwordTraits } from './sires.js';
 import { getPouchDefault } from './belly_pouch.js';
+import { getRaceDiapauseMode } from './diapause.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -106,6 +107,7 @@ export function buildRaceTraitTags(race) {
   if (profile.aquatic) tags.push('水栖');
   if (profile.solitary) tags.push('独居');
   if (Number(profile.spermStorageDays) > 0) tags.push('储精');
+  if (getRaceDiapauseMode(race)) tags.push('沉睡之种');
   if (Number(profile.dormancyDays) > 0) tags.push(Number(profile.seasonCycles) > 1 ? '繁殖季' : '有乏情');
   if (profile.genderRatio === null) tags.push('雌雄同体');
   else if (profile.genderRatio === -1) tags.push('无性');

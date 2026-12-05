@@ -6,7 +6,7 @@ import * as state from '../scripts/state.js';
 import { applyToolCall, isSpermStoreOpen } from '../scripts/tools.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
-import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_CAPACITY, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreTotal } from '../scripts/sperm_store.js';
+import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_CAPACITY, SPERM_STORE_LEAK_RATE_BOOST, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreTotal } from '../scripts/sperm_store.js';
 import { getRacePhysiologyProfile } from '../scripts/race_config.js';
 
 const call = (chat, name, args) => applyToolCall(chat, { name, arguments: args });
@@ -235,4 +235,47 @@ test('注册页的储精囊选单盖过模型：有＝照种族（种族不会�
     globalThis.fetch = original;
     delete globalThis.SillyTavern;
   }
+});
+
+test('储精囊是生殖功能、不是外观：生殖器细节关着时追踪模型照样看得到囊', async () => {
+  const { buildTrackerPayload } = await import('../scripts/tracker.js');
+  const chat = fixture();
+  P(chat).base.isHere = true;
+  deposit(chat, 20, '雷恩');
+  call(chat, 'bsDrainSperm', { female: '母方', amount: 10, mode: 'store' });
+  const ctx = {
+    chatId: 'store-chat', characters: [], chat: [{ name: '用户', is_user: true, mes: '……' }], name1: '用户', name2: '母方',
+    extensionSettings: { bs_biotracker: { enabled: true, genitalDetail: false, chatStates: { 'store-chat': chat } } },
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  try {
+    const sent = buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state['母方'].profile.base;
+    assert.match(sent.spermStore, /有储精囊，囊里约 \d+/);
+  } finally {
+    delete globalThis.SillyTavern;
+  }
+});
+
+test('排卵时自己漏出的那份受孕力乘倍数；她主动放出来的不加，漏出的再收回囊里也不带标记', () => {
+  const chat = fixture({ eggs: 0 });
+  deposit(chat, 40);
+  call(chat, 'bsDrainSperm', { female: '母方', amount: 10, mode: 'store' });
+  call(chat, 'bsDrainSperm', { female: '母方', amount: 999 });
+  const profile = P(chat);
+  profile.base.stage = '排卵期';
+  profile.base.days = 0;
+  profile.cooldown.naturalOvulationUsed = false;
+  call(chat, 'bsPassedTime', { day: 1 });
+  const leaked = P(chat).base.spermContacts.filter((source) => source.storeLeak && source.value > 0);
+  assert.ok(leaked.length > 0, '漏出的那份带标记');
+  call(chat, 'bsDrainSperm', { female: '母方', amount: 2, mode: 'release' });
+  call(chat, 'bsPassedTime', { hour: 1 });
+  const seg = P(chat).base.spermPool.segment;
+  const leakRate = seg.sourceRates[seg.sources.findIndex((source) => source.storeLeak && source.value > 0)];
+  const releaseRate = seg.sourceRates[seg.sources.findIndex((source) => !source.storeLeak && Number.isFinite(source.storedAtMinute) && source.value > 0)];
+  assert.ok(releaseRate > 0);
+  near(leakRate / releaseRate, SPERM_STORE_LEAK_RATE_BOOST, 1e-6);
+  call(chat, 'bsDrainSperm', { female: '母方', amount: 999, mode: 'store' });
+  assert.ok(P(chat).base.spermStore.entries.every((entry) => !entry.storeLeak));
 });
