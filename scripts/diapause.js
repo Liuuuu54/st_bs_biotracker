@@ -97,13 +97,14 @@ export function planDiapause({ mode, conceivedMinute, implantationDays = 6, cycl
 /**
  * 到点时她在什么阶段决定怎么办：
  * implant 照常着床；superfetation 走孕中受孕（窗口内，可能成胎中胎）；
- * wait 顺延（产后恢复、假孕、回归期）；lost 过了窗口、着不上床，胚胎消失。
+ * pseudo 假孕中醒来：直接着床，假孕成真；wait 顺延（产后恢复、回归期）；lost 过了窗口、着不上床，胚胎消失。
  */
 export function getWakeAction(stage, { menstrualStages = [], withinSuperfetationWindow = false } = {}) {
   const value = String(stage || '');
   if (menstrualStages.includes(value)) return 'implant';
   if (value === '孕早期' && withinSuperfetationWindow) return 'superfetation';
-  if (['产后恢复', '假孕期', '回归期'].includes(value)) return 'wait';
+  if (value === '假孕期') return 'pseudo';
+  if (['产后恢复', '回归期'].includes(value)) return 'wait';
   return 'lost';
 }
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
-import { forceEggsToConceive } from './conception_helpers.mjs';
+import { findSeed, forceEggsToConceive, setPoolSeed } from './conception_helpers.mjs';
 import { DIAPAUSE_FALLBACK_DAYS, getPoorConditions, getRaceDiapauseMode, getWakeAction, planDiapause } from '../scripts/diapause.js';
 import { MENSTRUAL_STAGES } from '../scripts/stage_config.js';
 
@@ -233,4 +233,44 @@ test('助孕叫醒沉睡胚胎：醒来时刻提前到现在，下次推进就�
     pass(chatState, 1);
     assert.ok(!P(chatState).base.dormantEmbryos);
   } finally { setDrugCatalogProvider(null); }
+});
+
+test('假孕中醒来：直接着床，假孕成真；没着上就照旧假孕', () => {
+  assert.equal(getWakeAction('假孕期', { menstrualStages: MENSTRUAL_STAGES }), 'pseudo');
+  const run = (seed) => {
+    const chatState = chatWith({ stage: '假孕期', days: 5, eggs: 0 });
+    Object.assign(P(chatState).pregnant, { pregnantDays: 5, effectivePregnantDays: 0 });
+    setPoolSeed(chatState, '冒险者', seed);
+    const fetus = { fathers: '哥布林首领', fatherRace: '哥布林', race: '哥布林', embryoType: '胎生', weight: 1, eggQuality: 1, spermQuality: 1, tags: [], contactIds: [] };
+    P(chatState).base.dormantEmbryos = [{ mode: 'condition', conceivedMinute: 0, wakeMinute: 60, father: '哥布林首领', sireRace: '哥布林', spermAmount: 30, fetus }];
+    pass(chatState, 1);
+    return P(chatState);
+  };
+  const real = run(findSeed('pseudo-real', (seed) => run(seed).base.stage === '孕早期'));
+  assert.ok(!real.base.dormantEmbryos, '醒了就拿掉');
+  assert.equal(real.pregnant.fetuses.length, 1);
+  assert.ok(real.pregnant.fetuses[0].tags.includes('diapause'));
+  const missed = run(findSeed('pseudo-miss', (seed) => run(seed).base.stage !== '孕早期'));
+  assert.equal(missed.base.stage, '假孕期', '没着上就照旧假孕');
+  assert.equal(missed.pregnant.fetuses.length, 0);
+  assert.ok(!missed.base.dormantEmbryos);
+});
+
+test('植入潜伏不受「恢复／假孕须先进月经」的关卡挡住；一般植入照挡', () => {
+  for (const stage of ['假孕期', '产后恢复']) {
+    const chatState = chatWith({ stage, days: 3, eggs: 0 });
+    const args = { female: '冒险者', provider: '触手怪', race: '触手怪' };
+    assert.equal(applyToolCall(chatState, { name: 'bsImplantEmbryo', arguments: args }).applied, false);
+    const result = applyToolCall(chatState, { name: 'bsImplantEmbryo', arguments: { ...args, sleepDays: 20 } });
+    assert.equal(result.applied, true, result.message);
+    assert.equal(P(chatState).base.dormantEmbryos.length, 1);
+  }
+});
+
+test('主线旁白看不到沉睡胚胎：滞育的通知整段丢掉，同段的客观事实留着', async () => {
+  const { narrativeReminders } = await import('../scripts/prompts/rules.js');
+  assert.equal(narrativeReminders('甲在累计第 30 分钟受精，胚胎带着熊的种先睡了（滞育，系统结算，不代表角色知情）'), '');
+  assert.equal(narrativeReminders('甲体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）'), '');
+  assert.equal(narrativeReminders('甲体内被植入了1个潜伏的胚体（来自触手怪），约 10 天后才着床（滞育，系统结算，不代表角色知情）'), '');
+  assert.equal(narrativeReminders('甲服下落胎丸，小腹隐隐作痛、见了一点红；系统：冲掉了 1 个沉睡的胚胎（她不知道）'), '甲服下落胎丸，小腹隐隐作痛、见了一点红');
 });

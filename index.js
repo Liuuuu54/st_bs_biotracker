@@ -124,7 +124,7 @@ import {
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
-import { DIAPAUSE_MAX_SLEEPING, describeDiapauseMode, getDormantEmbryos, getRaceDiapauseMode } from './scripts/diapause.js';
+import { getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
 import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
@@ -5756,7 +5756,6 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       totalSperm,
       sperms: Array.isArray(base.sperms) ? base.sperms : [],
       spermStore: buildSpermStoreView(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
-      dormantEmbryos: buildDormantEmbryoView(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
       conceptionChance: conceptionPreview?.successChance ?? null,
       hasFertilizedEmbryo,
       hasPendingImplantation,
@@ -6301,44 +6300,6 @@ function buildSpermStoreView(profile, nowMinute) {
   const items = [...groups.values()].sort((a, b) => b.value - a.value)
     .map((group) => ({ ...group, age: describeStoredAge(group.storedAtMinute, nowMinute) }));
   return { days, open: isSpermStoreOpen(profile), capacity: getSpermStoreCapacity(profile), items, total: items.reduce((sum, item) => sum + item.value, 0) };
-}
-
-/** 沉睡胚胎（1.6.4）：系统层，她不知道；没有就整段不出现 */
-function buildDormantEmbryoView(profile, nowMinute) {
-  const items = getDormantEmbryos(profile?.base).map((item) => {
-    const left = Math.max(0, (Number(item.wakeMinute) - nowMinute) / 1440);
-    return {
-      father: String(item.father || item.fetus?.fathers || '未知'),
-      race: String(item.sireRace || item.fetus?.fatherRace || ''),
-      mode: describeDiapauseMode(item.mode),
-      reasons: Array.isArray(item.poorConditions) ? item.poorConditions : [],
-      when: item.postponed ? '到点了，等产后恢复结束才着床' : left < 1 ? '快醒了' : `约 ${Math.round(left)} 天后醒`,
-    };
-  });
-  return items.length ? items : null;
-}
-
-function renderDormantEmbryoSection(items) {
-  if (!items) return '';
-  const help = [
-    '带沉睡之种的精方留下的胚胎，受精当下就定好睡多久，醒了直接着床、不会再睡',
-    '睡着时不算怀孕：月经、排精带不走；事后避孕只在刚受精几天内有用，堕胎药冲得掉，助孕会叫醒',
-    '醒来时在月经周期就着床；孕早期窗口内成异期胎；产后恢复中顺延；其余孕程着不上就没了',
-    `她不知道；最多同时睡 ${DIAPAUSE_MAX_SLEEPING} 个`,
-  ].join('\n');
-  const rows = items.map((item) => `
-      <div class="bs-bt-dormant-embryo">
-        <span class="bs-bt-dormant-embryo__who"><b>${escapeHtml(item.father)}</b>${item.race ? `<span>${escapeHtml(item.race)}</span>` : ''}<span class="bs-bt-track-title-badge">${escapeHtml(item.mode)}</span></span>
-        <span class="bs-bt-dormant-embryo__when">${escapeHtml(item.when)}${item.reasons.length ? `（受精时${escapeHtml(item.reasons.join('、'))}）` : ''}</span>
-      </div>`).join('');
-  return `
-    <div class="bs-bt-track-section">
-      <div class="bs-bt-track-section-title">
-        <span class="bs-bt-track-title-left">${renderTrackTitle('沉睡胚胎')}${renderTrackHelp(help)}</span>
-      </div>
-      ${rows}
-    </div>
-  `;
 }
 
 function renderSpermStoreSection(store) {
@@ -7249,7 +7210,6 @@ function renderTrackPregnancy(viewModel) {
       help: '24h 受孕率是当前已有卵的单卵静态预览，不含未来排卵、阶段切换或新行动；真实受精在连续时刻结算。',
     })}
     ${renderSpermStoreSection(data.spermStore)}
-    ${renderDormantEmbryoSection(data.dormantEmbryos)}
     ${data.showPregnantFields
       ? `          ${renderDescriptionGroup('孕态描述', data.pregnantBlocks, pregnantDescriptionOptions)}`
       : ''

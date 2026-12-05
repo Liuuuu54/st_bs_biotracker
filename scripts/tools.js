@@ -2633,6 +2633,17 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
     fetus.diapause = { mode: item.mode, conceivedMinute: item.conceivedMinute, wokeMinute: nowMinute };
     notify.secondly = `${name}体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）`;
     fetus.tags = sanitizeFetusTagList([...(fetus.tags || []), 'diapause']);
+    if (action === 'pseudo') {
+      // 假孕成真（1.6.4）：她本来就以为怀上了，身体也在装；醒来的胚胎直接着床，没着上就照旧假孕。
+      // 着床会把孕期心理当成从周期进来而重开一轮，假孕时已经是孕期那一侧，照原样留着
+      const psychology = profile.psychology ? cloneValue(profile.psychology) : null;
+      pregnant.fetuses = [fetus]; ensureEmbryoMetadata(pregnant);
+      pregnant.fetusesCount = 1;
+      notify.secondly = `${name}体内沉睡的胚胎在假孕中醒了，开始着床（假孕可能成真，系统结算，不代表角色知情）`;
+      implant(profile, { atMinute: nowMinute, superfetation: false });
+      if (psychology && isTruePregnancyStage(base.stage)) profile.psychology = psychology;
+      continue;
+    }
     if (action === 'implant') {
       const waiting = (pregnant.fetuses || []).length > 0;
       pregnant.fetuses = [...(pregnant.fetuses || []), fetus]; ensureEmbryoMetadata(pregnant);
@@ -10604,7 +10615,7 @@ function applyAbortifacient(chatState, female, strength, label) {
       if (profile0.immune?.miscarriage) return fail('miscarriage immune：受流产保护，药物无效。');
       const next = cloneValue(character);
       const purged = purgeDormantEmbryos(next.profile, dormantChance);
-      next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}服下${label}，小腹隐隐作痛、见了一点红${purged ? `（系统：冲掉了 ${purged} 个沉睡的胚胎，她不知道）` : '（系统：沉睡的胚胎没被冲掉，她不知道）'}` };
+      next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}服下${label}，小腹隐隐作痛、见了一点红；${purged ? `系统：冲掉了 ${purged} 个沉睡的胚胎（她不知道）` : '系统：沉睡的胚胎没被冲掉（她不知道）'}` };
       chatState.characters[female] = next;
       return { applied: true, summary: purged ? `堕胎（冲掉 ${purged} 个沉睡胚胎）` : '堕胎（沉睡胚胎没冲掉）' };
     }
@@ -10624,7 +10635,7 @@ function applyAbortifacient(chatState, female, strength, label) {
     if (!result.applied) return fail(result.message);
     const after = chatState.characters[female].profile;
     const purgedAll = purgeDormantEmbryos(after, dormantChance);
-    after.notify = { ...(after.notify || {}), secondly: `${female}服下${label}后腹痛出血，胎儿流掉了${purgedAll ? `（系统：另冲掉 ${purgedAll} 个沉睡的胚胎）` : ''}` };
+    after.notify = { ...(after.notify || {}), secondly: `${female}服下${label}后腹痛出血，胎儿流掉了${purgedAll ? `；系统：另冲掉 ${purgedAll} 个沉睡的胚胎（她不知道）` : ''}` };
     return { applied: true, summary: `堕胎（全部流掉${purgedAll ? `，另冲掉 ${purgedAll} 个沉睡胚胎` : ''}）` };
   }
   const next = cloneValue(character);
@@ -11371,7 +11382,9 @@ export function applyToolCall(chatState, call) {
   const guarded = ['bsRecordExperience', 'bsAddSperm', 'bsAbortion'].includes(call?.name) && call?.sourceId && target;
   const previous = guarded && (target.profile.reproductiveOperations || []).find((x) => x.source === call.sourceId);
   if (previous) return { ...previous.result, applied: false, unchanged: true, message: `重复来源：${previous.result.message}` };
-  if (['产后恢复', '假孕期'].includes(target?.profile?.base?.stage) && ['bsImplantEmbryo', 'bsDebugInjectPregnancy', 'bsWombReturn'].includes(call?.name)) return { applied: false, message: '恢复/假孕须先进入月经，不能跳过周期刷新植入妊娠。' };
+  // 植入潜伏的胚体（sleepDays，1.6.4）不算植入妊娠：先睡着，醒来时才照阶段决定
+  const sleepingImplant = call?.name === 'bsImplantEmbryo' && Number(args?.sleepDays) > 0;
+  if (['产后恢复', '假孕期'].includes(target?.profile?.base?.stage) && !sleepingImplant && ['bsImplantEmbryo', 'bsDebugInjectPregnancy', 'bsWombReturn'].includes(call?.name)) return { applied: false, message: '恢复/假孕须先进入月经，不能跳过周期刷新植入妊娠。' };
   const oldStages = Object.fromEntries(Object.entries(chatState.characters || {}).map(([name, character]) => [name, character.profile?.base?.stage])); const oldIntact = Object.fromEntries(Object.entries(chatState.characters || {}).map(([name, character]) => [name, hasIntactPresentingSac(character.profile)]));
   const result = dispatchToolCall(chatState, call);
   for (const [name, character] of Object.entries(chatState.characters || {})) {
