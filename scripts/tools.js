@@ -2683,6 +2683,9 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
       notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎醒来时子宫已被占着、过了能着床的时候，没能着床（系统结算，不代表角色知情）`);
       continue;
     }
+    // 睡着时她转化过（契约型就是为了等这个）：胚胎还没着床、没被拉锯过，照她现在的衍生重新起算，不算血脉排斥（1.6.5）
+    fetus.maternalDerivedTypeProgress = getDerivedInheritanceSeed(base.derivedType ? String(base.derivedType) : null,
+      fetus.fatherDerivedType ? String(fetus.fatherDerivedType) : null).progress;
     fetus.diapause = { mode: item.mode, conceivedMinute: item.conceivedMinute, wokeMinute: nowMinute };
     if (action !== 'pseudo') notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）`);
     fetus.tags = sanitizeFetusTagList([...(fetus.tags || []), 'diapause']);
@@ -7337,7 +7340,8 @@ function applyImplantEmbryo(chatState, args) {
   }
   // 植入胎儿体内时可以是承载者自己的胚胎（炉蚜把自己的受精卵嵌进代孕胎儿）
   const nestsInFetus = args?.hostFetusIndex !== undefined && args?.hostFetusIndex !== null;
-  if (provider === female && !nestsInFetus) {
+  // 契约型（1.6.5）也可以是她自己的卵：契约主的种让她的卵受精，睡到她转化完成
+  if (provider === female && !nestsInFetus && args?.wakeOnTransform !== true) {
     return { applied: false, message: `bsImplantEmbryo skipped for ${female}: provider must differ from the carrier; use natural conception instead.` };
   }
 
@@ -7350,6 +7354,19 @@ function applyImplantEmbryo(chatState, args) {
   const existingFetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   // 寄生植入的潜伏（1.6.4）：胚体先睡，任何阶段都能种，醒来时才看能不能着床
   const sleepDays = args?.sleepDays === undefined || args?.sleepDays === null ? 0 : Number(args.sleepDays);
+  // 契约型（1.6.5）：她正在衍生转化，胚体睡到转化完成那一刻才着床
+  const wakeOnTransform = args?.wakeOnTransform === true;
+  if (wakeOnTransform) {
+    if (sleepDays) return { applied: false, message: `bsImplantEmbryo skipped for ${female}: wakeOnTransform 与 sleepDays 二择一。` };
+    if (nestsInFetus) return { applied: false, message: `bsImplantEmbryo skipped for ${female}: wakeOnTransform cannot be combined with hostFetusIndex.` };
+    const transforming = character.profile?.base?.transforming;
+    if (!transforming || transforming.kind === 'body' || !Number.isFinite(Number(transforming.untilMinutes))) {
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: wakeOnTransform 要她正在衍生转化；同一轮先用 bsRecordExperience action=transform（给 hours）让她开始转化，再植入。` };
+    }
+    if (!(normalizeReproductiveSettings(chatState.reproductiveSettings).diapauseRate > 0)) {
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: 这个世界关掉了滞育，不能让胚体等到转化完成。` };
+    }
+  }
   if (sleepDays) {
     if (!(sleepDays >= 1 && sleepDays <= DIAPAUSE_IMPLANT_MAX_DAYS)) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: sleepDays must be 1–${DIAPAUSE_IMPLANT_MAX_DAYS}.` };
@@ -7361,7 +7378,7 @@ function applyImplantEmbryo(chatState, args) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: 这个世界关掉了滞育，不能让胚体潜伏。` };
     }
   }
-  const isAdditionalSurrogacy = !sleepDays && isPregnancyStage(currentStage);
+  const isAdditionalSurrogacy = !sleepDays && !wakeOnTransform && isPregnancyStage(currentStage);
   if (isAdditionalSurrogacy) {
     if (currentStage !== SUPERFETATION_STAGE || getImplantedFetuses(profile).length === 0) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: additional implantation is only available during early pregnancy.` };
@@ -7400,7 +7417,8 @@ function applyImplantEmbryo(chatState, args) {
     ? parseRaceDescriptor(explicitRace)
     : {
       race: parseRaceDescriptor(providerRace || base.race || '人类').race || '人类',
-      derivedType: providerCharacter?.profile?.base?.derivedType
+      // 她自己的卵：衍生本来就走母系（承载者），不再占父系槽
+      derivedType: owner && providerCharacter?.profile?.base?.derivedType
         ? String(providerCharacter.profile.base.derivedType)
         : null,
     };
@@ -7422,7 +7440,7 @@ function applyImplantEmbryo(chatState, args) {
     derivedType: fatherDescriptor.derivedType || geneticDescriptor.derivedType || null,
   };
 
-  if (sleepDays) {
+  if (sleepDays || wakeOnTransform) {
     const room = DIAPAUSE_MAX_SLEEPING - getDormantEmbryos(base).length;
     if (room <= 0) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: 体内已有 ${DIAPAUSE_MAX_SLEEPING} 个沉睡的胚胎，满了。` };
@@ -7435,15 +7453,25 @@ function applyImplantEmbryo(chatState, args) {
         geneticProfile, provider: owner, fatherTalents: getParentTalents(chatState, fathers),
         crossSpecies: Boolean((owner ? providerCharacter : character)?.profile?.immune?.crossSpecies),
       });
-      added.push({ mode: 'implant', conceivedMinute: now, wakeMinute: Math.round(now + sleepDays * 1440), reason: 'implant',
-        sireRace: getBaseRaceName(spermSeed.race || ''), father: fathers, provider, spermAmount: 0, fetus });
+      added.push(wakeOnTransform
+        ? { mode: 'contract', conceivedMinute: now, wakeMinute: Math.ceil(Number(base.transforming.untilMinutes)), reason: 'transform',
+          transformTo: base.transforming.to || null, sireRace: getBaseRaceName(spermSeed.race || ''), father: fathers, provider, spermAmount: 0, fetus }
+        : { mode: 'implant', conceivedMinute: now, wakeMinute: Math.round(now + sleepDays * 1440), reason: 'implant',
+          sireRace: getBaseRaceName(spermSeed.race || ''), father: fathers, provider, spermAmount: 0, fetus });
     }
     base.dormantEmbryos = [...getDormantEmbryos(base), ...added];
     profile.base = base;
-    profile.notify = { ...notify, secondly: `${female}体内被植入了${planted}个潜伏的胚体（来自${provider}），约 ${Math.round(sleepDays)} 天后才着床（滞育，系统结算，不代表角色知情）` };
+    const target = wakeOnTransform ? (base.transforming.to || '无衍生') : '';
+    const hoursLeft = wakeOnTransform ? Math.max(0, Math.ceil((Number(base.transforming.untilMinutes) - now) / 60)) : 0;
+    profile.notify = { ...notify, secondly: wakeOnTransform
+      ? `${female}体内被种下了${planted}个沉睡的胚体（来自${provider}），等她转化成${target}（约 ${hoursLeft} 小时后）那一刻才着床（契约滞育，系统结算，不代表角色知情）`
+      : `${female}体内被植入了${planted}个潜伏的胚体（来自${provider}），约 ${Math.round(sleepDays)} 天后才着床（滞育，系统结算，不代表角色知情）` };
     next.profile = profile;
     chatState.characters[female] = syncCharacterStageFromProfile(next);
-    return { applied: true, message: `bsImplantEmbryo applied to ${female}: ${planted} dormant embryo(s) from ${provider}, waking in ${Math.round(sleepDays)} day(s)${planted < count ? `; ${count - planted} skipped (sleeping limit ${DIAPAUSE_MAX_SLEEPING})` : ''}.` };
+    const skipped = planted < count ? `; ${count - planted} skipped (sleeping limit ${DIAPAUSE_MAX_SLEEPING})` : '';
+    return { applied: true, message: wakeOnTransform
+      ? `bsImplantEmbryo applied to ${female}: ${planted} dormant embryo(s) from ${provider}, waking when she finishes turning into ${target} (about ${hoursLeft} hour(s))${skipped}. 醒来时胚胎照她转化后的衍生对位，不会血脉排斥。`
+      : `bsImplantEmbryo applied to ${female}: ${planted} dormant embryo(s) from ${provider}, waking in ${Math.round(sleepDays)} day(s)${skipped}.` };
   }
   const hadPendingImplantation = existingFetuses.some((fetus) => !isImplantedFetus(fetus));
   ensureEmbryoMetadata(pregnant);
@@ -10743,12 +10771,15 @@ function applyReproductiveIntervention(chatState, args) {
     // 立即的作用：调经让这一轮规律；助孕拉高这一轮的卵；强效促排卵在卵泡期就直接催到排卵期
     if (entry.effect === 'regulate') base.cycleLengthFactor = 1;
     if (entry.effect === 'fertility') base.cycleEggQuality = normalizeEggQuality((base.cycleEggQuality ?? base.eggQuality ?? 1) * fertilityMultiplier(next.profile, now));
-    // 助孕叫醒沉睡胚胎（1.6.4）：醒来时刻提前到现在，下次推进时间照醒来规则处理；只会提早、不会延后
+    // 助孕叫醒沉睡胚胎（1.6.4）：醒来时刻提前到现在，下次推进时间照醒来规则处理；只会提早、不会延后。
+    // 契约型（1.6.5）只跟着转化完成醒，药叫不醒
     if (entry.effect === 'fertility') {
       const sleeping = getDormantEmbryos(base);
-      if (sleeping.length) {
-        base.dormantEmbryos = sleeping.map((item) => (Number(item.wakeMinute) > now ? { ...item, wakeMinute: now, forcedWake: true } : item));
-        done.push(`叫醒 ${sleeping.length} 个沉睡胚胎（系统，她不知道）`);
+      const wakeable = (item) => item.mode !== 'contract' && Number(item.wakeMinute) > now;
+      const woken = sleeping.filter(wakeable).length;
+      if (woken) {
+        base.dormantEmbryos = sleeping.map((item) => (wakeable(item) ? { ...item, wakeMinute: now, forcedWake: true } : item));
+        done.push(`叫醒 ${woken} 个沉睡胚胎（系统，她不知道）`);
       }
     }
     chatState.characters[female] = next;
@@ -11553,8 +11584,8 @@ export function applyToolCall(chatState, call) {
   const guarded = ['bsRecordExperience', 'bsAddSperm', 'bsAbortion'].includes(call?.name) && call?.sourceId && target;
   const previous = guarded && (target.profile.reproductiveOperations || []).find((x) => x.source === call.sourceId);
   if (previous) return { ...previous.result, applied: false, unchanged: true, message: `重复来源：${previous.result.message}` };
-  // 植入潜伏的胚体（sleepDays，1.6.4）不算植入妊娠：先睡着，醒来时才照阶段决定
-  const sleepingImplant = call?.name === 'bsImplantEmbryo' && Number(args?.sleepDays) > 0;
+  // 植入潜伏的胚体（sleepDays 1.6.4、wakeOnTransform 1.6.5）不算植入妊娠：先睡着，醒来时才照阶段决定
+  const sleepingImplant = call?.name === 'bsImplantEmbryo' && (Number(args?.sleepDays) > 0 || args?.wakeOnTransform === true);
   if (['产后恢复', '假孕期'].includes(target?.profile?.base?.stage) && !sleepingImplant && ['bsImplantEmbryo', 'bsDebugInjectPregnancy', 'bsWombReturn'].includes(call?.name)) return { applied: false, message: '恢复/假孕须先进入月经，不能跳过周期刷新植入妊娠。' };
   const oldStages = Object.fromEntries(Object.entries(chatState.characters || {}).map(([name, character]) => [name, character.profile?.base?.stage])); const oldIntact = Object.fromEntries(Object.entries(chatState.characters || {}).map(([name, character]) => [name, hasIntactPresentingSac(character.profile)]));
   const result = dispatchToolCall(chatState, call);

@@ -2,11 +2,12 @@
 // 受精当下一次定案睡多久，醒了就不再睡；睡着的胚胎不进 pregnant.fetuses，月经、排精、事后避孕都碰不到。
 import { BUILTIN_RACE_DIAPAUSE, RACE_DIAPAUSE_FIELD, getRacePhysiologyProfile } from './race_config.js';
 
-/** 种族两型：必睡（到季，没季就抽天数）、看处境（母体差才睡）；另有植入工具的潜伏 */
+/** 种族两型：必睡（到季，没季就抽天数）、看处境（母体差才睡）；另有植入工具的潜伏与契约（1.6.5，睡到转化完成） */
 export const DIAPAUSE_MODES = Object.freeze({
   season: Object.freeze({ label: '必睡', hint: '每一胎都先睡，到这族的醒来季才醒' }),
   condition: Object.freeze({ label: '看处境', hint: '受精当下她虚弱、情压高、饿或渴才睡，处境越差睡越久' }),
   implant: Object.freeze({ label: '植入潜伏', hint: '植入的胚体先潜伏，剧情给定天数后才着床' }),
+  contract: Object.freeze({ label: '契约', hint: '植入时她正在转化，胚体睡到转化完成那一刻才着床' }),
 });
 
 /** 内置带「沉睡之种」的精方种族（按基种族）；百科可覆写，实际判定走 getRaceDiapauseMode */
@@ -59,7 +60,7 @@ export function getPoorConditions({ vitality, vitalityCap, stress, stressCap, fo
  */
 export function planDiapause({ mode, conceivedMinute, implantationDays = 6, cycleLength = 28,
   poorConditions = [], sireSpeed = 1, nextAnchor = null, random = Math.random } = {}) {
-  if (!DIAPAUSE_MODES[mode] || mode === 'implant') return null;
+  if (!DIAPAUSE_MODES[mode] || mode === 'implant' || mode === 'contract') return null;
   const start = Number(conceivedMinute) || 0;
   const implantMinutes = Math.max(0, Number(implantationDays) || 0) * 1440;
   const speed = Math.max(0.05, Number(sireSpeed) || 1);

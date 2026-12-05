@@ -439,7 +439,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
       + 'count 只表示要建立几张胎儿卡、也就是几名可能写入族谱的有效后代候选，绝不表示故事中植入了几枚卵。一个十枚卵但仅有一名有效后代的卵群必须传 count=1；其余九枚是该卡的伴生卵（companionEggCount），由系统依种族另行决定。'
       + '工具加入的是尚未着床的受精卵，可在同一着床窗口重复调用；第一颗会启动共用 fertilizationDays，之后由 bsPassedTime 推进并统一着床。孕早期且仍在异期复孕窗口时也可追加，此时新胎同时标记代孕与异期复孕；其余妊娠阶段不可加入。自然受孕请勿使用本工具。'
       + 'hostFetusIndex（从 0 起，按当前可见顺序）只在剧情明确写到把胚胎放进腹中某一胎体内时才给（例如炉蚜把自己的受精卵嵌进代孕胎儿）：胚胎成为那一胎的孕中孕，那一胎就是它的母亲；同样只限孕早期的异期复孕窗口；宿主五种胚型都可以，宿主是卵生、卵胎生或胎转卵生时内胎封在宿主里、随宿主一起生出来。这时 provider 可以是承载者自己（她自己的胚胎，出生后留在她名下）。一般代孕不给这个参数。'
-      + 'sleepDays（1.6.4，寄生植入型：触手怪、活体铠甲、夺心魔、灰人、米戈之类）只在剧情写明植入的胚体先潜伏、过一阵子才着床时才给：胚体先睡 sleepDays 天，到点直接着床；睡着时不算怀孕，月经、排精、事后避孕都清不掉，任何阶段都能种（不受上面孕早期窗口限制），醒来时再照她当下的阶段决定能不能着床（周期内着床、孕早期窗口内成异期胎、假孕中直接着床成真、产后恢复中顺延、其余孕程着不上）。不能与 hostFetusIndex 同用；世界关掉滞育时不能用。',
+      + 'sleepDays（1.6.4，寄生植入型：触手怪、活体铠甲、夺心魔、灰人、米戈之类）只在剧情写明植入的胚体先潜伏、过一阵子才着床时才给：胚体先睡 sleepDays 天，到点直接着床；睡着时不算怀孕，月经、排精、事后避孕都清不掉，任何阶段都能种（不受上面孕早期窗口限制），醒来时再照她当下的阶段决定能不能着床（周期内着床、孕早期窗口内成异期胎、假孕中直接着床成真、产后恢复中顺延、其余孕程着不上）。不能与 hostFetusIndex 同用；世界关掉滞育时不能用。'
+      + 'wakeOnTransform（1.6.5，契约型）给契约、诅咒、仪式「先种下，等她变成某某才孕育」的剧情：她必须正在衍生转化（同一轮先 bsRecordExperience action=transform 给 hours，再调用本工具），胚体睡到转化完成那一刻才着床，醒来时照她转化后的衍生对位，不会血脉排斥；任何衍生转化都能搭（初拥、结丹、立约成咒缚……），身体转化（性转）不行。种下的是她自己的卵（契约主的种让她的卵受精）时 provider 给她本人，孩子归她，父亲照 fathers／fatherRace；种下别人的受精卵（代孕）时 provider 给卵的来源。与 sleepDays 二择一，不能与 hostFetusIndex 同用；世界关掉滞育时不能用。',
     input_schema: {
       type: 'object',
       properties: {
@@ -456,6 +457,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         fatherRace: { type: 'string' },
         hostFetusIndex: { type: 'integer', minimum: 0, description: '把胚胎植入腹中第几胎体内（从 0 起，按当前可见顺序）；只在剧情明确写到放进胎儿体内时给。' },
         sleepDays: { type: 'number', minimum: 1, maximum: 3650, description: '植入的胚体先潜伏几天才着床（寄生植入型）；一般代孕不给。' },
+        wakeOnTransform: { type: 'boolean', description: '契约型：胚体睡到她这次衍生转化完成才着床；她要正在转化。' },
       },
       required: ['female', 'provider'],
       additionalProperties: false,
