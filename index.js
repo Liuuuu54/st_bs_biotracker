@@ -405,16 +405,16 @@ const RACE_PHYSIOLOGY_FIELD_LABELS = Object.freeze({
   orgasmOvulationAmount: '额外排卵倾向',
   identicalProbability: '同卵多胎概率(%)',
   companionEggsMean: '典型伴生卵数量',
-  fetalBulkRatio: '胎儿份量倍率',
+  fetalBulkRatio: '每一胎占肚子多少，标准胎为 1；只影响孕肚与子宫容量，不改胎重。留空自动：一窝越大每只越小。',
   recoveryCoefficient: '产后恢复系数',
-  spermStorageDays: '储精半衰期(天)',
+  spermStorageDays: '储精囊里的精子多少天减半，0 为不能储精（人类）。鸟约一周、爬虫数月、虫后可达数年。混血看血统占比最大的一族。',
   genderRatio: '男胎比例',
 });
 /** 百科编辑器每一栏底下固定显示的白话说明：影响什么、越大越怎样、人类是多少 */
 const RACE_FIELD_DESCRIPTIONS = Object.freeze({
   inheritanceMode: '只有一方带核型时孩子归哪边：雄核随父方种族、雌核随母方种族；双方都一般或都带核型时混血。人类为一般。',
   embryoType: '胎儿在体内的样子：胎生、卵生（孕晚结壳）、卵胎生（体内孵卵）、胎转卵生（孕晚转成卵）、不定型。只影响之后的受孕。',
-  fetalGrowthShape: '胎量（孕肚）在孕期的哪一段长得快；足月一律一样大，只差过程。负担跟着成长速度走：长得快的那段母体最吃力。没改过时照胚型：胎生人类型、卵生早熟型、卵胎生与不定型均匀型、胎转卵生两段型。只管孕肚，魔力之类的成长写在短敘述。',
+  fetalGrowthShape: '胎量（孕肚）在孕期的哪一段长得快，足月一样大；长得快的那段母体最吃力。没改过照胚型给预设。',
   menstrualLengthRatio: '活动周期（卵泡、排卵、黄体、月经）的长度，人类为 1（约 28 天）。越大每一期都越长，受精到着床也越久；只想让一年才有一次机会，改乏情天数。',
   dormancyDays: '繁殖季结束后的乏情天数，人类为 0。季节性繁殖与长寿低产的物种用它表达「很久才有一次机会」；乏情期不排卵、不受孕、高潮也不排卵，排卵窗口与着床前不受影响。',
   seasonCycles: '繁殖季内连续几轮周期才进入乏情期，人类为 1。马、鹿、猫、鸟在发情季反复发情；一年只发情一次的狐、海豹为 1。没有乏情天数时不影响。',
@@ -433,10 +433,10 @@ const RACE_FIELD_DESCRIPTIONS = Object.freeze({
   bodySizeSd: '同族个体之间的高矮差异（级），人类为 0.4。',
   altFormBodySize: '变身后的大小，例如龙的真身、人鱼化出人腿；没有变化态就选「无」。',
   bodyPlan: '身体的样子与孕肚长在哪：人形、半人形（人身接兽躯或尾身）、非人形、任意。',
-  metabolismType: '吃、喝、尿、便、困随时间累积的快慢。恒温同人类；高代谢饿得快；冷血四五天吃一次；光合／吸收很少吃但要水；灵养以灵气、梦或精气为食；非生物的需求是补给与休眠。混血按血统加权；体型另外调：大的慢、小的快。',
+  metabolismType: '吃、喝、尿、便、困累积的快慢，恒温同人类。混血按血统加权；体型大的慢、小的快。',
   aquatic: '一直泡在水里的种族，渴意慢三倍多。混血看血统占比最大的那一族，平手随母。',
   solitary: '天性独来独往的种族，伴意慢三倍多。混血看血统占比最大的那一族，平手随母。',
-  diapauseMode: '沉睡之种：这族雄性留下的胚胎会不会先睡一阵子才着床（胚胎滞育），看的是父方种族。没有＝照常着床；必睡＝每胎都睡到这族的醒来季，没定醒来季就睡两到六个月（熊、鹿、雪族、菌毒族）；看处境＝受精时她虚弱、情压高、饿或渴才睡（哥布林、袋兽）。世界参数「精方诱发滞育机率」设 0 时全部不睡。',
+  diapauseMode: '这族雄性留下的胚胎会不会先睡一阵子才着床（胚胎滞育），看的是父方种族。',
 });
 
 /** 编辑器栏位底下的说明与即时换算：改数值就跟着更新 */
@@ -4116,8 +4116,8 @@ function renderDerivedTypeEditor(derivedType) {
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>衍生短敘述</span><textarea id="bs-bt-derived-introduction-line" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(introductionLine) + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>Flux 描述</span><textarea id="bs-bt-derived-flux-definition" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(flux.fluxDefinition || '') + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field"><span>遗传速度</span><input id="bs-bt-derived-inheritance-speed" class="text_pole" type="number" min="0" step="0.01" value="' + escapeHtml(inheritance.inheritanceSpeed) + '" /></label>' +
-    '<label class="bs-bt-race-editor-field" title="精方精力周期：波峰品质 ×(1＋幅度)。0＝没有周期、品质恒定；预设 0.1（±10% 的平滑起伏）"><span>精力周期幅度</span><input id="bs-bt-derived-sire-cycle-amplitude" class="text_pole" type="number" min="0" max="3" step="0.05" value="' + escapeHtml(cycle.sireCycleAmplitude ?? 0.1) + '" /></label>' +
-    '<label class="bs-bt-race-editor-field" title="0＝平滑起伏；填几天就是平时持平、每轮（约 57–71 天，照精子品质 × 经期倍率）只有这几天冲高，例如易感期、发情期"><span>精力周期峰期（天）</span><input id="bs-bt-derived-sire-cycle-peak" class="text_pole" type="number" min="0" max="60" step="1" value="' + escapeHtml(cycle.sireCyclePeakDays ?? 0) + '" /></label>' +
+    '<label class="bs-bt-race-editor-field" title="精方精力周期的起伏：波峰品质 ×(1＋幅度)。填 0 没有周期，默认 0.1"><span>精力周期幅度</span><input id="bs-bt-derived-sire-cycle-amplitude" class="text_pole" type="number" min="0" max="3" step="0.05" value="' + escapeHtml(cycle.sireCycleAmplitude ?? 0.1) + '" /></label>' +
+    '<label class="bs-bt-race-editor-field" title="填 0 是平滑起伏；填几天就平时持平，每轮只有这几天冲高（易感期、发情期）"><span>精力周期峰期（天）</span><input id="bs-bt-derived-sire-cycle-peak" class="text_pole" type="number" min="0" max="60" step="1" value="' + escapeHtml(cycle.sireCyclePeakDays ?? 0) + '" /></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide" title="精方冲到高峰时，摘要行写给模型的状态。留空就写通用的「正值精力高峰，精液浓稠量多」"><span>精力周期短叙述</span><textarea id="bs-bt-derived-sire-cycle-prompt" class="text_pole bs-bt-race-introduction-input" placeholder="例：正值易感期：信息素浓烈失控……">' + escapeHtml(cycle.sireCyclePrompt || '') + '</textarea></label>';
   const fields = ['introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
   editor.querySelectorAll('label').forEach((label, index) => {

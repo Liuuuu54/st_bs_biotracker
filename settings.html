@@ -342,7 +342,7 @@
                 <input type="checkbox" id="bs-bt-host-fallback" />
                 <label for="bs-bt-host-fallback">主连接失败时最后改用酒馆设定</label>
               </div>
-              <small style="display:block;margin-top:2px;opacity:0.75;">默认关。开启后，主连接彻底失败（连不上、401/403 被拦、一直拿不到 JSON）时会借酒馆主聊天正在用的来源、模型、代理与密钥再跑一次；主聊天常是比较贵的模型，这笔额度不会事先问你，所以请按需开启。请求超时与总时限错误不触发兜底（兜底那条路不受本页「请求超时」控制，换过去等于设了上限还能无限等）；旧版酒馆没有 generateRaw 时不提供兜底。选「跟随酒馆设定」为格式时，这个勾选框无意义。</small>
+              <small style="display:block;margin-top:2px;opacity:0.75;">默认关。主连接彻底失败时，借酒馆主聊天正在用的模型再跑一次；会花那边的额度、不会先问你，按需开启。</small>
             </div>
 
             <div class="settings_section">
@@ -405,7 +405,7 @@
 
             <details class="settings_section bs-bt-decision-api">
               <summary>决策模型接口（选填）</summary>
-              <small>决策模型只回答预设选项并附上概率、不生成文字，单次花费很少，适合做「是／否」一类的判断。接口格式是 /v1/systemone，与上面的聊天接口不同，要另外填，不跟连接配置组走。目前用在追踪页的「修改后重追判断」。</small>
+              <small>只回答预设选项并附概率、不生成文字，很便宜。接口格式是 /v1/systemone，跟上面的聊天接口不同，要另外填。目前用在「修改后重追判断」。</small>
               <div id="bs-bt-decision-api-status" class="bs-bt-inline-status" hidden></div>
               <label for="bs-bt-edit-gate-url">决策接口地址</label>
               <input id="bs-bt-edit-gate-url" class="text_pole" type="text" placeholder="https://example.com/v1/systemone" />
@@ -424,7 +424,7 @@
             <div class="settings_section">
               <label for="bs-bt-mainflow-copy-char-limit">主线复制字数上限</label>
               <input id="bs-bt-mainflow-copy-char-limit" class="text_pole" type="number" min="0" step="10000" />
-              <small>世界书模式为「主流模式」时，追踪请求会复制主线的系统讯息与最近消息。主线上下文可能远大于这组 API 的上限，超过这个字数会先略去较旧的讯息、再截断系统讯息。0 为不限；随 API 配置组保存。</small>
+              <small>「主流模式」下追踪会复制主线的上下文；超过这个字数先略去旧讯息，再截断系统讯息。0 为不限，随 API 配置组保存。</small>
             </div>
 
             <hr class="sysHR" />
@@ -437,7 +437,7 @@
             <div class="settings_section">
               <label for="bs-bt-auto-track-every">追踪周期（每 N 条 AI 回复自动追踪一次）</label>
               <input id="bs-bt-auto-track-every" class="text_pole" type="number" min="1" max="20" step="1" />
-              <small>1 = 每次 AI 回复后都更新（预设，等同旧行为）。设成 N 时，攒够 N 条新的非使用者楼层（AI 回复、旁白）才触发一次追踪；追踪仍是逐层分析的，请求数不变，只是延后并集中处理，适合不想每一轮都立刻更新状态的情况（例如连续几条短回复后再一并结算）。「立即分析当前对话」不受限制，随时可以插队。</small>
+              <small>攒够这么多条新的 AI 回复才追踪一次，仍逐楼分析、请求数不变。默认 1：每次回复都更新。「立即分析当前对话」不受限制。</small>
             </div>
 
             <div class="settings_section">
@@ -475,7 +475,7 @@
                 <option value="balanced">平衡（预设）</option>
                 <option value="immersive">沉浸</option>
               </select>
-              <small>只调「写不写进剧情」，不改需求累积的速度。剧情优先与平衡：日常吃喝拉撒由角色照自理档位在镜头外自己处理，正文只写她正忍着（不能或不准处理）或已到极限的需求；平衡另外每 15 楼最多提一则日常需求（在场的人共用，同类合成一则）。沉浸：不在镜头外处理，每项需求都送给正文（旧版做法）。</small>
+              <small>只调需求写不写进剧情，不改累积速度。剧情优先、平衡：日常吃喝拉撒在镜头外自理，正文只写忍着或到极限的；沉浸：每项需求都写。</small>
             </div>
 
             <div class="settings_section">
@@ -1005,12 +1005,12 @@
                 <input type="checkbox" id="bs-bt-time-flow" />
                 <label for="bs-bt-time-flow">时间推进</label>
               </div>
-              <small>关闭即冻结整条时间轴：追踪不再推进时间，经期、孕期、受孕判定都停住，其余照常结算。适合时间线穿越、回到过去这类剧情；回到原时间线再打开。手动「全角色时间推进」不受影响。</small>
+              <small>关掉就冻结时间轴：追踪不推进时间，经期、孕期、受孕都停住。适合穿越、回到过去的剧情；手动「全角色时间推进」不受影响。</small>
               <div class="bs-bt-setting-toggle-row">
                 <input type="checkbox" id="bs-bt-edit-gate-enabled" />
                 <label for="bs-bt-edit-gate-enabled">修改后重追判断</label>
               </div>
-              <small>用铅笔改了最新一楼 AI 回复后，先让决策模型判断要不要重新追踪。</small>
+              <small>改了最新一楼 AI 回复后，先让决策模型看改动有没有动到性行为、时间、衣着、身体状况这类事；没动就沿用上次的追踪结果，判断不了就照常重追。</small>
               <div id="bs-bt-edit-gate-entry" class="bs-bt-action-row" hidden>
                 <button class="menu_button" type="button" data-nav-view="edit-gate">修改后重追判断设置</button>
               </div>
@@ -1595,7 +1595,7 @@
                   </details>
                   <details class="bs-bt-calendar-breeding-box">
                     <summary id="bs-bt-calendar-diapause-summary">滞育醒来季</summary>
-                    <div class="bs-bt-inline-status">列出带「必睡」型沉睡之种的精方种族（熊人族、巨魔、孢子与种子系等）。定了醒来日的，他们留下的胚胎先睡，至少过 30 天后到下一次那天才醒；不定锚的抽 60～180 天（按该族孕速缩放）。</div>
+                    <div class="bs-bt-inline-status">带「必睡」沉睡之种的精方种族。定了醒来日的，胚胎睡到那天才醒（至少 30 天后）；没定就睡 60～180 天。</div>
                     <div id="bs-bt-calendar-diapause" class="bs-bt-calendar-breeding"></div>
                   </details>
                 </div>
@@ -1611,7 +1611,7 @@
             <div class="bs-bt-encyclopedia-page" data-encyclopedia-page="drugs" hidden>
               <div class="settings_section bs-bt-drug-editor">
                 <div class="bs-bt-status-title">药物名录 <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/settings-and-encyclopedia.md#藥物名錄" target="_blank" rel="noopener noreferrer" title="药物名录说明" aria-label="药物名录说明">?</a></div>
-                <div class="bs-bt-inline-status">这个世界有哪些生殖药（或法术、秘方）、各有什么效果。追踪模型只能用名录里的药，强度与天数照名录。没设名录时用通用的六种（避孕药、事后避孕药、促排卵药、调经药、春药、堕胎药，世界观里的等效草药、法术也算）；助孕、促分裂、促嵌合、固膜、解药与催产要在名录里定义才能用。卡片或自订的名录也会把药名送给主线。</div>
+                <div class="bs-bt-inline-status">这个世界有哪些生殖药（或法术、秘方）。追踪模型只能用名录里的药；没设名录时用通用的六种，其他效果要在名录里定义。</div>
                 <label for="bs-bt-drug-generate-rules" class="bs-bt-calendar-label">拟定时的补充规矩（选填，送给模型）</label>
                 <textarea id="bs-bt-drug-generate-rules" class="text_pole bs-bt-textarea" rows="2" placeholder="例如：只有魔法药剂，没有现代药物；促排卵的药要很贵很稀有。"></textarea>
                 <div class="settings_section bs-bt-action-row">

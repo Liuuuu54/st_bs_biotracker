@@ -4,15 +4,15 @@
 
 ## 畫面讀到甚麼
 
-PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化。追蹤器另產生 `existing_state` 的精簡投影給非同步模型，[buildTrackerPayload](../../scripts/tracker.js#L1351)；主流程提示使用[buildMainFlowStatePrompt](../../scripts/prompts/rules.js#L683)將狀態轉成給聊天模型看的文字。兩者並非完整存檔，也不保證顯示每個內部欄位。種族與胚胎的背景提示分別由[種族設定](../../scripts/prompts/rules.js#L810)及[胚胎型態設定](../../scripts/prompts/rules.js#L1628)組成；所有送給模型的提示文字都集中在 [prompts/rules.js](../../scripts/prompts/rules.js)，工具說明在 [prompts/tool_definitions.js](../../scripts/prompts/tool_definitions.js)。
+PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化。追蹤器另產生 `existing_state` 的精簡投影給非同步模型，[buildTrackerPayload](../../scripts/tracker.js)；主流程提示使用[buildMainFlowStatePrompt](../../scripts/prompts/rules.js)將狀態轉成給聊天模型看的文字。兩者並非完整存檔，也不保證顯示每個內部欄位。種族與胚胎的背景提示分別由[種族設定](../../scripts/prompts/rules.js)及[胚胎型態設定](../../scripts/prompts/rules.js)組成；所有送給模型的提示文字都集中在 [prompts/rules.js](../../scripts/prompts/rules.js)，工具說明在 [prompts/tool_definitions.js](../../scripts/prompts/tool_definitions.js)。
 
-像素子宮畫板先由 [computeUterusLayout](../../scripts/uterus_layout.js#L94)根據已知且可顯示的胎兒、胎位、宮壓等計算位置；同屏最多繪製五胎。接著 [fetus_sprite.js](../../scripts/fetus_sprite.js#L308)產生胎兒格點，[uterus_render.js](../../scripts/uterus_render.js#L520)負責色盤、像素、動態及親近表情。畫板是狀態的視圖，繪圖本身不會推進妊娠。宮腔裡的精液液面按「目前量 ÷ 容量」畫，容量以人類未孕排卵期為 100，再乘女方子宮容積倍率（每級體型翻倍），所以同樣的量在小體型身上更滿。追蹤頁精液來源圖環的中央顯示「目前量／容量」；引擎也用同一個容量讓超出的精液流出。[精液容量](../../scripts/semen_capacity.js#L47)。
+像素子宮畫板先由 [computeUterusLayout](../../scripts/uterus_layout.js)根據已知且可顯示的胎兒、胎位、宮壓等計算位置；同屏最多繪製五胎。接著 [fetus_sprite.js](../../scripts/fetus_sprite.js)產生胎兒格點，[uterus_render.js](../../scripts/uterus_render.js)負責色盤、像素、動態及親近表情。畫板是狀態的視圖，繪圖本身不會推進妊娠。宮腔裡的精液液面按「目前量 ÷ 容量」畫，容量以人類未孕排卵期為 100，再乘女方子宮容積倍率（每級體型翻倍），所以同樣的量在小體型身上更滿。追蹤頁精液來源圖環的中央顯示「目前量／容量」；引擎也用同一個容量讓超出的精液流出。[精液容量](../../scripts/semen_capacity.js)。
 
-家系圖由 [lineage.js](../../scripts/lineage.js#L31)把子女和父母來源組成圖，再由 [lineage_view.js](../../scripts/lineage_view.js#L96)建立聚焦視圖。若來源欄位不完整，圖上自然只能呈現已記錄的關係。
+家系圖由 [lineage.js](../../scripts/lineage.js)把子女和父母來源組成圖，再由 [lineage_view.js](../../scripts/lineage_view.js)建立聚焦視圖。若來源欄位不完整，圖上自然只能呈現已記錄的關係。
 
 家系卡片的肖像顯示種族圖示（七巧板風，見 [race_icons.js](../../scripts/race_icons.js)）：每個內建種族一個象徵物，衍生類型加上專屬外框（修煉八卦爻、魔導法陣與盧恩、妖怪勾玉、神祇光芒祭壇、不死棺木、血族蝙蝠血滴、星際行星、機械齒輪、器靈劍魂、變異輻射、序列階章、獸化爪痕、咒縛鎖鏈與契約鎖）。混血時圖示取有圖示的成分中血統占比最高者；平手時取母方（遺傳母親，代孕時為卵源）占比較高的，母方也平手才取種族文字中排在前面的。血統比例本身仍是父母各半，母系只在選圖示時稍占上風，並在底下墊按血統占比斜切的拼色底；自訂或未知種族沒有圖示，肖像退回姓名首字。圖形以 `currentColor` 填色，隨主題變色。
 
-寫實世界全是人類，種族圖示與「人類」一行不帶資訊，肖像改用一組植物生長的人生階段圖示，副標改寫階段名，血脈一行與詳情的種族、血脈改為「階段」：未註冊、只當過父方（含胎內回歸的前身）的人是**精方**（雄蕊與花粉），只當過遺傳母方（如代孕的卵源）的是**卵方**（盛開的花）；有年齡的人按顯示的整數歲分段，**嬰兒** 0–2（破土嫩芽）、**孩童** 3–11（幼苗）、**少年** 12–17（從初潮起，含苞）、**成人** 18–44（茂盛的樹）、**中年** 45–59（從更年期起，葉漸稀疏的秋樹）、**長者** 60 以上（光禿的冬枝）。精方、卵方不畫地面線，與有年齡的人區分；未註冊者兩種身分都當過，或已註冊角色沒有年齡時，退回姓名首字。[階段判定](../../scripts/lineage_view.js#L51)。
+寫實世界全是人類，種族圖示與「人類」一行不帶資訊，肖像改用一組植物生長的人生階段圖示，副標改寫階段名，血脈一行與詳情的種族、血脈改為「階段」：未註冊、只當過父方（含胎內回歸的前身）的人是**精方**（雄蕊與花粉），只當過遺傳母方（如代孕的卵源）的是**卵方**（盛開的花）；有年齡的人按顯示的整數歲分段，**嬰兒** 0–2（破土嫩芽）、**孩童** 3–11（幼苗）、**少年** 12–17（從初潮起，含苞）、**成人** 18–44（茂盛的樹）、**中年** 45–59（從更年期起，葉漸稀疏的秋樹）、**長者** 60 以上（光禿的冬枝）。精方、卵方不畫地面線，與有年齡的人區分；未註冊者兩種身分都當過，或已註冊角色沒有年齡時，退回姓名首字。[階段判定](../../scripts/lineage_view.js)。
 
 ## 模組索引
 
@@ -61,4 +61,4 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 
 ## 查一個數值時的路線
 
-先從 [state.js](../../scripts/state.js#L769)確認欄位預設值，再到 [tools.js](../../scripts/tools.js#L7598)找哪個工具會改它；若涉及時間，從 [applyTimeToCharacter](../../scripts/tools.js#L5999)追到該階段分支。機率與預覽看 [calculator.js](../../scripts/calculator.js)，種族係數看 [race_config.js](../../scripts/race_config.js)，畫面解釋則看 `index.js` 及對應的 render 模組。最後檢查 [tracker.js](../../scripts/tracker.js#L1278)是否把該欄位提供給模型；有些內部數值只參與程式計算。
+先從 [state.js](../../scripts/state.js)確認欄位預設值，再到 [tools.js](../../scripts/tools.js)找哪個工具會改它；若涉及時間，從 [applyTimeToCharacter](../../scripts/tools.js)追到該階段分支。機率與預覽看 [calculator.js](../../scripts/calculator.js)，種族係數看 [race_config.js](../../scripts/race_config.js)，畫面解釋則看 `index.js` 及對應的 render 模組。最後檢查 [tracker.js](../../scripts/tracker.js)是否把該欄位提供給模型；有些內部數值只參與程式計算。
