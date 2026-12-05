@@ -231,6 +231,8 @@ test('bsAddSperm takes race and paternal derivedType from a registered character
   chatState.characters['孕母'] = makeHost('孕母', '人类');
   chatState.characters['同名父亲'] = makeHost('同名父亲', '人类');
   chatState.characters['同名父亲'].profile.base.derivedType = '不死-僵尸';
+  // 扶她＝卵方＋同名精方档（1.6.5 起没精方档的卵方不能当精方射）
+  chatState.sires['同名父亲'] = { spermQuality: 1 };
 
   const inserted = applyToolCall(chatState, {
     name: 'bsAddSperm',

@@ -135,9 +135,10 @@ export function addToSpermStore(base, parts, nowMinute, capacity = Infinity) {
 }
 
 /** 只取某位精方的（male 有给时）；名字前后空白不算 */
+// 卵液（1.6.5）一份只带一颗卵，拆开搬会变成好几颗：收进储精囊、转给别人都不碰它
 const pick = (male) => {
   const name = String(male ?? '').trim();
-  return name ? (source) => String(source?.male ?? '').trim() === name : () => true;
+  return name ? (source) => !source?.ovumFusion && String(source?.male ?? '').trim() === name : (source) => !source?.ovumFusion;
 };
 
 /** 排卵时储精囊自动漏出来的比例（鸟类储精管在排卵前后放精的简化） */

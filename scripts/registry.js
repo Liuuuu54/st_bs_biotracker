@@ -2601,7 +2601,7 @@ export async function runDrugCatalogInference(ctx, options = {}) {
     '你是 AIRP 世界设定整理者，替这个故事拟定「生殖药物名录」：这个世界里影响生殖的药、法术或秘方。依据：角色卡、世界书、世界基准、最近对话。',
     '- 只列世界观里存在或合理的；现代背景照现实（避孕药、事后避孕药、促排卵药、调经药），奇幻背景照设定的药草、魔药、法术取名与描述。设定没写的照世界观补完，通常 3～8 种。',
     '- 每种药：name（剧情里的名字，24 字内）、description（一两句给追踪模型看的说明：是什么、怎么用、副作用或代价）、effects（一到多个效果）、days（服用一次生效几天，事后避孕这类立即生效的给 0）。',
-    '- effect 只能用 payload.allowed_effects 里的：phase 切换月经阶段（要给 stage：卵泡期、排卵期、黄体期、月经期、乏情期、产后恢复、假孕期；例如催经药 stage=月经期）、emergency 事后避孕、pill 避孕药、regulate 调经、ovulation 促排卵、fertility 助孕（受孕难度降低、卵子品质提高：更容易受精、着床更稳）、twinning 促分裂（同卵多胞胎）、chimera 促嵌合、amnion 固膜（孕期中修复、保护羊膜）、abortifacient 堕胎（只对已着床的妊娠，每胎各自掷成败，失败的胎儿受伤、她多半以为流掉了；days 给 0）、induce 催产（孕晚期起，掷会不会发动，未足月就是早产；days 给 0）。堕胎、催产在很多世界观是禁忌或秘传，设定里没有就别补。',
+    '- effect 只能用 payload.allowed_effects 里的：phase 切换月经阶段（要给 stage：卵泡期、排卵期、黄体期、月经期、乏情期、产后恢复、假孕期；例如催经药 stage=月经期）、emergency 事后避孕、pill 避孕药、regulate 调经、ovulation 促排卵、fertility 助孕（受孕难度降低、卵子品质提高：更容易受精、着床更稳）、twinning 促分裂（同卵多胞胎）、chimera 促嵌合、amnion 固膜（孕期中修复、保护羊膜）、ovumBond 融卵（百合妊娠：吃药的卵方射出的爱液带着她的卵，能让另一位卵方怀上两人的女儿；只在世界观有这种药或法术时才列）、abortifacient 堕胎（只对已着床的妊娠，每胎各自掷成败，失败的胎儿受伤、她多半以为流掉了；days 给 0）、induce 催产（孕晚期起，掷会不会发动，未足月就是早产；days 给 0）。堕胎、催产在很多世界观是禁忌或秘传，设定里没有就别补。',
     '- strength：light、normal、strong。一种药可以带多个效果（例如促排卵＋促嵌合）。',
     '- existing_drug_catalog 是使用者目前的名录（可能是空的），在它上面修正与补完。',
     '只输出 JSON：{"drugs":[{"name":"","description":"","effects":[{"effect":"pill","strength":"normal"}],"days":30}],"notes":"一两句：哪些照设定、哪些是补的"}',

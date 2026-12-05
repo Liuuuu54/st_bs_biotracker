@@ -6617,7 +6617,8 @@ function renderWombFetusCard(item, index, data) {
   const gender = String(item?.gender || '').trim() || '无';
   const talents = Array.isArray(item?.talents) ? item.talents : [];
   const id = String(item.embryoId);
-  const summary = [item?.fathers || '未知', formatRaceLabel(item?.fatherRace, item?.fatherDerivedType)].join(' · ');
+  // 百合妊娠（1.6.5）：fathers 是另一位母亲
+  const summary = [`${item?.ovumFusion ? '另一位母亲 ' : ''}${item?.fathers || '未知'}`, formatRaceLabel(item?.fatherRace, item?.fatherDerivedType)].join(' · ');
   const sireAction = renderFetusSireAction(item);
   return `<details class="bs-bt-womb-card" data-womb-fetus="${escapeHtml(id)}"${wombOpenFetuses.has(id) ? ' open' : ''}>
       <summary>

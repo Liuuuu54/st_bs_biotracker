@@ -26,7 +26,7 @@ import { sanitizeFetusTagList } from './fetus_tags.js';
 import { DESCRIPTION_FIELDS, applyDescriptionPatch } from './descriptions.js';
 import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
-import { ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_CHANCE, REPRO_EFFECTS, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
+import { ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_CHANCE, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
 import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
@@ -2487,7 +2487,7 @@ function processPooledConception(profile, tick, notify, name) {
     },
     implantationDays: getImplantationDays, gestationSpeed: getGestationEffectiveSpeed,
     superfetationWindowDays: getSuperfetationWindowDays, volumeFactor: (p) => getUterusVolumeFactor(p.base),
-    sourceRate: (p, source) => getFertilizationSourceRates({ eggRace: p.base.race,
+    sourceRate: (p, source) => source?.ovumSpent ? 0 : getFertilizationSourceRates({ eggRace: p.base.race,
       impregnationDifficulty: getEffectiveImpregnationDifficulty(p), spermSources: [source],
       crossSpecies: Boolean(p.immune?.crossSpecies) })[0]?.rate * (source?.storeLeak ? SPERM_STORE_LEAK_RATE_BOOST : 1) || 0,
     onPhaseChange: phaseChange, onImplantation: implant,
@@ -2530,6 +2530,12 @@ function processPooledConception(profile, tick, notify, name) {
     onConception: (p, events, { stage, superfetation, atMinute }) => {
       for (const event of events) {
         const winner = event.winner;
+        // 卵液（1.6.5）：一份只带一颗卵，受精一次就用掉；同一刻第二颗卵也选中它时那颗卵就没了
+        if (winner.ovumFusion) {
+          const contact = (p.base.spermContacts || []).find((source) => source.id === event.winnerSpermId);
+          if (contact?.ovumSpent) continue;
+          if (contact) { contact.ovumSpent = true; invalidatePooledSegment(p.base); }
+        }
         const fetus = createSimpleFetus(p, { ...winner, value: event.winnerPhysicalAmount }, stage, {
           fatherTalents: tick.parentTalentsOf ? tick.parentTalentsOf(winner.male) : [],
           random: pooledFetusRandom(base.spermPool.seed, event.eggId),
@@ -2542,6 +2548,15 @@ function processPooledConception(profile, tick, notify, name) {
         // 经由另一位卵方转来的精液（1.6.5）：父亲照旧，只记来历
         const via = winner.viaFemale ? String(winner.viaFemale) : '';
         if (via) fetus.viaFemale = via;
+        // 百合妊娠（1.6.5）：两位母亲、没有 Y，男一律改女（无性、雌雄同体照种族）；fathers 记的是另一位母亲
+        const ovumMother = winner.ovumFusion ? String(winner.male || '') : '';
+        if (ovumMother) {
+          fetus.ovumFusion = true;
+          if (fetus.gender === '男') {
+            fetus.gender = '女';
+            fetus.weight = clampNumber(fetus.weight / 1.05 / 1.05, 0.33, 3, 1);
+          }
+        }
         // 滞育（1.6.4）：带沉睡之种的精方，胚胎先睡，不进胎儿清单
         const sleeping = planEmbryoDiapause(p, fetus, { atMinute, spermAmount: event.activePhysicalAmount,
           random: eventRandom(`diapause:${event.eggId}`), settings: tick.reproductiveSettings });
@@ -2566,8 +2581,8 @@ function processPooledConception(profile, tick, notify, name) {
         if (superfetation) applyPregnancyPhysiology(p, runtime);
         tick.pooledEvents?.push({ female: name, minute: event.minute, atMinute: event.atMinute,
           eggId: event.eggId, father: String(winner.male || '未知'), winnerContactId: event.winnerSpermId,
-          ...(storedAt !== null ? { storedAtMinute: storedAt } : {}), ...(via ? { viaFemale: via } : {}) });
-        notify.secondly = `${name}在累计第 ${event.minute} 分钟受精成功${storedAt !== null ? `，用的是${describeStoredAge(storedAt, event.atMinute)}存进储精囊、${String(winner.male || '未知')} 的精子` : ''}${via ? `，是经由${via}转来的 ${String(winner.male || '未知')} 的精子` : ''}（系统结算，不代表角色知情）`;
+          ...(storedAt !== null ? { storedAtMinute: storedAt } : {}), ...(via ? { viaFemale: via } : {}), ...(ovumMother ? { ovumFusion: true } : {}) });
+        notify.secondly = `${name}在累计第 ${event.minute} 分钟受精成功${storedAt !== null ? `，用的是${describeStoredAge(storedAt, event.atMinute)}存进储精囊、${String(winner.male || '未知')} 的精子` : ''}${via ? `，是经由${via}转来的 ${String(winner.male || '未知')} 的精子` : ''}${ovumMother ? `，是 ${ovumMother} 的卵液（百合妊娠，两位母亲的女儿）` : ''}（系统结算，不代表角色知情）`;
         if (!superfetation) setVisualCue(p, 'fertilization');
       }
     },
@@ -5184,6 +5199,8 @@ function appendChildrenFromFetuses(profile, fetuses, { mode = 'natural', firstOr
       // 等两边都进了 children 再解析（linkNestedChildren）。
       birthEmbryoId: Number.isFinite(Number(fetus?.embryoId)) ? Number(fetus.embryoId) : null,
       ...(fetus?.paternalTie ? { paternalTie: true } : {}),
+      // 百合妊娠（1.6.5）：fathers 是另一位母亲
+      ...(fetus?.ovumFusion ? { ovumFusion: true } : {}),
       nestedInEmbryoId: Number.isFinite(Number(fetus?.nestedInEmbryoId)) ? Number(fetus.nestedInEmbryoId) : null,
       nestedInChildId: null,
       gender: String(fetus?.gender || '未知'),
@@ -10162,6 +10179,14 @@ function applyAddSperm(chatState, args) {
   if (amount < 0) return { applied: false, message: 'bsAddSperm skipped: negative amount 请改用 bsDrainSperm 扣除精液。' };
 
   if (args.hasCondom !== undefined && typeof args.hasCondom !== 'boolean') return { applied: false, message: 'hasCondom 必须为 boolean。' };
+  // 百合妊娠（1.6.5）：male 是已注册的卵方、没有精方档（不是扶她）时没有剑；在融卵药效中就改成贴合、射出卵液，
+  // 没吃药就拒绝（两位卵方磨蹭交换的爱液不记）。扶她＝卵方＋同名精方档（1.2.0 起）
+  const ovumGiver = male && male !== female && chatState.characters?.[male]?.profile && !getSireRecord(chatState, male) ? chatState.characters[male] : null;
+  const ovumFactor = ovumGiver ? ovumBondFactor(ovumGiver.profile, Number(chatState.minutesPassed) || 0) : 0;
+  if (ovumGiver && action !== 'withdraw') {
+    if (!ovumFactor) return { applied: false, message: `bsAddSperm skipped for ${female}: ${male} 是卵方、没有阴茎（没有同名精方档），不能当精方射；两人磨蹭、交换爱液不记。她是扶她的话请使用者在精方分页给她建档；剧情里她吃了融卵药（或同效的法术）要先用 bsReproductiveIntervention 记下，才能让对方怀上两人的孩子。` };
+    return applyOvumBondSquirt(chatState, female, male, args, action, amount, ovumFactor);
+  }
   if (args.channel !== undefined && !SPERM_CHANNELS.includes(args.channel)) {
     return { applied: false, message: `bsAddSperm skipped for ${female}: channel 只能是 vaginal（产道）、anal（肛门）或 both（双剑同时插产道与肛门）。` };
   }
@@ -10419,6 +10444,10 @@ function applyAddSperm(chatState, args) {
       : { ...next.profile, base: { ...base, bodySize: femaleFormSize } }), nowMinutes).spilled;
     delete base.spermPool.capacitySignature; // 下次生殖推进先按恢复常态后的容量检查。
   }
+  // 扶她吃了融卵药（1.6.5）：同一次射精也带出她的一颗卵（进了产道才算；套子挡住、射进直肠的不带卵）
+  const futaOvum = vaginalAmount > 0 && chatState.characters?.[male]?.profile && male !== female
+    ? depositOvumFluid(chatState, next.profile, male, nowMinutes, femaleFormSize) : null;
+  if (futaOvum?.spilled) spilled += futaOvum.spilled;
   next.profile.lastCondomResult = { hasCondom, condomFailed, condomFailReason, enteredAmount, ...(anal || both ? { channel: insertedChannel } : {}), minutesPassed: Number(chatState.minutesPassed) || 0 };
   base.latestSexDays = 0;
   // 剑锁住（1.6.0）：精方档案开了 swordLock，射精后锁住，拔出前精液排不出来、别人插不进来（锁的是他插着的那一格）
@@ -10453,7 +10482,77 @@ function applyAddSperm(chatState, args) {
   const ripening = vaginalAmount > 0 ? applyProdromalSemenRipening(next.profile, female) : null;
   if (ripening) next.profile.notify = { ...(next.profile.notify || {}), secondly: ripening };
   chatState.characters[female] = ripening ? syncCharacterStageFromProfile(next) : next;
-  return { applied: true, message: `bsAddSperm deposit applied to ${female}: ${anal ? '肛门 spent' : 'penetrationState=spent'}${semenVolume !== 1 ? `，${male} 的精量是平时的 ${semenVolume} 倍：amount ${requestedAmount} × ${semenVolume} ＝ ${amount}` : ''}, hasCondom=${hasCondom}, condomFailed=${condomFailed}${condomFailReason ? ` (${condomFailReason === 'overflow' ? '超过容量撑破' : '套子破裂'})` : ''}, enteredAmount=${enteredAmount}${anal ? `, channel=anal（射进直肠，不会受孕；外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}，约 3 小时减半、排便清空）` : ''}${both ? `, channel=both（双剑各射一半：产道 ${Math.round((enteredAmount - analPart) * 100) / 100}、直肠 ${Math.round(analPart * 100) / 100}，直肠外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}）` : ''}${inert && enteredAmount > 0 ? '，男方服了避孕药：这次的精液没有活性' : ''}${spilled > 0 ? `，超过子宫容量当场流出 ${Math.round(spilled)}` : ''}${autoStored > 0 ? `，储精囊自动收了约 ${Math.round(autoStored * 10) / 10}（囊里共约 ${Math.round(getSpermStoreTotal(base))}）` : ''}（系统结算，不代表角色知情；下轮承接）.${locked ? ` ${male} 的剑射精后锁住了（penetrationLocked）：约 10–30 分钟消退前拔不出来，这段时间精液排不出来、别人也插不进来；消退后照常 withdraw${anal ? '（channel=anal）' : ''}，还没消退就硬拔给 forced=true（${anal ? '会拉伤肛门' : '会加重宫脱'}）。` : ''}${ripening ? ` ${ripening}。` : ''}${raceNote ? ` ${raceNote}` : ''}` };
+  return { applied: true, message: `bsAddSperm deposit applied to ${female}: ${anal ? '肛门 spent' : 'penetrationState=spent'}${semenVolume !== 1 ? `，${male} 的精量是平时的 ${semenVolume} 倍：amount ${requestedAmount} × ${semenVolume} ＝ ${amount}` : ''}, hasCondom=${hasCondom}, condomFailed=${condomFailed}${condomFailReason ? ` (${condomFailReason === 'overflow' ? '超过容量撑破' : '套子破裂'})` : ''}, enteredAmount=${enteredAmount}${anal ? `, channel=anal（射进直肠，不会受孕；外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}，约 3 小时减半、排便清空）` : ''}${both ? `, channel=both（双剑各射一半：产道 ${Math.round((enteredAmount - analPart) * 100) / 100}、直肠 ${Math.round(analPart * 100) / 100}，直肠外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}）` : ''}${inert && enteredAmount > 0 ? '，男方服了避孕药：这次的精液没有活性' : ''}${spilled > 0 ? `，超过子宫容量当场流出 ${Math.round(spilled)}` : ''}${autoStored > 0 ? `，储精囊自动收了约 ${Math.round(autoStored * 10) / 10}（囊里共约 ${Math.round(getSpermStoreTotal(base))}）` : ''}（系统结算，不代表角色知情；下轮承接）.${locked ? ` ${male} 的剑射精后锁住了（penetrationLocked）：约 10–30 分钟消退前拔不出来，这段时间精液排不出来、别人也插不进来；消退后照常 withdraw${anal ? '（channel=anal）' : ''}，还没消退就硬拔给 forced=true（${anal ? '会拉伤肛门' : '会加重宫脱'}）。` : ''}${ripening ? ` ${ripening}。` : ''}${futaOvum ? ` ${male} 在融卵药效中，这次也带出她的一颗卵，化成约 ${Math.round(futaOvum.value)} 的卵液进了 ${female} 体内（她还剩 ${futaOvum.eggsLeft} 颗卵）。` : ''}${raceNote ? ` ${raceNote}` : ''}` };
+}
+
+/**
+ * 融卵（1.6.5）：从吃药的卵方（giver）身上带走一颗卵，化成卵液进 receiver 的共池。
+ * 卵液是池里的一份来源，身份照 giver 的卵方档案，品质是她这一轮的卵子品质，走精液的规则等排卵、衰减、竞争；
+ * 标 ovumFusion，一份只带一颗卵：受精一次就标 ovumSpent，之后只占量。量＝OVUM_FLUID_BASE × 她的体型容积倍率 × 药效倍率。
+ * giver 没在药效中或没有卵时回传 null（不动任何东西）。
+ */
+function depositOvumFluid(chatState, receiverProfile, giverName, nowMinutes, receiverFormSize = null) {
+  const giver = chatState.characters?.[giverName];
+  const factor = giver?.profile ? ovumBondFactor(giver.profile, nowMinutes) : 0;
+  const giverBase = giver?.profile?.base;
+  if (!factor || !giverBase || !(Math.floor(Number(giverBase.eggs) || 0) > 0)) return null;
+  const race = parseRaceDescriptor(giverBase.race || '人类').race || '人类';
+  const size = resolveBodySize({ race, bloodline: giverBase.bloodline, bodySize: giverBase.bodySize });
+  const volume = OVUM_FLUID_BASE * (size.kind === 'fixed' ? getBodySizeVolumeFactor(size.size) : 1) * factor;
+  const quality = normalizeEggQuality(giverBase.cycleEggQuality ?? giverBase.eggQuality ?? 1);
+  const base = receiverProfile.base;
+  const spilled = depositPooledSource(base, {
+    male: giverName, race, ...getBloodlineInfo(race, giverBase.bloodline, giverBase.bloodlineSource),
+    derivedType: giverBase.derivedType ? String(giverBase.derivedType) : null,
+    bodySize: clampIndividualBodySize(giverBase.bodySize), quality, value: volume, minutesPassed: nowMinutes,
+    ovumFusion: true, ovumKey: `${giverName}@${nowMinutes}#${Math.floor(Number(giverBase.eggs) || 0)}`,
+  }, getCharacterSemenCapacity(receiverFormSize === null ? receiverProfile
+    : { ...receiverProfile, base: { ...base, bodySize: receiverFormSize } }), nowMinutes).spilled;
+  delete base.spermPool.capacitySignature;
+  const nextGiver = cloneValue(giver);
+  nextGiver.profile.base.eggs = Math.floor(Number(giverBase.eggs) || 0) - 1;
+  if (nextGiver.profile.base.spermPool) invalidatePooledSegment(nextGiver.profile.base);
+  chatState.characters[giverName] = nextGiver;
+  return { value: volume, spilled, eggsLeft: nextGiver.profile.base.eggs };
+}
+
+/**
+ * 吃了融卵药、没有阴茎的卵方当精方（1.6.5，百合妊娠）：没有剑的插入是贴合——
+ * 不看体型契合、不算破处、不拖宫脱、不顶胎儿、不锁、不戴套；射出的只有她的卵液，她子宫里别人的精液不跟着走（要搬用 bsDrainSperm transfer）。
+ */
+function applyOvumBondSquirt(chatState, female, male, args, action, amount, factor) {
+  const skip = (message) => ({ applied: false, message: `bsAddSperm skipped for ${female}: ${message}` });
+  if (['anal', 'both'].includes(args.channel)) return skip('融卵只走产道，channel 不给或给 vaginal。');
+  const character = chatState.characters[female];
+  const next = cloneValue(character);
+  const base = next.profile.base || (next.profile.base = {});
+  const now = Number(chatState.minutesPassed) || 0;
+  const currentState = ['idle', 'inserted', 'spent'].includes(base.penetrationState) ? base.penetrationState : 'idle';
+  const currentSource = String(base.penetrationSource || '').trim();
+  if (base.penetrationLocked === true && currentSource && currentSource !== male) {
+    return skip(`正被 ${currentSource} 的剑锁住，先 withdraw（消退后拔出，或 forced=true 硬拔）。`);
+  }
+  if (action === 'insert') {
+    if (amount !== 0) return skip('insert 的 amount 必须为 0。');
+    const handoff = currentState !== 'idle' && currentSource && currentSource !== male;
+    Object.assign(base, { penetrationState: 'inserted', penetrationSource: male, penetrationCondom: false, penetrationFit: null, latestSexDays: 0 });
+    delete base.penetrationChannel;
+    delete base.penetrationLocked;
+    next.profile.experience = { ...(next.profile.experience || {}), latestSexPartner: male };
+    recordIntimacyInsert(next.profile, male, { minutesPassed: now,
+      compat: aphrodisiacCompatMultiplier(next.profile, now), compatLabel: '贴合', reproductiveSettings: chatState.reproductiveSettings });
+    chatState.characters[female] = next;
+    return { applied: true, message: `bsAddSperm insert applied to ${female}: ${handoff ? `${currentSource} → ${male} handoff, ` : ''}penetrationState=inserted（${male} 在融卵药效中，两人贴合：没有剑，不算破处、不看体型契合）.` };
+  }
+  if (currentState !== 'inserted') return skip(`当前状态为 ${currentState}，必须先 action=insert、amount=0。`);
+  if (currentSource && currentSource !== male) return skip(`当前插入来源是 ${currentSource}，不是 ${male}。`);
+  const ovum = depositOvumFluid(chatState, next.profile, male, now);
+  if (!ovum) return skip(`${male} 体内现在没有卵（排卵后到月经前才有），射不出卵液；两人交换的爱液不记。`);
+  Object.assign(base, { penetrationState: 'spent', penetrationSource: male, latestSexDays: 0 });
+  next.profile.experience = { ...(next.profile.experience || {}), latestSexPartner: male };
+  recordIntimacySemen(next.profile, male, { minutesPassed: now, quality: 1, reproductiveSettings: chatState.reproductiveSettings });
+  chatState.characters[female] = next;
+  return { applied: true, message: `bsAddSperm deposit applied to ${female}: penetrationState=spent，${male} 射出带着她一颗卵的卵液约 ${Math.round(ovum.value)}（药效 ${factor} 倍；amount 不影响卵液量）${ovum.spilled > 0 ? `，超过子宫容量当场流出 ${Math.round(ovum.spilled)}` : ''}；${male} 还剩 ${ovum.eggsLeft} 颗卵。卵液跟精液一样要等 ${female} 有卵、照池的规则衰减与竞争，一份只能受精一次；成了就是两人的女儿（系统结算，不代表一定怀上）.` };
 }
 
 function applyDrainSperm(chatState, args) {

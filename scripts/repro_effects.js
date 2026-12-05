@@ -20,6 +20,8 @@ export const REPRO_EFFECTS = Object.freeze({
   cleanse: Object.freeze({ label: '解药', instant: true, realistic: false, catalogOnly: true }),
   // 催情（1.5.4）：卵方对刺激的反应变大（性欲的增减与契合）；精方存量补满、禁欲重算（回精）。持续时间通常一个晚上
   aphrodisiac: Object.freeze({ label: '催情', days: 0.25, realistic: true, catalogOnly: true }),
+  // 融卵（1.6.5，百合妊娠）：吃药的卵方暂时有精方位，射出的爱液带着她的一颗卵（卵液），能让另一位卵方怀上两人的孩子
+  ovumBond: Object.freeze({ label: '融卵', days: 1, realistic: false, catalogOnly: true }),
   abortifacient: Object.freeze({ label: '堕胎', instant: true, realistic: true, catalogOnly: true }),
   induce: Object.freeze({ label: '催产', instant: true, realistic: true, catalogOnly: true }),
 });
@@ -59,6 +61,19 @@ export const APHRODISIAC_LIBIDO_DROP = Object.freeze({ light: 0.5, normal: 0.25,
 export const APHRODISIAC_COMPAT = Object.freeze({ light: 1.25, normal: 1.5, strong: 2 });
 /** 助孕（强精）：剑暂时变大多少（剑偏移 −2～+2，每 0.5 一级） */
 export const FERTILITY_SWORD_BOOST = Object.freeze({ light: 0.5, normal: 1, strong: 1.5 });
+/**
+ * 融卵（1.6.5）：一颗卵变成多少卵液＝OVUM_FLUID_BASE（人类一次射精 10–30 的中间值）× 她的体型容积倍率 × 药效倍率。
+ * 药效中等时一颗卵约等于一次射精，搶卵时照池的规则跟精液比。
+ */
+export const OVUM_FLUID_BASE = 20;
+export const OVUM_BOND_STRENGTH = Object.freeze({ light: 0.5, normal: 1, strong: 2 });
+
+/** 融卵生效中：回传药效倍率；没有回传 0 */
+export function ovumBondFactor(profile, nowMinutes = null) {
+  const active = getActiveReproEffect(profile, 'ovumBond', nowMinutes);
+  return active ? OVUM_BOND_STRENGTH[active.strength] ?? OVUM_BOND_STRENGTH.normal : 0;
+}
+
 /** 「生殖药物」开关关掉时只留原本就有的两项 */
 export const BASIC_REPRO_EFFECTS = Object.freeze(['phase', 'emergency']);
 

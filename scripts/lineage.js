@@ -162,7 +162,8 @@ export function buildLineageGraph(chatState) {
         const from = resolveParent(fatherInfo.first, singleFather
           ? { race: child.fatherRace ?? null, bloodline: child.fatherBloodline, bloodlineSource: child.fatherBloodlineSource, derivedType: child.fatherDerivedType ?? null, bodySize: child.fatherBodySize ?? null }
           : null);
-        if (from) edges.push({ from, to: childNodeId, type: isRebirth ? 'rebirth' : 'father' });
+        // 百合妊娠（1.6.5）：给卵液的那位是第二位母亲
+        if (from) edges.push({ from, to: childNodeId, type: isRebirth ? 'rebirth' : child.ovumFusion ? 'mother' : 'father' });
       }
 
       // 其余来源不连线，但保留下来供渲染层标注「另有 N 位来源」
