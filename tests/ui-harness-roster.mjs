@@ -81,7 +81,7 @@ export const ROSTER_NOTES = {
   塞拉菲: '排卵期｜天使，繁殖季中（十二月二十一日起一轮约 42 天，之后乏情到明年同一天）',
   朵拉: '黄体期｜卵子品质很差（×0.3）、周期不规律：这一轮偏短；下一次月经日子已定（实心），再往后每次月经前约 4 天画淡色的可能范围；着床失败率约 30%',
   伊芙: '乏情期｜兽耳族-狼，乏情中、一月二十五日进繁殖季（季内三轮），日历页看得到对齐',
-  索菲亚: '卵泡期｜媚魔，未孕综合：技能天赋、三源精液灌满、储精囊（三位精方分层）、族谱分支、未孕心理、日记、关系',
+  索菲亚: '卵泡期｜媚魔，未孕综合：技能天赋、三源精液灌满、储精囊（三位精方分层）、沉睡胚胎（哥布林、触手怪潜伏）、族谱分支、未孕心理、日记、关系',
   小茉: '黄体期｜人类x兽耳族-兔，族谱第三代，刚受精特写',
   银月: '孕早期｜转化中（被卡蜜拉初拥，进度条）；饥饿咕噜；衣着余裕',
   诺艾尔: '孕中期｜兽化；纪录堆、孕期心理、虚弱胎、未揭露的异期复孕；泄意扭动；特制孕妇装',
@@ -164,6 +164,13 @@ export function buildRoster() {
           ],
           lastMinute: 0,
         },
+        // 滞育（1.6.4）：哥布林的种在她虚弱时睡下；触手怪植入的胚体潜伏中
+        dormantEmbryos: [
+          { mode: 'condition', conceivedMinute: 0, wakeMinute: 40 * 1440, reason: '虚弱', father: '哥布林首领', sireRace: '哥布林', spermAmount: 30, poorConditions: ['虚弱'],
+            fetus: { fathers: '哥布林首领', fatherRace: '哥布林', race: '哥布林', embryoType: '胎生', weight: 1, tags: [] } },
+          { mode: 'implant', conceivedMinute: 0, wakeMinute: 12 * 1440, reason: 'implant', father: '深渊之触', sireRace: '触手怪', provider: '深渊之触', spermAmount: 0,
+            fetus: { fathers: '深渊之触', fatherRace: '触手怪', race: '触手怪', embryoType: '卵生', weight: 1, tags: [] } },
+        ],
       },
       descriptions: { normalDescription: desc([['外貌', '黑发碧眼，身形修长'], ['神态', '从容微笑']]) },
       cognitionRecords: [{ time: '旅途第六日', method: 'guess', content: '她猜测自己可能怀孕，但还没确认。' }],

@@ -23,6 +23,8 @@ export const REPRODUCTIVE_DEFAULTS = Object.freeze({
   intimacyHalfLifeDays: 90, intimacyBaseline: 3, intimacyDedupeHours: 6,
   // 精方存量（1.2.4）：射精后存量回复的半衰期（人类，再乘物种经期倍率）、每次射精耗掉的比例
   sireReserveHalfLifeHours: 12, sireReserveDrain: 0.4,
+  // 精方诱发滞育（1.6.4）：带沉睡之种的精方受孕后胚胎先睡的机率；0 关闭
+  diapauseRate: 1,
   // 纪录堆（1.3.0）：胎儿事件与认知纪录的保存上限、每轮送出几条、钉选上限；角色多的卡调小
   ...RECORD_LIMIT_DEFAULTS,
 });
@@ -33,7 +35,7 @@ export function normalizeReproductiveSettings(value = {}) {
     const n = value[key];
     if (typeof n === 'number' && Number.isFinite(n)) result[key] = n;
   }
-  for (const key of ['condomReliability', 'emergencyEffectiveness', 'pillReliability']) result[key] = Math.max(0, Math.min(1, result[key]));
+  for (const key of ['condomReliability', 'emergencyEffectiveness', 'pillReliability', 'diapauseRate']) result[key] = Math.max(0, Math.min(1, result[key]));
   result.ovulationExtraEggsMax = Math.max(0, Math.min(9, Math.floor(result.ovulationExtraEggsMax)));
   for (const key of ['twinningMaxMultiplier', 'chimeraMaxMultiplier']) result[key] = Math.max(1, Math.min(50, result[key]));
   for (const key of ['condomCapacity', 'noticeFetalWeight']) result[key] = Math.max(0, result[key]);

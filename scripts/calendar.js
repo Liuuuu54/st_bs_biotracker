@@ -29,7 +29,8 @@ const mod = (a, b) => ((a % b) + b) % b;
  * { mode, era, months: [{ name, days }]（只有自订历）, weekdays: [名称]（空＝不分周）, start: { year, month, day, hour, minute, weekday? },
  *   seasons: [{ name, month, day }]（每年固定的季节，照开始日排序；空＝不分季）,
  *   breedingSeasons: { 种族: { month, day } | { season } }（有乏情期的物种每年从这天进繁殖季）,
- *   derivedPeaks: { 衍生类型: { month, day } | { season } }（有峰期的衍生，精力高峰改成每年从这天起） }
+ *   derivedPeaks: { 衍生类型: { month, day } | { season } }（有峰期的衍生，精力高峰改成每年从这天起）,
+ *   diapauseWakes: { 种族: { month, day } | { season } }（带必睡型沉睡之种的精方种族，胚胎到这天才醒，1.6.4） }
  */
 export function normalizeCalendar(raw) {
   if (!isObject(raw)) return null;
@@ -60,7 +61,8 @@ export function normalizeCalendar(raw) {
   const seasons = normalizeSeasons(base, raw.seasons);
   const breedingSeasons = normalizeBreedingSeasons(base, seasons, raw.breedingSeasons);
   const derivedPeaks = normalizeBreedingSeasons(base, seasons, raw.derivedPeaks);
-  return { ...base, start, ...(seasons.length ? { seasons } : {}), ...(Object.keys(breedingSeasons).length ? { breedingSeasons } : {}), ...(Object.keys(derivedPeaks).length ? { derivedPeaks } : {}) };
+  const diapauseWakes = normalizeBreedingSeasons(base, seasons, raw.diapauseWakes);
+  return { ...base, start, ...(seasons.length ? { seasons } : {}), ...(Object.keys(breedingSeasons).length ? { breedingSeasons } : {}), ...(Object.keys(derivedPeaks).length ? { derivedPeaks } : {}), ...(Object.keys(diapauseWakes).length ? { diapauseWakes } : {}) };
 }
 
 /** 月日夹进这个历法里（公历 2 月照平年 28 天，闰年那天另算） */
@@ -130,6 +132,11 @@ export function getBreedingAnchor(cal, race) {
 /** 衍生类型的精力高峰开始日（月日）；没设回传 null */
 export function getDerivedPeakAnchor(cal, derivedType) {
   return resolveAnchorItem(cal, cal?.derivedPeaks?.[derivedType]);
+}
+
+/** 精方种族的滞育醒来日（月日）；没设回传 null */
+export function getDiapauseWakeAnchor(cal, race) {
+  return resolveAnchorItem(cal, cal?.diapauseWakes?.[race]);
 }
 
 /** atMinutes 当下或之前最近一次到这个月日 00:00 的 minutesPassed */

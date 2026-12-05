@@ -1285,6 +1285,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.base.spermStorageDays;
   const spermStoreText = describeSpermStore(item.profile, minutesPassed, { open: isSpermStoreOpen(item.profile) });
   if (spermStoreText) profile.base.spermStore = spermStoreText;
+  // 沉睡胚胎（1.6.4）：系统层，她不知道，也没有工具能叫醒，提示词一律不送（同异期胎揭晓前）
+  delete profile.base.dormantEmbryos;
   // 肛内残精（1.6.0）：取整，没有就不送
   if (Number(base.analSemen) >= 1) profile.base.analSemen = Math.round(Number(base.analSemen));
   else delete profile.base.analSemen;

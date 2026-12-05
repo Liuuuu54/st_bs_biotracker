@@ -14,6 +14,8 @@ afterEach(() => { Math.random = REAL_RANDOM; });
 
 function chatWith(baseOver = {}) {
   const chatState = state.createEmptyChatState();
+  // 怪虫类精方带沉睡之种（1.6.4），这里只看体型，关掉滞育让胎儿马上进清单
+  chatState.reproductiveSettings = { ...(chatState.reproductiveSettings || {}), diapauseRate: 0 };
   chatState.characters['冒险者'] = {
     name: '冒险者', initialized: true,
     profile: {

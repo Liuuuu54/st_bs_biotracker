@@ -124,6 +124,7 @@ import {
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
+import { DIAPAUSE_MAX_SLEEPING, describeDiapauseMode, getDormantEmbryos, getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
 import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
@@ -2020,6 +2021,7 @@ const REPRODUCTIVE_EDITOR_FIELDS = Object.freeze([
   ['intimacyDedupeHours', '同一场插入的去重间隔（小时）', false],
   ['sireReserveHalfLifeHours', '精方存量回复半衰期（小时，人类；再乘物种经期倍率）', false],
   ['sireReserveDrain', '每次射精耗掉的存量（0～1）', true],
+  ['diapauseRate', '精方诱发滞育机率（0～1，带沉睡之种的精方受孕后胚胎先睡；0 关闭）', true],
   ['fetalEventCap', '胎儿事件：每次妊娠最多保存（10～200，超过时最旧、没钉选的并进摘要）', false],
   ['fetalEventWindow', '胎儿事件：每轮送出最近几条（0～30，0 只送钉选与摘要）', false],
   ['cognitionCap', '认知纪录：每个周期最多保存（10～200）', false],
@@ -2762,6 +2764,7 @@ function readCalendarForm() {
   raw.seasons = parseCalendarSeasonLines(calendarField('seasons')?.value);
   raw.breedingSeasons = readCalendarBreedingRows();
   raw.derivedPeaks = readCalendarPeakRows();
+  raw.diapauseWakes = readCalendarDiapauseRows();
   return raw;
 }
 
@@ -2807,6 +2810,42 @@ function getCalendarPeakTypes(ctx, settings) {
   for (const item of Object.values(chatState?.sires || {})) if (item?.derivedType) types.add(String(item.derivedType));
   return [...new Set([...types].map((type) => getBaseDerivedTypeName(type) || type))]
     .filter((type) => Number(getDerivedTypeSireCycleProfile(type)?.sireCyclePeakDays) > 0);
+}
+
+/** 滞育醒来季列（1.6.4）：名录、已注册角色与精方档案里带必睡型沉睡之种的种族 */
+function getCalendarDiapauseRaces(ctx, settings) {
+  if (isRealisticWorld(settings)) return [];
+  const races = new Set(getRaceCatalogSelection(settings).races);
+  const chatState = getChatState(ctx, getSettings(ctx));
+  for (const item of Object.values(chatState?.characters || {})) if (item?.profile?.base?.race) races.add(getBaseRaceName(item.profile.base.race));
+  for (const item of Object.values(chatState?.sires || {})) if (item?.race) races.add(getBaseRaceName(item.race));
+  return [...races].filter((race) => race && getRaceDiapauseMode(race) === 'season');
+}
+
+function readCalendarDiapauseRows() {
+  const result = {};
+  document.querySelectorAll('#bs-bt-calendar-diapause [data-diapause-race]').forEach((row) => {
+    const race = row.getAttribute('data-diapause-race');
+    const mode = row.querySelector('[data-breeding-mode]')?.value || '';
+    if (mode.startsWith('season:')) result[race] = { season: mode.slice(7) };
+    else if (mode === 'date') result[race] = { month: Number(row.querySelector('[data-breeding-month]')?.value) || 1, day: Number(row.querySelector('[data-breeding-day]')?.value) || 1 };
+  });
+  return result;
+}
+
+function renderCalendarDiapauseRows(ctx, settings, stored = {}) {
+  const node = calendarField('diapause');
+  if (!node) return;
+  const races = getCalendarDiapauseRaces(ctx, settings);
+  const summary = calendarField('diapause-summary');
+  if (summary) summary.textContent = races.length ? `滞育醒来季（${races.length} 族，已定锚 ${races.filter((race) => stored?.[race]).length}）` : '滞育醒来季';
+  if (!races.length) {
+    node.innerHTML = '<div class="bs-bt-inline-status">提示词名录与已注册的角色里没有带必睡型沉睡之种的种族。</div>';
+    return;
+  }
+  const seasons = parseCalendarSeasonLines(calendarField('seasons')?.value);
+  const months = getCalendarFormMonthNames();
+  node.innerHTML = races.map((race) => renderCalendarAnchorRow('data-diapause-race', race, '胚胎到这天才醒', stored?.[race], seasons, months)).join('');
 }
 
 function readCalendarPeakRows() {
@@ -2981,10 +3020,12 @@ function renderCalendarEditor(ctx, globalSettings, settings) {
     calendarField('seasons').value = (calendar?.seasons || []).map((item) => `${item.name} ${monthName(calendar, item.month)} ${item.day}`).join('\n');
     renderCalendarBreedingRows(ctx, settings, calendar?.breedingSeasons || {});
     renderCalendarPeakRows(ctx, settings, calendar?.derivedPeaks || {});
+    renderCalendarDiapauseRows(ctx, settings, calendar?.diapauseWakes || {});
   } else {
     syncCalendarFormChoices();
     renderCalendarBreedingRows(ctx, settings, readCalendarBreedingRows());
     renderCalendarPeakRows(ctx, settings, readCalendarPeakRows());
+    renderCalendarDiapauseRows(ctx, settings, readCalendarDiapauseRows());
   }
   renderCalendarPreview(ctx);
 }
@@ -3026,6 +3067,15 @@ function applyCalendarDraft(ctx, draft) {
     else if (Number.isFinite(Number(item.month))) peaks[type] = { month: Number(item.month), day: Number(item.day) || 1 };
   }
   renderCalendarPeakRows(ctx, getEncyclopediaEditorSettings(ctx), peaks);
+  // 滞育醒来季（1.6.4）：同样只收季名对得上的
+  const wakes = {};
+  const rawWakes = draft?.diapauseWakes && typeof draft.diapauseWakes === 'object' ? draft.diapauseWakes : {};
+  for (const [race, item] of Object.entries(rawWakes)) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.season && (calendar.seasons || []).some((entry) => entry.name === String(item.season).trim())) wakes[race] = { season: String(item.season).trim() };
+    else if (Number.isFinite(Number(item.month))) wakes[race] = { month: Number(item.month), day: Number(item.day) || 1 };
+  }
+  renderCalendarDiapauseRows(ctx, getEncyclopediaEditorSettings(ctx), wakes);
   calendarEditorDirty = true;
   renderCalendarPreview(ctx);
 }
@@ -3038,13 +3088,14 @@ function bindCalendarEditor(ctx) {
     calendarEditorDirty = true;
     syncCalendarFormChoices();
     const target = event?.target;
-    if (target instanceof Element && target.closest('#bs-bt-calendar-breeding, #bs-bt-calendar-peaks')) {
-      const row = target.closest('[data-breeding-race], [data-peak-type]');
+    if (target instanceof Element && target.closest('#bs-bt-calendar-breeding, #bs-bt-calendar-peaks, #bs-bt-calendar-diapause')) {
+      const row = target.closest('[data-breeding-race], [data-peak-type], [data-diapause-race]');
       const isDate = row?.querySelector('[data-breeding-mode]')?.value === 'date';
       row?.querySelectorAll('[data-breeding-month], [data-breeding-day]').forEach((node) => { node.hidden = !isDate; });
     } else if (event?.type === 'change' || (target instanceof Element && target.id === 'bs-bt-calendar-seasons')) {
       renderCalendarBreedingRows(ctx, getEncyclopediaEditorSettings(ctx), readCalendarBreedingRows());
       renderCalendarPeakRows(ctx, getEncyclopediaEditorSettings(ctx), readCalendarPeakRows());
+      renderCalendarDiapauseRows(ctx, getEncyclopediaEditorSettings(ctx), readCalendarDiapauseRows());
     }
     renderCalendarPreview(ctx);
   };
@@ -3068,7 +3119,9 @@ function bindCalendarEditor(ctx) {
       const peakTypes = getCalendarPeakTypes(ctx, settings).map((type) => ({ derivedType: type, peakDays: getDerivedTypeSireCycleProfile(type).sireCyclePeakDays, prompt: getDerivedTypeSireCycleProfile(type).sireCyclePrompt || '' }));
       // 使用者的补充规矩：优先于设定补完，模型照这里的要求拟
       const userInstruction = String(calendarField('generate-rules')?.value || '').trim().slice(0, 2000);
-      const draft = await runCalendarInference(ctx, { breedingRaces, peakTypes, userInstruction, existingCalendar: raw ? normalizeCalendar(raw) : null });
+      // 滞育醒来季（1.6.4）：带必睡型沉睡之种的种族，照天性挑胚胎醒来的季节
+      const diapauseRaces = getCalendarDiapauseRaces(ctx, settings).map((race) => ({ race, nature: getRaceIntroductionLine(race) || '' }));
+      const draft = await runCalendarInference(ctx, { breedingRaces, peakTypes, diapauseRaces, userInstruction, existingCalendar: raw ? normalizeCalendar(raw) : null });
       applyCalendarDraft(ctx, draft);
       show(`已填进表单，看过再按「保存历法」。${draft?.notes ? `模型说明：${String(draft.notes).slice(0, 200)}` : ''}`);
     } catch (error) {
@@ -5703,6 +5756,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       totalSperm,
       sperms: Array.isArray(base.sperms) ? base.sperms : [],
       spermStore: buildSpermStoreView(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
+      dormantEmbryos: buildDormantEmbryoView(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
       conceptionChance: conceptionPreview?.successChance ?? null,
       hasFertilizedEmbryo,
       hasPendingImplantation,
@@ -6247,6 +6301,44 @@ function buildSpermStoreView(profile, nowMinute) {
   const items = [...groups.values()].sort((a, b) => b.value - a.value)
     .map((group) => ({ ...group, age: describeStoredAge(group.storedAtMinute, nowMinute) }));
   return { days, open: isSpermStoreOpen(profile), capacity: getSpermStoreCapacity(profile), items, total: items.reduce((sum, item) => sum + item.value, 0) };
+}
+
+/** 沉睡胚胎（1.6.4）：系统层，她不知道；没有就整段不出现 */
+function buildDormantEmbryoView(profile, nowMinute) {
+  const items = getDormantEmbryos(profile?.base).map((item) => {
+    const left = Math.max(0, (Number(item.wakeMinute) - nowMinute) / 1440);
+    return {
+      father: String(item.father || item.fetus?.fathers || '未知'),
+      race: String(item.sireRace || item.fetus?.fatherRace || ''),
+      mode: describeDiapauseMode(item.mode),
+      reasons: Array.isArray(item.poorConditions) ? item.poorConditions : [],
+      when: item.postponed ? '到点了，等产后恢复结束才着床' : left < 1 ? '快醒了' : `约 ${Math.round(left)} 天后醒`,
+    };
+  });
+  return items.length ? items : null;
+}
+
+function renderDormantEmbryoSection(items) {
+  if (!items) return '';
+  const help = [
+    '带沉睡之种的精方留下的胚胎，受精当下就定好睡多久，醒了直接着床、不会再睡',
+    '睡着时不算怀孕：月经、排精带不走；事后避孕只在刚受精几天内有用，堕胎药冲得掉，助孕会叫醒',
+    '醒来时在月经周期就着床；孕早期窗口内成异期胎；产后恢复中顺延；其余孕程着不上就没了',
+    `她不知道；最多同时睡 ${DIAPAUSE_MAX_SLEEPING} 个`,
+  ].join('\n');
+  const rows = items.map((item) => `
+      <div class="bs-bt-dormant-embryo">
+        <span class="bs-bt-dormant-embryo__who"><b>${escapeHtml(item.father)}</b>${item.race ? `<span>${escapeHtml(item.race)}</span>` : ''}<span class="bs-bt-track-title-badge">${escapeHtml(item.mode)}</span></span>
+        <span class="bs-bt-dormant-embryo__when">${escapeHtml(item.when)}${item.reasons.length ? `（受精时${escapeHtml(item.reasons.join('、'))}）` : ''}</span>
+      </div>`).join('');
+  return `
+    <div class="bs-bt-track-section">
+      <div class="bs-bt-track-section-title">
+        <span class="bs-bt-track-title-left">${renderTrackTitle('沉睡胚胎')}${renderTrackHelp(help)}</span>
+      </div>
+      ${rows}
+    </div>
+  `;
 }
 
 function renderSpermStoreSection(store) {
@@ -7157,6 +7249,7 @@ function renderTrackPregnancy(viewModel) {
       help: '24h 受孕率是当前已有卵的单卵静态预览，不含未来排卵、阶段切换或新行动；真实受精在连续时刻结算。',
     })}
     ${renderSpermStoreSection(data.spermStore)}
+    ${renderDormantEmbryoSection(data.dormantEmbryos)}
     ${data.showPregnantFields
       ? `          ${renderDescriptionGroup('孕态描述', data.pregnantBlocks, pregnantDescriptionOptions)}`
       : ''

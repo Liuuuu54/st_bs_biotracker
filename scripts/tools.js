@@ -6,6 +6,7 @@ import {
 import { recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, syncPsychologyLifecycle, psychologySide, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
 import { getEmptyLining, getPressureLevel, getProfileSemenCapacity } from './semen_capacity.js';
 import { drainSpermPool } from './sperm_pool.js';
+import { DIAPAUSE_IMPLANT_MAX_DAYS, DIAPAUSE_MAX_SLEEPING, getDormantEmbryos, getPoorConditions, getRaceDiapauseMode, getWakeAction, planDiapause } from './diapause.js';
 import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_OVULATION_LEAK, addToSpermStore, canStoreSperm, decaySpermStore, describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreRoom, getSpermStoreTotal, identityOf, listSpermStoreMales, summarizeSpermStore, takeFromSpermStore, takeFromUterus } from './sperm_store.js';
 import { depositPooledSource, enablePooledConception, invalidatePooledSegment, projectPooledSperms } from './pooled_reproduction.js';
 import { advancePooledTimeline } from './pooled_timeline.js';
@@ -26,7 +27,7 @@ import { DESCRIPTION_FIELDS, applyDescriptionPatch } from './descriptions.js';
 import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
 import { ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_CHANCE, REPRO_EFFECTS, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
-import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
+import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
@@ -2526,7 +2527,7 @@ function processPooledConception(profile, tick, notify, name) {
       // +1日是单独生殖事件，不在每个积分节点反复抽嵌合骰。
       applyChimeraFusion(p, name, eventRandom(`fusion:${p.pregnant.fetuses.map((fetus) => fetus.embryoId).join(',')}`), true);
     },
-    onConception: (p, events, { stage, superfetation }) => {
+    onConception: (p, events, { stage, superfetation, atMinute }) => {
       for (const event of events) {
         const winner = event.winner;
         const fetus = createSimpleFetus(p, { ...winner, value: event.winnerPhysicalAmount }, stage, {
@@ -2538,6 +2539,18 @@ function processPooledConception(profile, tick, notify, name) {
         // 储精囊放出来的精子受孕（1.6.3）：记下是多久以前存的
         const storedAt = Number.isFinite(Number(winner.storedAtMinute)) ? Number(winner.storedAtMinute) : null;
         if (storedAt !== null) fetus.fromSpermStore = { storedAtMinute: storedAt };
+        // 滞育（1.6.4）：带沉睡之种的精方，胚胎先睡，不进胎儿清单
+        const sleeping = planEmbryoDiapause(p, fetus, { atMinute, spermAmount: event.activePhysicalAmount,
+          random: eventRandom(`diapause:${event.eggId}`), settings: tick.reproductiveSettings });
+        if (sleeping) {
+          fetus.pooledConception = { model: 'pooled-v1', minute: event.minute, atMinute: event.atMinute,
+            eggId: event.eggId, winnerContactId: event.winnerSpermId, initialWeight: fetus.weight };
+          p.base.dormantEmbryos = [...getDormantEmbryos(p.base), sleeping];
+          tick.pooledEvents?.push({ female: name, minute: event.minute, atMinute: event.atMinute,
+            eggId: event.eggId, father: String(winner.male || '未知'), winnerContactId: event.winnerSpermId, diapause: sleeping.mode });
+          notify.secondly = `${name}在累计第 ${event.minute} 分钟受精，胚胎带着${String(winner.male || '未知')}的种先睡了（滞育，系统结算，不代表角色知情）`;
+          continue;
+        }
         const conceivedAt = clampNumber(p.pregnant.effectivePregnantDays, 0, 9999, 0);
         const nestedHost = superfetation && conceivedAt >= NESTED_WINDOW_MIN_DAYS
           && event.activePhysicalAmount > NESTED_MIN_SPERM * getUterusVolumeFactor(base) ? pickNestedHostFetus(p) : null;
@@ -2557,9 +2570,89 @@ function processPooledConception(profile, tick, notify, name) {
     },
   });
   // 储精囊（1.6.3）：只照半衰期衰减，怎么切都一样
+  wakeDormantEmbryos(profile, tick.nowMinutes, { implant, runtime, notify, name });
   decaySpermStore(profile.base, tick.nowMinutes, getSpermStorageDays(profile));
   updateFetalEnergyDrain(profile);
   return plan;
+}
+
+/**
+ * 受精当下决定胚胎睡不睡（1.6.4）。精方种族带沉睡之种、世界开着滞育、睡着的还没满才睡；
+ * 看处境型只在她当下虚弱、情压高、饿或渴时睡。回传要存进 base.dormantEmbryos 的一笔，不睡回 null。
+ */
+function planEmbryoDiapause(profile, fetus, { atMinute, spermAmount = 0, random = Math.random, settings } = {}) {
+  const sireRace = getBaseRaceName(String(fetus?.fatherRace || ''));
+  const mode = getRaceDiapauseMode(sireRace);
+  if (!mode) return null;
+  const rate = normalizeReproductiveSettings(settings || {}).diapauseRate;
+  if (!(rate > 0) || random() >= rate) return null;
+  const base = profile.base || {};
+  if (getDormantEmbryos(base).length >= DIAPAUSE_MAX_SLEEPING) return null;
+  const metabolism = profile.metabolism || {};
+  const poorConditions = mode === 'condition' ? getPoorConditions({
+    vitality: base.vitality, vitalityCap: Math.max(1, getVitalityInitByLevel(base.vitalityLevel)),
+    stress: base.psyStress, stressCap: Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2),
+    food: metabolism.food, foodCap: getMetabolismCap(profile, 'food'),
+    thirst: metabolism.thirst, thirstCap: getMetabolismCap(profile, 'thirst'),
+  }) : [];
+  const calendar = mode === 'season' ? getActiveCalendar() : null;
+  const anchor = calendar ? getDiapauseWakeAnchor(calendar, sireRace) : null;
+  const plan = planDiapause({
+    mode, conceivedMinute: atMinute, implantationDays: getImplantationDays(profile),
+    cycleLength: getActiveMenstrualCycleLength(profile), poorConditions,
+    sireSpeed: getMergedRacePhysiologyProfile(sireRace)?.gestationSpeciesSpeed ?? 1,
+    nextAnchor: anchor ? (after) => nextAnchorMinutes(calendar, anchor, after) : null, random,
+  });
+  if (!plan) return null;
+  return { ...plan, sireRace, father: String(fetus.fathers || '未知'), spermAmount: Number(spermAmount) || 0,
+    ...(poorConditions.length ? { poorConditions } : {}), fetus };
+}
+
+/**
+ * 到点的沉睡胚胎醒来（1.6.4）：一次定案，醒了不再睡。
+ * 月经周期里直接着床（等待天数已含在睡眠里）；孕早期窗口内照孕中受孕（够条件成胎中胎）；
+ * 产后恢复、假孕、回归期顺延；其余孕程已过窗口，着不上床就消失。
+ */
+function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) {
+  const base = profile.base;
+  const sleeping = getDormantEmbryos(base);
+  if (!sleeping.length) return;
+  const keep = [];
+  for (const item of sleeping) {
+    if (!(Number(item.wakeMinute) <= nowMinute)) { keep.push(item); continue; }
+    const stage = String(base.stage || '');
+    const action = getWakeAction(stage, { menstrualStages: MENSTRUAL_STAGES,
+      withinSuperfetationWindow: stage === '孕早期' && clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0) < getSuperfetationWindowDays(profile) });
+    if (action === 'wait') { keep.push({ ...item, postponed: true }); continue; }
+    const fetus = item.fetus;
+    const pregnant = profile.pregnant || (profile.pregnant = {});
+    if (action === 'lost') {
+      notify.thirdly = `${name}体内沉睡的胚胎醒来时子宫已被占着、过了能着床的时候，没能着床`;
+      continue;
+    }
+    fetus.diapause = { mode: item.mode, conceivedMinute: item.conceivedMinute, wokeMinute: nowMinute };
+    notify.secondly = `${name}体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）`;
+    fetus.tags = sanitizeFetusTagList([...(fetus.tags || []), 'diapause']);
+    if (action === 'implant') {
+      const waiting = (pregnant.fetuses || []).length > 0;
+      pregnant.fetuses = [...(pregnant.fetuses || []), fetus]; ensureEmbryoMetadata(pregnant);
+      pregnant.fetusesCount = pregnant.fetuses.length;
+      // 已有一批在等着床：跟着那批一起着；否则醒来就着床（等待天数已算在睡眠里）
+      if (!waiting) implant(profile, { atMinute: nowMinute, superfetation: false });
+      continue;
+    }
+    const conceivedAt = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
+    const otherPending = (pregnant.fetuses || []).some((x) => x?.pendingImplantation);
+    const nestedHost = conceivedAt >= NESTED_WINDOW_MIN_DAYS
+      && Number(item.spermAmount) > NESTED_MIN_SPERM * getUterusVolumeFactor(base) ? pickNestedHostFetus(profile) : null;
+    if (nestedHost) markNestedFetus(profile, fetus, nestedHost);
+    else markSuperfetationFetus(profile, fetus);
+    pregnant.fetuses = [...(pregnant.fetuses || []), fetus]; ensureEmbryoMetadata(pregnant);
+    pregnant.fetusesCount = pregnant.fetuses.length;
+    if (!otherPending) implant(profile, { atMinute: nowMinute, superfetation: true });
+  }
+  if (keep.length) base.dormantEmbryos = keep;
+  else delete base.dormantEmbryos;
 }
 
 /**
@@ -6991,7 +7084,10 @@ function applyEmergencyContraception(chatState, args) {
   const fetuses = profile.pregnant?.fetuses || [];
   const contacts = profile.base?.spermContacts || [];
   const now = Number(chatState.minutesPassed) || 0;
-  const targets = contacts.filter((x) => !x.blocked && (x.value > 0 || fetuses.some((f) => f.contactIds?.includes(x.id))));
+  // 沉睡胚胎（1.6.4）：跟一般胚胎同一个窗口，受精后还没过原本的着床天数就有机会清掉；过了就清不掉
+  const dormant = getDormantEmbryos(profile.base);
+  const targets = contacts.filter((x) => !x.blocked && (x.value > 0 || fetuses.some((f) => f.contactIds?.includes(x.id))
+    || dormant.some((item) => item.fetus?.contactIds?.includes(x.id))));
   const unknownResidue = (profile.base?.sperms || []).some((s) => Number(s.value) > contacts.filter((x) => x.male === s.male).reduce((sum, x) => sum + x.value, 0) + 0.000001);
   if (unknownResidue || fetuses.some((x) => !x.contactIds?.length || x.contactIds.some((id) => !contacts.some((contact) => contact.id === id))) || targets.some((x) => !Number.isFinite(x.minutesPassed) || x.minutesPassed > now)) return skip('旧接触缺少时间或来源，无法结算；请补接触来源时间。');
   if (!targets.length) return skip('无既有可处理接触，不建立长期保护。');
@@ -7018,6 +7114,10 @@ function applyEmergencyContraception(chatState, args) {
   pregnant.fetuses = remaining;
   pregnant.fetusesCount = pregnant.fetuses.length;
   if (!pregnant.fetuses.length) next.profile.base.fertilizationDays = 0;
+  const keptDormant = getDormantEmbryos(next.profile.base)
+    .filter((item) => !(item.fetus?.contactIds?.length && item.fetus.contactIds.every((id) => succeeded.has(id))));
+  if (keptDormant.length) next.profile.base.dormantEmbryos = keptDormant;
+  else delete next.profile.base.dormantEmbryos;
   next.profile.lastEmergencyResult = { minutesPassed: now, windowMinutes, outcomes };
   chatState.characters[female] = next;
   return { applied: true, message: `事后避孕尝试已结算：${outcomes.filter((x) => x.success).length}/${outcomes.length} 次接触成功。可见残留不清除，无未来保护；下轮承接，系统结果不等于角色知情。` };
@@ -7183,7 +7283,20 @@ function applyImplantEmbryo(chatState, args) {
   const notify = profile.notify || {};
   const currentStage = String(base.stage || '');
   const existingFetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
-  const isAdditionalSurrogacy = isPregnancyStage(currentStage);
+  // 寄生植入的潜伏（1.6.4）：胚体先睡，任何阶段都能种，醒来时才看能不能着床
+  const sleepDays = args?.sleepDays === undefined || args?.sleepDays === null ? 0 : Number(args.sleepDays);
+  if (sleepDays) {
+    if (!(sleepDays >= 1 && sleepDays <= DIAPAUSE_IMPLANT_MAX_DAYS)) {
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: sleepDays must be 1–${DIAPAUSE_IMPLANT_MAX_DAYS}.` };
+    }
+    if (nestsInFetus) {
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: sleepDays cannot be combined with hostFetusIndex.` };
+    }
+    if (!(normalizeReproductiveSettings(chatState.reproductiveSettings).diapauseRate > 0)) {
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: 这个世界关掉了滞育，不能让胚体潜伏。` };
+    }
+  }
+  const isAdditionalSurrogacy = !sleepDays && isPregnancyStage(currentStage);
   if (isAdditionalSurrogacy) {
     if (currentStage !== SUPERFETATION_STAGE || getImplantedFetuses(profile).length === 0) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: additional implantation is only available during early pregnancy.` };
@@ -7244,6 +7357,29 @@ function applyImplantEmbryo(chatState, args) {
     derivedType: fatherDescriptor.derivedType || geneticDescriptor.derivedType || null,
   };
 
+  if (sleepDays) {
+    const room = DIAPAUSE_MAX_SLEEPING - getDormantEmbryos(base).length;
+    if (room <= 0) {
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: 体内已有 ${DIAPAUSE_MAX_SLEEPING} 个沉睡的胚胎，满了。` };
+    }
+    const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+    const planted = Math.min(count, room);
+    const added = [];
+    for (let index = 0; index < planted; index += 1) {
+      const fetus = createSimpleFetus(profile, spermSeed, currentStage, {
+        geneticProfile, provider: owner, fatherTalents: getParentTalents(chatState, fathers),
+        crossSpecies: Boolean((owner ? providerCharacter : character)?.profile?.immune?.crossSpecies),
+      });
+      added.push({ mode: 'implant', conceivedMinute: now, wakeMinute: Math.round(now + sleepDays * 1440), reason: 'implant',
+        sireRace: getBaseRaceName(spermSeed.race || ''), father: fathers, provider, spermAmount: 0, fetus });
+    }
+    base.dormantEmbryos = [...getDormantEmbryos(base), ...added];
+    profile.base = base;
+    profile.notify = { ...notify, secondly: `${female}体内被植入了${planted}个潜伏的胚体（来自${provider}），约 ${Math.round(sleepDays)} 天后才着床（滞育，系统结算，不代表角色知情）` };
+    next.profile = profile;
+    chatState.characters[female] = syncCharacterStageFromProfile(next);
+    return { applied: true, message: `bsImplantEmbryo applied to ${female}: ${planted} dormant embryo(s) from ${provider}, waking in ${Math.round(sleepDays)} day(s)${planted < count ? `; ${count - planted} skipped (sleeping limit ${DIAPAUSE_MAX_SLEEPING})` : ''}.` };
+  }
   const hadPendingImplantation = existingFetuses.some((fetus) => !isImplantedFetus(fetus));
   ensureEmbryoMetadata(pregnant);
   for (let index = 0; index < count; index += 1) {
@@ -10425,6 +10561,14 @@ function applyReproductiveIntervention(chatState, args) {
     // 立即的作用：调经让这一轮规律；助孕拉高这一轮的卵；强效促排卵在卵泡期就直接催到排卵期
     if (entry.effect === 'regulate') base.cycleLengthFactor = 1;
     if (entry.effect === 'fertility') base.cycleEggQuality = normalizeEggQuality((base.cycleEggQuality ?? base.eggQuality ?? 1) * fertilityMultiplier(next.profile, now));
+    // 助孕叫醒沉睡胚胎（1.6.4）：醒来时刻提前到现在，下次推进时间照醒来规则处理；只会提早、不会延后
+    if (entry.effect === 'fertility') {
+      const sleeping = getDormantEmbryos(base);
+      if (sleeping.length) {
+        base.dormantEmbryos = sleeping.map((item) => (Number(item.wakeMinute) > now ? { ...item, wakeMinute: now, forcedWake: true } : item));
+        done.push(`叫醒 ${sleeping.length} 个沉睡胚胎（系统，她不知道）`);
+      }
+    }
     chatState.characters[female] = next;
     if (entry.effect === 'ovulation' && record.strength === 'strong' && base.stage === '卵泡期') {
       applySetMenstrualPhases(chatState, { female, stage: '排卵期' });
@@ -10453,7 +10597,17 @@ function applyAbortifacient(chatState, female, strength, label) {
   if (stage === WOMB_RETURN_STAGE) return fail('回归期没有可以流掉的胎儿；中断回归用 bsAbortion。');
   if (stage === '产兆前驱' || LABOR_STAGES.includes(stage)) return fail('已经在发动，堕胎药没有意义。');
   const implanted = getImplantedFetuses(profile0);
+  const dormantChance = ABORTIFACIENT_CHANCE[strength] ?? ABORTIFACIENT_CHANCE.normal;
   if (!PREGNANCY_STAGES.includes(stage) || implanted.length === 0) {
+    // 没有成立的妊娠、但宫里睡着胚胎（1.6.4）：药只作用在沉睡胚胎上
+    if (getDormantEmbryos(profile0.base).length) {
+      if (profile0.immune?.miscarriage) return fail('miscarriage immune：受流产保护，药物无效。');
+      const next = cloneValue(character);
+      const purged = purgeDormantEmbryos(next.profile, dormantChance);
+      next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}服下${label}，小腹隐隐作痛、见了一点红${purged ? `（系统：冲掉了 ${purged} 个沉睡的胚胎，她不知道）` : '（系统：沉睡的胚胎没被冲掉，她不知道）'}` };
+      chatState.characters[female] = next;
+      return { applied: true, summary: purged ? `堕胎（冲掉 ${purged} 个沉睡胚胎）` : '堕胎（沉睡胚胎没冲掉）' };
+    }
     const pending = (profile0.pregnant?.fetuses || []).some((fetus) => fetus?.pendingImplantation);
     return fail(pending ? '还没着床：用事后避孕（effect=emergency）。' : '没有成立的妊娠。');
   }
@@ -10469,8 +10623,9 @@ function applyAbortifacient(chatState, female, strength, label) {
     const result = applyAbortion(chatState, { female, purpose: 'termination' });
     if (!result.applied) return fail(result.message);
     const after = chatState.characters[female].profile;
-    after.notify = { ...(after.notify || {}), secondly: `${female}服下${label}后腹痛出血，胎儿流掉了` };
-    return { applied: true, summary: '堕胎（全部流掉）' };
+    const purgedAll = purgeDormantEmbryos(after, dormantChance);
+    after.notify = { ...(after.notify || {}), secondly: `${female}服下${label}后腹痛出血，胎儿流掉了${purgedAll ? `（系统：另冲掉 ${purgedAll} 个沉睡的胚胎）` : ''}` };
+    return { applied: true, summary: `堕胎（全部流掉${purgedAll ? `，另冲掉 ${purgedAll} 个沉睡胚胎` : ''}）` };
   }
   const next = cloneValue(character);
   const profile = next.profile;
@@ -10478,6 +10633,7 @@ function applyAbortifacient(chatState, female, strength, label) {
   const gone = (fetus) => expelled.has(Number(fetus?.embryoId)) || expelled.has(Number(fetus?.nestedInEmbryoId));
   pregnant.fetuses = (pregnant.fetuses || []).filter((fetus) => !gone(fetus));
   pregnant.fetusesCount = pregnant.fetuses.length;
+  const purged = purgeDormantEmbryos(profile, dormantChance);
   const harm = ABORTIFACIENT_HARM[strength] ?? ABORTIFACIENT_HARM.normal;
   const floor = FETAL_HEALTH_BASE * FETAL_HEALTH_FLOOR_RATIO;
   for (const fetus of pregnant.fetuses) {
@@ -10495,7 +10651,19 @@ function applyAbortifacient(chatState, female, strength, label) {
       : `${female}服下${label}后腹痛、少量出血，像是流掉了，其实胎儿还在、受了伤（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`,
   };
   chatState.characters[female] = next;
-  return { applied: true, summary: expelled.size > 0 ? `堕胎（流掉 ${expelled.size} 胎，还有胎儿留着）` : '堕胎（没流掉）' };
+  const purgedNote = purged ? `，另冲掉 ${purged} 个沉睡胚胎` : '';
+  return { applied: true, summary: expelled.size > 0 ? `堕胎（流掉 ${expelled.size} 胎，还有胎儿留着${purgedNote}）` : `堕胎（没流掉${purgedNote}）` };
+}
+
+/** 堕胎药也冲沉睡胚胎（1.6.4）：每个照强度各掷一次，不乘孕周系数。回传冲掉几个 */
+function purgeDormantEmbryos(profile, chance) {
+  const base = profile?.base;
+  const sleeping = getDormantEmbryos(base);
+  if (!sleeping.length) return 0;
+  const kept = sleeping.filter(() => !(Math.random() < chance));
+  if (kept.length) base.dormantEmbryos = kept;
+  else delete base.dormantEmbryos;
+  return sleeping.length - kept.length;
 }
 
 /**
