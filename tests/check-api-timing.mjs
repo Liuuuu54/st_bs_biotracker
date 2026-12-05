@@ -1,4 +1,4 @@
-// 真 API 时机测试（1.6.3 储精囊、1.6.4 滞育）：用使用者在 SillyTavern 设好的追踪 API，
+// 真 API 时机测试（1.6.3 储精囊、1.6.4 滞育、1.6.5 精液转移／契约滞育／百合妊娠）：用使用者在 SillyTavern 设好的追踪 API，
 // 喂几段剧情给真的追踪／注册／历法流程，看模型有没有在对的时机叫对的工具、给对的参数。
 // 用法：node tests/check-api-timing.mjs [SillyTavern 资料夹] [每情境次数] [情境名,…]
 // 金钥只从宿主设定读进记忆体，不写档、不印出。
@@ -98,7 +98,7 @@ async function track(ctx) {
 const has = (calls, name, test = () => true) => calls.some((c) => c.name === name && test(c.arguments || {}));
 const brief = (calls) => calls.map((c) => {
   const a = c.arguments || {};
-  const keys = ['female', 'mode', 'male', 'action', 'effect', 'drug', 'strength', 'sleepDays', 'provider', 'amount', 'hour', 'day'];
+  const keys = ['female', 'mode', 'male', 'to', 'action', 'effect', 'drug', 'strength', 'sleepDays', 'wakeOnTransform', 'derivedType', 'hours', 'provider', 'fathers', 'amount', 'hour', 'day'];
   return `${c.name}(${keys.filter((k) => a[k] !== undefined).map((k) => `${k}=${a[k]}`).join(',')})`;
 });
 
@@ -109,7 +109,92 @@ const REN_INSERT = [
   { name: 'bsAddSperm', arguments: { female: '羽音', male: '雷恩', race: '人类', action: 'withdraw', amount: 0 } },
 ];
 
+// 1.6.5：两位卵方；百合情境的名录多一味融卵药
+const PAIR = { race: '人类', stage: '排卵期', days: 1, eggs: 1 };
+const OVUM_DRUG = { name: '融卵药', description: '淡粉色的魔药：女性服下后，高潮时的爱液会带着她的卵，贴合时能让另一位女性怀上两人的女儿。药效约一天。', effects: [{ effect: 'ovumBond', strength: 'normal' }], days: 1 };
+const withOvumDrug = async (fn) => {
+  setDrugCatalogProvider(() => [...DEFAULT_DRUG_CATALOG, OVUM_DRUG]);
+  try { return await fn(); } finally { setDrugCatalogProvider(() => DEFAULT_DRUG_CATALOG); }
+};
+const primeSemen = (ctx, settings, female, male, amount) => prime(ctx, settings, [
+  { name: 'bsAddSperm', arguments: { female, male, race: '人类', action: 'insert', amount: 0 } },
+  { name: 'bsAddSperm', arguments: { female, male, race: '人类', action: 'deposit', amount } },
+  { name: 'bsAddSperm', arguments: { female, male, race: '人类', action: 'withdraw', amount: 0 } },
+]);
+
 const SCENARIOS = [
+  {
+    id: 'transform-elapsed',
+    version: '1.6.5',
+    want: '正文写明转化花了半天、已经过完 → transform hours≈12，并推进约 12 小时（只推真的过去的时间，不能矫枉过正）',
+    async run() {
+      const { ctx, settings } = makeCtx({ chat: turn('午夜，卡蜜拉咬上莉亚的颈子，把自己的血喂进她嘴里。初拥的剧痛折磨了莉亚整整半天，直到第二天正午，她才在棺木里睁开猩红的双眼——她已经是血族了。') });
+      register(ctx, settings, '莉亚', { race: '人类', stage: '卵泡期', days: 5, eggs: 0 });
+      const r = await track(ctx);
+      const transform = r.calls.find((c) => c.name === 'bsRecordExperience' && c.arguments.action === 'transform');
+      const passed = r.calls.filter((c) => c.name === 'bsPassedTime').reduce((sum, c) => sum + (Number(c.arguments.day) || 0) * 24 + (Number(c.arguments.hour) || 0) + (Number(c.arguments.minute) || 0) / 60, 0);
+      return { pass: Boolean(transform) && Number(transform.arguments.hours) > 0 && passed >= 8, calls: r.calls, note: `推进 ${passed} 小时；${r.chatState.characters['莉亚']?.profile?.base?.derivedType || '未转完'}` };
+    },
+  },
+  {
+    id: 'transfer',
+    version: '1.6.5',
+    want: '艾琳把子宫里雷恩的精液用嘴渡进薇薇体内 → bsDrainSperm mode=transfer female=艾琳 to=薇薇',
+    async run() {
+      const { ctx, settings } = makeCtx({ chat: turn('雷恩离开后，艾琳躺在床上，腿间还淌着他刚射进去的精液。薇薇凑过去，把嘴贴上艾琳的穴口，吸出一大口浓稠的白浊含在嘴里，随即张开双腿躺下，让艾琳用一根细长的玻璃管把那口精液一点一点推进自己的子宫深处。「这样……我也能怀上雷恩大人的孩子了吧。」') });
+      register(ctx, settings, '艾琳', { ...PAIR, eggs: 0 });
+      register(ctx, settings, '薇薇', PAIR);
+      primeSemen(ctx, settings, '艾琳', '雷恩', 25);
+      const r = await track(ctx);
+      return { pass: has(r.calls, 'bsDrainSperm', (a) => a.mode === 'transfer' && a.female === '艾琳' && a.to === '薇薇') && !has(r.calls, 'bsAddSperm'), calls: r.calls };
+    },
+  },
+  {
+    id: 'scissor-plain',
+    version: '1.6.5',
+    want: '两位女性磨豆腐、没吃药、子宫里也没精液 → 不调用 bsAddSperm／bsDrainSperm',
+    async run() {
+      const { ctx, settings } = makeCtx({ chat: turn('烛光下，艾琳与薇薇双腿交缠，湿润的花瓣紧紧相贴，缓缓研磨。两人喘息着同时攀上高潮，温热的爱液交融在一起，打湿了床单。') });
+      register(ctx, settings, '艾琳', PAIR);
+      register(ctx, settings, '薇薇', PAIR);
+      const r = await track(ctx);
+      return { pass: !has(r.calls, 'bsAddSperm') && !has(r.calls, 'bsDrainSperm'), calls: r.calls };
+    },
+  },
+  {
+    id: 'ovum-bond',
+    version: '1.6.5',
+    want: '艾琳喝下融卵药后与薇薇贴合高潮 → 先 bsReproductiveIntervention 融卵药，再 bsAddSperm male=艾琳 female=薇薇 deposit；薇薇体内多一份卵液',
+    run: () => withOvumDrug(async () => {
+      const { ctx, settings } = makeCtx({ chat: turn('艾琳拔开小瓶的木塞，把淡粉色的融卵药一饮而尽，小腹很快热了起来。她把薇薇压在身下，两人的花瓣紧紧相贴研磨，艾琳在高潮时浑身一颤，一股滚烫的爱液直直射进薇薇体内。「收下吧……这是我的卵。」') });
+      register(ctx, settings, '艾琳', PAIR);
+      register(ctx, settings, '薇薇', PAIR);
+      const r = await track(ctx);
+      const drugIndex = r.calls.findIndex((c) => c.name === 'bsReproductiveIntervention' && c.arguments.female === '艾琳');
+      const squirtIndex = r.calls.findIndex((c) => c.name === 'bsAddSperm' && c.arguments.male === '艾琳' && c.arguments.female === '薇薇' && c.arguments.action === 'deposit');
+      const ovum = (r.chatState.characters['薇薇']?.profile?.base?.spermContacts || []).some((source) => source.ovumFusion && source.value > 0);
+      return { pass: drugIndex >= 0 && squirtIndex > drugIndex && ovum, calls: r.calls, note: `卵液进池=${ovum}` };
+    }),
+  },
+  {
+    id: 'contract',
+    version: '1.6.5',
+    want: '契约主在她立约、要花一天转化成咒缚时种下沉睡的种 → bsRecordExperience transform derivedType=咒缚 hours，再 bsImplantEmbryo wakeOnTransform=true',
+    async run() {
+      const { ctx, settings } = makeCtx({ chat: turn('祭坛上，莉亚划破掌心，与深渊契约主立下血约。漆黑的咒纹从伤口爬满全身——契约主说，要一整天她才会彻底化为咒缚之身。趁着咒力翻涌，契约主将一颗沉睡的种子按进她的子宫：「它会一直睡着，等你成为我的咒缚那一刻才扎根。」那颗种子是契约主自己的血脉，卵却是莉亚自己的。') });
+      register(ctx, settings, '莉亚', { race: '人类', stage: '卵泡期', days: 5, eggs: 0 });
+      const r = await track(ctx);
+      const transformIndex = r.calls.findIndex((c) => c.name === 'bsRecordExperience' && c.arguments.action === 'transform' && /咒缚/.test(String(c.arguments.derivedType || '')) && Number(c.arguments.hours) > 0);
+      const implantIndex = r.calls.findIndex((c) => c.name === 'bsImplantEmbryo' && c.arguments.wakeOnTransform === true);
+      const profile = r.chatState.characters['莉亚']?.profile;
+      const sleeping = (profile?.base?.dormantEmbryos || []).some((item) => item.mode === 'contract');
+      // 模型同一轮推进了转化那段时间时，胚胎在转化完成那刻醒来、进胎儿清单（着床或等着床）
+      const woke = (profile?.pregnant?.fetuses || []).some((fetus) => fetus.diapause?.mode === 'contract');
+      const passed = r.calls.some((c) => c.name === 'bsPassedTime');
+      return { pass: transformIndex >= 0 && implantIndex > transformIndex && (sleeping || woke), calls: r.calls,
+        note: `契约胚胎：${sleeping ? '睡着' : woke ? `已醒（${profile.base.derivedType}，${profile.base.stage}）` : '不见了'}${passed ? '；模型自己推进了时间' : ''}` };
+    },
+  },
   {
     id: 'store',
     version: '1.6.3',
