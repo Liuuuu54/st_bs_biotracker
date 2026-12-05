@@ -314,14 +314,16 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: 'bsDrainSperm',
     description: '让角色主动排出体内部分或全部精液残留，按当前各来源比例一并减少。用于角色主动清洗、灌洗或使用道具排出。注意：受精是在每次时间推进时用当下仍存在的精液判定，清空后这次性交不再有受孕机会；清洗/沐浴若剧情支持体内冲洗可选用，不要求避孕意图，不自动联动臭意解除。排出不撤销已受精结果。amount 是绝对尝试量，不暗乘体型；品质 1 时等于实际排出量，品质高的精源浓稠难洗、品质低的更易排出，回覆会写体内还留多少。同一时刻无新沉积时，拆成多次调用与合计 amount 一次调用等效；不推进时间。'
-      + '有储精囊的角色（种族或角色卡写明能储精）另有两个方向：mode=store 把子宫里的 amount 按比例收进储精囊（囊小，约子宫的五分之一，满了收不进；不看品质；存着的不会受孕，月经、排精也带不走，照半衰期慢慢少）；mode=release 从储精囊放出 amount 回到输卵管，之后推进时间照常参与受精（例如看准排卵时放）。store 与 release 可加 male 只收／只放那位精方的（例如挑谁当孩子的父亲）；不给就各精方按比例。射进来时身体会自动收一小份，每次排卵囊里也会自己漏出约两成。孕中期起宫颈封住，两个方向都不行；没有储精囊的角色会被拒绝。收放由她自己控制；放回子宫的就跟一般精液一样，会受孕、也会被月经或 drain 带走，排出（drain）不碰还在囊里的。',
+      + '有储精囊的角色（种族或角色卡写明能储精）另有两个方向：mode=store 把子宫里的 amount 按比例收进储精囊（囊小，约子宫的五分之一，满了收不进；不看品质；存着的不会受孕，月经、排精也带不走，照半衰期慢慢少）；mode=release 从储精囊放出 amount 回到输卵管，之后推进时间照常参与受精（例如看准排卵时放）。store 与 release 可加 male 只收／只放那位精方的（例如挑谁当孩子的父亲）；不给就各精方按比例。射进来时身体会自动收一小份，每次排卵囊里也会自己漏出约两成。孕中期起宫颈封住，两个方向都不行；没有储精囊的角色会被拒绝。收放由她自己控制；放回子宫的就跟一般精液一样，会受孕、也会被月经或 drain 带走，排出（drain）不碰还在囊里的。'
+      + 'mode=transfer 把她子宫里的精液搬进另一位已注册卵方（to）体内：口移、用道具吸出再注入、触手搬运这类剧情。amount 就是送进对方体内的量，照剧情给（口移给得少、注入给得多），她体内扣同样的量；可加 male 只搬那位精方的。孩子的父亲仍是原精方，照接收那一位的排卵与受精难度结算。她子宫里没有精液时不要调用（单纯交换爱液不记）；要搬储精囊里的先 release。',
     input_schema: {
       type: 'object',
       properties: {
         female: { type: 'string' },
         amount: { type: 'number' },
-        mode: { type: 'string', enum: ['drain', 'store', 'release'], description: 'drain＝排出（预设）；store＝收进储精囊；release＝从储精囊放出' },
-        male: { type: 'string', description: '只给 store／release：只收或只放这位精方的；不给就各精方按比例' },
+        mode: { type: 'string', enum: ['drain', 'store', 'release', 'transfer'], description: 'drain＝排出（预设）；store＝收进储精囊；release＝从储精囊放出；transfer＝搬进 to 那一位体内' },
+        male: { type: 'string', description: '只给 store／release／transfer：只收、只放或只搬这位精方的；不给就各精方按比例' },
+        to: { type: 'string', description: '只给 transfer：接收精液的已注册卵方' },
       },
       required: ['female', 'amount'],
       additionalProperties: false,

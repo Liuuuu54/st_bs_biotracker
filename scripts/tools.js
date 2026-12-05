@@ -332,7 +332,7 @@ const POSTPARTUM_START_BELLY_SIZE = 4;
  * 风险大于收益。
  */
 const ST_USER_NAME_ALIASES = new Set(['user', '{user}', '{{user}}', '<user>']);
-const PERSON_NAME_ARG_KEYS = ['female', 'male', 'provider', 'fathers', 'returner', 'partner', 'selectedFather'];
+const PERSON_NAME_ARG_KEYS = ['female', 'male', 'provider', 'fathers', 'returner', 'partner', 'selectedFather', 'to'];
 
 function resolveUserAliasName(value) {
   const raw = String(value ?? '').trim();
@@ -2539,6 +2539,9 @@ function processPooledConception(profile, tick, notify, name) {
         // 储精囊放出来的精子受孕（1.6.3）：记下是多久以前存的
         const storedAt = Number.isFinite(Number(winner.storedAtMinute)) ? Number(winner.storedAtMinute) : null;
         if (storedAt !== null) fetus.fromSpermStore = { storedAtMinute: storedAt };
+        // 经由另一位卵方转来的精液（1.6.5）：父亲照旧，只记来历
+        const via = winner.viaFemale ? String(winner.viaFemale) : '';
+        if (via) fetus.viaFemale = via;
         // 滞育（1.6.4）：带沉睡之种的精方，胚胎先睡，不进胎儿清单
         const sleeping = planEmbryoDiapause(p, fetus, { atMinute, spermAmount: event.activePhysicalAmount,
           random: eventRandom(`diapause:${event.eggId}`), settings: tick.reproductiveSettings });
@@ -2563,8 +2566,8 @@ function processPooledConception(profile, tick, notify, name) {
         if (superfetation) applyPregnancyPhysiology(p, runtime);
         tick.pooledEvents?.push({ female: name, minute: event.minute, atMinute: event.atMinute,
           eggId: event.eggId, father: String(winner.male || '未知'), winnerContactId: event.winnerSpermId,
-          ...(storedAt !== null ? { storedAtMinute: storedAt } : {}) });
-        notify.secondly = `${name}在累计第 ${event.minute} 分钟受精成功${storedAt !== null ? `，用的是${describeStoredAge(storedAt, event.atMinute)}存进储精囊、${String(winner.male || '未知')} 的精子` : ''}（系统结算，不代表角色知情）`;
+          ...(storedAt !== null ? { storedAtMinute: storedAt } : {}), ...(via ? { viaFemale: via } : {}) });
+        notify.secondly = `${name}在累计第 ${event.minute} 分钟受精成功${storedAt !== null ? `，用的是${describeStoredAge(storedAt, event.atMinute)}存进储精囊、${String(winner.male || '未知')} 的精子` : ''}${via ? `，是经由${via}转来的 ${String(winner.male || '未知')} 的精子` : ''}（系统结算，不代表角色知情）`;
         if (!superfetation) setVisualCue(p, 'fertilization');
       }
     },
@@ -10431,7 +10434,8 @@ function applyDrainSperm(chatState, args) {
   if (!Number.isFinite(amount) || amount <= 0) return { applied: false, message: 'bsDrainSperm skipped: invalid amount.' };
   const mode = String(args?.mode || 'drain').trim();
   if (mode === 'store' || mode === 'release') return applySpermStoreTransfer(chatState, female, character, amount, mode, String(args?.male || '').trim());
-  if (mode !== 'drain') return { applied: false, message: `bsDrainSperm skipped: 不认得的 mode ${mode}（drain／store／release）。` };
+  if (mode === 'transfer') return applySpermTransferToFemale(chatState, female, character, amount, String(args?.to || '').trim(), String(args?.male || '').trim());
+  if (mode !== 'drain') return { applied: false, message: `bsDrainSperm skipped: 不认得的 mode ${mode}（drain／store／release／transfer）。` };
   // 剑锁住（1.6.0）：堵着，拔出前排不出来
   if (character.profile?.base?.penetrationLocked === true) {
     return { applied: false, message: `bsDrainSperm skipped for ${female}: 正被 ${character.profile.base.penetrationSource || '精方'} 的剑锁住，拔出前排不出来。` };
@@ -10507,6 +10511,72 @@ function applySpermStoreTransfer(chatState, female, character, amount, mode, mal
     .map((group) => `${group.male}（${describeStoredAge(group.storedAtMinute, now)}存的，约 ${Math.round(group.value)}）`).join('、');
   return { applied: true, storeResult: { minute: now, mode, moved, spilled, stored: getSpermStoreTotal(base) },
     message: `bsDrainSperm release applied to ${female}: 从储精囊放出约 ${Math.round(moved)} 进输卵管：${who}${spilled > 0 ? `；子宫装不下，当场流出约 ${Math.round(spilled)}` : ''}；囊里还剩约 ${Math.round(getSpermStoreTotal(base))}。放回子宫的跟一般精液一样，之后推进时间照常参与受精，也照常会被月经或排精带走（系统结算，不代表一定怀上）。` };
+}
+
+/**
+ * bsDrainSperm 的 transfer（1.6.5）：把她子宫里的精液搬进另一位卵方体内（口移、道具吸出再注入、触手搬运……）。
+ * 照各份比例取出、身份不变（精方、种族、血统、品质快照），孩子的父亲仍是原精方；amount 就是进到对方体内的量，不另算损耗。
+ * 进对方体内照射精进产道处理：子宫容量照她、储精囊照样自动收一小份；不推进时间，不碰搬出那一方的储精囊。
+ */
+function applySpermTransferToFemale(chatState, female, character, amount, to, male = '') {
+  const skip = (message) => ({ applied: false, message: `bsDrainSperm transfer skipped for ${female}: ${message}` });
+  if (!to) return skip('mode=transfer 要给 to（接收的那一位）。');
+  if (to === female) return skip('to 不能是她自己。');
+  const target = chatState.characters?.[to];
+  if (!target?.profile) return skip(`找不到已注册角色 ${to}；只能搬进已注册的卵方体内。`);
+  const frozenHost = getWombReturnHost(target);
+  if (frozenHost) return skip(`${to} 正在 ${frozenHost} 体内作为胎儿，生理状态已冻结。`);
+  if (character.profile?.base?.penetrationLocked === true) {
+    return skip(`正被 ${character.profile.base.penetrationSource || '精方'} 的剑锁住，拔出前取不出来。`);
+  }
+  if (target.profile?.base?.penetrationLocked === true) {
+    return skip(`${to} 正被 ${target.profile.base.penetrationSource || '精方'} 的剑锁住，送不进去。`);
+  }
+  const giver = cloneValue(character);
+  const giverBase = giver.profile.base;
+  const parts = takeFromUterus(giverBase, amount, { male });
+  const moved = parts.reduce((sum, part) => sum + part.value, 0);
+  if (!(moved > 0)) {
+    const inside = [...new Set((giverBase.spermContacts || []).filter((source) => Number(source.value) > 0).map((source) => String(source.male || '')))].filter(Boolean);
+    return skip(male
+      ? `她子宫里没有 ${male} 的精液${inside.length ? `（现在有：${inside.join('、')}）` : ''}。`
+      : '她子宫里没有精液可以搬。');
+  }
+  invalidatePooledSegment(giverBase);
+  projectPooledSperms(giverBase);
+  giver.profile.base = giverBase;
+
+  const receiver = cloneValue(target);
+  const base = receiver.profile.base || (receiver.profile.base = {});
+  const now = Number(chatState.minutesPassed) || 0;
+  // 储精囊（1.6.3）：跟射进产道一样，身体自动收一小份
+  const storeOpen = canStoreSperm(receiver.profile) && isSpermStoreOpen(receiver.profile);
+  if (storeOpen) decaySpermStore(base, now, getSpermStorageDays(receiver.profile));
+  const autoStored = storeOpen ? Math.min(moved * SPERM_STORE_AUTO_SHARE, getSpermStoreRoom(receiver.profile)) : 0;
+  const storeShare = moved > 0 ? autoStored / moved : 0;
+  if (autoStored > 0) {
+    addToSpermStore(base, parts.map((part) => ({ ...part, viaFemale: female, value: part.value * storeShare })), now, getSpermStoreCapacity(receiver.profile));
+  }
+  const capacity = getCharacterSemenCapacity(receiver.profile);
+  let spilled = 0;
+  for (const part of parts) {
+    const value = part.value * (1 - storeShare);
+    if (!(value > 0)) continue;
+    spilled += depositPooledSource(base, { ...part, viaFemale: female, value, minutesPassed: now }, capacity, now).spilled;
+  }
+  if (base.spermPool) delete base.spermPool.capacitySignature;
+  base.latestSexDays = 0;
+  receiver.profile.base = base;
+  // 孕中期起照样灌得进去（不会受孕）；产兆前驱中跟射进来一样催熟子宫颈
+  const ripening = applyProdromalSemenRipening(receiver.profile, to);
+  if (ripening) receiver.profile.notify = { ...(receiver.profile.notify || {}), secondly: ripening };
+  chatState.characters[female] = giver;
+  chatState.characters[to] = ripening ? syncCharacterStageFromProfile(receiver) : receiver;
+  const left = (giverBase.spermContacts || []).reduce((sum, source) => sum + (Number(source.value) || 0), 0);
+  const who = [...new Set(parts.map((part) => String(part.male || '未知')))].join('、');
+  return { applied: true,
+    transferResult: { minute: now, from: female, to, moved, spilled, autoStored },
+    message: `bsDrainSperm transfer applied: 从 ${female} 体内取出约 ${Math.round(moved)} 送进 ${to} 体内（${who} 的${male ? '' : '，各精方按比例'}）${spilled > 0 ? `；${to} 的子宫装不下，当场流出约 ${Math.round(spilled)}` : ''}${autoStored > 0 ? `；${to} 的储精囊自动收了约 ${Math.round(autoStored * 10) / 10}` : ''}；${female} 体内还留约 ${Math.round(left)}。送进去的照 ${to} 的条件参与受精，父亲仍是原精方（系统结算，不代表一定怀上）。${ripening ? ` ${ripening}。` : ''}` };
 }
 
 /** bsDrainSperm 的回覆：还留多少、谁的精液浓稠难洗（精确数值留在 drainResult） */
