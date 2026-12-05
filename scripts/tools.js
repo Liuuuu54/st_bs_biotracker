@@ -231,9 +231,9 @@ function getOutfitDimensionTotals(profile) {
   return totals;
 }
 
-/** 这一胎的生长型：看胎儿自己的族与血统，占比相同随母（race_config.js getFetalGrowthShapeByRace） */
+/** 这一胎的生长型：看胎儿自己的族与血统，占比相同随母、万族相容受孕的随父（race_config.js pickDominantRaceName） */
 export function getFetusGrowthShape(profile, fetus) {
-  return getFetalGrowthShapeByRace(fetus?.race, fetus?.bloodline, profile?.base?.race || null, profile?.base?.bloodline || null);
+  return getFetalGrowthShapeByRace(fetus?.race, fetus?.bloodline, profile?.base?.race || null, profile?.base?.bloodline || null, fetus);
 }
 
 /**
@@ -285,7 +285,7 @@ export function getFetalBulk(profile) {
     const weight = clampNumber(fetus?.weight, 0.33, 3.0, 1.0);
     const eggs = Math.max(0, Math.floor(Number(fetus?.companionEggCount) || 0));
     // 伴生卵只影响孕肚大小，不进代谢负担；单颗份量依胎儿族的典型卵群缩小
-    const eggBulk = eggs > 0 ? eggs * getCompanionEggBulk(fetus?.race, fetus?.bloodline) : 0;
+    const eggBulk = eggs > 0 ? eggs * getCompanionEggBulk(fetus?.race, fetus?.bloodline, fetus) : 0;
     return sum + getFetalGrowth(ownAge, getFetusGrowthShape(profile, fetus)) * (weight * getFetalBulkRatioByRace(fetus?.race, fetus?.bloodline) + eggBulk);
   }, 0);
 }
@@ -1707,10 +1707,10 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
     // 平手随父方：随胎儿卡带到孩子，族谱图示与日后的胎儿像素图照这个取
     ...(crossSpecies ? { paternalTie: true } : {}),
     gender,
-    embryoType: getEmbryoTypeByRace(fetusRace, ancestry.bloodline, tieBloodline),
+    embryoType: getEmbryoTypeByRace(fetusRace, ancestry.bloodline, tieBloodline, { paternalTie: crossSpecies }),
     // 一次受孕只抽一次；之后随胎儿卡保存，不随渲染或日期推进重抽。
     // 精液量按承载者的子宫容积换算成人类尺度，同体型的一对与人类一样
-    companionEggCount: rollCompanionEggCount(fetusRace, random, Number.isFinite(Number(sperm?.value)) ? Number(sperm.value) / getUterusVolumeFactor(profile?.base) : undefined, ancestry.bloodline, tieBloodline),
+    companionEggCount: rollCompanionEggCount(fetusRace, random, Number.isFinite(Number(sperm?.value)) ? Number(sperm.value) / getUterusVolumeFactor(profile?.base) : undefined, ancestry.bloodline, tieBloodline, { paternalTie: crossSpecies }),
     // 这一轮的卵子品质（1.5.3）：照提供卵子的一方（代孕／注卵是卵源），胎重小幅跟着
     weight: clampNumber(getConceptionWeight(gender, weightRatio) * eggWeightFactor(eggQuality), 0.33, 3.0, 1.0),
     // 卵子品质快照：这一轮的品质 × 受孕时机（不在排卵期受孕的卵本来就差一点），决定着床
@@ -3457,7 +3457,7 @@ const SIZE_PACED_NEEDS = Object.freeze(new Set(['food', 'thirst', 'urine', 'stoo
  */
 export function getNeedPace(profile) {
   const base = profile?.base || {};
-  const pace = getMergedMetabolismPace(base.race || '', base.bloodline || null);
+  const pace = getMergedMetabolismPace(base.race || '', base.bloodline || null, null, null, base);
   const resolved = resolveBodySize({ race: base.race, bloodline: base.bloodline, bodySize: base.bodySize });
   const sizeFactor = resolved.kind === 'fixed' ? getBodySizePaceFactor(resolved.size) : 1;
   const result = { type: pace.type, sizeFactor };
@@ -3888,7 +3888,7 @@ export function getPregnancyLoadPace(profile) {
   const keys = ['food', 'thirst', 'urine', 'stool', 'sleep'];
   for (const key of keys) result[key] = 0;
   fetuses.forEach((fetus, index) => {
-    const pace = getMergedMetabolismPace(fetus?.race || profile?.base?.race || '', fetus?.bloodline || null, profile?.base?.race || null, profile?.base?.bloodline || null);
+    const pace = getMergedMetabolismPace(fetus?.race || profile?.base?.race || '', fetus?.bloodline || null, profile?.base?.race || null, profile?.base?.bloodline || null, fetus);
     for (const key of keys) result[key] += share(index) * (Number(pace[key]) || 1);
   });
   for (const key of keys) if (SIZE_PACED_NEEDS.has(key)) result[key] *= mother.sizeFactor;
@@ -8289,7 +8289,7 @@ function applyBodyTransform(chatState, name, args, skip) {
   let outletLayout = null;
   if (args?.outletLayout !== undefined && args?.outletLayout !== null && args?.outletLayout !== '') {
     if (body !== 'gainWomb') return skip('outletLayout 只用于 body=gainWomb。');
-    const allowed = ['anal', 'penile', ...getRaceOutletOptions(sire?.race || '人类', sire?.bloodline || null)];
+    const allowed = ['anal', 'penile', ...getRaceOutletOptions(sire?.race || '人类', sire?.bloodline || null, sire)];
     if (!allowed.includes(String(args.outletLayout))) return skip(`outletLayout 只能是 ${[...new Set(allowed)].join('／')}。`);
     outletLayout = String(args.outletLayout);
   }
@@ -8320,7 +8320,7 @@ function completeBodyTransform(chatState, name, record) {
       delete dormant.sires[name];
     } else {
       // 剑的外形照她的种族建议（1.6.0），之后可在注册页或变量页改
-      upsertSireRecord(chatState, name, { race: base.race, age: base.age, bodySize: base.bodySize, spermQuality: 1, swordOffset: 0, ...getRaceSwordSuggestion(base.race || '人类', base.bloodline || null), isHere: base.isHere !== false, descriptions: [] }, { source: 'manual' });
+      upsertSireRecord(chatState, name, { race: base.race, age: base.age, bodySize: base.bodySize, spermQuality: 1, swordOffset: 0, ...getRaceSwordSuggestion(base.race || '人类', base.bloodline || null, base), isHere: base.isHere !== false, descriptions: [] }, { source: 'manual' });
     }
     pruneFutaSireRecord(chatState, name);
     logOn(egg.profile);
@@ -8378,9 +8378,9 @@ function completeBodyTransform(chatState, name, record) {
     const grown = chatState.characters[name]?.profile?.base;
     if (grown && record.outletLayout) {
       // 剧情写明的：选到种族预设就不存
-      if (record.outletLayout === getRaceOutletLayout(grown.race || '人类', grown.bloodline || null)) delete grown.outletLayout;
+      if (record.outletLayout === getRaceOutletLayout(grown.race || '人类', grown.bloodline || null, null, null, grown)) delete grown.outletLayout;
       else grown.outletLayout = record.outletLayout;
-    } else if (grown && !grown.outletLayout && getRaceOutletLayout(grown.race || '人类', grown.bloodline || null) === 'separate') grown.outletLayout = 'anal';
+    } else if (grown && !grown.outletLayout && getRaceOutletLayout(grown.race || '人类', grown.bloodline || null, null, null, grown) === 'separate') grown.outletLayout = 'anal';
     logOn(chatState.characters[name]?.profile);
     logOn(chatState.sires[name]);
     pruneFutaSireRecord(chatState, name);
@@ -10072,8 +10072,10 @@ function describeBodyConflicts(chatState, female, male) {
   const characters = chatState.characters || {};
   const notes = [];
   const sire = getSireRecord(chatState, male);
-  const sireRace = characters[male]?.profile?.base?.race || sire?.race || '';
-  const tentacle = sire?.swordShaft === 'tentacle' || getBaseRaceName(pickDominantRaceName(sireRace) || sireRace) === '触手怪';
+  const sireBase = characters[male]?.profile?.base;
+  const sireRace = sireBase?.race || sire?.race || '';
+  const sireTie = sireBase?.race ? sireBase : sire;
+  const tentacle = sire?.swordShaft === 'tentacle' || getBaseRaceName(pickDominantRaceName(sireRace, sireTie?.bloodline || null, null, null, sireTie) || sireRace) === '触手怪';
   if (!tentacle) {
     const places = [];
     for (const [name, item] of Object.entries(characters)) {

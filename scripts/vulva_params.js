@@ -27,8 +27,8 @@ export function mixHex(from, to, fraction) {
 const isHex = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
 /** 种族的外阴外观预设；混血取占比最大的那一族，子项照基种族，名录外的回传 null */
-export function getVulvaRacePreset(race, bloodline = null) {
-  const base = getBaseRaceName(pickDominantRaceName(race || '人类', bloodline) || race || '人类');
+export function getVulvaRacePreset(race, bloodline = null, tie = null) {
+  const base = getBaseRaceName(pickDominantRaceName(race || '人类', bloodline, null, null, tie) || race || '人类');
   return VULVA_RACE_PRESETS[toTraditionalName(base)] || VULVA_RACE_PRESETS[base] || null;
 }
 
@@ -64,11 +64,11 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
   const params = { ...VULVA_DEFAULTS };
 
   // 种族外观
-  const preset = getVulvaRacePreset(base.race, base.bloodline);
+  const preset = getVulvaRacePreset(base.race, base.bloodline, base);
   if (preset) {
     const { skin, ovary, ovaryColor, overlay, highlight, ...fields } = preset;
     Object.assign(params, fields);
-    params['race-preset'] = toTraditionalName(getBaseRaceName(pickDominantRaceName(base.race || '人类', base.bloodline) || base.race));
+    params['race-preset'] = toTraditionalName(getBaseRaceName(pickDominantRaceName(base.race || '人类', base.bloodline, null, null, base) || base.race));
     if (skin) params.skin = skin;
     params['material-light'] = highlight || null;
   }
@@ -261,7 +261,7 @@ export function buildVulvaTheme(womb, { theme = '', modes = {}, tint = null, ram
  */
 export function buildWombAppearance(character) {
   const base = character?.profile?.base || {};
-  const preset = getVulvaRacePreset(base.race, base.bloodline);
+  const preset = getVulvaRacePreset(base.race, base.bloodline, base);
   const anal = getCharacterOutletLayout(base) === 'anal';
   return {
     ovary: anal ? 'none' : (preset?.ovary || 'compact'),

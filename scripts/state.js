@@ -586,7 +586,7 @@ export function normalizeCharacterPsychologyState(characterState) {
   }
   const slot = pbase.analPenetration;
   if (slot !== undefined && !(slot && typeof slot === 'object' && ['inserted', 'spent'].includes(slot.state) && String(slot.source || '').trim()
-    && !['cloaca', 'anal'].includes(normalizeOutletLayout(pbase.outletLayout) || getRaceOutletLayout(pbase.race || '人类', pbase.bloodline || null)))) {
+    && !['cloaca', 'anal'].includes(normalizeOutletLayout(pbase.outletLayout) || getRaceOutletLayout(pbase.race || '人类', pbase.bloodline || null, null, null, pbase)))) {
     delete pbase.analPenetration;
   }
   // 产道那一格的通道只剩双剑双穴（both），只在插入期间留着；肛内残精是非负数，没有就不存

@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { deriveFetusAncestry, getFetusInheritanceTag } from '../scripts/race_config.js';
+import { deriveFetusAncestry, getEmbryoTypeByRace, getFetusInheritanceTag, getMergedRacePhysiologyProfile, getRaceSpermStorageDays, pickDominantRaceName } from '../scripts/race_config.js';
+import { applyRegistryChildInheritance, applyRegistryChildToSire } from '../scripts/registry.js';
+import { getSpermStorageDays } from '../scripts/sperm_store.js';
+import { normalizeSireRecord } from '../scripts/sires.js';
+import { getFetusGrowthShape } from '../scripts/tools.js';
 import { pickIconRace } from '../scripts/race_icons.js';
 import { buildLineageView } from '../scripts/lineage_view.js';
 import { buildRacePhysiologyPrompt } from '../scripts/prompts/rules.js';
@@ -116,4 +120,49 @@ test('异种精液提示的难度算式与实际受精计算一致', () => {
   const expected = Math.round(effectiveDifficulty * 100) / 100;
   assert.match(line, /√\(母体 .* × 精方 .*\) × 跨种 1\.5，且因胚胎类型不同（胎生 vs 卵生）再 ×1\.25/);
   assert.ok(line.includes(`= ${expected}`), `${line} 应含 = ${expected}`);
+});
+
+// 1.6.4：所有「混血取主血统」的特征共用一套平手规则——平常随母，万族相容受孕的（paternalTie）随父
+const TIED = { 蜥蜴人: 0.5, 人类: 0.5 };
+test('主血统平手：平常随母，paternalTie 随父；不知道那一方时照写法「父x母」', () => {
+  assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED), '人类', '不知道母方：取后写的母系');
+  assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED, '蜥蜴人'), '蜥蜴人', '知道母方：取母方占比较高的');
+  assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED, null, null, { paternalTie: true }), '蜥蜴人', '不知道父方：取先写的父系');
+  assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED, '蜥蜴人', null, { paternalTie: true, fatherRace: '人类' }), '人类', '随父时看父方，不看母方');
+  // 胚型的最后一关也一样（孕速平手的一对：人类、深潜者）
+  const even = { 深潜者: 0.5, 人类: 0.5 };
+  assert.equal(getEmbryoTypeByRace('深潜者x人类', even), '胎生', '取后写的人类');
+  assert.equal(getEmbryoTypeByRace('深潜者x人类', even, null, { paternalTie: true }), '卵生', '随父取先写的深潜者');
+  // 各特征跟着走：储精（蜥蜴人 60 天、人类没有）
+  assert.equal(getRaceSpermStorageDays('蜥蜴人x人类', TIED), 0);
+  assert.equal(getRaceSpermStorageDays('蜥蜴人x人类', TIED, { paternalTie: true }), 60);
+  assert.equal(getMergedRacePhysiologyProfile('蜥蜴人x人类', TIED, { paternalTie: true }).fetalGrowthShape, 'early');
+});
+
+test('万族相容母亲的孩子注册成角色或精方后，主血统平手照样随父', () => {
+  const chatState = setup({ crossSpecies: true });
+  const kid = (extra = {}) => ({ name: '小蜥', fathers: '甲', race: '蜥蜴人x人类', bloodline: { ...TIED }, fatherRace: '蜥蜴人', fatherBloodline: { 蜥蜴人: 1 }, gender: '女', age: 18, ...extra });
+  chatState.characters.A.profile.children = [kid({ paternalTie: true }), kid()];
+  chatState.characters.B = state.createDefaultFemaleState('B');
+  chatState.characters.C = state.createDefaultFemaleState('C');
+  applyRegistryChildInheritance(chatState, 'B', { motherName: 'A', childIndex: 0 });
+  applyRegistryChildInheritance(chatState, 'C', { motherName: 'A', childIndex: 1 });
+  const b = chatState.characters.B.profile;
+  const c = chatState.characters.C.profile;
+  assert.equal(b.base.paternalTie, true);
+  assert.equal(c.base.paternalTie, undefined);
+  assert.equal(getSpermStorageDays(b), 60, '随父：蜥蜴人的储精囊');
+  assert.equal(getSpermStorageDays(c), 0, '随母：人类没有');
+  assert.equal(b.bio.fetalGrowthShape, 'early');
+  chatState.sires = { 小蜥: { race: '人类' } };
+  const sire = applyRegistryChildToSire(chatState, '小蜥', { motherName: 'A', childIndex: 0 });
+  assert.equal(sire.paternalTie, true);
+  assert.equal(normalizeSireRecord(sire).paternalTie, true, '精方档案正规化后留着');
+});
+
+test('胎儿的生长型：万族相容受孕的胎儿平手看父方', () => {
+  const profile = { base: { race: '人类' } };
+  const fetus = { race: '蜥蜴人x人类', bloodline: { ...TIED }, fatherRace: '蜥蜴人', fatherBloodline: { 蜥蜴人: 1 } };
+  assert.equal(getFetusGrowthShape(profile, fetus), 'human');
+  assert.equal(getFetusGrowthShape(profile, { ...fetus, paternalTie: true }), 'early');
 });

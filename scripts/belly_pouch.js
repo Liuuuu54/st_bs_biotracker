@@ -22,14 +22,14 @@ const rgba = (hex) => { const [r, g, b] = hexToRgb(hex); return ((255 << 24) | (
 export const POUCH_DEFAULT_RACES = Object.freeze(new Set(['袋兽族', '甲壳族', '奇美拉', '鵺', '狮鹫', '斯芬克斯', '白泽', '麒麟', '枭熊', '帝江', '菌毒族']));
 
 /** 种族预设有没有育儿袋（混血取占比最大的那一族，子项照基种族） */
-export function getPouchDefault(race, bloodline = null) {
-  const name = getBaseRaceName(pickDominantRaceName(race || '人类', bloodline) || race || '人类');
+export function getPouchDefault(race, bloodline = null, tie = null) {
+  const name = getBaseRaceName(pickDominantRaceName(race || '人类', bloodline, null, null, tie) || race || '人类');
   return POUCH_DEFAULT_RACES.has(name) ? 'on' : 'off';
 }
 
 /** 角色有没有育儿袋：注册时决定的 base.pouch（布林），没填照种族 */
 export function hasPouch(base = {}) {
-  return typeof base?.pouch === 'boolean' ? base.pouch : getPouchDefault(base?.race, base?.bloodline) === 'on';
+  return typeof base?.pouch === 'boolean' ? base.pouch : getPouchDefault(base?.race, base?.bloodline, base) === 'on';
 }
 
 /**

@@ -1294,7 +1294,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.base.outletLayout;
   const outletLayout = getCharacterOutletLayout(base);
   if (outletLayout !== 'separate') profile.base.outletLayout = OUTLET_LAYOUT_LABELS[outletLayout];
-  const canalTexture = getRaceCanalTexture(base.race || '人类', base.bloodline || null);
+  const canalTexture = getRaceCanalTexture(base.race || '人类', base.bloodline || null, base);
   if (canalTexture) profile.base.canalTexture = canalTexture;
   // 外口的样子（1.6.0）：外阴分页画出来、跟人类明显不同的才送（口缘、口上方与外缘的装饰）
   const outletLook = describeOutletLook(base);

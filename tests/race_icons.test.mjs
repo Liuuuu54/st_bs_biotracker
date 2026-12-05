@@ -18,12 +18,15 @@ test('every built-in race and derived type has its own icon or frame', () => {
   assert.deepEqual([...DERIVED_FRAME_NAMES].sort(), [...DERIVED_TYPE_RACES].sort());
 });
 
-test('a mixed race shows the icon of its largest share; ties go to the mother, then to the race written first', () => {
+test('a mixed race shows the icon of its largest share; ties go to the mother, then to the race written last (the mother in 父x母)', () => {
   assert.equal(pickIconRace('精灵x人类', { 精灵: 0.25, 人类: 0.75 }), '人类');
-  assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }), '妖狐');
-  assert.equal(pickIconRace('人类x妖狐', { 妖狐: 0.5, 人类: 0.5 }), '人类');
+  assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }), '人类');
+  assert.equal(pickIconRace('人类x妖狐', { 妖狐: 0.5, 人类: 0.5 }), '妖狐');
   assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }, { 人类: 1 }), '人类', '平手取母方占比较高的');
-  assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }, { 妖狐: 0.5, 人类: 0.5 }), '妖狐', '母方也平手才取先写的');
+  assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }, { 妖狐: 0.5, 人类: 0.5 }), '人类', '母方也平手才取后写的母系');
+  // 万族相容受孕的孩子（1.6.4）：传父方血统、paternalTie，整个反过来
+  assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }, { 妖狐: 1 }, true), '妖狐', '平手取父方占比较高的');
+  assert.equal(pickIconRace('妖狐x人类', { 妖狐: 0.5, 人类: 0.5 }, null, true), '妖狐', '不知道父方时取先写的父系');
   assert.equal(pickIconRace('精灵x人类', { 精灵: 0.25, 人类: 0.75 }, { 精灵: 1 }), '人类', '不平手时母方不影响');
   assert.equal(pickIconRace('怪兽类-狼'), '怪兽类', '子项取基种族');
   assert.equal(pickIconRace('精灵x未知', { 精灵: 0.25, 未知: 0.75 }), '精灵', '没有图示的成分不参与');

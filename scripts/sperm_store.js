@@ -44,7 +44,7 @@ export function getSpermStorageDays(profile) {
   if (own !== undefined && own !== null && own !== '' && Number.isFinite(Number(own))) {
     return Math.max(0, Math.min(SPERM_STORAGE_DAYS_MAX, Number(own)));
   }
-  const race = getMergedRacePhysiologyProfile(String(base.race || '人类'), base.bloodline ?? null);
+  const race = getMergedRacePhysiologyProfile(String(base.race || '人类'), base.bloodline ?? null, base);
   return Math.max(0, Math.min(SPERM_STORAGE_DAYS_MAX, Number(race?.spermStorageDays) || 0));
 }
 

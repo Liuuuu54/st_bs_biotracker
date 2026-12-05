@@ -1408,9 +1408,9 @@ export function normalizeOutletLayout(value) {
   return OUTLET_LAYOUTS.includes(key) ? key : null;
 }
 
-/** 种族预设的外口布局；混血取血统占比最大的那一族（平手随母），名录外的自订种族当分离开口 */
-export function getRaceOutletLayout(race, bloodline = null, motherRace = null, motherBloodline = null) {
-  const dominant = pickDominantRaceName(race, bloodline, motherRace, motherBloodline);
+/** 种族预设的外口布局；混血取血统占比最大的那一族（平手规则见 pickDominantRaceName），名录外的自订种族当分离开口 */
+export function getRaceOutletLayout(race, bloodline = null, motherRace = null, motherBloodline = null, tie = null) {
+  const dominant = pickDominantRaceName(race, bloodline, motherRace, motherBloodline, tie);
   return BUILTIN_OUTLET_LAYOUT[getBaseRaceName(dominant || race)] || "separate";
 }
 
@@ -1427,16 +1427,16 @@ const EXTRA_OUTLET_OPTIONS = Object.freeze({
 export const REGISTRY_OUTLET_LAYOUTS = Object.freeze(["separate", "cloaca", "tube"]);
 
 /** 这个种族注册时可选的外口布局，第一个是预设 */
-export function getRaceOutletOptions(race, bloodline = null) {
-  const preset = getRaceOutletLayout(race || "人类", bloodline);
-  const name = getBaseRaceName(pickDominantRaceName(race || "人类", bloodline) || race || "人类");
+export function getRaceOutletOptions(race, bloodline = null, tie = null) {
+  const preset = getRaceOutletLayout(race || "人类", bloodline, null, null, tie);
+  const name = getBaseRaceName(pickDominantRaceName(race || "人类", bloodline, null, null, tie) || race || "人类");
   const options = [preset, "separate", ...Object.entries(EXTRA_OUTLET_OPTIONS).filter(([, races]) => races.includes(name)).map(([layout]) => layout)];
   return [...new Set(options)];
 }
 
 /** 角色当下的外口布局：base.outletLayout 有填就照填，没填照种族 */
 export function getCharacterOutletLayout(base) {
-  return normalizeOutletLayout(base?.outletLayout) || getRaceOutletLayout(base?.race || "人类", base?.bloodline || null);
+  return normalizeOutletLayout(base?.outletLayout) || getRaceOutletLayout(base?.race || "人类", base?.bloodline || null, null, null, base);
 }
 
 /**
@@ -1474,14 +1474,14 @@ const BUILTIN_SWORD_SUGGESTIONS = Object.freeze({
 });
 
 /** 种族的剑外形建议；混血取占比最大的那一族，没有建议回传空物件 */
-export function getRaceSwordSuggestion(race, bloodline = null) {
-  const dominant = pickDominantRaceName(race, bloodline);
+export function getRaceSwordSuggestion(race, bloodline = null, tie = null) {
+  const dominant = pickDominantRaceName(race, bloodline, null, null, tie);
   return { ...(BUILTIN_SWORD_SUGGESTIONS[getBaseRaceName(dominant || race)] || {}) };
 }
 
 /** 种族的非血肉通道纹理（给提示词的一句），血肉的种族回传 null；混血取占比最大的那一族 */
-export function getRaceCanalTexture(race, bloodline = null) {
-  const dominant = pickDominantRaceName(race, bloodline);
+export function getRaceCanalTexture(race, bloodline = null, tie = null) {
+  const dominant = pickDominantRaceName(race, bloodline, null, null, tie);
   return BUILTIN_CANAL_TEXTURE[getBaseRaceName(dominant || race)] || null;
 }
 
@@ -2541,11 +2541,11 @@ export function getMergedRaceBodyPlan(race, bloodline = null) {
 
 /**
  * 混血的代谢步调：吃、喝、尿、便、困的倍率按血统加权；没收录的成分当恒温。
- * 水栖、独居两个标签不加权，取血统占比最大那一族（平手随母，见 pickDominantRaceName）：
+ * 水栖、独居两个标签不加权，取血统占比最大那一族（平手规则见 pickDominantRaceName）：
  * 水栖的渴 ×0.3、独居的伴 ×0.3。回传 { food, thirst, urine, stool, sleep, companionship, type, aquatic, solitary }，
  * type 是占比最高的代谢型。
  */
-export function getMergedMetabolismPace(race, bloodline = null, motherRace = null, motherBloodline = null) {
+export function getMergedMetabolismPace(race, bloodline = null, motherRace = null, motherBloodline = null, tie = null) {
   const parts = getWeightedRaceParts(race, bloodline);
   const pace = Object.fromEntries(METABOLISM_PACE_KEYS.map((key) => [key, 0]));
   const typeWeights = new Map();
@@ -2561,14 +2561,15 @@ export function getMergedMetabolismPace(race, bloodline = null, motherRace = nul
   if (total <= 0) return { ...METABOLISM_TYPES.warm.pace, companionship: 1, type: "warm", aquatic: false, solitary: false };
   for (const key of METABOLISM_PACE_KEYS) pace[key] = roundTo(pace[key] / total, 4);
   const type = [...typeWeights].reduce((best, entry) => (entry[1] > best[1] + 1e-9 ? entry : best))[0];
-  const dominant = getRacePhysiologyProfile(pickDominantRaceName(race, bloodline, motherRace, motherBloodline)) || {};
+  const dominant = getRacePhysiologyProfile(pickDominantRaceName(race, bloodline, motherRace, motherBloodline, tie)) || {};
   const aquatic = dominant[RACE_AQUATIC_FIELD] === true;
   const solitary = dominant[RACE_SOLITARY_FIELD] === true;
   if (aquatic) pace.thirst = roundTo(pace.thirst * AQUATIC_THIRST_FACTOR, 4);
   return { ...pace, companionship: solitary ? SOLITARY_COMPANIONSHIP_FACTOR : 1, type, aquatic, solitary };
 }
 
-export function getMergedRacePhysiologyProfile(race, bloodline = null) {
+/** tie：这笔纪录本身（见 pickDominantRaceName），只影响取主血统的几项（伴生卵、储精、生长型） */
+export function getMergedRacePhysiologyProfile(race, bloodline = null, tie = null) {
   const parts = getWeightedRaceParts(race, bloodline);
   if (parts.length === 0) return null;
 
@@ -2593,10 +2594,10 @@ export function getMergedRacePhysiologyProfile(race, bloodline = null) {
     }
   }
 
-  merged.companionEggsMean = getCompanionEggsMeanByRace(race, bloodline);
-  merged.spermStorageDays = getRaceSpermStorageDays(race, bloodline);
+  merged.companionEggsMean = getCompanionEggsMeanByRace(race, bloodline, null, tie);
+  merged.spermStorageDays = getRaceSpermStorageDays(race, bloodline, tie);
   merged.fetalBulkRatio = getFetalBulkRatioByRace(race, bloodline);
-  merged[RACE_GROWTH_SHAPE_FIELD] = getFetalGrowthShapeByRace(race, bloodline);
+  merged[RACE_GROWTH_SHAPE_FIELD] = getFetalGrowthShapeByRace(race, bloodline, null, null, tie);
   merged.genderRatio = mergeWeightedGenderRatio(profiles.map(({ profile, weight }) => ({ value: profile.genderRatio, weight })));
   Object.assign(merged, getMergedRaceBodySize(race, bloodline));
   merged.bodyPlan = getMergedRaceBodyPlan(race, bloodline);
@@ -2663,9 +2664,10 @@ export function getFetusInheritanceTag(eggRace, spermRace, { crossSpecies = fals
 
 /**
  * 混血胚型：血脉占比最高的成分决定；占比相同时取孕期较长（gestationSpeciesSpeed 较低）的，
- * 仍相同再取母系（卵源）占比较高的，都相同则按种族写法的先后。
+ * 仍相同再取 tieBloodline 里占比较高的（平常是母系卵源，万族相容受孕时是父方），
+ * 都相同则照写法「父x母」：平常取后面的母系，tie 纪录带 paternalTie 时取前面的父系。
  */
-export function getEmbryoTypeByRace(race, bloodline = null, motherBloodline = null) {
+export function getEmbryoTypeByRace(race, bloodline = null, motherBloodline = null, tie = null) {
   const parts = getWeightedRaceParts(race, bloodline);
   if (parts.length === 0) return '胎生';
   const motherShares = new Map(motherBloodline && typeof motherBloodline === 'object'
@@ -2681,7 +2683,9 @@ export function getEmbryoTypeByRace(race, bloodline = null, motherBloodline = nu
     if (Math.abs(shareDiff) > EPSILON) { if (shareDiff > 0) dominant = part; continue; }
     const speedDiff = gestationSpeed(part.name) - gestationSpeed(dominant.name);
     if (Math.abs(speedDiff) > EPSILON) { if (speedDiff < 0) dominant = part; continue; }
-    if ((motherShares.get(part.name) || 0) > (motherShares.get(dominant.name) || 0) + EPSILON) dominant = part;
+    const tieDiff = (motherShares.get(part.name) || 0) - (motherShares.get(dominant.name) || 0);
+    if (Math.abs(tieDiff) > EPSILON) { if (tieDiff > 0) dominant = part; continue; }
+    if (!isPaternalTie(tie)) dominant = part;
   }
   const dominantRace = dominant.name;
 
@@ -2706,47 +2710,55 @@ export function getBuiltinFetalGrowthShape(race) {
   return normalizeFetalGrowthShape(definition[RACE_GROWTH_SHAPE_FIELD]) || getDefaultFetalGrowthShape(definition.embryoType);
 }
 
+/** 这笔纪录（角色 base、精方、胎儿、孩子）的混血平手是否随父：受孕时卵方有万族相容（1.6.4） */
+export function isPaternalTie(record) {
+  return record?.paternalTie === true;
+}
+
 /**
- * 胎儿的生长型：取血统占比最大那一族的型，不加权。占比相同时随母：
- * 取并列的族里在母体血统中占比较高的那一族；并列的族都不在母体血统里时，用母体自己（占比最大那一族）的型。
- * 没给母体时取写在后面的（混血写法是「父x母」）。
+ * 取血统占比最大的那一族（不加权）。所有「混血取主血统」的特征都走这里，平手规则只有一套：
+ * - 平常随母：母方占比较高的那一族；并列的族都不在母方血统里时，用母方自己占比最大那一族。
+ *   不知道母方（已注册的成年角色没有记母亲）时，混血写法是「父x母」，取种族文字里排在后面的（母系）。
+ * - tie 纪录带 paternalTie（受孕时卵方有万族相容）时整个反过来随父：看 tie.fatherRace／fatherBloodline，
+ *   不知道父方时取写在前面的（父系）。
+ * tie 直接传角色 base、精方纪录或胎儿／孩子纪录即可。
  */
-/**
- * 取血统占比最大的那一族（不加权）。平手时随母：母方占比较高的那一族；
- * 不知道母方（已注册的成年角色没有记母亲）时，混血写法是「父x母」，取种族文字里排在后面的（母系）。
- */
-export function pickDominantRaceName(race, bloodline = null, motherRace = null, motherBloodline = null) {
+export function pickDominantRaceName(race, bloodline = null, motherRace = null, motherBloodline = null, tie = null) {
   const parts = getWeightedRaceParts(race, bloodline);
   if (parts.length === 0) return null;
   const EPSILON = 1e-9;
   const top = Math.max(...parts.map((part) => part.weight));
   const tied = parts.filter((part) => top - part.weight <= EPSILON);
   if (tied.length === 1) return tied[0].name;
-  const motherParts = motherRace ? getWeightedRaceParts(motherRace, motherBloodline) : [];
-  // 不知道母亲是谁时：混血写法是「父x母」（孩子的种族由系统照这个顺序写），平手取写在后面的母系（1.6.0，使用者定案）
-  if (motherParts.length === 0) return tied[tied.length - 1].name;
-  const motherShare = new Map(motherParts.map((part) => [part.name, part.weight]));
+  const paternal = isPaternalTie(tie);
+  const sideRace = paternal ? tie?.fatherRace : motherRace;
+  const sideBloodline = paternal ? tie?.fatherBloodline : motherBloodline;
+  const sideParts = sideRace ? getWeightedRaceParts(sideRace, sideBloodline || null) : [];
+  // 不知道那一方是谁时照写法：混血写法是「父x母」（孩子的种族由系统照这个顺序写），随母取后面、随父取前面
+  if (sideParts.length === 0) return (paternal ? tied[0] : tied[tied.length - 1]).name;
+  const sideShare = new Map(sideParts.map((part) => [part.name, part.weight]));
   let pick = null;
   for (const part of tied) {
-    const share = motherShare.get(part.name) || 0;
-    if (share > EPSILON && (!pick || share > (motherShare.get(pick.name) || 0) + EPSILON)) pick = part;
+    const share = sideShare.get(part.name) || 0;
+    if (share > EPSILON && (!pick || share > (sideShare.get(pick.name) || 0) + EPSILON)) pick = part;
   }
   if (pick) return pick.name;
-  return motherParts.reduce((best, part) => (part.weight > best.weight + EPSILON ? part : best), motherParts[0]).name;
+  return sideParts.reduce((best, part) => (part.weight > best.weight + EPSILON ? part : best), sideParts[0]).name;
 }
 
 /**
- * 储精（1.6.3）：混血不加权，看血统占比最大的那一族（平手取写在后面的母系，同外口布局）。
+ * 储精（1.6.3）：混血不加权，看血统占比最大的那一族（平手规则见 pickDominantRaceName）。
  * 主血统会储精就有一个完整的囊、照那一族的半衰期；不会就没有。
  */
-export function getRaceSpermStorageDays(race, bloodline = null) {
-  const dominant = pickDominantRaceName(race, bloodline) || race;
+export function getRaceSpermStorageDays(race, bloodline = null, tie = null) {
+  const dominant = pickDominantRaceName(race, bloodline, null, null, tie) || race;
   const value = Number(getRacePhysiologyProfile(dominant)?.spermStorageDays);
   return Number.isFinite(value) ? Math.max(0, Math.min(SPERM_STORAGE_DAYS_MAX, value)) : 0;
 }
 
-export function getFetalGrowthShapeByRace(race, bloodline = null, motherRace = null, motherBloodline = null) {
-  const name = pickDominantRaceName(race, bloodline, motherRace, motherBloodline);
+/** 胎儿的生长型：取血统占比最大那一族的型，不加权；平手规则见 pickDominantRaceName（tie 传胎儿本身） */
+export function getFetalGrowthShapeByRace(race, bloodline = null, motherRace = null, motherBloodline = null, tie = null) {
+  const name = pickDominantRaceName(race, bloodline, motherRace, motherBloodline, tie);
   return name ? getSingleRaceGrowthShape(name) : 'human';
 }
 
@@ -2755,8 +2767,8 @@ export function getFetalGrowthShapeByRace(race, bloodline = null, motherRace = n
  * 胎生与胎转卵生恒无伴生卵；其余类型在「整群＝伴生卵＋1」的尺度上对所有成分做几何平均再减一，
  * 与旧的卵群几何平均完全一致（全为 0 的仍是 0）。
  */
-export function getCompanionEggsMeanByRace(race, bloodline = null, motherBloodline = null) {
-  const embryoType = getEmbryoTypeByRace(race, bloodline, motherBloodline);
+export function getCompanionEggsMeanByRace(race, bloodline = null, motherBloodline = null, tie = null) {
+  const embryoType = getEmbryoTypeByRace(race, bloodline, motherBloodline, tie);
   if (embryoType === '胎生' || embryoType === '胎转卵生') return 0;
   const parts = getWeightedRaceParts(race, bloodline);
   if (parts.length === 0) return 0;
@@ -2815,8 +2827,8 @@ export function getFetalBulkRatioByRace(race, bloodline = null) {
  * 赛壬（1）约 0.13、阿拉克涅（12）0.06、蛙族（35）约 0.03，满窝的总量才不会把小卵物种撑成五胞胎。
  * 典型数量看胎儿自己的族（混血按血统加权）；孕肚大小的胎量与子宫容量共用。
  */
-export function getCompanionEggBulk(race, bloodline = null) {
-  return 0.15 / (1 + getCompanionEggsMeanByRace(race, bloodline) / 8);
+export function getCompanionEggBulk(race, bloodline = null, tie = null) {
+  return 0.15 / (1 + getCompanionEggsMeanByRace(race, bloodline, null, tie) / 8);
 }
 
 /**
@@ -2832,8 +2844,8 @@ export function getSpermDoseCompanionMultiplier(spermValue = 20) {
  * 每个独立受精形成的有效胚胎抽一次并落盘。在「整群＝伴生卵＋1」的尺度上乘精液倍率与 ±10% 波动，
  * 取整后再减一，分布与旧卵群完全相同。均值 0 是硬特例：任何浮动或倍率都不会凭空产生伴生卵。
  */
-export function rollCompanionEggCount(race, random = Math.random, spermValue = 20, bloodline = null, motherBloodline = null) {
-  const mean = getCompanionEggsMeanByRace(race, bloodline, motherBloodline);
+export function rollCompanionEggCount(race, random = Math.random, spermValue = 20, bloodline = null, motherBloodline = null, tie = null) {
+  const mean = getCompanionEggsMeanByRace(race, bloodline, motherBloodline, tie);
   if (!Number.isFinite(mean) || mean <= 0) return 0;
   const variation = 0.9 + (Math.max(0, Math.min(1, Number(random()) || 0)) * 0.2);
   const clutch = (mean + 1) * getSpermDoseCompanionMultiplier(spermValue) * variation;

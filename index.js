@@ -1829,7 +1829,7 @@ async function registerSireFromForm(ctx) {
       swordOffset: typedSword ?? previous?.swordOffset ?? 0,
       semenVolume: typedVolume ?? previous?.semenVolume ?? 1,
       // 扶她第一次建精方档：剑的外形照她的种族建议（同长出阴茎）
-      ...(previous ? {} : getRaceSwordSuggestion(herBase.race || '人类', herBase.bloodline || null)),
+      ...(previous ? {} : getRaceSwordSuggestion(herBase.race || '人类', herBase.bloodline || null, herBase)),
     });
     if (!result.applied) return setSireStatus(result.message, true);
     finishSireRegistration(ctx, chatState, name, result);
@@ -7551,7 +7551,7 @@ function renderLineageCard(node, realistic = false) {
   // 没有对应图示（自订或未知种族、判断不出阶段）时退回姓名首字
   const icon = realistic
     ? lifeStageIconSvg(node.lifeStage)
-    : raceIconSvg({ race: node.race, bloodline: node.bloodline, motherBloodline: node.tieBloodline, derivedType: node.derivedType, label: node.raceLabel });
+    : raceIconSvg({ race: node.race, bloodline: node.bloodline, motherBloodline: node.tieBloodline, paternalTie: node.paternalTie === true, derivedType: node.derivedType, label: node.raceLabel });
   const sub = (realistic ? node.lifeStage : node.raceLabel) || (node.kind === 'unregistered' ? '未注册' : '—');
   const bloodlineLabel = realistic ? '' : node.bloodlineLabel;
   return `

@@ -251,7 +251,7 @@ export function describeSireSword(record, nowMinutes = null, race = record?.race
   const offset = getEffectiveSwordOffset(record, nowMinutes);
   const size = offset ? `${describeSwordOffset(offset)}${offset !== normalizeSwordOffset(record?.swordOffset) ? '（强精，暂时变大）' : ''}` : '';
   // 生殖器细节关着（1.6.0）：只送大小与精量，不送外形与质感
-  const texture = detail && race ? getRaceCanalTexture(race, record?.bloodline || null) : null;
+  const texture = detail && race ? getRaceCanalTexture(race, record?.bloodline || null, record) : null;
   return [size, detail ? describeSwordTraits(record) : '', texture ? `质感：${texture}` : '', describeSemenVolume(record?.semenVolume)].filter(Boolean).join('，');
 }
 
@@ -435,6 +435,8 @@ export function normalizeSireRecord(raw, minutesPassed = 0) {
     // 季节时钟起点（分钟）；没有季节的种族与扶她为 null
     seasonOrigin: hasSeasonOrigin(value) ? Math.round(Number(value.seasonOrigin)) : null,
     talents: normalizeTalentList(value.talents),
+    // 混血平手随父（1.6.4）：由万族相容的母亲生下的孩子注册成精方时带过来，见 race_config.js pickDominantRaceName
+    ...(value.paternalTie === true ? { paternalTie: true } : {}),
     // 技能（1.4.2）：精方不追踪，不会自己练，只在注册时由模型判断或在变量页手动改；只能有通用与精方专属的技能
     skills: normalizeSkillList(value.skills),
     // 由孩子注册来的（1.4.2）：哪位母亲的第几个孩子

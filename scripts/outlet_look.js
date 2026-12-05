@@ -21,7 +21,7 @@ const RIM_LOOK = Object.freeze({ marsupial: '口缘是一圈短软褶（有袋�
 
 function presetOf(base) {
   const race = base?.race || '人类';
-  const name = getBaseRaceName(pickDominantRaceName(race, base?.bloodline || null) || race);
+  const name = getBaseRaceName(pickDominantRaceName(race, base?.bloodline || null, null, null, base) || race);
   return VULVA_RACE_PRESETS[toTraditionalName(name)] || VULVA_RACE_PRESETS[name] || null;
 }
 

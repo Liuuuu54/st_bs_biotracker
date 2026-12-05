@@ -183,7 +183,7 @@ export function getAllocationAlpha(profile) {
   let weightSum = 0;
   let demandSum = 0;
   for (const fetus of fetuses) {
-    const shape = getFetalGrowthShapeByRace(fetus?.race, fetus?.bloodline, profile?.base?.race || null, profile?.base?.bloodline || null);
+    const shape = getFetalGrowthShapeByRace(fetus?.race, fetus?.bloodline, profile?.base?.race || null, profile?.base?.bloodline || null, fetus);
     const weight = getFetalGrowth(getFetusOwnAge(profile, fetus), shape) * clamp(fetus?.weight, 0.33, 3, 1);
     weightSum += weight;
     demandSum += weight * getFetusDemand(profile, fetus);

@@ -13,7 +13,7 @@
 //   - 手动改楼后的重追判断（edit_gate.js）：给决策接口的选项说明，按改动内容组句
 //   - 追踪视角里数值换成的文字刻度（健康、亲密度等），在 tracker.js 的视角投影
 import { PSY_MENS_BOOL_FIELDS, PSY_MENS_FIELDS, PSY_PREG_BOOL_FIELDS, PSY_PREG_FIELDS, PSY_STAGE_KEYS } from '../registry_psy_config.js';
-import { BODY_SIZE_INDIVIDUAL, BODY_SIZE_LEVEL_NAMES, computePostpartumRecoveryDays, DERIVED_TYPE_RACES, deriveFetusAncestry, formatBloodline, getAllRaces, getCompanionEggsMeanByRace, getDerivedTypeFluxProfile, getDerivedTypeIntroductionLine, getDerivedTypeMetabolismExemptions, getEmbryoTypeByRace, getMergedMetabolismPace, METABOLISM_TYPES, getFetalBulkRatioByRace, getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile, getRaceComponents, getRaceGroupsByEmbryoType, getRaceInheritanceMode, getRaceIntroductionLine, getRacePhysiologyProfile, getRecoveryCoefficientByRace, isRaceInCatalogSelection, normalizeRaceCatalogSelection, RACE_BODY_PLAN_LABELS } from '../race_config.js';
+import { BODY_SIZE_INDIVIDUAL, BODY_SIZE_LEVEL_NAMES, computePostpartumRecoveryDays, DERIVED_TYPE_RACES, deriveFetusAncestry, formatBloodline, getAllRaces, getCompanionEggsMeanByRace, getDerivedTypeFluxProfile, getDerivedTypeIntroductionLine, getDerivedTypeMetabolismExemptions, getEmbryoTypeByRace, getMergedMetabolismPace, METABOLISM_TYPES, getFetalBulkRatioByRace, getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile, getRaceComponents, getRaceGroupsByEmbryoType, getRaceInheritanceMode, getRaceIntroductionLine, getRacePhysiologyProfile, getRecoveryCoefficientByRace, isPaternalTie, isRaceInCatalogSelection, normalizeRaceCatalogSelection, RACE_BODY_PLAN_LABELS } from '../race_config.js';
 import { deriveFetusTags, describeFetusTags } from '../fetus_tags.js';
 import { FETAL_GROWTH_SHAPE_HINTS, FETAL_GROWTH_SHAPE_LABELS, normalizeFetalGrowthShape } from '../fetal_growth.js';
 import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGES } from '../stage_config.js';
@@ -1154,8 +1154,8 @@ function formatNeedDuration(hours) {
  * 代谢步调（1.5.4）给模型与百科看：恒温、不水栖、不独居的就是人类，回传空字串省掉这一行。
  * 混血照血统加权；体型另乘系数（大的慢、小的快），这里不算进去。
  */
-export function getMetabolismPaceText(race, bloodline = null) {
-  const pace = getMergedMetabolismPace(race || '', bloodline);
+export function getMetabolismPaceText(race, bloodline = null, tie = null) {
+  const pace = getMergedMetabolismPace(race || '', bloodline, null, null, tie);
   const keys = Object.keys(BASE_NEED_HOURS);
   const changed = keys.filter((key) => Math.abs((pace[key] ?? 1) - 1) >= 1e-6);
   if (pace.type === 'warm' && changed.length === 0) return '';
@@ -1587,9 +1587,12 @@ export function buildSingleRacePhysiologyText(race) {
   return buildSingleRacePhysiologyBlock(race, { growthDetail: true });
 }
 
-function buildHybridAverageBlock(race, bloodline = null) {
-  const merged = getMergedRacePhysiologyProfile(race, bloodline);
+function buildHybridAverageBlock(race, bloodline = null, tie = null) {
+  const merged = getMergedRacePhysiologyProfile(race, bloodline, tie);
   if (!merged) return '';
+  // 平手方向（1.6.4）：平常随母；母亲受孕时有万族相容的随父
+  const tieSide = isPaternalTie(tie) ? '平手随父' : '平手随母';
+  const pace = getMetabolismPaceText(race, bloodline, tie);
   return [
     '【混血加权参考】',
     '- 以下按血脉比例加权，孕期按天数加权；没有比例时才按基种族均分。',
@@ -1598,18 +1601,18 @@ function buildHybridAverageBlock(race, bloodline = null) {
     `- 平均经期长度: ${formatCycleWithDormancy(merged.menstrualLengthRatio, merged.dormancyDays, merged.seasonCycles)}`,
     `- 平均妊娠长度: ${formatGestation(merged.gestationSpeciesSpeed)}`,
     `- 平均产后恢复时间: ${formatRecoveryBaseline(merged.recoveryCoefficient)}`,
-    Number(merged.spermStorageDays) > 0 ? `- 储精参考: ${formatSpermStorage(merged.spermStorageDays)}（取血脉占比最大那一族，不加权）` : '',
+    Number(merged.spermStorageDays) > 0 ? `- 储精参考: ${formatSpermStorage(merged.spermStorageDays)}（取血脉占比最大那一族，不加权，${tieSide}）` : '',
     `- 平均分娩难度: ${getBirthDifficultyText(merged.birthDifficulty)}`,
     `- 平均承载耐受: ${getBreedToleranceText(merged.breedTolerance)}`,
     `- 平均受精难度: ${getImpregnationDifficultyText(merged.impregnationDifficulty)}`,
-    `- 混血典型伴生卵数量: ${formatNumber(getCompanionEggsMeanByRace(race, bloodline))}（先由血脉占比最高的成分决定胚型（平手取孕期较长者，再平手取母系）；胎生／胎转卵生恒为 0，其余按血脉比例对整群规模做加权几何平均）`,
+    `- 混血典型伴生卵数量: ${formatNumber(getCompanionEggsMeanByRace(race, bloodline, null, tie))}（先由血脉占比最高的成分决定胚型（平手取孕期较长者，再${tieSide}）；胎生／胎转卵生恒为 0，其余按血脉比例对整群规模做加权几何平均）`,
     `- 胎儿份量参考: ${getFetalBulkText(getFetalBulkRatioByRace(race, bloodline))}（按血脉比例加权，只影响孕肚大小）`,
-    `- 胎儿生长型: ${FETAL_GROWTH_SHAPE_LABELS[getFetalGrowthShapeByRace(race, bloodline)]}（取血脉占比最大那一族，平手随母）`,
+    `- 胎儿生长型: ${FETAL_GROWTH_SHAPE_LABELS[getFetalGrowthShapeByRace(race, bloodline, null, null, tie)]}（取血脉占比最大那一族，${tieSide}）`,
     `- 平均多产性参考: ${getProlificacyText(merged.orgasmOvulationAmount, merged.identicalProbability)}；额外排卵倾向 ${formatNumber(merged.orgasmOvulationAmount)}（高潮时按当下活力占比排出，每周期黄体期前、黄体期各一次），同卵多胎概率 ${formatNumber(merged.identicalProbability)}%`,
     `- 平均性别比参考: ${getGenderRatioText(merged.genderRatio)}`,
     `- 平均体型参考: ${getBodySizeText(merged)}`,
     merged.bodyPlan ? `- 体态参考: ${getBodyPlanText(merged.bodyPlan)}` : '',
-    getMetabolismPaceText(race, bloodline) ? `- 代谢步调参考: ${getMetabolismPaceText(race, bloodline)}` : '',
+    pace ? `- 代谢步调参考: ${pace}` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -1875,7 +1878,7 @@ export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = t
     for (const record of records) {
       if (!record?.bloodline || getRaceComponents(record.race).length <= 1) continue;
       const label = formatBloodline(record.race, record.bloodline, record.bloodlineSource);
-      const key = `${record.race}|${label}`;
+      const key = `${record.race}|${label}|${isPaternalTie(record) ? 'paternal' : ''}`;
       if (!weighted.has(key)) weighted.set(key, { record, label, owners: new Set() });
       weighted.get(key).owners.add(owner);
     }
@@ -1884,7 +1887,7 @@ export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = t
   const blocks = (includeAllRelevant ? races : races.slice(0, 1)).map((race) => buildRacePhysiologyLoreBlock(race, !weightedRaces.has(race), payload?.race_catalog_selection || null)).filter(Boolean);
   const weightedBlocks = [...weighted.values()].map(({ record, owners }) => [
     `【${[...owners].map(sanitizePromptText).join('、')} / ${sanitizePromptText(record.race)}】`,
-    buildHybridAverageBlock(record.race, record.bloodline),
+    buildHybridAverageBlock(record.race, record.bloodline, record),
   ].join('\n'));
   const derivedBlocks = (includeAllRelevant ? derivedTypes : derivedTypes.slice(0, 1)).map((derivedType) => buildDerivedFluxLoreBlock(derivedType)).filter(Boolean);
   const spermBlocks = payload?.existing_state && typeof payload.existing_state === 'object'

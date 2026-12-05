@@ -181,10 +181,11 @@ function splitRace(race) {
 }
 
 /**
- * 有图示的成分里血统占比最高的那个。平手时取母方（卵源）占比较高的——比例照旧父母各半，
- * 只在选图示时让母系稍占上风；母方也平手才取种族文字中排在前面的。没有任何成分有图示时回传 null
+ * 有图示的成分里血统占比最高的那个。平手时取 motherBloodline（平常是母方卵源，万族相容受孕的孩子传父方）占比较高的；
+ * 也平手就照写法「父x母」：平常取后面的母系，paternalTie 时取前面的父系（同 race_config.js pickDominantRaceName）。
+ * 没有任何成分有图示时回传 null
  */
-export function pickIconRace(race, bloodline = null, motherBloodline = null) {
+export function pickIconRace(race, bloodline = null, motherBloodline = null, paternalTie = false) {
   const parts = splitRace(race).filter((part) => iconOf(baseName(part)));
   if (parts.length === 0) return null;
   const share = (part) => Number(bloodline?.[part]) || 0;
@@ -192,7 +193,10 @@ export function pickIconRace(race, bloodline = null, motherBloodline = null) {
   let best = parts[0];
   for (const part of parts) {
     const diff = share(part) - share(best);
-    if (diff > 1e-9 || (Math.abs(diff) <= 1e-9 && motherShare(part) > motherShare(best) + 1e-9)) best = part;
+    if (diff > 1e-9) { best = part; continue; }
+    if (diff < -1e-9) continue;
+    const tieDiff = motherShare(part) - motherShare(best);
+    if (tieDiff > 1e-9 || (Math.abs(tieDiff) <= 1e-9 && !paternalTie)) best = part;
   }
   return iconOf(baseName(best));
 }
@@ -256,8 +260,8 @@ const escapeXml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&a
  * 只用于平手时选图示，derivedType 可带子项（血族-真祖）。
  * 没有可用的图示（自订种族、未知）时回传空字串，由呼叫端退回原本的显示。
  */
-export function raceIconSvg({ race, bloodline = null, motherBloodline = null, derivedType = null, label = '' } = {}) {
-  const icon = pickIconRace(race, bloodline, motherBloodline);
+export function raceIconSvg({ race, bloodline = null, motherBloodline = null, paternalTie = false, derivedType = null, label = '' } = {}) {
+  const icon = pickIconRace(race, bloodline, motherBloodline, paternalTie);
   if (!icon) return '';
   const frame = FRAMES[baseName(derivedType)] || null;
   const hybrid = isHybridBloodline(race, bloodline) ? hybridPieces(bloodline) : [];

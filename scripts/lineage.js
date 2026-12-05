@@ -89,6 +89,8 @@ export function buildLineageGraph(chatState) {
       derivedType: profile.base?.derivedType ?? null,
       age: profile.base?.age ?? null,
       bodySize: profile.base?.bodySize ?? null,
+      // 由万族相容的母亲生下、再注册成角色的：平手照样随父
+      ...(profile.base?.paternalTie === true ? { paternalTie: true } : {}),
     });
   }
 

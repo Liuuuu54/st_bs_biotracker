@@ -1288,7 +1288,7 @@ function normalizeRegisteredPregnancy(profile, chatState) {
         fetus.fatherBloodline ?? fatherBase?.bloodline, fetus.fatherBloodlineSource ?? fatherBase?.bloodlineSource) });
     const fetusRace = ancestry.race;
     const motherBloodline = eggBase ? getBloodlineInfo(eggBase.race || motherRace, eggBase.bloodline, eggBase.bloodlineSource).bloodline : null;
-    const embryoType = fetus?.embryoType || getEmbryoTypeByRace(fetusRace, ancestry.bloodline, motherBloodline);
+    const embryoType = fetus?.embryoType || getEmbryoTypeByRace(fetusRace, ancestry.bloodline, fetus?.paternalTie ? (fetus.fatherBloodline || null) : motherBloodline, fetus);
     const companionEggCount = embryoType === '胎生' || embryoType === '胎转卵生'
       ? 0
       : (Number.isFinite(Number(fetus?.companionEggCount))
@@ -1319,7 +1319,7 @@ function normalizeRegisteredPregnancy(profile, chatState) {
         original.fatherBloodlineSource ?? fatherBase?.bloodlineSource),
     });
     Object.assign(pregnant.fetuses[index], ancestry);
-    if (!original.embryoType) pregnant.fetuses[index].embryoType = getEmbryoTypeByRace(ancestry.race, ancestry.bloodline, host.bloodline);
+    if (!original.embryoType) pregnant.fetuses[index].embryoType = getEmbryoTypeByRace(ancestry.race, ancestry.bloodline, original.paternalTie ? ancestry.fatherBloodline || original.fatherBloodline || null : host.bloodline, original);
   }
   pregnant.fetusesCount = pregnant.fetuses.length;
   // 发育进度（gestationalAgeDays）直接就是有效孕日，实际天数反推；没给才用实际天数乘妊娠速度。
@@ -1391,7 +1391,7 @@ function normalizeRegisteredPregnancy(profile, chatState) {
     // 与运行期一致：异期胎用自己的孕龄，不按先来者的进度算负担
     const ownAge = Math.max(0, pregnant.effectivePregnantDays - (Number(fetus?.conceivedAtDays) || 0));
     // 跟成长速度走（与 tools.js getFetusEnergyDrain 一致）
-    const shape = getFetalGrowthShapeByRace(fetus?.race, fetus?.bloodline, profile.base?.race || null, profile.base?.bloodline || null);
+    const shape = getFetalGrowthShapeByRace(fetus?.race, fetus?.bloodline, profile.base?.race || null, profile.base?.bloodline || null, fetus);
     const fetalLoad = getFetalLoadFactor(ownAge, shape) * weight;
     return sum + (fetalLoad / motherBreedTolerance);
   }, 0);
@@ -1455,7 +1455,7 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
     }
     // 外口布局与育儿袋（1.6.0）：注册时决定、之后锁住；布局只收种族的可选范围，选到预设就不存（照种族）
     if (profile.base.outletLayout !== undefined && profile.base.outletLayout !== null) {
-      const options = getRaceOutletOptions(nextBase.race ?? baseProfile.base.race, nextBase.bloodline ?? baseProfile.base.bloodline ?? null);
+      const options = getRaceOutletOptions(nextBase.race ?? baseProfile.base.race, nextBase.bloodline ?? baseProfile.base.bloodline ?? null, baseProfile.base);
       const layout = String(profile.base.outletLayout).trim();
       if (options.includes(layout)) {
         // 选回预设给 null：重新注册时把旧的覆写清掉，正规化时删掉
@@ -2137,6 +2137,9 @@ export function applyRegistryChildToSire(chatState, sireName, source = {}) {
   Object.assign(record, getBloodlineInfo(record.race, child.bloodline, child.bloodlineSource));
   record.derivedType = child.derivedType ? String(child.derivedType) : null;
   record.talents = normalizeTalentList(child.talents);
+  // 混血平手随父（1.6.4）：母亲受孕时有万族相容，孩子长大后的主血统特征照样随父
+  if (child.paternalTie) record.paternalTie = true;
+  else delete record.paternalTie;
   record.childSource = { motherName: resolved.motherName, childIndex: resolved.childIndex };
   child.registeredAs = name;
   return record;
@@ -2151,7 +2154,10 @@ export function applyRegistryChildInheritance(chatState, targetName, source = {}
   character.profile.base = character.profile.base && typeof character.profile.base === 'object' ? character.profile.base : {};
   character.profile.base.race = String(resolved.child.race || '未知');
   Object.assign(character.profile.base, getBloodlineInfo(character.profile.base.race, resolved.child.bloodline, resolved.child.bloodlineSource));
-  character.profile.bio = character.profile.bio && typeof character.profile.bio === 'object' ? character.profile.bio : {}; Object.assign(character.profile.bio, getMergedRacePhysiologyProfile(character.profile.base.race, character.profile.base.bloodline) || {});
+  // 混血平手随父（1.6.4）：母亲受孕时有万族相容，孩子长大后的主血统特征照样随父
+  if (resolved.child.paternalTie) character.profile.base.paternalTie = true;
+  else delete character.profile.base.paternalTie;
+  character.profile.bio = character.profile.bio && typeof character.profile.bio === 'object' ? character.profile.bio : {}; Object.assign(character.profile.bio, getMergedRacePhysiologyProfile(character.profile.base.race, character.profile.base.bloodline, character.profile.base) || {});
   if (resolved.child.derivedType) character.profile.base.derivedType = String(resolved.child.derivedType);
   else delete character.profile.base.derivedType;
   character.profile.talents = normalizeTalentList(resolved.child.talents);
@@ -2399,7 +2405,7 @@ export async function runRegistry(ctx, options = {}) {
       result.profile = result.profile && typeof result.profile === 'object' ? result.profile : {};
       result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};
       const race = String(result.profile.base.race || options.declaredRace || '人类');
-      const raceDays = getRaceSpermStorageDays(race, result.profile.base.bloodline ?? null);
+      const raceDays = getRaceSpermStorageDays(race, result.profile.base.bloodline ?? null, result.profile.base);
       result.profile.base.spermStorageDays = options.spermStorage === 'off' ? 0 : (raceDays > 0 ? raceDays : SPERM_STORAGE_DAYS_DEFAULT);
     }
     // 卵子品质拉杆（1.5.3）：勾了就盖过模型
