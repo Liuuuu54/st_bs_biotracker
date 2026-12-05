@@ -2167,10 +2167,28 @@ function prepareManualReplay(ctx, chatState, chatLength) {
   return { nextMessageIndex: replayStart };
 }
 
-function hasPendingChatHistory(ctx, chatState) {
+/**
+ * 自动追踪这一轮处理到哪里（不含）。开了「最新一楼不追踪」（1.6.4）就停在最后一条 AI 回复之前：
+ * 最新一楼还可能重 roll、被铅笔或自动修文改掉，等下一条 AI 回复出来才算定案（同数据库插件的「最新层不填表」）。
+ * 它后面的使用者楼层也一起等。手动分析不经过这里，照样分析到最新一楼。
+ */
+export function getAutoTrackEnd(chat, settings) {
+  const list = Array.isArray(chat) ? chat : [];
+  if (settings?.trackSkipLatest !== true) return list.length;
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (shouldTriggerForMessage(list[index])) return index;
+  }
+  return list.length;
+}
+
+function hasPendingChatHistory(ctx, chatState, settings = null) {
   const matchedSnapshot = getLatestMatchingSnapshot(ctx, chatState);
-  const currentLength = getHostChat(ctx).length;
-  return !matchedSnapshot || matchedSnapshot.messageCount !== currentLength;
+  const chat = getHostChat(ctx);
+  if (settings?.trackSkipLatest === true) {
+    // 手动分析过最新一楼时快照会比截止点还新，那就没有待追踪的
+    return !matchedSnapshot || matchedSnapshot.messageCount < getAutoTrackEnd(chat, settings);
+  }
+  return !matchedSnapshot || matchedSnapshot.messageCount !== chat.length;
 }
 
 function emitTrackerUpdateCue(detail = {}) {
@@ -2445,13 +2463,14 @@ export function clearPollWaitStatus(ctx) {
  * 那些楼层本来也会各发一次请求），所以计数不会出现「算了却不分析」的偏差。
  * 续跑点用 lastProcessedSignature 定位（与重放逻辑同一把尺），找不到就退回最近一次实质分析的快照。
  */
-function countPendingTrackableFloors(ctx, chatState) {
+function countPendingTrackableFloors(ctx, chatState, end = null) {
   const chat = getHostChat(ctx);
   const chatLength = chat.length;
+  const stop = Number.isInteger(end) ? Math.min(end, chatLength) : chatLength;
   const resumeCount = findProcessedResumeCount(ctx, chatState, chatLength);
   const start = Number.isInteger(resumeCount) ? resumeCount : getLastAnalyzedMessageCount(chatState, chatLength);
   let count = 0;
-  for (let index = Math.max(0, start); index < chatLength; index += 1) {
+  for (let index = Math.max(0, start); index < stop; index += 1) {
     if (shouldTriggerForMessage(chat[index])) count += 1;
   }
   return count;
@@ -2585,8 +2604,10 @@ export async function runTracker(ctx, deps, reason = 'manual') {
   if (reason === 'poll' && !isAfterAiMessageSettled(ctx, settings, chatState)) {
     return recordPollSkip(ctx, deps, 'message_not_settled', '等待 AI 正文稳定后再追踪。');
   }
-  if (reason === 'poll' && !hasPendingChatHistory(ctx, chatState)) {
-    return recordPollSkip(ctx, deps, 'no_pending_history', '没有新的可追踪内容，自动追踪待命中。');
+  if (reason === 'poll' && !hasPendingChatHistory(ctx, chatState, settings)) {
+    return recordPollSkip(ctx, deps, 'no_pending_history', settings.trackSkipLatest === true
+      ? '最新一楼等下一条 AI 回复出来再追踪，自动追踪待命中。'
+      : '没有新的可追踪内容，自动追踪待命中。');
   }
   if (reason === 'poll') {
     // 追踪周期（预设 1 = 每条 AI 回复后都追踪）：设成 N 时攒够 N 层才触发，
@@ -2594,7 +2615,7 @@ export async function runTracker(ctx, deps, reason = 'manual') {
     // 手动分析不经过这里，随时可以插队
     const everyReplies = normalizeAutoTrackEveryReplies(settings.autoTrackEveryReplies);
     if (everyReplies > 1) {
-      const pending = countPendingTrackableFloors(ctx, chatState);
+      const pending = countPendingTrackableFloors(ctx, chatState, getAutoTrackEnd(getHostChat(ctx), settings));
       const shortfall = resolveTrackPeriodShortfall(pending, everyReplies);
       if (shortfall > 0) {
         return recordPollSkip(
@@ -2649,7 +2670,8 @@ export async function runTracker(ctx, deps, reason = 'manual') {
     let discarded = false;
     // 已经实际送去分析过的楼层边界：之前的讯息只供上下文，不得重复结算；跳过的使用者楼层不算
     let settledBefore = getLastAnalyzedMessageCount(chatState, nextMessageIndex);
-    for (let index = nextMessageIndex; index < chat.length; index += 1) {
+    const end = reason === 'manual' ? chat.length : getAutoTrackEnd(chat, settings);
+    for (let index = nextMessageIndex; index < end; index += 1) {
       markTrackerRunProgress();
       const outcome = await processTrackerMessage(ctx, settings, chatState, deps, reason, index, settledBefore);
       if (outcome?.triggered) settledBefore = index + 1;

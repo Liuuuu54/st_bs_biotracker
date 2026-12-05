@@ -11586,6 +11586,7 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-auto-track', settings.autoTrackEnabled !== false);
   setValue('bs-bt-time-flow', settings.timeFlowEnabled !== false);
   setValue('bs-bt-edit-gate-enabled', settings.editGateEnabled === true);
+  setValue('bs-bt-track-skip-latest', settings.trackSkipLatest === true);
   setValue('bs-bt-edit-gate-url', settings.editGateApiUrl || '');
   setValue('bs-bt-edit-gate-key', settings.editGateApiKey || '');
   setValue('bs-bt-edit-gate-model', settings.editGateModel || '');
@@ -13309,6 +13310,11 @@ async function ensureModal(ctx) {
   });
   // 修改后重追判断：追踪页勾选后显示入口，接口设置在单开的一页，各栏改完即存
   document.getElementById('bs-bt-edit-gate-back')?.addEventListener('click', () => setView('track-list'));
+  document.getElementById('bs-bt-track-skip-latest')?.addEventListener('change', (event) => {
+    const settings = getSettings(ctx);
+    settings.trackSkipLatest = Boolean(event.currentTarget?.checked);
+    saveSettings(ctx);
+  });
   document.getElementById('bs-bt-edit-gate-enabled')?.addEventListener('change', (event) => {
     const settings = getSettings(ctx);
     settings.editGateEnabled = Boolean(event.currentTarget?.checked);

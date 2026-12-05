@@ -280,6 +280,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   timeFlowEnabled: true,
   // 手动改了尾楼后先问决策模型要不要重追（scripts/edit_gate.js）；只填自定义的决策接口
   editGateEnabled: false,
+  // 最新一楼不追踪（1.6.4）：自动追踪停在最后一条 AI 回复之前，等下一条出来再追
+  trackSkipLatest: false,
   editGateApiUrl: '',
   editGateApiKey: '',
   editGateModel: '',
