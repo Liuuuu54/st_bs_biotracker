@@ -274,3 +274,18 @@ test('主线旁白看不到沉睡胚胎：滞育的通知整段丢掉，同段�
   assert.equal(narrativeReminders('甲体内被植入了1个潜伏的胚体（来自触手怪），约 10 天后才着床（滞育，系统结算，不代表角色知情）'), '');
   assert.equal(narrativeReminders('甲服下落胎丸，小腹隐隐作痛、见了一点红；系统：冲掉了 1 个沉睡的胚胎（她不知道）'), '甲服下落胎丸，小腹隐隐作痛、见了一点红');
 });
+
+test('醒来著床后，主线看不到这胎睡过：滞育标签与来历说明都不送', async () => {
+  const { buildMainFlowStatePrompt, projectNarrativeState } = await import('../scripts/prompts/rules.js');
+  const fetus = { race: '人类', fathers: '熊', tags: ['diapause'], diapause: { mode: 'season', conceivedMinute: 0, wokeMinute: 9000 } };
+  const twin = { race: '人类', fathers: '甲', tags: ['diapause', 'identical'], identicalGroup: 1 };
+  const existing = { 甲: { name: '甲', profile: { base: { stage: '孕早期', isHere: true }, pregnant: { fetuses: [fetus, twin] }, children: [{ name: '乙', tags: ['diapause'] }] } } };
+  const projected = projectNarrativeState(existing).甲.profile;
+  assert.deepEqual(projected.pregnant.fetuses[0], { race: '人类', fathers: '熊' });
+  assert.deepEqual(projected.pregnant.fetuses[1].tags, ['identical']);
+  assert.deepEqual(projected.children[0], { name: '乙' });
+  assert.deepEqual(existing.甲.profile.pregnant.fetuses[0].tags, ['diapause']);
+  const prompt = buildMainFlowStatePrompt({ existing_state: existing });
+  assert.ok(!prompt.includes('滞育'));
+  assert.ok(!prompt.includes('diapause'));
+});

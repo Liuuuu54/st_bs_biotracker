@@ -87,6 +87,18 @@ function buildContraceptionBlock(levels, forTracker) {
 }
 
 /** 本轮 payload 里真的出现过的胎儿标签；没出现的标签不必浪费 token 去解释 */
+// 胎儿来历里角色本人无从知道的：滞育（1.6.4）醒来后就是一般怀孕，她不知道这胎睡过，主线不送
+const NARRATIVE_HIDDEN_FETUS_TAGS = new Set(['diapause']);
+
+function stripNarrativeHiddenTags(record) {
+  if (!record || typeof record !== 'object') return record;
+  const list = Array.isArray(record.tags) ? record.tags : [];
+  if (!record.diapause && !list.some((tag) => NARRATIVE_HIDDEN_FETUS_TAGS.has(tag))) return record;
+  const { tags: _tags, diapause: _diapause, ...rest } = record;
+  const tags = list.filter((tag) => !NARRATIVE_HIDDEN_FETUS_TAGS.has(tag));
+  return tags.length > 0 ? { ...rest, tags } : rest;
+}
+
 function collectRelevantFetusTags(payload = {}) {
   const found = new Set();
   const state = payload?.existing_state;
@@ -97,7 +109,9 @@ function collectRelevantFetusTags(payload = {}) {
     const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
     const children = Array.isArray(profile?.children) ? profile.children : [];
     for (const record of [...fetuses, ...children]) {
-      for (const tag of deriveFetusTags(record, { carrierName })) found.add(tag);
+      for (const tag of deriveFetusTags(record, { carrierName })) {
+        if (!NARRATIVE_HIDDEN_FETUS_TAGS.has(tag)) found.add(tag);
+      }
     }
   }
   return [...found];
@@ -891,6 +905,10 @@ export function projectNarrativeState(existingState = {}, recentResults = [], { 
     // 日记（1.5.1）：主线只送最近 MAINFLOW_DIARY_LIMIT 篇
     if (Array.isArray(profile.diary) && profile.diary.length > MAINFLOW_DIARY_LIMIT) profile.diary = profile.diary.slice(-MAINFLOW_DIARY_LIMIT);
     // 胎儿事件纪录是给追踪模型防重复的，主线只看各胎的健康刻度
+    if (Array.isArray(profile.pregnant?.fetuses)) {
+      profile.pregnant = { ...profile.pregnant, fetuses: profile.pregnant.fetuses.map(stripNarrativeHiddenTags) };
+    }
+    if (Array.isArray(profile.children)) profile.children = profile.children.map(stripNarrativeHiddenTags);
     if (profile.pregnant?.fetalEvents) {
       const { fetalEvents: _fetalEvents, ...pregnant } = profile.pregnant;
       profile.pregnant = pregnant;
