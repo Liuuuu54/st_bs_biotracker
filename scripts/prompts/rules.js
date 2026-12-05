@@ -1072,6 +1072,13 @@ export function formatSpermStorage(days) {
   return `有储精囊：射进来的会自动收一小份，也能主动收进去、看准时机再放出来受精；囊里的精子约 ${formatNumber(value)} 天减半、约 ${Math.round(value * Math.log2(10))} 天剩一成。收放由她控制：存着的不会受孕，月经、排精也带不走；放回子宫才会受孕，之后也照常会被月经或排精带走。自然排卵时囊会自己漏出约两成`;
 }
 
+/** 储精给画面看的短版（百科编辑器的即时说明、百科页）：只讲多久减半与收放的要点；完整规则见 formatSpermStorage（送模型） */
+export function formatSpermStorageShort(days, { withHalfLife = true } = {}) {
+  const value = Math.max(0, Number(days) || 0);
+  const tenth = `约 ${Math.round(value * Math.log2(10))} 天剩一成`;
+  return `${withHalfLife ? `约 ${formatNumber(value)} 天减半、` : ''}${tenth}；存着的月经、排精带不走，放回子宫才会受孕`;
+}
+
 function formatCycleWithDormancy(ratio, dormancyDays, seasonCycles = 1) {
   const dormancy = Math.round(Math.max(0, Number(dormancyDays) || 0));
   if (dormancy <= 0) return formatCycleDays(ratio);
@@ -1328,7 +1335,7 @@ export function describeRaceFieldValue(field, value, { autoFetalBulkRatio = null
     case 'gestationSpeciesSpeed': return empty || !(num > 0) ? '' : `足月${formatGestation(num)}。`;
     case 'fetalGrowthShape': return normalizeFetalGrowthShape(value) ? `${FETAL_GROWTH_SHAPE_HINTS[normalizeFetalGrowthShape(value)]}。` : '';
     case 'diapauseMode': return DIAPAUSE_ENCYCLOPEDIA_NOTES[value] || '这族雄性留下的胚胎照常着床。';
-    case 'spermStorageDays': return empty ? '' : num > 0 ? `${formatSpermStorage(num)}。` : '不能储精。';
+    case 'spermStorageDays': return empty ? '' : num > 0 ? `${formatSpermStorageShort(num)}。` : '不能储精。';
     case 'recoveryCoefficient': return empty || !(num > 0) ? '' : `产后${formatRecoveryDays(computePostpartumRecoveryDays({ recoveryCoefficient: num }))}才回到月经周期（实际再依活力、经产与胎数调整）。`;
     case 'birthDifficulty': return empty ? '' : getBirthDifficultyText(num);
     case 'breedTolerance': return empty ? '' : getBreedToleranceText(num);
@@ -1529,7 +1536,7 @@ export function buildRaceEncyclopediaView(race) {
           { label: '多产性', value: firstSentence(prolific), note: `高潮额外排卵 ${formatNumber(profile.orgasmOvulationAmount)} 颗，同卵分裂 ${formatNumber(profile.identicalProbability)}%。${prolific.split('。')[1] || ''}。`.replace('。。', '。') },
           { label: '性别比', value: gender, note: getGenderRatioText(profile.genderRatio) },
           { label: '遗传核型', value: inheritanceLabel, note: inheritanceNote },
-          ...(Number(profile.spermStorageDays) > 0 ? [{ label: '储精', value: `约 ${formatNumber(profile.spermStorageDays)} 天减半`, note: `${formatSpermStorage(profile.spermStorageDays)}。` }] : []),
+          ...(Number(profile.spermStorageDays) > 0 ? [{ label: '储精', value: `约 ${formatNumber(profile.spermStorageDays)} 天减半`, note: `${formatSpermStorageShort(profile.spermStorageDays, { withHalfLife: false })}。` }] : []),
           ...(getRaceDiapauseMode(race) ? [{ label: '沉睡之种', value: DIAPAUSE_MODES[getRaceDiapauseMode(race)].label, note: DIAPAUSE_ENCYCLOPEDIA_NOTES[getRaceDiapauseMode(race)] }] : []),
         ],
       },
