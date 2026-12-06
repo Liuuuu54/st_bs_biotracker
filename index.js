@@ -152,7 +152,7 @@ import { getEggQualityTier } from './scripts/egg_quality.js';
 import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
-import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrativeDensity } from './scripts/state.js';
+import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrativeDensity, normalizeNarrativeStyle } from './scripts/state.js';
 import { buildBellyCloseupState, getBellyCueAction, getBellyThrustReach, resolveBellyCuePair } from './scripts/belly_state.js';
 import { createVulvaRenderer } from './scripts/vulva_render.js';
 import { buildVulvaParams, buildVulvaTheme, buildWombAppearance, getHymenState, getLockKnot } from './scripts/vulva_params.js';
@@ -160,7 +160,7 @@ import { createUterusRenderer, drawFetusThumb, drawGenderIcon, EMOTE_MS, getAffi
 import { isRealisticWorld, normalizeSpecialTools } from './scripts/world_mode.js';
 import { appendSkillHistory, canBodyHaveSkill, fillTrainingSkillBaseline, getTalentLabel, importSkillPresetGroup, normalizeSkillBody, normalizeSkillList, normalizeTalentList, SKILL_BODY_LABELS, removeSkillDefinition, requiredExp, resolveSkillDefinition, SKILL_MAX_LEVEL, TALENT_MAX_LEVEL, updateSkillDefinition } from './scripts/skill_config.js';
 import {
-  canWriteCardSettings, getCardSettings, getEffectiveSettings, getSettingSource, NARRATIVE_STYLE_MAX,
+  canWriteCardSettings, getCardSettings, getEffectiveSettings, getSettingSource,
   syncCardSettings, updateCardSettings, importCardSkillSeed, exportCardSkillSeed,
 } from './scripts/card_settings.js';
 import {
@@ -4297,13 +4297,9 @@ function renderRaceEncyclopediaPage(ctx = null) {
   renderDrugEditor(ctx, globalSettings, settings);
   if (settings) renderReproductiveControls(settings);
   const baselineSource = document.getElementById('bs-bt-world-baseline-source');
-  if (baselineSource) baselineSource.textContent = `世界基准来源：${getSettingSource(ctx, globalSettings, 'worldBaselinePrompt')}；名录来源：${getSettingSource(ctx, globalSettings, 'raceCatalogSelection')}；导演文风来源：${getSettingSource(ctx, globalSettings, 'narrativeStyle')}。`;
+  if (baselineSource) baselineSource.textContent = `世界基准来源：${getSettingSource(ctx, globalSettings, 'worldBaselinePrompt')}；名录来源：${getSettingSource(ctx, globalSettings, 'raceCatalogSelection')}。`;
   if (worldBaselineInput && document.activeElement !== worldBaselineInput) {
     worldBaselineInput.value = String(settings?.worldBaselinePrompt || '');
-  }
-  const narrativeStyleInput = document.getElementById('bs-bt-narrative-style');
-  if (narrativeStyleInput && document.activeElement !== narrativeStyleInput) {
-    narrativeStyleInput.value = String(settings?.narrativeStyle || '');
   }
   if (!selectedRaceEncyclopedia || !getRaceEncyclopediaList().includes(selectedRaceEncyclopedia)) {
     selectedRaceEncyclopedia = getRaceEncyclopediaList()[0] || '';
@@ -11685,6 +11681,7 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-womb-animation', settings.wombAnimation !== false);
   setValue('bs-bt-genital-detail', settings.genitalDetail === true);
   setValue('bs-bt-narrative-density', normalizeNarrativeDensity(settings.narrativeDensity));
+  setValue('bs-bt-narrative-style', normalizeNarrativeStyle(settings.narrativeStyle));
   setValue('bs-bt-belly-closeup', settings.bellyCloseup !== false);
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   setValue('bs-bt-wardrobe-system-enabled', isWardrobeSystemEnabled(settings));
@@ -11695,7 +11692,6 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-tracker-worldbook-mode', normalizeWorldbookMode(settings.trackerWorldbookMode));
   setValue('bs-bt-system-prompt', settings.systemPrompt);
   setValue('bs-bt-world-baseline-prompt', settings.worldBaselinePrompt);
-  setValue('bs-bt-narrative-style', settings.narrativeStyle);
   renderReproductiveControls(settings);
   setValue('bs-bt-register-custom-notes', settings.registryCustomNotes);
   setValue('bs-bt-register-skill-prompt', settings.registrySkillPrompt);
@@ -12281,6 +12277,7 @@ function readSettingsFromForm(ctx) {
   settings.wombAnimation = Boolean(document.getElementById('bs-bt-womb-animation')?.checked);
   settings.genitalDetail = Boolean(document.getElementById('bs-bt-genital-detail')?.checked);
   settings.narrativeDensity = normalizeNarrativeDensity(document.getElementById('bs-bt-narrative-density')?.value);
+  settings.narrativeStyle = normalizeNarrativeStyle(document.getElementById('bs-bt-narrative-style')?.value);
   settings.bellyCloseup = document.getElementById('bs-bt-belly-closeup') ? Boolean(document.getElementById('bs-bt-belly-closeup').checked) : settings.bellyCloseup !== false;
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);
@@ -13217,7 +13214,7 @@ async function ensureModal(ctx) {
   document.getElementById('bs-bt-card-baseline-reset')?.addEventListener('click', () => runWorldSettingAction(ctx, async () => {
     calendarEditorDirty = false;
     drugEditorDirty = false;
-    await saveEncyclopediaPatch(ctx, { worldBaselinePrompt: undefined, narrativeStyle: undefined, raceCatalogSelection: undefined, reproductiveSettings: undefined, realisticWorld: undefined, specialTools: undefined, calendar: undefined, drugCatalog: undefined });
+    await saveEncyclopediaPatch(ctx, { worldBaselinePrompt: undefined, raceCatalogSelection: undefined, reproductiveSettings: undefined, realisticWorld: undefined, specialTools: undefined, calendar: undefined, drugCatalog: undefined });
     globalThis.toastr?.success?.('已清除卡片基准覆盖，沿用全域。');
   }));
   document.getElementById('bs-bt-catalog-checklist')?.addEventListener('change', (event) => {
@@ -13256,11 +13253,6 @@ async function ensureModal(ctx) {
     const value = document.getElementById('bs-bt-world-baseline-prompt')?.value || '';
     await saveWorldBaselinePrompt(ctx, value);
     globalThis.toastr?.success?.('[BS BioTracker] 世界基准提示词已保存');
-  }));
-  document.getElementById('bs-bt-narrative-style-save')?.addEventListener('click', () => runWorldSettingAction(ctx, async () => {
-    const value = String(document.getElementById('bs-bt-narrative-style')?.value || '').trim().slice(0, NARRATIVE_STYLE_MAX);
-    await saveEncyclopediaPatch(ctx, { narrativeStyle: value });
-    globalThis.toastr?.success?.(value ? '[BS BioTracker] 导演文风已保存' : '[BS BioTracker] 已清空导演文风');
   }));
   document.getElementById('bs-bt-tracker-worldbook-mode')?.addEventListener('change', async () => {
     readSettingsFromForm(ctx);

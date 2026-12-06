@@ -11,7 +11,7 @@ import { describeReproductiveInterventionTool } from './prompts/tool_definitions
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
 import { describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents } from './tools.js';
-import { getEffectiveSettings, syncCardSettings } from './card_settings.js';
+import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
@@ -61,6 +61,7 @@ import {
   getPsyStressInitByLevel,
   getVitalityInitByLevel,
   normalizeNarrativeDensity,
+  normalizeNarrativeStyle,
   normalizeAutoTrackEveryReplies,
 } from './state.js';
 import { OUTLET_LAYOUT_LABELS, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture } from './race_config.js';
@@ -2038,7 +2039,7 @@ export function buildMainFlowPrompt(ctx, settings) {
 export function buildMainFlowCuePrompt(ctx, settings) {
   const chatState = getChatState(ctx, settings);
   reconcileChatStateSnapshots(ctx, chatState, settings);
-  return buildMainFlowCueBlock(chatState.narrativeCues, getEffectiveSettings(ctx, settings).narrativeStyle);
+  return buildMainFlowCueBlock(chatState.narrativeCues, normalizeNarrativeStyle(settings?.narrativeStyle));
 }
 
 function normalizeTrackerCall(call) {

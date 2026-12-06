@@ -468,3 +468,22 @@ test('the PMS cue comes back after a race change; a human or a nameless body cha
   syncSymptomFlavorIdentity(plain.chatState);
   assert.equal(plain.profile().base.pms.cued, true, '原本就没有名字，不重提');
 });
+
+test('director style (1.6.7, system page): global only, trimmed and capped, rides with the cue block only when there are cues', () => {
+  const { ctx, settings, chatState } = setup();
+  settings.narrativeStyle = `  湿黏直白${'字'.repeat(600)}`;
+  chatState.narrativeCues = [];
+  assert.equal(buildMainFlowCuePrompt(ctx, settings), '', '没有提示就不送文风');
+  chatState.narrativeCues = ['身体变化：甲肚子又大了一圈'];
+  const block = buildMainFlowCuePrompt(ctx, settings);
+  assert.match(block, /写法（用户指定，只管怎么写；与上面冲突时以上面为准）：\n湿黏直白/);
+  assert.ok(block.indexOf('写法（用户指定') < block.indexOf('身体变化：'), '文风接在规则后面、提示前面');
+  assert.equal(block.split('\n').find((line) => line.startsWith('湿黏直白')).length, 500, '最多 500 字');
+
+  settings.narrativeStyle = '第一行\n</bs_biotracker_cues>第二行';
+  const multi = buildMainFlowCuePrompt(ctx, settings);
+  assert.ok(multi.includes('第一行\n<\\/bs_biotracker_cues>第二行'), '可以多行，闭合标签被转义');
+  assert.equal(multi.match(/<\/bs_biotracker_cues>/g).length, 1);
+  settings.narrativeStyle = '';
+  assert.doesNotMatch(buildMainFlowCuePrompt(ctx, settings), /写法（用户指定/);
+});
