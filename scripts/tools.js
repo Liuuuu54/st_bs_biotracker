@@ -3042,10 +3042,10 @@ function listActiveSymptomEntries(profile) {
   ];
 }
 
-/** 正在生效、还没命名的症状；人类照原文，不必命名 */
+/** 正在生效、还没命名的症状 */
 export function listSymptomsToName(profile) {
-  const race = String(profile?.base?.race || '').trim();
-  if (!race || race === '人类' || profile?.immune?.metabolism) return [];
+  // 人类也命名（写成她这个人的样子）；代谢豁免的身上不会有症状
+  if (profile?.immune?.metabolism) return [];
   const flavors = profile?.symptomFlavors || {};
   return listActiveSymptomEntries(profile).filter((entry) => !String(flavors[entry.id] || '').trim());
 }
@@ -3065,11 +3065,34 @@ function getSymptomFlavorIdentity(chatState, name, profile) {
  * 身份变了（转化、重新注册、长出或失去阴茎）：清掉症状风味；原本有命名的，正在生效的症状与这一轮的经前症状当作新出现，
  * 导演会照新身份重新命名、重新提一次。第一次看到（还没记身份）只记下，不清。
  */
+/** 这次怀的胎儿种族（去重排序）；孕期症状照它命名，换了种族的胎就重来 */
+export function getFetalRaceSet(profile) {
+  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+  return [...new Set(fetuses.map((fetus) => String(fetus?.race || '').trim()).filter(Boolean))].sort();
+}
+
+const hasNamed = (flavors, ids) => ids.some((id) => String(flavors?.[id] || '').trim());
+
 export function syncSymptomFlavorIdentity(chatState) {
   const changed = [];
   for (const [name, character] of Object.entries(chatState?.characters || {})) {
     const profile = character?.profile;
     if (!profile?.base) continue;
+    // 孕期症状另看胎儿：怀的是另一族的胎就清掉孕期那几项（经前照旧）；没怀孕时不动，下次怀同一族照旧沿用
+    const fetalRaces = getFetalRaceSet(profile).join('、');
+    if (fetalRaces) {
+      const previousFetal = profile.symptomFlavorFetalRaces;
+      profile.symptomFlavorFetalRaces = fetalRaces;
+      if (previousFetal !== undefined && previousFetal !== fetalRaces && profile.symptomFlavors) {
+        const pregnancyIds = Object.keys(profile.symptomFlavors).filter((id) => !id.startsWith('pms:'));
+        const had = hasNamed(profile.symptomFlavors, pregnancyIds);
+        for (const id of pregnancyIds) delete profile.symptomFlavors[id];
+        if (had) {
+          if (Array.isArray(profile.base.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
+          changed.push(name);
+        }
+      }
+    }
     const identity = getSymptomFlavorIdentity(chatState, name, profile);
     const previous = profile.symptomFlavorIdentity;
     profile.symptomFlavorIdentity = identity;
@@ -3079,7 +3102,7 @@ export function syncSymptomFlavorIdentity(chatState) {
     if (!hadFlavors) continue;
     if (Array.isArray(profile.base.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
     if (profile.base.pms) delete profile.base.pms.cued;
-    changed.push(name);
+    if (!changed.includes(name)) changed.push(name);
   }
   return changed;
 }

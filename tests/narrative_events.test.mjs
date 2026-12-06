@@ -160,6 +160,8 @@ test('no contraction line while absent, on the floor labor was just announced, o
 });
 
 const bodyCues = (chatState, floor = 0) => updateNarrativeCues(chatState, floor).filter((cue) => cue.startsWith('身体变化：'));
+// 新症状还没命名时整行先压着（1.6.7，人类也命名）；这里模拟命名请求没回、照原文补上
+const bodyCuesFlushed = (chatState, floor = 0) => [...bodyCues(chatState, floor), ...flushHeldSymptomCues(chatState).filter((cue) => cue.startsWith('身体变化：'))];
 
 function pregnantChat({ days = 100, base = {}, pregnant = {} } = {}) {
   const chatState = laborChat({
@@ -191,7 +193,7 @@ test('body changes: unaware wording, new symptoms and clothes newly outgrown in 
   bodyCues(chatState);
   profile().outfit.pregFit.gap.capacity = -1;
   profile().pregnant.blockage = { key: 'food' };
-  const [line] = bodyCues(chatState);
+  const [line] = bodyCuesFlushed(chatState);
   assert.match(line, /扣子快扣不上/);
   assert.doesNotMatch(line, /遮不住肚子/);
   assert.match(line, /新出现的孕期变化：孕吐/);
@@ -232,11 +234,13 @@ function flavorSetup(race = '精灵', base = {}) {
   return { ...env, profile: () => env.chatState.characters['甲'].profile };
 }
 
-test('symptoms to name: only non-human races, only active and unnamed ones; naming sticks and shows as flavor (plain)', () => {
+test('symptoms to name: every race (humans too), only active and unnamed ones; naming sticks and shows as flavor (plain)', () => {
   const human = flavorSetup('人类');
   human.profile().pregnant = { ...human.profile().pregnant, blockage: { key: 'food', severity: 0.3 } };
-  assert.deepEqual(listSymptomsToName(human.profile()), []);
-  assert.equal(buildSymptomFlavorPayload('甲', human.profile()), null);
+  assert.deepEqual(listSymptomsToName(human.profile()).map((entry) => entry.id), ['blockage:food'], '别的世界人类也可能沾魔力');
+  const humanPayload = buildSymptomFlavorPayload('甲', human.profile(), { worldBaseline: '这个世界的人类天生都有一点魔力' });
+  assert.equal(humanPayload.world_baseline, '这个世界的人类天生都有一点魔力');
+  assert.match(buildSymptomFlavorSystemPrompt(), /世界基准与她的设定里有没有魔力/);
 
   const { chatState, ctx, settings, profile } = flavorSetup();
   profile().pregnant = { ...profile().pregnant, blockage: { key: 'food', severity: 0.3 } };
@@ -335,7 +339,7 @@ test('daily re-rolled pregnancy symptoms are announced once per pregnancy, not e
   const { chatState, profile } = pregnantChat({ days: 100 });
   bodyCues(chatState);
   profile().pregnant.blockage = { key: 'food' };
-  assert.equal(bodyCues(chatState).length, 1);
+  assert.equal(bodyCuesFlushed(chatState).length, 1);
   profile().pregnant.blockage = null;
   bodyCues(chatState);
   profile().pregnant.blockage = { key: 'food' };
@@ -486,4 +490,31 @@ test('director style (1.6.7, system page): global only, trimmed and capped, ride
   assert.equal(multi.match(/<\/bs_biotracker_cues>/g).length, 1);
   settings.narrativeStyle = '';
   assert.doesNotMatch(buildMainFlowCuePrompt(ctx, settings), /写法（用户指定/);
+});
+
+test('a pregnancy with another race: the fetus race rides with the naming payload; a later pregnancy with a different race renames only the pregnancy symptoms', () => {
+  const { chatState, profile } = flavorSetup('人类', { stage: '孕早期' });
+  profile().pregnant = { ...profile().pregnant, blockage: { key: 'food', severity: 0.3 }, fetuses: [{ embryoId: 1, race: '西方龙', weight: 1, health: 60 }] };
+  const payload = buildSymptomFlavorPayload('甲', profile());
+  assert.deepEqual(payload.fetus_races, ['西方龙']);
+  assert.ok(payload.fetus_race_intro.length, '带胎儿种族的短叙述');
+  assert.match(buildSymptomFlavorSystemPrompt(), /人类怀了龙胎/);
+  profile().base.pms = { keys: ['cravings'] };
+  assert.equal(buildSymptomFlavorPayload('甲', { ...profile(), pregnant: { fetuses: profile().pregnant.fetuses } }).fetus_races, undefined, '只有经前症状时不看胎儿');
+
+  setSymptomFlavor(profile(), 'blockage:food', '胃里发烫，打嗝带着硫磺味');
+  setSymptomFlavor(profile(), 'pms:cravings', '半夜翻柜子找辣条');
+  profile().base.bodyCueSnapshot = { symptoms: ['blockage:food'], symptomsSeen: ['blockage:food'] };
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '第一次只记');
+  assert.equal(profile().symptomFlavorFetalRaces, '西方龙');
+  profile().pregnant.fetuses = [];
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '没怀孕时不动');
+  profile().pregnant.fetuses = [{ embryoId: 2, race: '西方龙', weight: 1, health: 60 }];
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '再怀同一族照旧沿用');
+  assert.equal(profile().symptomFlavors['blockage:food'], '胃里发烫，打嗝带着硫磺味');
+  profile().pregnant.fetuses = [{ embryoId: 3, race: '人类', weight: 1, health: 60 }];
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), ['甲']);
+  assert.equal(profile().symptomFlavors['blockage:food'], undefined, '换了种族的胎，孕期症状重来');
+  assert.equal(profile().symptomFlavors['pms:cravings'], '半夜翻柜子找辣条', '经前照旧');
+  assert.deepEqual(profile().base.bodyCueSnapshot.symptomsSeen, [], '重新提一次');
 });

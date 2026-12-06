@@ -1,26 +1,36 @@
 // 症状风味命名（1.6.7）：系统决定症状做什么，这里另发一次请求，照她这一族的特点写一句「长什么样」。
 // 追踪结束时叙事导演把还没命名的新症状那一行先压着（base.bodyCueHeld / base.pms.held），
 // 这里命名完再补进这一楼的提示，主模型第一次写到就是种族版。
-// 命名失败、没回、写实世界：照原文补，不会卡住；聊天或楼层换了就不补（下一轮导演照原文给）。
+// 人类也命名（别的世界人类也可能沾魔力，照世界基准与她的设定写）；孕期症状另照这一胎的种族写。
+// 写实世界不发请求、照原文补；命名失败、没回也照原文补，不会卡住；聊天或楼层换了就不补（下一轮导演照原文给）。
 import { callOpenAICompatible } from './api.js';
 import { buildSymptomFlavorSystemPrompt } from './prompts/rules.js';
 import { getDerivedTypeIntroductionLine, getRaceComponents, getRaceIntroductionLine } from './race_config.js';
 import { descriptionListToObject } from './descriptions.js';
-import { flushHeldSymptomCues, listHeldSymptomCueNames, listSymptomsToName, setSymptomFlavor, SYMPTOM_FLAVOR_MAX } from './tools.js';
+import { flushHeldSymptomCues, getFetalRaceSet, listHeldSymptomCueNames, listSymptomsToName, setSymptomFlavor, SYMPTOM_FLAVOR_MAX } from './tools.js';
 import { isRealisticWorld } from './world_mode.js';
 
 /** 这名角色要送去命名的内容；没有待命名的回传 null */
-export function buildSymptomFlavorPayload(name, profile) {
+const describeRaces = (races) => races
+  .flatMap((race) => getRaceComponents(race))
+  .filter((component, index, list) => list.indexOf(component) === index)
+  .map((component) => {
+    const line = getRaceIntroductionLine(component);
+    return line ? `${component}：${line}` : '';
+  })
+  .filter(Boolean);
+
+const WORLD_BASELINE_MAX = 1500;
+
+export function buildSymptomFlavorPayload(name, profile, { worldBaseline = '' } = {}) {
   const symptoms = listSymptomsToName(profile);
   if (!symptoms.length) return null;
   const base = profile?.base || {};
   const race = String(base.race || '').trim();
-  const raceIntro = getRaceComponents(race)
-    .map((component) => {
-      const line = getRaceIntroductionLine(component);
-      return line ? `${component}：${line}` : '';
-    })
-    .filter(Boolean);
+  const raceIntro = describeRaces([race]);
+  // 孕期症状才看胎儿（经前只看她自己）
+  const fetalRaces = symptoms.some(({ id }) => !id.startsWith('pms:')) ? getFetalRaceSet(profile) : [];
+  const fetalIntro = describeRaces(fetalRaces.filter((item) => item !== race));
   const derivedType = String(base.derivedType || '').trim();
   const derivedIntro = derivedType ? getDerivedTypeIntroductionLine(derivedType) : '';
   const appearance = descriptionListToObject(profile?.descriptions?.normalDescription);
@@ -29,6 +39,8 @@ export function buildSymptomFlavorPayload(name, profile) {
     target_character: name,
     race,
     ...(raceIntro.length ? { race_intro: raceIntro } : {}),
+    ...(fetalRaces.length ? { fetus_races: fetalRaces, ...(fetalIntro.length ? { fetus_race_intro: fetalIntro } : {}) } : {}),
+    ...(String(worldBaseline || '').trim() ? { world_baseline: String(worldBaseline).trim().slice(0, WORLD_BASELINE_MAX) } : {}),
     ...(derivedType ? { derived_type: derivedType, ...(derivedIntro ? { derived_intro: derivedIntro } : {}) } : {}),
     ...(Object.keys(appearance).length ? { appearance } : {}),
     ...(named.length ? { already_named: Object.fromEntries(named) } : {}),
@@ -51,20 +63,19 @@ export function applySymptomFlavorResult(profile, payload, result) {
 export async function nameHeldSymptoms(settings, chatState, isCurrent = () => true) {
   const names = listHeldSymptomCueNames(chatState);
   if (!names.length) return [];
-  if (!isRealisticWorld(settings)) {
-    const systemPrompt = buildSymptomFlavorSystemPrompt({ maxChars: SYMPTOM_FLAVOR_MAX });
-    for (const name of names) {
-      const payload = buildSymptomFlavorPayload(name, chatState.characters?.[name]?.profile);
-      if (!payload) continue;
-      try {
-        const result = await callOpenAICompatible(settings, payload, systemPrompt, { flow: 'symptoms' });
-        if (!isCurrent()) return [];
-        const profile = chatState.characters?.[name]?.profile;
-        if (profile) applySymptomFlavorResult(profile, payload, result);
-      } catch (error) {
-        if (!isCurrent()) return [];
-        console.warn(`[BS BioTracker] ${name} 的症状命名失败，这一楼照原文提示`, error);
-      }
+  // 写实世界只有人类、没有超自然，症状照原文就好
+  const systemPrompt = buildSymptomFlavorSystemPrompt({ maxChars: SYMPTOM_FLAVOR_MAX });
+  for (const name of isRealisticWorld(settings) ? [] : names) {
+    const payload = buildSymptomFlavorPayload(name, chatState.characters?.[name]?.profile, { worldBaseline: settings?.worldBaselinePrompt });
+    if (!payload) continue;
+    try {
+      const result = await callOpenAICompatible(settings, payload, systemPrompt, { flow: 'symptoms' });
+      if (!isCurrent()) return [];
+      const profile = chatState.characters?.[name]?.profile;
+      if (profile) applySymptomFlavorResult(profile, payload, result);
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.warn(`[BS BioTracker] ${name} 的症状命名失败，这一楼照原文提示`, error);
     }
   }
   if (!isCurrent()) return [];

@@ -1265,6 +1265,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   // 症状风味（1.6.7）已经并进症状文字；命名走追踪后的另一次请求（symptom_flavor.js）
   delete profile.symptomFlavors;
   delete profile.symptomFlavorIdentity;
+  delete profile.symptomFlavorFetalRaces;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送
@@ -2412,7 +2413,7 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
   // 纪录堆这一轮有条目并进摘要时，另发一次请求整理要点；要在记快照之前，结果才会跟着快照走
   await summarizePendingRecords(settings, chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
   // 导演为了等命名压着的身体变化、经前提示：另发一次请求照种族命名，再补进这一楼的提示（失败照原文补）
-  await nameHeldSymptoms(settings, chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
+  await nameHeldSymptoms(syncCardSettings(ctx, settings), chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
   if (getChatKey(ctx) !== branchKey || buildSignature(ctx, messageIndex + 1) !== acceptedSignature) return { discarded: true, triggered: true };
   chatState.lastProcessedSignature = silentReplacementDuringRun ? postCallSignature : attemptedSignature;
   chatState.lastFailedChatSignature = '';
