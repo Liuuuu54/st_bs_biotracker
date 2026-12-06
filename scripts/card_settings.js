@@ -12,6 +12,7 @@ import { normalizeDrugCatalog } from './repro_effects.js';
 
 export const CARD_SETTINGS_KEY = 'bs_biotracker';
 export const CARD_SETTINGS_VERSION = 1;
+export const NARRATIVE_STYLE_MAX = 500;
 export const CARD_REPRODUCTIVE_FIELDS = Object.freeze(['condomCapacity', 'condomReliability', 'emergencyEffectiveness', 'intimacyHalfLifeDays', 'intimacyBaseline', 'intimacyDedupeHours', 'sireReserveHalfLifeHours', 'sireReserveDrain', 'fetalEventCap', 'fetalEventWindow', 'cognitionCap', 'cognitionWindow', 'recordPinCap']);
 const UNSET_VALUE = '__@@UNSET@@__'; // Installed ST 1.19.0 / Luker 2.7.0 extensions.js.
 const writes = new Map();
@@ -83,6 +84,8 @@ export function sanitizeCardSettings(value) {
   }
   if (typeof value.worldBaselinePrompt === 'string') result.worldBaselinePrompt = text(value.worldBaselinePrompt, 12000);
   if (typeof value.realisticWorld === 'boolean') result.realisticWorld = value.realisticWorld;
+  // 导演文风（1.6.7）
+  if (typeof value.narrativeStyle === 'string') result.narrativeStyle = text(value.narrativeStyle, NARRATIVE_STYLE_MAX);
   // 对话历法（1.5.2）：世界基准，绑卡
   if (object(value.calendar)) {
     const calendar = normalizeCalendar(value.calendar);
@@ -140,6 +143,7 @@ export function getEffectiveSettings(ctx, settings) {
     raceCatalogSelection: card && own(card, 'raceCatalogSelection') ? card.raceCatalogSelection : settings?.raceCatalogSelection,
     worldBaselinePrompt: card && own(card, 'worldBaselinePrompt') ? card.worldBaselinePrompt : settings?.worldBaselinePrompt,
     realisticWorld: card && own(card, 'realisticWorld') ? card.realisticWorld : settings?.realisticWorld === true,
+    narrativeStyle: card && own(card, 'narrativeStyle') ? card.narrativeStyle : String(settings?.narrativeStyle || '').trim().slice(0, NARRATIVE_STYLE_MAX),
     calendar: card && own(card, 'calendar') ? card.calendar : normalizeCalendar(settings?.calendar),
     drugCatalog: card && own(card, 'drugCatalog') ? card.drugCatalog : (Array.isArray(settings?.drugCatalog) ? normalizeDrugCatalog(settings.drugCatalog) : null),
     specialTools: normalizeSpecialTools({ ...normalizeSpecialTools(settings?.specialTools), ...card?.specialTools }),

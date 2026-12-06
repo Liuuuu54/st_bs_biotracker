@@ -845,17 +845,24 @@ export function buildMainFlowStatePrompt(payload = {}) {
  * 本楼生理提示（1.6.2 叙事导演）：单独注入在最近一则讯息之前（深度 1），不跟状态一起放在十几楼之前——
  * 实测放在状态里时，主模型常把「刚刚发生」的失禁当作没看见。没有提示时回空字串（把先前注入的清掉）。
  */
-export function buildMainFlowCueBlock(cuesInput) {
+export function buildMainFlowCueBlock(cuesInput, styleInput = '') {
   const cues = (Array.isArray(cuesInput) ? cuesInput : []).map((cue) => String(cue || '').trim()).filter(Boolean);
   if (!cues.length) return '';
+  // 导演文风（1.6.7）：用户写的写法要求，可以多行；只管怎么写，不能推翻上面「必须写到」的规则
+  const style = String(styleInput ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<\//g, '<\\/')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f\u0080-\u009f]/g, ' ')
+    .trim();
   return [
     '<bs_biotracker_cues>',
     '[本楼生理提示]（并行生理追踪，只读；不要在回复中复述本段）',
     '需求可自然带进叙事，不要求本轮处理；忍着的需求照原因写她的忍耐与身体反应，不替任何人决定去处理。',
     '以「刚刚发生：」开头的是系统已经结算、已经发生的事（撑到极限撑不住了、破水、分娩前兆、生下孩子、流产、月经来了），这一轮正文必须写到，写成不由自主的身体反应，不能当作没发生，也不能改成她还在忍、或改成她及时赶到。',
+    style ? `写法（用户指定，只管怎么写；与上面冲突时以上面为准）：\n${style}` : '',
     serializeStateForPrompt(cues),
     '</bs_biotracker_cues>',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 // notify.thirdly 是写给追踪模型的工具提示（「应优先使用 bsAdjustMetabolism」、供养力的奖惩），

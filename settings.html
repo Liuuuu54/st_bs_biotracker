@@ -486,7 +486,7 @@
                 <option value="balanced">平衡（预设）</option>
                 <option value="immersive">沉浸</option>
               </select>
-              <small>只调需求写不写进剧情，不改累积速度。剧情优先、平衡：日常吃喝拉撒在镜头外自理，正文只写忍着或到极限的；沉浸：每项需求都写。</small>
+              <small>写法（文风）在百科「世界基准」页的导演文风设定。只调需求写不写进剧情，不改累积速度。剧情优先、平衡：日常吃喝拉撒在镜头外自理，正文只写忍着或到极限的；沉浸：每项需求都写。</small>
             </div>
 
             <div class="settings_section">
@@ -1535,6 +1535,12 @@
                   <button id="bs-bt-world-baseline-save" class="menu_button" type="button">保存世界基准</button>
                   <button id="bs-bt-card-baseline-reset" class="menu_button" type="button" hidden>清除卡片基准覆盖</button>
                   <button id="bs-bt-race-catalog-select-all" class="menu_button" type="button">全部收录</button>
+                </div>
+                <label for="bs-bt-narrative-style">导演文风 <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/settings-and-encyclopedia.md#世界基準與提示詞名錄" target="_blank" rel="noopener noreferrer" title="导演文风说明" aria-label="导演文风说明">?</a></label>
+                <textarea id="bs-bt-narrative-style" class="text_pole bs-bt-textarea" rows="3" maxlength="500" placeholder="只管生理提示怎么写，不管写不写。例如：生理描写写得湿黏直白，多写气味与触感；或：只用暗示，不写器官名。留空不加。"></textarea>
+                <small>跟着本楼生理提示一起送给主线；那一楼没有提示就不送。系统规定必须写到的事照样优先。</small>
+                <div class="settings_section bs-bt-action-row">
+                  <button id="bs-bt-narrative-style-save" class="menu_button" type="button">保存导演文风</button>
                 </div>
               </div>
 

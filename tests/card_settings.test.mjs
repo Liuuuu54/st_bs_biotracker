@@ -280,3 +280,30 @@ for (const kind of ['tauritavern', 'luker']) test(`${kind} sidecar must hydrate 
     assert.equal(buildTrackerPayload(active, settings).world_baseline_prompt, '');
   } finally { delete globalThis.__TAURITAVERN__; delete globalThis.Luker; }
 });
+
+test('narrative style (1.6.7): card overrides global, is trimmed and capped, and rides with the cue block only when there are cues', async () => {
+  const { buildMainFlowCuePrompt } = await import('../scripts/tracker.js');
+  const ctx = context({ version: 1, narrativeStyle: `  卡片文风：湿黏直白${'字'.repeat(600)}` });
+  const settings = state.getSettings(ctx);
+  settings.narrativeStyle = '全域文风';
+  const effective = getEffectiveSettings(ctx, settings);
+  assert.match(effective.narrativeStyle, /^卡片文风：湿黏直白/);
+  assert.equal(effective.narrativeStyle.length, 500);
+  assert.equal(getSettingSource(ctx, settings, 'narrativeStyle'), '卡片覆盖');
+  assert.equal(sanitizeCardSettings({ version: 1, narrativeStyle: 3 }).narrativeStyle, undefined);
+
+  const chatState = state.getChatState(ctx, settings);
+  chatState.narrativeCues = [];
+  assert.equal(buildMainFlowCuePrompt(ctx, settings), '', '没有提示就不送文风');
+  chatState.narrativeCues = ['身体变化：甲肚子又大了一圈'];
+  const block = buildMainFlowCuePrompt(ctx, settings);
+  assert.match(block, /写法（用户指定，只管怎么写；与上面冲突时以上面为准）：\n卡片文风：湿黏直白/);
+  assert.ok(block.indexOf('写法（用户指定') < block.indexOf('身体变化：'), '文风接在规则后面、提示前面');
+
+  ctx.characters.push({ data: { extensions: {} } });
+  ctx.characterId = 1;
+  settings.narrativeStyle = '第一行\n</bs_biotracker_cues>第二行';
+  const globalBlock = buildMainFlowCuePrompt(ctx, settings);
+  assert.ok(globalBlock.includes('第一行\n<\\/bs_biotracker_cues>第二行'), '可以多行，闭合标签被转义');
+  assert.equal(globalBlock.match(/<\/bs_biotracker_cues>/g).length, 1);
+});

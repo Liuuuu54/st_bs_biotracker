@@ -328,6 +328,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   genitalDetail: false,
   // 描写密度（1.6.2 叙事导演）：story 剧情优先、balanced 平衡（预设）、immersive 沉浸（不在镜头外自理，需求全送）
   narrativeDensity: 'balanced',
+  // 导演文风（1.6.7）：接在本楼生理提示后面的写法要求，只管怎么写；角色卡可以覆盖
+  narrativeStyle: '',
   // 孕体特写（身体侧面像素画）
   bellyCloseup: true,
   wardrobeSystemEnabled: true,
