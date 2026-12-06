@@ -248,7 +248,7 @@
 
 模型不該拿宮壓硬推流產或催生：要流產或催生，照劇情用生殖干預（名錄裡的墮胎藥、催產藥，系統擲成敗）或 `bsAbortion`、`bsExtendPregnancy` 的引產（結果已確定的處置）。
 
-臨產期到第一產程期間，主模型會收到「尚未進入第二產程：禁止描寫胎兒娩出或生下孩子」的禁令，和破水禁令同一類。劇情若仍搶先寫出自然分娩，追蹤模型用 `bsChildbirth`（`mode=natural`）一次同步，記為自然產；已在第二產程時改用 `extract` 逐胎同步。[風險提示](../../scripts/tools.js)、[實際危機處理](../../scripts/tools.js)。直接修改宮壓也會更新相關警示，見 [bsUpdateCharacterStatus](../../scripts/tools.js)。
+臨產期到第一產程期間，主模型會收到「尚未進入第二產程：禁止描寫胎兒經產道娩出」的禁令，和破水禁令同一類；剖腹等手術產不受這條限制，劇情可以照寫，追蹤模型記 `bsChildbirth`。劇情若仍搶先寫出自然分娩，追蹤模型用 `bsChildbirth`（`mode=natural`）一次同步，記為自然產；已在第二產程時改用 `extract` 逐胎同步。[風險提示](../../scripts/tools.js)、[實際危機處理](../../scripts/tools.js)。直接修改宮壓也會更新相關警示，見 [bsUpdateCharacterStatus](../../scripts/tools.js)。
 
 ## 產兆到出生
 

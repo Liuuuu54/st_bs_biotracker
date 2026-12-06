@@ -182,9 +182,9 @@ test('before the second stage the narrator is banned from writing the birth, wit
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
   const profile = chatState.characters['甲'].profile;
   assert.equal(profile.base.stage, '临产期');
-  assert.match(profile.notify.thirdly, /尚未进入第二产程：禁止描写胎儿娩出或生下孩子。若剧情已经写出自然分娩，以 bsChildbirth（mode=natural）同步/);
+  assert.match(profile.notify.thirdly, /尚未进入第二产程：禁止描写胎儿经产道娩出、自然生下孩子；剖腹等手术产不受此限，可以照剧情写。若剧情已经写出自然分娩，以 bsChildbirth（mode=natural）同步/);
   const narration = buildMainFlowPrompt(ctx, settings);
-  assert.match(narration, /甲尚未进入第二产程：禁止描写胎儿娩出或生下孩子/);
+  assert.match(narration, /甲尚未进入第二产程：禁止描写胎儿经产道娩出、自然生下孩子；剖腹等手术产不受此限/);
   assert.doesNotMatch(narration, /mode=natural/);
 });
 

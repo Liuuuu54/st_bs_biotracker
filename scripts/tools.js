@@ -4880,7 +4880,7 @@ function updateAdvisoryNotify(profile, female) {
   }
   // 与破水同理写成禁令：第二产程前旁白很常一口气写完分娩，系统只能事后补记
   if (['临产期', '逾期', '产兆前驱', '第一产程'].includes(stage)) {
-    reminders.push(`${female}尚未进入第二产程：禁止描写胎儿娩出或生下孩子。若剧情已经写出自然分娩，以 bsChildbirth（mode=natural）同步`);
+    reminders.push(`${female}尚未进入第二产程：禁止描写胎儿经产道娩出、自然生下孩子；剖腹等手术产不受此限，可以照剧情写。若剧情已经写出自然分娩，以 bsChildbirth（mode=natural）同步`);
   }
 
   if (stage === '产兆前驱') {

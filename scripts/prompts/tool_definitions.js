@@ -498,7 +498,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsChildbirth',
-    description: '让角色立即结束分娩并进入产后恢复，并把剩余胎儿转为 children 记录。省略 mode 或 mode=surgical 记为手术产（剖腹、急救等）；产程自然结束时系统自己记为自然产。'
+    description: '剧情写到剖腹、手术取胎、急救取出胎儿时用这个（省略 mode 或 mode=surgical）：孕早期起任何妊娠阶段都可以，不必等发动或进入产程，孕晚期排定的剖腹也算。让角色立即结束分娩并进入产后恢复，把剩余胎儿转为 children 记录；产程自然结束时系统自己记为自然产，不用调用。'
       + 'mode=natural 只用来同步剧情：剧情已经写出阴道自然分娩、系统却还在临产期、产兆前驱或第一产程，没走到第二产程时用它一次结束，记为自然产；已在第二产程时改用 bsAssistFetalPosition（action=extract）逐胎同步。孕早期、孕中期不能自然分娩。'
       + '只有角色已着床进入妊娠阶段（孕早期起，含产兆前驱与各产程）才能调用；月经阶段、着床前、回归期都会被拒绝，此时不得叙述成已经生产。',
     input_schema: {

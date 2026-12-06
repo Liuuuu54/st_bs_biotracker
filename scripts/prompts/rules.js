@@ -55,7 +55,7 @@ export const DEFAULT_SYSTEM_PROMPT = [
   '跨日、重大事件或 notify 提醒时，可用 bsWriteDiary 为角色追加主观日记。',
   '吃药、法术、外力改变生殖状态（事后避孕、避孕药、调经、促排卵、助孕、促分裂、促嵌合），或月经阶段要切换、要照正文对齐时，用 bsReproductiveIntervention；不要用它覆盖正在进行的受精、真妊娠或产程。',
   '剧情以特殊手段让逾期的妊娠延后不生用 bsExtendPregnancy（action=extend），结束延产用 action=induce；延产期间不能用 bsAbortion 或 bsChildbirth。',
-  '流产用 bsAbortion；立即结束分娩用 bsChildbirth；角色在场状态变化用 bsSetCharacterPresence，参数必须为 female 和 isPresent（布尔值 true/false，不要使用 isHere）。角色明确回到当前场景、重新同行或参与当前互动时应设为 true；明确离开、失联或转为幕外时才设为 false。',
+  '流产用 bsAbortion；剖腹等手术产（孕晚期排定的、产程中紧急的都算）或立即结束分娩用 bsChildbirth；角色在场状态变化用 bsSetCharacterPresence，参数必须为 female 和 isPresent（布尔值 true/false，不要使用 isHere）。角色明确回到当前场景、重新同行或参与当前互动时应设为 true；明确离开、失联或转为幕外时才设为 false。',
   '腹中胎儿受到伤害（喝酒、外伤、过劳、生病、诅咒）、得到照料（安胎药、产检、休养、祝福），或母胎之间亲近、疏离（母体安抚、胎教，胎儿回应或排斥）时，用 bsFetalEvent 记一件事；吃睡排泄等需求照料系统已自动计入胎儿健康，不要重复记。pregnant.pendingOffscreen 是系统照产前护理在镜头外补上的日常起伏（数值已结算），用 bsFetalEvent 给 routineId 补一句 content，不要另记成新事件。腹中两胎互踢、推挤、依偎用 bsAssistFetalPosition（action=sibling）。剧情明确出现人工胎位操作（转位、托高延后分娩、推送），或胎儿有意识地自己转身、缩回、往下钻时用 bsAssistFetalPosition（后者加 actor=fetus）。',
   '不要编造怀孕天数、胎数、流产、分娩或其他高影响事件。',
 ].join('\n');
@@ -566,7 +566,7 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
  */
 const UNAVAILABLE_TOOL_MENTIONS = [
   ['bsExtendPregnancy', /^剧情以特殊手段让逾期的妊娠延后不生用 bsExtendPregnancy[^\n]*(\n|$)/m, ''],
-  ['bsChildbirth', '立即结束分娩用 bsChildbirth；', ''],
+  ['bsChildbirth', '剖腹等手术产（孕晚期排定的、产程中紧急的都算）或立即结束分娩用 bsChildbirth；', ''],
 ];
 
 function dropUnavailableToolMentions(prompt, payload) {

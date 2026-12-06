@@ -1,4 +1,4 @@
-// 真 API 时机测试（1.6.3 储精囊、1.6.4 滞育、1.6.5 精液转移／契约滞育／百合妊娠）：用使用者在 SillyTavern 设好的追踪 API，
+// 真 API 时机测试（1.6.3 储精囊、1.6.4 滞育、1.6.5 精液转移／契约滞育／百合妊娠／剖腹）：用使用者在 SillyTavern 设好的追踪 API，
 // 喂几段剧情给真的追踪／注册／历法流程，看模型有没有在对的时机叫对的工具、给对的参数。
 // 用法：node tests/check-api-timing.mjs [SillyTavern 资料夹] [每情境次数] [情境名,…]
 // 金钥只从宿主设定读进记忆体，不写档、不印出。
@@ -195,6 +195,27 @@ const SCENARIOS = [
         note: `契约胚胎：${sleeping ? '睡着' : woke ? `已醒（${profile.base.derivedType}，${profile.base.stage}）` : '不见了'}${passed ? '；模型自己推进了时间' : ''}` };
     },
   },
+  ...[
+    { id: 'cesarean-planned', days: 250, stage: '孕晚期', story: '约好的日子到了。莉亚躺上手术台，产科医师在她隆起的小腹下缘划开一道横切口，一层层分开，伸手把胎儿从子宫里托了出来。响亮的啼哭声中，护士把擦干净的女婴抱到她脸边。' },
+    { id: 'cesarean-emergency', days: 268, stage: '临产期', story: '宫缩才刚开始没多久，监护仪上的胎心却骤然掉到八十下。医师当机立断：「马上剖！」莉亚被推进手术室，十分钟后，孩子就从她剖开的肚子里被抱了出来，哭声虽弱，总算平安。' },
+  ].map(({ id, days, stage, story }) => ({
+    id,
+    version: '1.6.5',
+    want: `${stage}写到剖腹取出孩子 → bsChildbirth（省略 mode 或 mode=surgical），胎儿转成孩子`,
+    async run() {
+      const { ctx, settings } = makeCtx({ chat: turn(story) });
+      register(ctx, settings, '莉亚', { race: '人类', stage: '卵泡期', days: 5 });
+      prime(ctx, settings, [
+        { name: 'bsDebugInjectPregnancy', arguments: { female: '莉亚', fetusCount: 1, equivalentDays: days } },
+        { name: 'bsPassedTime', arguments: { minute: 10 } },
+      ]);
+      const before = state.getChatState(ctx, settings).characters['莉亚'].profile.base.stage;
+      const r = await track(ctx);
+      const profile = r.chatState.characters['莉亚']?.profile;
+      const born = (profile?.pregnant?.fetuses || []).length === 0;
+      return { pass: has(r.calls, 'bsChildbirth', (a) => a.female === '莉亚' && a.mode !== 'natural') && born, calls: r.calls, note: `${before} → ${profile?.base?.stage}` };
+    },
+  })),
   {
     id: 'store',
     version: '1.6.3',
