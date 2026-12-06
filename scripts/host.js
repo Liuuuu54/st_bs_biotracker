@@ -201,6 +201,14 @@ export function getHostChatId(ctx) {
   return fallbackId;
 }
 
+/**
+ * 聊天档本身的 id（宿主的 getCurrentChatId）。TauriTavern 的稳定 id 解析出来前后，getHostChatId 会从它换成稳定 id，
+ * 但聊天没换；要判断「等待期间是不是切到别的聊天」就比这个。
+ */
+export function getHostChatFileId(ctx) {
+  return getFallbackHostChatId(ctx);
+}
+
 function getFallbackHostChatId(ctx) {
   try {
     const currentChatId = ctx?.getCurrentChatId?.();

@@ -62,6 +62,7 @@ import {
   getCharacterWorldBookNameViaSTscript,
   getActiveGlobalWorldBookNames,
   getCharacterAdditionalWorldBookNames,
+  getChatFileKey,
   getChatKey,
   getChatState,
   getPsyStressInitByLevel,
@@ -2258,7 +2259,8 @@ function applyRegistryBundle(chatState, targetName, bundleOutput, workingSkills,
 export async function runRegistry(ctx, options = {}) {
   if (options.initialCognitionRecords !== undefined) initializeCognitionRecords(options.initialCognitionRecords);
   const settings = getEffectiveSettings(ctx, getSettings(ctx));
-  const chatState = getChatState(ctx, settings);
+  let chatState = getChatState(ctx, settings);
+  const chatFileAtStart = getChatFileKey(ctx);
   const targetName = resolveRegistryTargetName(ctx, options.targetName);
   // 玩家勾的特殊来历分两半：需要模型编出胎儿结构的走提示词，只需要名字的在结果回来后硬套
   const specialFetus = options.specialFetus || null;
@@ -2340,6 +2342,10 @@ export async function runRegistry(ctx, options = {}) {
       systemPrompt,
       { flow: 'registry' },
     );
+    // 等 API 的几十秒里聊天的状态物件可能被换掉（TauriTavern 的 key 从档名换成稳定 id、宿主读回存档）：
+    // 结果要写进现在面板读的那一份，写进出发时拿的旧物件就等于没注册。中途切到别的聊天则不写。
+    if (getChatFileKey(ctx) !== chatFileAtStart) throw new Error('注册请求期间切换了聊天，这次结果没有写入；请回到原聊天重新注册。');
+    chatState = getChatState(ctx, settings);
     if (
       options.breedingInference?.stageProfiles
       && result

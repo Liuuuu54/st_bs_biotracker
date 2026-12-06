@@ -31,6 +31,7 @@ import {
 import {
   canLoadHostWorldInfo,
   getHostChat,
+  getHostChatFileId,
   getHostChatId,
   getHostCharacters,
   getHostContext,
@@ -1652,9 +1653,31 @@ export async function saveSettingsNow(ctx) {
   if (chatState) await flushHostChatStateSave(ctx, chatState, revision ? () => announceSavedRevisions({ [chatKey]: revision }) : null);
 }
 
+/**
+ * TauriTavern 的稳定 id 解析出来时，同一个聊天的 key 从聊天档名换成稳定 id。
+ * 换之前写在档名 key 下的状态（例如手机上开了新聊天马上按注册，注册请求还在等 API）要跟着搬过去：
+ * 否则面板改读稳定 id、看到的是空的，注册像没发生过。稳定 id 下已经有资料时不覆盖。
+ */
+function adoptChatStateFromFileKey(ctx, settings, fileKey, stableKey) {
+  if (!fileKey || fileKey === stableKey || isPlaceholderHostChatId(ctx, fileKey)) return;
+  const pending = settings.chatStates[fileKey];
+  if (!pending) return;
+  const current = settings.chatStates[stableKey];
+  if (current && !isChatStateEffectivelyEmpty(current)) return;
+  settings.chatStates[stableKey] = pending;
+  delete settings.chatStates[fileKey];
+}
+
+/** 目前开着的聊天档 id；等 API 的请求回来时拿它比对，确认还是同一个聊天（见 getHostChatFileId） */
+export function getChatFileKey(ctx) {
+  return getHostChatFileId(ctx);
+}
+
 export async function hydrateChatStateFromHost(ctx, settings) {
   if (!settings?.chatStates || typeof settings.chatStates !== 'object') return false;
+  const keyBefore = getChatKey(ctx);
   const initialKey = await resolveHostChatId(ctx);
+  adoptChatStateFromFileKey(ctx, settings, keyBefore, initialKey);
   const localState = settings.chatStates[initialKey];
   const localEmpty = !localState || isChatStateEffectivelyEmpty(localState);
   // ST 的聊天 metadata 是可携副本：本地有资料时，只有它的版本较新（别台电脑存过、汇入覆盖）才采用；
