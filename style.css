@@ -3168,9 +3168,16 @@
   grid-row: 1 / span 2;
 }
 
+/* 八意需求色（1.6.7）跟着主题：满了用该主题的告警色，衍生类型的正负极用主题自己的两个色；各主题在下方「需求色」段覆写 */
+#bs-biotracker-settings {
+  --bsbt-need-high: var(--bsbt-alert);
+  --bsbt-need-positive: var(--bsbt-cal-pregnancy, #00a6c8);
+  --bsbt-need-negative: var(--bsbt-cal-overdue, #c03aa0);
+}
+
 #bs-biotracker-settings .bs-bt-need-tile {
   --bs-bt-need-color: var(--bsbt-lcd-text);
-  --bs-bt-need-over-color: color-mix(in srgb, #ff4d5f 72%, var(--bsbt-lcd-text));
+  --bs-bt-need-over-color: var(--bsbt-need-high);
   --bs-bt-need-base: color-mix(in srgb, var(--bsbt-lcd-text) 24%, transparent);
   position: relative;
   display: flex;
@@ -3188,15 +3195,15 @@
 }
 
 #bs-biotracker-settings .bs-bt-need-tile--high {
-  --bs-bt-need-color: color-mix(in srgb, #ff4d5f 72%, var(--bsbt-lcd-text));
+  --bs-bt-need-color: var(--bsbt-need-high);
 }
 
 #bs-biotracker-settings .bs-bt-need-tile--positive {
-  --bs-bt-need-color: color-mix(in srgb, #00d6ff 70%, var(--bsbt-lcd-text));
+  --bs-bt-need-color: var(--bsbt-need-positive);
 }
 
 #bs-biotracker-settings .bs-bt-need-tile--negative {
-  --bs-bt-need-color: color-mix(in srgb, #ff4dcc 70%, var(--bsbt-lcd-text));
+  --bs-bt-need-color: var(--bsbt-need-negative);
 }
 
 #bs-biotracker-settings .bs-bt-need-tile.is-blocked {
@@ -9336,3 +9343,27 @@
 .bs-bt-lineage.theme-cyber-egypt .bs-bt-lineage__badge {
   border-radius: 0;
 }
+
+/* ===== 需求色（1.6.7）：默认读日历色票（孕期色当正极、逾期色当负极）；读不清或撞本文色的主题在这里改 ===== */
+/* 单色主题：告警色就是墨色本身，满了改用斜纹底标出来；负极用淡一阶的墨 */
+#bs-biotracker-settings.theme-retro,
+#bs-biotracker-settings.theme-wasteland {
+  --bsbt-need-positive: var(--bsbt-lcd-text);
+  --bsbt-need-negative: color-mix(in srgb, var(--bsbt-lcd-text) 55%, var(--bsbt-lcd-bg));
+}
+#bs-biotracker-settings.theme-retro .bs-bt-need-tile--high,
+#bs-biotracker-settings.theme-wasteland .bs-bt-need-tile--high {
+  background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--bsbt-lcd-text) 20%, transparent) 0 3px, transparent 3px 7px);
+  border-color: var(--bsbt-lcd-text);
+  border-width: 2px;
+}
+/* 修仙：孕期色与本文的墨绿太近，改用靛蓝与紫 */
+#bs-biotracker-settings.theme-cultivation { --bsbt-need-positive: #2a6bb0; --bsbt-need-negative: #4a3a8c; }
+/* 樱花：日历是粉彩，白底上太淡，加深一阶 */
+#bs-biotracker-settings.theme-sakura { --bsbt-need-positive: #7e57c2; --bsbt-need-negative: #00897b; }
+/* 哥德：日历是深色宝石调，暗底上读不清，提亮 */
+#bs-biotracker-settings.theme-gothic { --bsbt-need-positive: #9a86d6; --bsbt-need-negative: #d277a8; }
+/* 构成主义：逾期色是黑（与本文同色），负极改橄榄绿 */
+#bs-biotracker-settings.theme-constructivism { --bsbt-need-negative: #6f7d55; }
+/* iPhone 深色：系统蓝亮一阶 */
+:root[data-bsbt-iphone-base="dark"] #bs-biotracker-settings.theme-iphone { --bsbt-need-positive: #0a84ff; --bsbt-need-negative: #bf5af2; }
