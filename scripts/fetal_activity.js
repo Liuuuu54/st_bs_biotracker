@@ -44,10 +44,10 @@ export function kickSideOf(fetus) {
  */
 export function describeMovementCue(fetuses, options = {}) {
   const list = Array.isArray(fetuses) ? fetuses : [];
-  if (!list.length) return { text: '', push: false };
+  if (!list.length) return { text: '', push: false, level: 0 };
   const names = list.length === 1 ? ['腹中的孩子'] : list.map((_, index) => ['老大', '老二', '老三', '老四', '老五', '老六'][index] || `第 ${index + 1} 胎`);
   const levels = list.map((fetus) => getFetalDailyActivity(fetus, options));
-  if (levels.every((level) => level === 0)) return { text: list.length === 1 ? '腹中整天都很安静' : '腹中的孩子们整天都很安静', push: false };
+  if (levels.every((level) => level === 0)) return { text: list.length === 1 ? '腹中整天都很安静' : '腹中的孩子们整天都很安静', push: false, level: 0 };
   const parts = list.map((fetus, index) => {
     const level = levels[index];
     const side = kickSideOf(fetus);
@@ -56,5 +56,5 @@ export function describeMovementCue(fetuses, options = {}) {
     if (level === 1) return `${names[index]}偶尔动一动`;
     return `${names[index]}很安静`;
   });
-  return { text: parts.join('；'), push: levels.some((level) => level >= 2) };
+  return { text: parts.join('；'), push: levels.some((level) => level >= 2), level: Math.max(...levels) };
 }

@@ -129,6 +129,7 @@ import {
   getRaceSwordSuggestion,
 } from './race_config.js';
 import { getFetalGrowth, getFetalGrowthRate, getFetalKickStrength, getFetalLoadFactor } from './fetal_growth.js';
+import { describeMovementCue } from './fetal_activity.js';
 import {
   calculateDerivedInheritanceProgress,
   getFertilizationSourceRates,
@@ -4322,6 +4323,54 @@ function pickRoutineCue(candidates) {
   return `${who}${ROUTINE_CUE_TEXT[top.key]}（日常需求，可一笔带过）`;
 }
 
+/** 胎动提示（1.5.3）：角色已知、已着床、没封在宿主里的胎儿各自今天的动静；有好动以上的胎儿时 push 为 true */
+export function buildMovementCue(profile, minutesPassed = 0) {
+  const pregnant = profile?.pregnant || {};
+  const fetuses = (pregnant.fetuses || []).filter((fetus) => fetus && !fetus.pendingImplantation && isFetusKnownToCharacter(fetus) && !(fetus.nestedInEmbryoId && !fetus.nestedReleased));
+  const stressCap = Math.max(1, getPsyStressInitByLevel(profile?.base?.psyStressLevel) * 2);
+  return describeMovementCue(fetuses, {
+    storyDay: Math.floor((Number(minutesPassed) || 0) / 1440),
+    effectiveDays: Number(pregnant.effectivePregnantDays) || 0,
+    stressRatio: (Number(profile?.base?.psyStress) || 0) / stressCap,
+  });
+}
+
+// 沉浸模式的胎动提示间隔：故事时间与楼层取较严的那个，跳时间时也不会每楼都推
+const IMMERSIVE_MOVEMENT_CUE_MINUTES = 360;
+const IMMERSIVE_MOVEMENT_CUE_FLOORS = 5;
+
+/**
+ * 胎动进叙事导演（1.6.7）：这一楼够格给胎动提示的人。剧情优先不推；平衡只在有好动以上的胎儿时、
+ * 每人每个故事日一次；沉浸只要不是整天安静，每人隔六个故事小时。同一楼只挑一人（见 pickMovementCue）。
+ */
+function getMovementCueCandidate(name, profile, density, minutesPassed) {
+  if (density === 'story' || !canFeelFetalMovement(profile)) return null;
+  const cue = buildMovementCue(profile, minutesPassed);
+  if (!cue.text) return null;
+  const now = Number(minutesPassed) || 0;
+  const lastRaw = profile.base?.movementCueAt;
+  const last = lastRaw === undefined || lastRaw === null || lastRaw === '' ? NaN : Number(lastRaw);
+  if (density === 'immersive') {
+    if (!cue.level) return null;
+    if (Number.isFinite(last) && now - last < IMMERSIVE_MOVEMENT_CUE_MINUTES) return null;
+  } else {
+    if (!cue.push) return null;
+    if (Number.isFinite(last) && Math.floor(last / 1440) === Math.floor(now / 1440)) return null;
+  }
+  return { name, profile, cue, last: Number.isFinite(last) ? last : -Infinity };
+}
+
+/** 多人时同一楼只给一行：最好动的优先，一样好动就给最久没提过的；没轮到的人留到后面的楼层 */
+function pickMovementCue(candidates, minutesPassed) {
+  if (!candidates.length) return '';
+  const { name, profile, cue } = [...candidates].sort((a, b) => b.cue.level - a.cue.level || a.last - b.last)[0];
+  profile.base.movementCueAt = Number(minutesPassed) || 0;
+  const unaware = !profile.pregnant?.prenatalCare;
+  // 单胎的描述本身以「腹中」开头（「腹中的孩子今天格外好动」），多胎以「老大」开头
+  const line = cue.text.startsWith('腹中') ? `${name}${cue.text}` : `${name}腹中，${cue.text}`;
+  return `胎动：${line}（这一轮正文带一笔胎动，一句即可${unaware ? '；她还不知道自己怀孕，照她的理解写成胀气、肠胃蠕动' : ''}）`;
+}
+
 /** 每轮追踪结束：算出这一楼的叙事提示，存在 chatState.narrativeCues（主线每次生成都读它） */
 export function updateNarrativeCues(chatState, floor = 0) {
   if (!chatState) return [];
@@ -4358,6 +4407,18 @@ export function updateNarrativeCues(chatState, floor = 0) {
     if (cue) {
       cues.push(cue);
       director.lastRoutineCueFloor = floor;
+    }
+  }
+  const lastMovement = Number(director.lastMovementCueFloor);
+  if (density !== 'immersive' || !Number.isFinite(lastMovement) || floor - lastMovement >= IMMERSIVE_MOVEMENT_CUE_FLOORS) {
+    const candidates = Object.entries(chatState.characters || {})
+      .filter(([, character]) => character?.initialized && character.profile?.base && character.profile.base.isHere !== false)
+      .map(([name, character]) => getMovementCueCandidate(name, character.profile, density, chatState.minutesPassed))
+      .filter(Boolean);
+    const cue = pickMovementCue(candidates, chatState.minutesPassed);
+    if (cue) {
+      cues.push(cue);
+      director.lastMovementCueFloor = floor;
     }
   }
   chatState.narrativeDirector = { ...director, wasHere };

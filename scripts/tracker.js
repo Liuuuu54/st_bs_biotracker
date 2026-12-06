@@ -8,7 +8,6 @@ import { getWorldbookEntryActivationMode, worldbookEntryKeywordsMatch } from './
 import { getDisabledSpecialToolNames, isRealisticWorld } from './world_mode.js';
 import { BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCatalog, hasCustomDrugCatalog, isEffectInCatalog } from './repro_effects.js';
 import { describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
-import { describeMovementCue } from './fetal_activity.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
 import { describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents } from './tools.js';
@@ -24,7 +23,8 @@ import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, n
 import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
 import { getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
-import { applyToolCallsResult, canFeelFetalMovement, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
+export { buildMovementCue } from './tools.js';
+import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
   buildRecentMessages,
@@ -1203,31 +1203,6 @@ function describeFigureForPrompt(sourceProfile) {
   ].join('，');
 }
 
-/** 胎动提示（1.5.3）：角色已知、已着床、没封在宿主里的胎儿各自今天的动静 */
-export function buildMovementCue(profile, minutesPassed = 0) {
-  const pregnant = profile?.pregnant || {};
-  const fetuses = (pregnant.fetuses || []).filter((fetus) => fetus && !fetus.pendingImplantation && isFetusKnownToCharacter(fetus) && !(fetus.nestedInEmbryoId && !fetus.nestedReleased));
-  const stressCap = Math.max(1, getPsyStressInitByLevel(profile?.base?.psyStressLevel) * 2);
-  return describeMovementCue(fetuses, {
-    storyDay: Math.floor((Number(minutesPassed) || 0) / 1440),
-    effectiveDays: Number(pregnant.effectivePregnantDays) || 0,
-    stressRatio: (Number(profile?.base?.psyStress) || 0) / stressCap,
-  });
-}
-
-/**
- * 追踪跑完这一轮后记下「今天已经强推过胎动」：这一轮的主线提示已经要求过正文带一笔，
- * 同一个故事日后面的回合降回许可，免得每轮都踢。
- */
-export function markMovementCueDelivered(chatState) {
-  const day = Math.floor((Number(chatState?.minutesPassed) || 0) / 1440);
-  for (const item of Object.values(chatState?.characters || {})) {
-    const profile = item?.profile;
-    if (!profile?.base || !canFeelFetalMovement(profile)) continue;
-    if (buildMovementCue(profile, chatState.minutesPassed).push) profile.base.movementCueDay = day;
-  }
-}
-
 function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '') {
   const next = cloneValue(item);
   const profile = next?.profile || {};
@@ -1271,6 +1246,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.base.spermPool;
   // 流产后泌乳比例只供机械结算
   delete profile.base.postpartumMilkScale;
+  // 上次给胎动提示的时间（叙事导演冷却）只供机械结算
+  delete profile.base.movementCueAt;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送
@@ -1415,9 +1392,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
     if (profile.pregnant.fetalMovementFelt) {
       const cue = buildMovementCue(item.profile, minutesPassed);
       if (cue.text) {
+        // 要求正文带一笔的推送改由叙事导演（本楼生理提示）给，见 tools.js collectMovementCue
         profile.pregnant.movementCue = cue.text;
-        // 有好动以上的胎儿、今天还没强推过：要求正文带一笔
-        if (cue.push && Number(item.profile?.base?.movementCueDay) !== Math.floor((Number(minutesPassed) || 0) / 1440)) profile.pregnant.movementCuePush = true;
       }
     }
   }
@@ -2414,8 +2390,6 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
 
   const result = normalizeTrackerResult(rawResult);
   result.character_check_coverage = buildCharacterCheckCoverage(payload.tracked_females, result.character_checks);
-  // 刚分析的这则正文是按推进前那天的提示写的：那天的胎动强推已经用掉
-  markMovementCueDelivered(chatState);
   applyToolCallsResult(ctx, result, attemptedSignature);
   // Persist the event snapshot before awaiting the optional side inference.
   const branchKey = getChatKey(ctx);
