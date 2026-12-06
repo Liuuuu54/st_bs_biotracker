@@ -33,11 +33,13 @@ test('每一型足月都是 1、零天是 0，份量只增不减', () => {
   }
 });
 
-test('成长速度在孕期内积分为 1，所以负担（0.5 × 速度）的总量与旧的直线相同', () => {
+test('负担（0.5 × 速度）的总量：胚前期不吃母体、孕早期慢慢接上，少掉的照各型前段的份量', () => {
+  // 1.6.6 以前每一型都是 0.5（积分为 1）；人类型前段几乎不长，只少一点，早熟型少约四成
+  const expected = { human: 0.97, early: 0.62, even: 0.76, late: 0.98, peak: 0.92, valley: 0.72 };
   for (const shape of FETAL_GROWTH_SHAPES) {
     let area = 0;
     for (let day = 0.25; day < 280; day += 0.5) area += getFetalLoadFactor(day, shape) * 0.5 / 280;
-    near(area, 0.5, 0.005, shape);
+    near(area, 0.5 * expected[shape], 0.006, shape);
   }
 });
 
@@ -48,7 +50,7 @@ test('各型的快慢段落在对的孕期', () => {
   assert.ok(at(14, 'human') < 0.1);
   assert.ok(rate(37, 'human') > rate(20, 'human') && rate(20, 'human') > rate(10, 'human'));
   // 早熟型：一开始就快，越长越慢
-  assert.ok(at(14, 'early') > 0.5 && rate(8, 'early') > rate(35, 'early'));
+  assert.ok(at(14, 'early') > 0.5 && rate(14, 'early') > rate(35, 'early'));
   // 均匀型：孕期内等速
   near(at(20, 'even'), 0.5, 1e-9);
   // 晚成型比人类更晚
@@ -56,7 +58,8 @@ test('各型的快慢段落在对的孕期', () => {
   // 中段型：中段最快，两端慢
   assert.ok(rate(20, 'peak') > rate(5, 'peak') && rate(20, 'peak') > rate(38, 'peak'));
   // 两段型：孕早、孕晚长，孕中停滞
-  assert.ok(rate(8, 'valley') > rate(20, 'valley') && rate(38, 'valley') > rate(20, 'valley'));
+  // 头三个月的快段在胎量上（负担 1.6.6 起不补长），孕晚看速度
+  assert.ok(at(14, 'valley') - at(5, 'valley') > at(23, 'valley') - at(14, 'valley') && rate(38, 'valley') > rate(20, 'valley'));
 });
 
 test('逾期照缓升继续长，速度从足月的斜率平滑降下来', () => {

@@ -109,7 +109,9 @@ const ageOf = (ownAge) => Math.max(0, Number(ownAge) || 0);
 /**
  * 胚前期（自身孕龄 35 天内）胎量一律 0：着床才刚完成，孕肚、宫压、供养都还没开始（1.6.6）。
  * 原曲线乘一个孕早期（35～98 天）内平滑升到 1 的系数：14 周起与原曲线完全相同，足月仍是 1、胎动与校准都不变；
- * 早熟型在孕早期把胚前期没长的补回来。两者都不减，乘起来也只增不减。
+ * 胎量（孕肚）在孕早期把胚前期没长的补回来，两者都不减，乘起来也只增不减。
+ * 成长速度（母体负担、照料分配）不补：原速度乘同一个系数，早熟型不会在 10～13 周冒出比以前更重的负担，
+ * 代价是整个孕期的总负担少掉胚前期与接上供养那一段（早熟型约剩六成、人类型约九成七）。
  */
 const RAMP_START = PREGNANCY_STAGE_DAYS.胚前期;
 const RAMP_DAYS = FIRST_TRIMESTER_END_DAYS - RAMP_START;
@@ -121,7 +123,7 @@ function evaluateDays(curve, days) {
   const ramp = u * u * (3 - 2 * u);
   // 斜率单位是每 280 天：系数对天数的导数要乘 280
   const rampSlope = 6 * u * (1 - u) / RAMP_DAYS * DUE_DATE_DAYS;
-  return { value: base.value * ramp, slope: base.slope * ramp + base.value * rampSlope };
+  return { value: base.value * ramp, slope: base.slope * ramp + base.value * rampSlope, rate: base.slope * ramp };
 }
 
 /** 份量：自身孕龄 ownAge 天时占足月的比例；足月为 1，逾期照缓升继续长 */
@@ -136,11 +138,17 @@ export function getFetalGrowth(ownAge, shape) {
   return 1 + (start * eased + floor * (tau - eased)) / DUE_DATE_DAYS;
 }
 
-/** 成长速度：每 280 天的份量增加（份量对 t 的斜率）。整个孕期的积分为 1 */
+/**
+ * 成长速度：每 280 天的份量增加，母体负担与照料分配看它。14 周起就是份量的斜率；
+ * 头三个月是原斜率乘接上供养的系数（胚前期为 0），不含胎量补长的那一截，所以积分略小于 1
+ */
 export function getFetalGrowthRate(ownAge, shape) {
   const days = ageOf(ownAge);
   const curve = curveOf(shape);
-  if (days <= DUE_DATE_DAYS) return evaluateDays(curve, days).slope;
+  if (days <= DUE_DATE_DAYS) {
+    const point = evaluateDays(curve, days);
+    return point.rate ?? point.slope;
+  }
   const start = evaluateDays(curve, DUE_DATE_DAYS).slope;
   const ease = Math.exp(-(days - DUE_DATE_DAYS) / OVERDUE_EASE_DAYS);
   return start * ease + start * OVERDUE_FLOOR * (1 - ease);

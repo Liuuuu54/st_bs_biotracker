@@ -167,3 +167,13 @@ test('生长曲线：胚前期胎量为 0，孕早期平滑长上来，14 周起
     }
   }
 });
+
+test('成长速度（母体负担）在孕早期不补长：不会比 1.6.5 的最高值更重，14 周起与原速度相同', async () => {
+  const { getFetalGrowthRate } = await import('../scripts/fetal_growth.js');
+  const oldPeak = { human: 1.87, early: 1.67, even: 1.0, late: 2.6, peak: 1.94, valley: 2.0 };
+  for (const [shape, peak] of Object.entries(oldPeak)) {
+    assert.equal(getFetalGrowthRate(30, shape), 0, `${shape} 胚前期不吃母体`);
+    for (let day = 35; day <= 98; day += 1) assert.ok(getFetalGrowthRate(day, shape) <= peak + 0.01, `${shape} ${day} 天`);
+    assert.ok(getFetalGrowthRate(99, shape) > 0, shape);
+  }
+});
