@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Chewy&family=Chiron+GoRound+TC:wght@400;700&family=Ma+Shan+Zheng&family=Long+Cang&family=LXGW+WenKai+TC&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&family=Special+Elite&family=UnifrakturCook:wght@700&family=Zhi+Mang+Xing&family=Audiowide&family=Chocolate+Classical+Sans&family=Silkscreen&family=DotGothic16&family=WDXL+Lubrifont+SC&family=ZCOOL+KuaiLe&family=ZCOOL+XiaoWei&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Chewy&family=Chiron+GoRound+TC:wght@400;700&family=Ma+Shan+Zheng&family=Long+Cang&family=LXGW+WenKai+TC&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&family=Special+Elite&family=UnifrakturCook:wght@700&family=Zhi+Mang+Xing&family=Audiowide&family=Chakra+Petch:wght@400;600;700&family=Chocolate+Classical+Sans&family=Silkscreen&family=DotGothic16&family=WDXL+Lubrifont+SC&family=ZCOOL+KuaiLe&family=ZCOOL+XiaoWei&display=swap');
 
 :root {
   --bsbt-pager-bg: #2d3436;
@@ -81,22 +81,29 @@
 }
 
 #bs-biotracker-settings.theme-cyber-egypt, .bs-bt-floating-sphere.theme-cyber-egypt, .bs-bt-lineage.theme-cyber-egypt {
-  --bsbt-pager-bg: linear-gradient(45deg, #d4af37, #f1c40f, #d4af37);
-  --bsbt-lcd-bg: #00f2ff;
-  --bsbt-lcd-text: #002b2b;
-  --bsbt-border-color: #002b2b;
-  --bsbt-font-main: 'Audiowide', 'Chocolate Classical Sans', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
-  --bsbt-btn-grad-1: #daa520;
-  --bsbt-btn-grad-2: #8b4513;
-  --bsbt-btn-text: #002b2b;
-  --bsbt-off-bg: #4a3c00;
-  --bsbt-off-text: #00f2ff;
-  --bsbt-case-radius: 30px;
-  --bsbt-case-shadow: 0 0 50px rgba(212, 175, 55, 0.4);
-  --bsbt-case-border: 6px solid #002b2b;
-  --bsbt-home-tile-bg: rgba(0, 242, 255, 0.12);
-  --bsbt-home-tile-glow: rgba(0, 242, 255, 0.35);
-  --bsbt-home-tile-shadow: rgba(84, 67, 0, 0.38);
+  /* 赛博埃及（1.6.7 重做）：黑底霓虹黄、青色讯号、桃红警示；埃及只留在小点缀 */
+  --bsbt-pager-bg: #10141b;
+  --bsbt-lcd-bg: #07090d;
+  --bsbt-lcd-text: #fcee0a;
+  --bsbt-border-color: #1a2029;
+  --bsbt-font-main: 'Chakra Petch', 'Audiowide', 'Chocolate Classical Sans', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  --bsbt-btn-grad-1: #fcee0a;
+  --bsbt-btn-grad-2: #d9cc00;
+  --bsbt-btn-text: #07090d;
+  --bsbt-off-bg: #1a2029;
+  --bsbt-off-text: #5e5a14;
+  --bsbt-case-radius: 0;
+  --bsbt-case-shadow: none;
+  --bsbt-case-border: 0;
+  --bsbt-home-tile-bg: rgba(252, 238, 10, 0.045);
+  --bsbt-home-tile-glow: rgba(0, 240, 255, 0.4);
+  --bsbt-home-tile-shadow: rgba(0, 0, 0, 0.6);
+  --bsbt-cyber-yellow: #fcee0a;
+  --bsbt-cyber-cyan: #00f0ff;
+  --bsbt-cyber-red: #ff2a6d;
+  --bsbt-cyber-black: #07090d;
+  --bsbt-cyber-steel: #10141b;
+  --bsbt-cyber-steel-2: #1a2029;
 }
 
 #bs-biotracker-settings.theme-wasteland, .bs-bt-floating-sphere.theme-wasteland, .bs-bt-lineage.theme-wasteland {
@@ -3739,18 +3746,13 @@
   stroke-width: 2.5;
 }
 
+/* 赛博埃及外壳：左上、右下切角；::before 是黄色细边，::after 是槍铁面板加底部警示斜纹 */
 #bs-biotracker-settings.theme-cyber-egypt.bs-bt-device {
-  background:
-    linear-gradient(180deg,
-      #f1c40f 0 49.5%,
-      #002b2b 49.5% 50.5%,
-      #8f7b28 50.5% 100%),
-    linear-gradient(45deg, #d4af37, #f1c40f, #d4af37);
-  box-shadow:
-    0 0 50px rgba(212, 175, 55, 0.4),
-    inset 0 0 0 1px rgba(0, 43, 43, 0.28),
-    inset 18px 0 0 rgba(0, 43, 43, 0.12),
-    inset -18px 0 0 rgba(139, 69, 19, 0.16);
+  --bsbt-cyber-cut: 26px;
+  --bsbt-cyber-shape: polygon(var(--bsbt-cyber-cut) 0, 100% 0, 100% calc(100% - var(--bsbt-cyber-cut)), calc(100% - var(--bsbt-cyber-cut)) 100%, 0 100%, 0 var(--bsbt-cyber-cut));
+  clip-path: var(--bsbt-cyber-shape);
+  background: var(--bsbt-cyber-yellow);
+  box-shadow: none;
 }
 
 #bs-biotracker-settings.theme-cyber-egypt.bs-bt-device::before,
@@ -3762,24 +3764,22 @@
 }
 
 #bs-biotracker-settings.theme-cyber-egypt.bs-bt-device::before {
-  left: 18px;
-  right: 50%;
-  top: 70%;
-  height: 4px;
-  transform: none;
-  background: #002b2b;
-  box-shadow:
-    0 0 10px rgba(0, 43, 43, 0.42);
+  inset: 2px;
+  clip-path: polygon(calc(var(--bsbt-cyber-cut) - 1px) 0, 100% 0, 100% calc(100% - var(--bsbt-cyber-cut) + 1px), calc(100% - var(--bsbt-cyber-cut) + 1px) 100%, 0 100%, 0 calc(var(--bsbt-cyber-cut) - 1px));
+  background:
+    linear-gradient(90deg, transparent 0 62%, var(--bsbt-cyber-cyan) 62% 64%, transparent 64%) top 9px left 0 / 100% 2px no-repeat,
+    repeating-linear-gradient(90deg, rgba(252, 238, 10, 0.5) 0 2px, transparent 2px 6px) top 14px right 22px / 46px 4px no-repeat,
+    repeating-linear-gradient(-45deg, var(--bsbt-cyber-yellow) 0 7px, var(--bsbt-cyber-black) 7px 14px) bottom 0 left 0 / 100% 12px no-repeat,
+    linear-gradient(160deg, #161b24 0%, var(--bsbt-cyber-steel) 45%, #0b0e13 100%);
 }
 
 #bs-biotracker-settings.theme-cyber-egypt.bs-bt-device::after {
-  left: 50%;
-  right: 18px;
-  top: 30%;
-  height: 4px;
-  background: #002b2b;
-  box-shadow:
-    0 0 10px rgba(0, 43, 43, 0.42);
+  /* 左下角一块桃红的标记，像设备编号贴纸 */
+  left: 14px;
+  bottom: 18px;
+  width: 26px;
+  height: 6px;
+  background: linear-gradient(90deg, var(--bsbt-cyber-red) 0 60%, transparent 60% 70%, var(--bsbt-cyber-red) 70%);
 }
 
 #bs-biotracker-settings.theme-cyber-egypt > :not(.bs-bt-hardware-detail) {
@@ -7382,12 +7382,14 @@
   --bsbt-cal-pseudo: #a48a7a;
 }
 #bs-biotracker-settings.theme-cyber-egypt {
-  --bsbt-cal-menses: #b0242a;
-  --bsbt-cal-ovulation: #d4af37;
-  --bsbt-cal-pregnancy: #1f3a93;
-  --bsbt-cal-overdue: #5b2c6f;
-  --bsbt-cal-postpartum: #0b6e4f;
-  --bsbt-cal-pseudo: #7c6fb0;
+  --bsbt-cal-menses: #ff2a6d;
+  --bsbt-cal-ovulation: #fcee0a;
+  --bsbt-cal-pregnancy: #00f0ff;
+  --bsbt-cal-overdue: #b967ff;
+  --bsbt-cal-postpartum: #05ffa1;
+  --bsbt-cal-pseudo: #6c7bff;
+  --bsbt-cal-ink-pregnancy: var(--bsbt-lcd-bg);
+  --bsbt-cal-ink-ovulation: var(--bsbt-lcd-bg);
 }
 #bs-biotracker-settings.theme-sakura {
   /* 樱花：粉彩少女系——樱粉、蜜桃、薰衣草、葡萄紫、薄荷、藕粉；色淡，靠细框与纹理在白屏上撑住 */
@@ -7945,30 +7947,37 @@
   box-shadow: 0 0 0 1px #3e2723;
 }
 
-/* 4 埃及：椭圆的王名圈（cartouche），金边，一端一道横杠 */
+/* 4 赛博埃及：切角长方块，黄边黑底，右端一个青色小三角（金字塔） */
 #bs-biotracker-settings.theme-cyber-egypt #bs-bt-home-button {
   width: 124px;
-  height: 46px;
-  border-radius: 999px;
-  border: 3px solid #daa520;
-  background: linear-gradient(180deg, #0b4a4a, #002b2b);
-  color: #daa520;
-  box-shadow: 0 3px 0 #8b4513, inset 0 0 10px rgba(0, 242, 255, 0.25);
+  height: 42px;
+  border-radius: 0;
+  border: 0;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  background: var(--bsbt-cyber-black);
+  color: var(--bsbt-cyber-yellow);
+  box-shadow: inset 0 0 0 2px var(--bsbt-cyber-yellow);
 }
 #bs-biotracker-settings.theme-cyber-egypt #bs-bt-home-button::after {
   content: '';
   position: absolute;
-  top: 8px;
-  bottom: 8px;
-  right: 13px;
-  width: 3px;
-  border-radius: 2px;
-  background: #daa520;
+  top: 50%;
+  right: 14px;
+  width: 9px;
+  height: 8px;
+  transform: translateY(-50%);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--bsbt-cyber-cyan);
+}
+#bs-biotracker-settings.theme-cyber-egypt #bs-bt-home-button:hover,
+#bs-biotracker-settings.theme-cyber-egypt #bs-bt-home-button:focus-visible {
+  background: var(--bsbt-cyber-yellow);
+  color: var(--bsbt-cyber-black);
 }
 #bs-biotracker-settings.theme-cyber-egypt.bs-bt-device > .bs-bt-side-key::before {
-  border-radius: 3px;
-  background: linear-gradient(90deg, #8b4513, #daa520, #8b4513);
-  box-shadow: 0 0 0 1px #002b2b;
+  border-radius: 0;
+  background: var(--bsbt-cyber-yellow);
+  box-shadow: 0 0 0 1px var(--bsbt-cyber-black), 0 0 6px rgba(252, 238, 10, 0.5);
 }
 
 /* 5 废土：磨损的方键，缺角 */
@@ -8479,4 +8488,851 @@
 #bs-biotracker-settings .bs-bt-holding-row .menu_button {
   margin: 0;
   width: auto;
+}
+
+/* ===== 表单控件主题化（1.6.7）：拉杆、勾选框、选单 =====
+ * 共用基底只吃变量，各主题在下面覆写变量与少数形状。
+ * --bsbt-range-fill 与 --bsbt-range-track 会放进渐层色标，只能给颜色，不能给渐层。
+ * 拉杆已填段：Chrome 用轨道渐层，比例由 index.js syncRangeFill 写进 --bsbt-range-pct；Firefox 用 ::-moz-range-progress。
+ * 勾选框不用伪元素（Firefox 的 input 不支援），勾记号用背景渐层画，颜色才能跟变量走。 */
+#bs-biotracker-settings {
+  --bsbt-ctl-accent: var(--bsbt-lcd-text);
+  --bsbt-ctl-mark: var(--bsbt-lcd-bg);
+  --bsbt-ctl-line: color-mix(in srgb, var(--bsbt-lcd-text) 62%, transparent);
+  --bsbt-ctl-surface: color-mix(in srgb, var(--bsbt-lcd-bg) 70%, #ffffff 30%);
+  --bsbt-range-track: color-mix(in srgb, var(--bsbt-lcd-text) 22%, transparent);
+  --bsbt-range-fill: var(--bsbt-ctl-accent);
+  --bsbt-range-track-h: 6px;
+  --bsbt-range-track-radius: 3px;
+  --bsbt-range-track-border: none;
+  --bsbt-range-thumb-w: 16px;
+  --bsbt-range-thumb-h: 16px;
+  --bsbt-range-thumb-radius: 50%;
+  --bsbt-range-thumb-bg: var(--bsbt-ctl-surface);
+  --bsbt-range-thumb-border: 2px solid var(--bsbt-ctl-accent);
+  --bsbt-range-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --bsbt-range-thumb-rotate: 0deg;
+  --bsbt-check-size: 16px;
+  --bsbt-check-w: var(--bsbt-check-size);
+  --bsbt-check-radius: 3px;
+  --bsbt-check-border: 1.5px solid var(--bsbt-ctl-line);
+  --bsbt-check-bg: var(--bsbt-ctl-surface);
+  --bsbt-check-on-bg: var(--bsbt-ctl-accent);
+  --bsbt-check-on-border-color: var(--bsbt-ctl-accent);
+  --bsbt-check-rotate: 0deg;
+  /* 预设勾记号：中间一块实心方块（用内阴影留边） */
+  --bsbt-check-on-image: none;
+  --bsbt-check-on-inset: inset 0 0 0 3px var(--bsbt-check-bg);
+  --bsbt-check-shadow: none;
+  --bsbt-select-arrow: var(--bsbt-ctl-accent);
+  --bsbt-option-bg: #ffffff;
+  --bsbt-option-text: #1a1a1a;
+}
+
+#bs-biotracker-settings.size-phone {
+  --bsbt-range-thumb-w: 22px;
+  --bsbt-range-thumb-h: 22px;
+  --bsbt-check-size: 20px;
+}
+
+/* --- 拉杆 --- */
+#bs-biotracker-settings input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  accent-color: auto;
+  background: transparent;
+  height: calc(var(--bsbt-range-thumb-h) + 6px);
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+#bs-biotracker-settings input[type='range']::-webkit-slider-runnable-track {
+  height: var(--bsbt-range-track-h);
+  border-radius: var(--bsbt-range-track-radius);
+  border: var(--bsbt-range-track-border);
+  background: linear-gradient(to right, var(--bsbt-range-fill) 0 var(--bsbt-range-pct, 0%), var(--bsbt-range-track) var(--bsbt-range-pct, 0%) 100%);
+}
+
+#bs-biotracker-settings input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--bsbt-range-thumb-w);
+  height: var(--bsbt-range-thumb-h);
+  margin-top: calc((var(--bsbt-range-track-h) - var(--bsbt-range-thumb-h)) / 2);
+  border-radius: var(--bsbt-range-thumb-radius);
+  border: var(--bsbt-range-thumb-border);
+  background: var(--bsbt-range-thumb-bg);
+  box-shadow: var(--bsbt-range-thumb-shadow);
+  transform: rotate(var(--bsbt-range-thumb-rotate));
+  box-sizing: border-box;
+}
+
+#bs-biotracker-settings input[type='range']::-moz-range-track {
+  height: var(--bsbt-range-track-h);
+  border-radius: var(--bsbt-range-track-radius);
+  border: var(--bsbt-range-track-border);
+  background: var(--bsbt-range-track);
+}
+
+#bs-biotracker-settings input[type='range']::-moz-range-progress {
+  height: var(--bsbt-range-track-h);
+  border-radius: var(--bsbt-range-track-radius);
+  background: var(--bsbt-range-fill);
+}
+
+#bs-biotracker-settings input[type='range']::-moz-range-thumb {
+  width: var(--bsbt-range-thumb-w);
+  height: var(--bsbt-range-thumb-h);
+  border-radius: var(--bsbt-range-thumb-radius);
+  border: var(--bsbt-range-thumb-border);
+  background: var(--bsbt-range-thumb-bg);
+  box-shadow: var(--bsbt-range-thumb-shadow);
+  transform: rotate(var(--bsbt-range-thumb-rotate));
+  box-sizing: border-box;
+}
+
+#bs-biotracker-settings input[type='range']:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+#bs-biotracker-settings input[type='range']:focus-visible {
+  outline: 2px solid var(--bsbt-ctl-accent);
+  outline-offset: 2px;
+}
+
+/* --- 勾选框 --- */
+#bs-biotracker-settings input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 0 auto;
+  width: var(--bsbt-check-w);
+  height: var(--bsbt-check-size);
+  margin: 0 4px 0 0;
+  padding: 0;
+  vertical-align: middle;
+  border: var(--bsbt-check-border);
+  border-radius: var(--bsbt-check-radius);
+  background-color: var(--bsbt-check-bg);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  box-shadow: var(--bsbt-check-shadow);
+  transform: rotate(var(--bsbt-check-rotate));
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, background-position 0.15s ease;
+}
+
+/* 酒馆自己用 ::before 画勾，这里一律关掉 */
+#bs-biotracker-settings input[type='checkbox']::before,
+#bs-biotracker-settings input[type='checkbox']::after {
+  content: none;
+  display: none;
+}
+
+#bs-biotracker-settings input[type='checkbox']:checked {
+  background-color: var(--bsbt-check-on-bg);
+  background-image: var(--bsbt-check-on-image);
+  border-color: var(--bsbt-check-on-border-color);
+  box-shadow: var(--bsbt-check-on-inset), var(--bsbt-check-shadow);
+}
+
+#bs-biotracker-settings input[type='checkbox']:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+#bs-biotracker-settings input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--bsbt-ctl-accent);
+  outline-offset: 2px;
+}
+
+/* --- 选单：关着的框自画箭头；展开清单只改得了选项色 --- */
+#bs-biotracker-settings select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--bsbt-select-arrow) 50%),
+    linear-gradient(135deg, var(--bsbt-select-arrow) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+#bs-biotracker-settings select option,
+#bs-biotracker-settings select optgroup {
+  background-color: var(--bsbt-option-bg);
+  color: var(--bsbt-option-text);
+}
+
+#bs-biotracker-settings select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+#bs-biotracker-settings select:focus-visible {
+  outline: 2px solid var(--bsbt-ctl-accent);
+  outline-offset: 1px;
+}
+
+/* ===== 各主题 ===== */
+
+/* 复古液晶：方块拇指、实心方块勾、细线轨 */
+#bs-biotracker-settings.theme-retro {
+  --bsbt-ctl-surface: #9dbb80;
+  --bsbt-range-track: rgba(33, 37, 38, 0.25);
+  --bsbt-range-track-h: 4px;
+  --bsbt-range-track-radius: 0;
+  --bsbt-range-thumb-radius: 0;
+  --bsbt-range-thumb-w: 10px;
+  --bsbt-range-thumb-bg: #212526;
+  --bsbt-range-thumb-border: 2px solid #9dbb80;
+  --bsbt-range-thumb-shadow: 0 0 0 1px #212526;
+  --bsbt-check-radius: 0;
+  --bsbt-check-border: 2px solid #212526;
+  --bsbt-option-bg: #9dbb80;
+  --bsbt-option-text: #212526;
+}
+#bs-biotracker-settings.theme-retro.size-phone { --bsbt-range-thumb-w: 14px; }
+
+/* 修仙：玉珠拇指、玉色细轨、圆角勾选点 */
+#bs-biotracker-settings.theme-cultivation {
+  --bsbt-ctl-surface: #f4fbfa;
+  --bsbt-range-track: rgba(0, 105, 92, 0.18);
+  --bsbt-range-fill: #26a69a;
+  --bsbt-range-thumb-bg: radial-gradient(circle at 35% 30%, #ffffff 0 18%, #a7ffeb 40%, #26a69a 100%);
+  --bsbt-range-thumb-border: 1px solid #00695c;
+  --bsbt-range-thumb-shadow: 0 0 6px rgba(38, 166, 154, 0.55);
+  --bsbt-check-radius: 50%;
+  --bsbt-check-border: 1.5px solid #00695c;
+  --bsbt-check-on-bg: #f4fbfa;
+  --bsbt-check-on-image: radial-gradient(circle, #26a69a 0 34%, #00695c 38%, transparent 42%);
+  --bsbt-check-on-inset: 0 0 0 0 transparent;
+  --bsbt-check-on-border-color: #00695c;
+  --bsbt-select-arrow: #00695c;
+  --bsbt-option-bg: #e0f2f1;
+  --bsbt-option-text: #004d40;
+}
+
+/* 奇幻：金边宝石拇指、羊皮纸轨 */
+#bs-biotracker-settings.theme-fantasy {
+  --bsbt-ctl-surface: #fbf3e2;
+  --bsbt-range-track: rgba(121, 85, 72, 0.25);
+  --bsbt-range-track-border: 1px solid rgba(121, 85, 72, 0.45);
+  --bsbt-range-fill: #b8860b;
+  --bsbt-range-thumb-bg: radial-gradient(circle at 35% 30%, #ff8a80 0 15%, #c62828 55%, #6d1010 100%);
+  --bsbt-range-thumb-border: 2px solid #d4af37;
+  --bsbt-range-thumb-shadow: 0 1px 3px rgba(62, 39, 35, 0.5);
+  --bsbt-check-radius: 2px;
+  --bsbt-check-border: 2px solid #795548;
+  --bsbt-check-on-bg: #c62828;
+  --bsbt-check-on-border-color: #d4af37;
+  --bsbt-check-on-inset: inset 0 0 0 2px #fbf3e2;
+  --bsbt-select-arrow: #795548;
+  --bsbt-option-bg: #f5e6c8;
+  --bsbt-option-text: #3e2723;
+}
+
+/* 赛博埃及：切角窄条拇指、青色已填段、切角方框勾选 */
+#bs-biotracker-settings.theme-cyber-egypt {
+  --bsbt-ctl-accent: #00f0ff;
+  --bsbt-ctl-surface: #10141b;
+  --bsbt-range-track: #1a2029;
+  --bsbt-range-track-border: 1px solid rgba(252, 238, 10, 0.35);
+  --bsbt-range-fill: #00f0ff;
+  --bsbt-range-track-h: 6px;
+  --bsbt-range-track-radius: 0;
+  --bsbt-range-thumb-radius: 0;
+  --bsbt-range-thumb-w: 10px;
+  --bsbt-range-thumb-h: 20px;
+  --bsbt-range-thumb-bg: #fcee0a;
+  --bsbt-range-thumb-border: 2px solid #07090d;
+  --bsbt-range-thumb-shadow: -2px 0 0 #ff2a6d, 2px 0 0 #00f0ff;
+  --bsbt-check-radius: 0;
+  --bsbt-check-border: 1.5px solid #fcee0a;
+  --bsbt-check-bg: #07090d;
+  --bsbt-check-on-bg: #00f0ff;
+  --bsbt-check-on-border-color: #00f0ff;
+  --bsbt-check-on-inset: inset 0 0 0 3px #07090d;
+  --bsbt-check-shadow: none;
+  --bsbt-select-arrow: #fcee0a;
+  --bsbt-option-bg: #10141b;
+  --bsbt-option-text: #fcee0a;
+}
+#bs-biotracker-settings.theme-cyber-egypt.size-phone { --bsbt-range-thumb-w: 12px; --bsbt-range-thumb-h: 24px; }
+#bs-biotracker-settings.theme-cyber-egypt input[type='checkbox'] {
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+}
+
+/* 废土：锈铁方块拇指、磷光绿叉勾 */
+#bs-biotracker-settings.theme-wasteland {
+  --bsbt-ctl-surface: #141b0f;
+  --bsbt-range-track: #2d3516;
+  --bsbt-range-track-border: 1px solid #3d4421;
+  --bsbt-range-track-radius: 0;
+  --bsbt-range-fill: #18ff62;
+  --bsbt-range-thumb-radius: 1px;
+  --bsbt-range-thumb-w: 12px;
+  --bsbt-range-thumb-bg: linear-gradient(180deg, #8a6a3a, #5a3f1e);
+  --bsbt-range-thumb-border: 1px solid #18ff62;
+  --bsbt-range-thumb-shadow: 0 0 5px rgba(24, 255, 98, 0.45);
+  --bsbt-check-radius: 0;
+  --bsbt-check-border: 1.5px solid #6b7a3f;
+  --bsbt-check-on-bg: #141b0f;
+  --bsbt-check-on-border-color: #18ff62;
+  --bsbt-check-on-image:
+    linear-gradient(45deg, transparent 42%, #18ff62 42% 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, #18ff62 42% 58%, transparent 58%);
+  --bsbt-check-on-inset: 0 0 6px rgba(24, 255, 98, 0.5);
+  --bsbt-select-arrow: #18ff62;
+  --bsbt-option-bg: #0d120a;
+  --bsbt-option-text: #18ff62;
+}
+#bs-biotracker-settings.theme-wasteland.size-phone { --bsbt-range-thumb-w: 16px; }
+
+/* 樱花：花瓣圆拇指、粉色细轨、圆形勾选 */
+#bs-biotracker-settings.theme-sakura {
+  --bsbt-ctl-surface: #ffffff;
+  --bsbt-range-track: #fce4ec;
+  --bsbt-range-fill: #f48fb1;
+  --bsbt-range-track-h: 5px;
+  --bsbt-range-thumb-radius: 60% 0 60% 0;
+  --bsbt-range-thumb-rotate: 45deg;
+  --bsbt-range-thumb-bg: radial-gradient(circle at 50% 50%, #ffffff 0 18%, #f8bbd0 45%, #ec407a 100%);
+  --bsbt-range-thumb-border: 1px solid #ec407a;
+  --bsbt-range-thumb-shadow: 0 1px 4px rgba(236, 64, 122, 0.4);
+  --bsbt-check-radius: 50%;
+  --bsbt-check-border: 1.5px solid #f48fb1;
+  --bsbt-check-on-bg: #ec407a;
+  --bsbt-check-on-border-color: #ec407a;
+  --bsbt-check-on-inset: inset 0 0 0 3px #ffffff;
+  --bsbt-select-arrow: #c2185b;
+  --bsbt-option-bg: #ffffff;
+  --bsbt-option-text: #ad1457;
+}
+
+/* 全像：发光圆点拇指、半透明轨道 */
+#bs-biotracker-settings.theme-holo {
+  --bsbt-ctl-surface: rgba(5, 31, 61, 0.6);
+  --bsbt-range-track: rgba(2, 14, 28, 0.55);
+  --bsbt-range-track-border: 1px solid rgba(141, 247, 255, 0.3);
+  --bsbt-range-fill: #8df7ff;
+  --bsbt-range-track-h: 4px;
+  --bsbt-range-thumb-bg: radial-gradient(circle, #ffffff 0 25%, #8df7ff 55%, rgba(78, 222, 255, 0.4) 100%);
+  --bsbt-range-thumb-border: 1px solid rgba(141, 247, 255, 0.9);
+  --bsbt-range-thumb-shadow: 0 0 10px rgba(78, 222, 255, 0.85);
+  --bsbt-check-radius: 4px;
+  --bsbt-check-border: 1px solid rgba(141, 247, 255, 0.6);
+  --bsbt-check-bg: rgba(5, 31, 61, 0.45);
+  --bsbt-check-on-bg: rgba(78, 222, 255, 0.85);
+  --bsbt-check-on-border-color: #8df7ff;
+  --bsbt-check-on-inset: inset 0 0 0 3px rgba(5, 31, 61, 0.85);
+  --bsbt-check-shadow: 0 0 8px rgba(78, 222, 255, 0.45);
+  --bsbt-select-arrow: #8df7ff;
+  --bsbt-option-bg: #04213d;
+  --bsbt-option-text: #b8fbff;
+}
+
+/* 哥德：暗红水晶菱形拇指、黑铁轨 */
+#bs-biotracker-settings.theme-gothic {
+  --bsbt-ctl-surface: #26161e;
+  --bsbt-range-track: #0e070b;
+  --bsbt-range-track-border: 1px solid #5c2734;
+  --bsbt-range-fill: #8f3f4b;
+  --bsbt-range-thumb-radius: 1px;
+  --bsbt-range-thumb-w: 13px;
+  --bsbt-range-thumb-h: 13px;
+  --bsbt-range-thumb-rotate: 45deg;
+  --bsbt-range-thumb-bg: linear-gradient(135deg, #f08a9a, #c43a52 45%, #4a0f1c);
+  --bsbt-range-thumb-border: 1px solid #e8d8cf;
+  --bsbt-range-thumb-shadow: 0 0 6px rgba(196, 58, 82, 0.7);
+  --bsbt-check-radius: 1px;
+  --bsbt-check-size: 13px;
+  --bsbt-check-rotate: 45deg;
+  --bsbt-check-border: 1.5px solid #8f3f4b;
+  --bsbt-check-on-bg: #c43a52;
+  --bsbt-check-on-border-color: #e8d8cf;
+  --bsbt-check-on-inset: inset 0 0 0 2px #26161e;
+  --bsbt-select-arrow: #e8d8cf;
+  --bsbt-option-bg: #1a1016;
+  --bsbt-option-text: #e8d8cf;
+}
+#bs-biotracker-settings.theme-gothic.size-phone { --bsbt-range-thumb-w: 17px; --bsbt-range-thumb-h: 17px; --bsbt-check-size: 16px; }
+#bs-biotracker-settings.theme-gothic input[type='checkbox'] { margin: 0 7px 0 3px; }
+
+/* 蒸汽朋克：黄铜圆拇指（铆钉）、皮革轨 */
+#bs-biotracker-settings.theme-steampunk {
+  --bsbt-ctl-surface: #f4e4c2;
+  --bsbt-range-track: #6b4a2f;
+  --bsbt-range-track-border: 1px solid #4a2f1f;
+  --bsbt-range-fill: #b88a3d;
+  --bsbt-range-track-h: 7px;
+  --bsbt-range-thumb-bg: radial-gradient(circle, #4a2f1f 0 18%, #f0cf7a 24%, #b88a3d 62%, #6e4a1c 100%);
+  --bsbt-range-thumb-border: 2px solid #4a2f1f;
+  --bsbt-range-thumb-shadow: 0 2px 3px rgba(42, 27, 18, 0.5);
+  --bsbt-check-radius: 50%;
+  --bsbt-check-border: 2px solid #8a4b2d;
+  --bsbt-check-bg: #f4e4c2;
+  --bsbt-check-on-bg: #f4e4c2;
+  --bsbt-check-on-image: radial-gradient(circle, #4a2f1f 0 22%, #b88a3d 26% 40%, transparent 44%);
+  --bsbt-check-on-inset: 0 0 0 0 transparent;
+  --bsbt-check-on-border-color: #b88a3d;
+  --bsbt-select-arrow: #8a4b2d;
+  --bsbt-option-bg: #ead8b4;
+  --bsbt-option-text: #2a1b12;
+}
+
+/* 克苏鲁：不对称的肉质拇指与勾选框 */
+#bs-biotracker-settings.theme-eldritch {
+  --bsbt-ctl-surface: #183a38;
+  --bsbt-range-track: rgba(8, 20, 19, 0.7);
+  --bsbt-range-track-border: 1px solid rgba(92, 143, 131, 0.45);
+  --bsbt-range-fill: #9fd4c4;
+  --bsbt-range-thumb-radius: 62% 38% 55% 45% / 45% 60% 40% 55%;
+  --bsbt-range-thumb-w: 17px;
+  --bsbt-range-thumb-bg: radial-gradient(circle at 40% 35%, #d7efe8 0 12%, #7fb8a6 40%, #3b2430 100%);
+  --bsbt-range-thumb-border: 1px solid #5c8f83;
+  --bsbt-range-thumb-shadow: 0 0 7px rgba(127, 184, 166, 0.5);
+  --bsbt-check-radius: 58% 42% 50% 50% / 45% 55% 45% 55%;
+  --bsbt-check-border: 1.5px solid #5c8f83;
+  --bsbt-check-on-bg: #7fb8a6;
+  --bsbt-check-on-border-color: #d7efe8;
+  --bsbt-check-on-inset: inset 0 0 0 3px #183a38;
+  --bsbt-select-arrow: #d7efe8;
+  --bsbt-option-bg: #12302f;
+  --bsbt-option-text: #d7efe8;
+}
+#bs-biotracker-settings.theme-eldritch.size-phone { --bsbt-range-thumb-w: 23px; }
+
+/* 水墨：墨点拇指、淡墨细轨、墨圈勾选 */
+#bs-biotracker-settings.theme-ink {
+  --bsbt-ctl-surface: #f6efe0;
+  --bsbt-range-track: rgba(31, 37, 34, 0.14);
+  --bsbt-range-fill: rgba(31, 37, 34, 0.7);
+  --bsbt-range-track-h: 3px;
+  --bsbt-range-thumb-radius: 48% 52% 50% 50% / 55% 45% 55% 45%;
+  --bsbt-range-thumb-bg: radial-gradient(circle at 45% 40%, #3a423e 0 40%, #1f2522 70%, rgba(31, 37, 34, 0.6) 100%);
+  --bsbt-range-thumb-border: none;
+  --bsbt-range-thumb-shadow: 0 0 3px rgba(31, 37, 34, 0.35);
+  --bsbt-check-radius: 50%;
+  --bsbt-check-border: 1.5px solid rgba(31, 37, 34, 0.7);
+  --bsbt-check-bg: #f6efe0;
+  --bsbt-check-on-bg: #f6efe0;
+  --bsbt-check-on-image: radial-gradient(circle at 48% 52%, #1f2522 0 30%, rgba(31, 37, 34, 0.5) 36%, transparent 44%);
+  --bsbt-check-on-inset: 0 0 0 0 transparent;
+  --bsbt-check-on-border-color: #1f2522;
+  --bsbt-select-arrow: #1f2522;
+  --bsbt-option-bg: #f3ead8;
+  --bsbt-option-text: #1f2522;
+}
+/* 印章红勾：朱印也是水墨的点缀色 */
+#bs-biotracker-settings.theme-ink input[type='checkbox']:checked { --bsbt-check-on-image: radial-gradient(circle at 48% 52%, #b23a2a 0 30%, rgba(178, 58, 42, 0.5) 36%, transparent 44%); }
+
+/* iPhone：iOS 拉杆（白色大圆拇指、蓝色已填段）与开关 */
+#bs-biotracker-settings.theme-iphone {
+  --bsbt-ctl-accent: var(--bsbt-accent);
+  --bsbt-range-track: color-mix(in srgb, var(--bsbt-lcd-text) 14%, transparent);
+  --bsbt-range-fill: var(--bsbt-accent);
+  --bsbt-range-track-h: 4px;
+  --bsbt-range-thumb-w: 24px;
+  --bsbt-range-thumb-h: 24px;
+  --bsbt-range-thumb-bg: #ffffff;
+  --bsbt-range-thumb-border: 0.5px solid rgba(0, 0, 0, 0.04);
+  --bsbt-range-thumb-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 1px rgba(0, 0, 0, 0.15);
+  --bsbt-check-size: 22px;
+  --bsbt-check-w: 36px;
+  --bsbt-check-radius: 11px;
+  --bsbt-check-border: none;
+  --bsbt-check-bg: color-mix(in srgb, var(--bsbt-lcd-text) 16%, transparent);
+  --bsbt-check-on-bg: #34c759;
+  --bsbt-check-on-border-color: transparent;
+  --bsbt-check-on-inset: 0 0 0 0 transparent;
+  --bsbt-select-arrow: var(--bsbt-accent);
+  --bsbt-option-bg: #ffffff;
+  --bsbt-option-text: #1c1c1e;
+}
+#bs-biotracker-settings.theme-iphone.size-phone { --bsbt-range-thumb-w: 26px; --bsbt-range-thumb-h: 26px; }
+/* 开关的圆钮用背景径向渐层画，开关时移动背景位置 */
+#bs-biotracker-settings.theme-iphone input[type='checkbox'] {
+  background-image: radial-gradient(circle, #ffffff 0 8px, rgba(0, 0, 0, 0.12) 8.5px, transparent 9.5px);
+  background-size: 22px 22px;
+  background-position: left center;
+}
+#bs-biotracker-settings.theme-iphone input[type='checkbox']:checked {
+  background-image: radial-gradient(circle, #ffffff 0 8px, rgba(0, 0, 0, 0.12) 8.5px, transparent 9.5px);
+  background-position: right center;
+}
+:root[data-bsbt-iphone-base="dark"] #bs-biotracker-settings.theme-iphone {
+  --bsbt-option-bg: #2c2c2e;
+  --bsbt-option-text: #f2f2f7;
+}
+
+/* 构成主义：红色方块拇指、黑粗轨、红块勾选 */
+#bs-biotracker-settings.theme-constructivism {
+  --bsbt-ctl-surface: #ece3cf;
+  --bsbt-range-track: #141414;
+  --bsbt-range-fill: #b62525;
+  --bsbt-range-track-h: 8px;
+  --bsbt-range-track-radius: 0;
+  --bsbt-range-thumb-radius: 0;
+  --bsbt-range-thumb-w: 12px;
+  --bsbt-range-thumb-h: 20px;
+  --bsbt-range-thumb-bg: #b62525;
+  --bsbt-range-thumb-border: 2px solid #141414;
+  --bsbt-range-thumb-shadow: 3px 3px 0 #141414;
+  --bsbt-check-radius: 0;
+  --bsbt-check-border: 2.5px solid #141414;
+  --bsbt-check-on-bg: #b62525;
+  --bsbt-check-on-border-color: #141414;
+  --bsbt-check-on-inset: inset 0 0 0 2px #ece3cf;
+  --bsbt-select-arrow: #b62525;
+  --bsbt-option-bg: #ece3cf;
+  --bsbt-option-text: #141414;
+}
+#bs-biotracker-settings.theme-constructivism.size-phone { --bsbt-range-thumb-w: 15px; --bsbt-range-thumb-h: 24px; }
+
+/* ===== 赛博埃及（1.6.7 重做）：萤幕、按钮、栏位、首页图示、故障闪烁 ===== */
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-brand {
+  color: var(--bsbt-cyber-yellow);
+  font-weight: 700;
+  text-shadow: -1px 0 0 rgba(255, 42, 109, 0.7), 1px 0 0 rgba(0, 240, 255, 0.7);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-brand::before {
+  content: '▲ ';
+  color: var(--bsbt-cyber-cyan);
+  text-shadow: none;
+}
+
+/* 萤幕：近黑底、极淡格线，四角青色括号（像瞄准框） */
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-screen {
+  --bsbt-cyber-bracket: var(--bsbt-cyber-cyan);
+  border-radius: 0;
+  border: 2px solid var(--bsbt-cyber-black);
+  background:
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) top 4px left 4px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) top 4px left 4px / 2px 14px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) top 4px right 4px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) top 4px right 4px / 2px 14px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) bottom 4px left 4px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) bottom 4px left 4px / 2px 14px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) bottom 4px right 4px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-cyber-bracket), var(--bsbt-cyber-bracket)) bottom 4px right 4px / 2px 14px no-repeat,
+    linear-gradient(rgba(252, 238, 10, 0.035) 1px, transparent 1px) 0 0 / 100% 18px,
+    linear-gradient(90deg, rgba(252, 238, 10, 0.035) 1px, transparent 1px) 0 0 / 18px 100%,
+    var(--bsbt-lcd-bg);
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(252, 238, 10, 0.5);
+  text-shadow: 0 0 6px rgba(252, 238, 10, 0.22);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-screen::after {
+  background: linear-gradient(rgba(0, 0, 0, 0) 50%, rgba(0, 240, 255, 0.05) 50%);
+  background-size: 100% 3px;
+  opacity: 0.6;
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-screen-header {
+  border-bottom: 1px solid var(--bsbt-cyber-yellow);
+  background: linear-gradient(90deg, rgba(252, 238, 10, 0.1), transparent 70%);
+  box-shadow: 0 1px 0 rgba(0, 240, 255, 0.35);
+  letter-spacing: 0.06em;
+}
+
+/* 按钮、卡片、栏位：直角、黄线、右下切角；hover 黄底黑字 */
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-menu-card,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-size-option,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-theme-option,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-status-box,
+#bs-biotracker-settings.theme-cyber-egypt .text_pole,
+#bs-biotracker-settings.theme-cyber-egypt select,
+#bs-biotracker-settings.theme-cyber-egypt textarea,
+#bs-biotracker-settings.theme-cyber-egypt input[type='text'],
+#bs-biotracker-settings.theme-cyber-egypt input[type='password'],
+#bs-biotracker-settings.theme-cyber-egypt input[type='number'],
+#bs-biotracker-settings.theme-cyber-egypt .menu_button {
+  border-radius: 0;
+  border-color: rgba(252, 238, 10, 0.55);
+  background-color: rgba(252, 238, 10, 0.04);
+  color: var(--bsbt-cyber-yellow);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.4);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .menu_button,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-size-option,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-theme-option {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  letter-spacing: 0.03em;
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .menu_button:hover,
+#bs-biotracker-settings.theme-cyber-egypt .menu_button:focus-visible,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-theme-option:hover {
+  background-color: var(--bsbt-cyber-yellow);
+  color: var(--bsbt-cyber-black);
+  text-shadow: none;
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-option-chip.is-active {
+  background-color: var(--bsbt-cyber-cyan);
+  border-color: var(--bsbt-cyber-cyan);
+  color: var(--bsbt-cyber-black);
+  text-shadow: none;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .text_pole:focus,
+#bs-biotracker-settings.theme-cyber-egypt textarea:focus,
+#bs-biotracker-settings.theme-cyber-egypt input[type='text']:focus,
+#bs-biotracker-settings.theme-cyber-egypt input[type='number']:focus,
+#bs-biotracker-settings.theme-cyber-egypt select:focus {
+  border-color: var(--bsbt-cyber-cyan);
+  outline: none;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--bsbt-cyber-cyan);
+}
+
+/* 首页图示：左上切角的小面板，hover 转青 */
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-home-tile {
+  border-radius: 0;
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+  background:
+    linear-gradient(var(--bsbt-cyber-yellow), var(--bsbt-cyber-yellow)) top 0 right 0 / 12px 2px no-repeat,
+    var(--bsbt-home-tile-bg);
+  box-shadow: inset 0 0 0 1px rgba(252, 238, 10, 0.22);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-home-tile:focus-visible {
+  color: var(--bsbt-cyber-cyan);
+  background:
+    linear-gradient(var(--bsbt-cyber-cyan), var(--bsbt-cyber-cyan)) top 0 right 0 / 12px 2px no-repeat,
+    rgba(0, 240, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(0, 240, 255, 0.55), inset 0 0 14px rgba(0, 240, 255, 0.12);
+}
+
+/* 悬浮球：黑底黄环，青光 */
+.bs-bt-floating-sphere.theme-cyber-egypt {
+  border: 2px solid #fcee0a;
+  background: #07090d;
+  color: #fcee0a;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6), 0 0 12px rgba(0, 240, 255, 0.35), inset 0 0 0 2px #07090d, inset 0 0 0 3px rgba(0, 240, 255, 0.6);
+}
+
+/* 故障闪烁：hover 的瞬间红青错位一下；静态模式与减少动态时不闪 */
+@keyframes bsbt-cyber-glitch {
+  0% { text-shadow: -2px 0 0 #ff2a6d, 2px 0 0 #00f0ff; transform: translateX(1px); }
+  35% { text-shadow: 2px 0 0 #ff2a6d, -2px 0 0 #00f0ff; transform: translateX(-1px); }
+  70% { text-shadow: -1px 0 0 #ff2a6d, 1px 0 0 #00f0ff; transform: translateX(0); }
+  100% { text-shadow: none; transform: none; }
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .menu_button:hover,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+#bs-biotracker-settings.theme-cyber-egypt #bs-bt-home-button:hover {
+  animation: bsbt-cyber-glitch 0.28s steps(3, end) 1;
+}
+
+#bs-biotracker-settings.theme-cyber-egypt.bs-bt-static-motion .menu_button:hover,
+#bs-biotracker-settings.theme-cyber-egypt.bs-bt-static-motion .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+#bs-biotracker-settings.theme-cyber-egypt.bs-bt-static-motion #bs-bt-home-button:hover {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bs-biotracker-settings.theme-cyber-egypt .menu_button:hover,
+  #bs-biotracker-settings.theme-cyber-egypt .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+  #bs-biotracker-settings.theme-cyber-egypt #bs-bt-home-button:hover {
+    animation: none;
+  }
+}
+
+/* 赛博埃及：容器一律直角；圆形的按钮、色票、开关钮维持圆形 */
+#bs-biotracker-settings.theme-cyber-egypt details,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-skill-card,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-accent-picker,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-connect-status,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-race-picker-button,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-tabs,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-tab,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-special-item,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-special-mode,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-character-button,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-list-note,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-race-editor-dialog,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-section,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-progress-bar,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-progress-fill,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-need-tile,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-sheet-icon,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-sheet-tag,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-race-editor-badge,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-catalog-group,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-calendar-breeding__row,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-drug-row,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-belly-canvas,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-title-badge,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-womb-canvas,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-womb-cards-toggle,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-prompt-toggles,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-story-calendar__day {
+  border-radius: 0;
+}
+
+/* 段落卡：极淡黄底、细黄框，左上角一小段青线 */
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-section,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-skill-card,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-catalog-group {
+  background:
+    linear-gradient(var(--bsbt-cyber-cyan), var(--bsbt-cyber-cyan)) top left / 18px 2px no-repeat,
+    rgba(252, 238, 10, 0.03);
+  border: 1px solid rgba(252, 238, 10, 0.2);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-tabs {
+  background: rgba(252, 238, 10, 0.05);
+  border: 1px solid rgba(252, 238, 10, 0.3);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-character-button {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-title-badge {
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  padding-left: 9px;
+  padding-right: 9px;
+}
+
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-progress-fill {
+  background: repeating-linear-gradient(90deg, var(--bsbt-cyber-cyan) 0 5px, transparent 5px 7px);
+}
+
+/* ===== 捲动条主题化（1.6.7）：PDA 与族谱窗口里所有会出现的捲动条 =====
+ * Chrome 用 ::-webkit-scrollbar 画（不要在同一元素上设 scrollbar-color，否则 Chrome 会改用标准捲动条、这些伪元素失效）；
+ * Firefox 只认 scrollbar-color／scrollbar-width。原本就隐藏或另有样式的捲动条（萤幕内容、分页列、认知时间线）选择器更具体，维持原样。 */
+#bs-biotracker-settings,
+.bs-bt-lineage {
+  --bsbt-scroll-size: 8px;
+  --bsbt-scroll-radius: 4px;
+  --bsbt-scroll-thumb: color-mix(in srgb, var(--bsbt-lcd-text) 55%, transparent);
+  --bsbt-scroll-thumb-hover: var(--bsbt-lcd-text);
+  --bsbt-scroll-track: color-mix(in srgb, var(--bsbt-lcd-text) 10%, transparent);
+  --bsbt-scroll-thumb-border: 0 solid transparent;
+}
+
+#bs-biotracker-settings *::-webkit-scrollbar,
+.bs-bt-lineage *::-webkit-scrollbar {
+  width: var(--bsbt-scroll-size);
+  height: var(--bsbt-scroll-size);
+}
+
+#bs-biotracker-settings *::-webkit-scrollbar-track,
+.bs-bt-lineage *::-webkit-scrollbar-track {
+  background: var(--bsbt-scroll-track);
+  border-radius: var(--bsbt-scroll-radius);
+}
+
+#bs-biotracker-settings *::-webkit-scrollbar-thumb,
+.bs-bt-lineage *::-webkit-scrollbar-thumb {
+  background: var(--bsbt-scroll-thumb);
+  border-radius: var(--bsbt-scroll-radius);
+  border: var(--bsbt-scroll-thumb-border);
+  background-clip: padding-box;
+}
+
+#bs-biotracker-settings *::-webkit-scrollbar-thumb:hover,
+.bs-bt-lineage *::-webkit-scrollbar-thumb:hover {
+  background: var(--bsbt-scroll-thumb-hover);
+  background-clip: padding-box;
+}
+
+#bs-biotracker-settings *::-webkit-scrollbar-button,
+.bs-bt-lineage *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+#bs-biotracker-settings *::-webkit-scrollbar-corner,
+.bs-bt-lineage *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  #bs-biotracker-settings *,
+  .bs-bt-lineage * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bsbt-scroll-thumb) var(--bsbt-scroll-track);
+  }
+}
+
+/* 直角的主题：复古、废土、赛博、构成主义 */
+#bs-biotracker-settings.theme-retro, .bs-bt-lineage.theme-retro,
+#bs-biotracker-settings.theme-wasteland, .bs-bt-lineage.theme-wasteland,
+#bs-biotracker-settings.theme-constructivism, .bs-bt-lineage.theme-constructivism {
+  --bsbt-scroll-radius: 0;
+}
+
+#bs-biotracker-settings.theme-constructivism, .bs-bt-lineage.theme-constructivism {
+  --bsbt-scroll-thumb: #b62525;
+  --bsbt-scroll-thumb-hover: #141414;
+  --bsbt-scroll-track: rgba(20, 20, 20, 0.15);
+}
+
+/* 赛博：黄色方块拇指、槍铁轨道，拇指两侧留一道黑缝像嵌在槽里 */
+#bs-biotracker-settings.theme-cyber-egypt, .bs-bt-lineage.theme-cyber-egypt {
+  --bsbt-scroll-size: 9px;
+  --bsbt-scroll-radius: 0;
+  --bsbt-scroll-thumb: #fcee0a;
+  --bsbt-scroll-thumb-hover: #00f0ff;
+  --bsbt-scroll-track: #1a2029;
+  --bsbt-scroll-thumb-border: 2px solid #1a2029;
+}
+
+/* 全像：青色发光细条 */
+#bs-biotracker-settings.theme-holo, .bs-bt-lineage.theme-holo {
+  --bsbt-scroll-size: 6px;
+  --bsbt-scroll-thumb: rgba(141, 247, 255, 0.7);
+  --bsbt-scroll-thumb-hover: #8df7ff;
+  --bsbt-scroll-track: rgba(141, 247, 255, 0.08);
+}
+
+/* 哥德、克系、水墨、樱花、奇幻、修仙、蒸汽：照各自的点缀色 */
+#bs-biotracker-settings.theme-gothic, .bs-bt-lineage.theme-gothic { --bsbt-scroll-thumb: #8f3f4b; --bsbt-scroll-thumb-hover: #c43a52; }
+#bs-biotracker-settings.theme-eldritch, .bs-bt-lineage.theme-eldritch { --bsbt-scroll-thumb: #5c8f83; --bsbt-scroll-thumb-hover: #9fd4c4; --bsbt-scroll-radius: 6px 2px 6px 2px; }
+#bs-biotracker-settings.theme-ink, .bs-bt-lineage.theme-ink { --bsbt-scroll-size: 6px; --bsbt-scroll-thumb: rgba(31, 37, 34, 0.55); --bsbt-scroll-track: transparent; }
+#bs-biotracker-settings.theme-sakura, .bs-bt-lineage.theme-sakura { --bsbt-scroll-thumb: #f48fb1; --bsbt-scroll-thumb-hover: #ec407a; --bsbt-scroll-track: #fce4ec; }
+#bs-biotracker-settings.theme-fantasy, .bs-bt-lineage.theme-fantasy { --bsbt-scroll-thumb: #8d6e63; --bsbt-scroll-thumb-hover: #b8860b; }
+#bs-biotracker-settings.theme-cultivation, .bs-bt-lineage.theme-cultivation { --bsbt-scroll-thumb: #4db6ac; --bsbt-scroll-thumb-hover: #00695c; }
+#bs-biotracker-settings.theme-steampunk, .bs-bt-lineage.theme-steampunk { --bsbt-scroll-thumb: #b88a3d; --bsbt-scroll-thumb-hover: #8a4b2d; --bsbt-scroll-track: rgba(74, 47, 31, 0.15); }
+
+/* iPhone：细的半透明灰条，两端留空，像系统的覆盖式捲动条 */
+#bs-biotracker-settings.theme-iphone, .bs-bt-lineage.theme-iphone {
+  --bsbt-scroll-size: 7px;
+  --bsbt-scroll-radius: 7px;
+  --bsbt-scroll-thumb: color-mix(in srgb, var(--bsbt-lcd-text) 35%, transparent);
+  --bsbt-scroll-thumb-hover: color-mix(in srgb, var(--bsbt-lcd-text) 55%, transparent);
+  --bsbt-scroll-track: transparent;
+  --bsbt-scroll-thumb-border: 1.5px solid transparent;
+}
+
+/* 赛博的族谱窗口：卡片、头像、关闭钮、徽章一起改直角 */
+.bs-bt-lineage.theme-cyber-egypt .bs-bt-lineage__card,
+.bs-bt-lineage.theme-cyber-egypt .bs-bt-lineage__portrait,
+.bs-bt-lineage.theme-cyber-egypt .bs-bt-lineage__close,
+.bs-bt-lineage.theme-cyber-egypt .bs-bt-lineage__badge {
+  border-radius: 0;
 }

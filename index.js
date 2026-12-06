@@ -1768,7 +1768,35 @@ function setOverrideSlider(id, value) {
   parts.range.value = String(!manual ? 0 : parts.node.dataset.scale === 'log2' ? Math.log2(Number(value)) : Number(value));
   // 记下档案的原值：拉杆刻度对不准时，没拉过就照原值存回去，不会把 3 改成 2.83
   parts.node.dataset.exact = manual ? String(Number(value)) : '';
+  syncRangeFill(parts.range);
   syncOverrideSlider(id);
+}
+
+/** 拉杆已填段（1.6.7）：Chrome 的轨道渐层读 --bsbt-range-pct；Firefox 用 ::-moz-range-progress，不需要这个 */
+function syncRangeFill(range) {
+  if (!(range instanceof HTMLInputElement) || range.type !== 'range') return;
+  const min = Number(range.min || 0);
+  const max = Number(range.max || 100);
+  const pct = max > min ? ((Number(range.value) - min) / (max - min)) * 100 : 0;
+  range.style.setProperty('--bsbt-range-pct', `${Math.max(0, Math.min(100, pct))}%`);
+}
+
+/** 拖动时更新；重新渲染出来的拉杆由 MutationObserver 补上（程式改 value 的地方另外呼叫 syncRangeFill） */
+function bindRangeFill() {
+  const root = document.getElementById('bs-biotracker-settings');
+  if (!root || root.dataset.rangeFill === 'true') return;
+  root.dataset.rangeFill = 'true';
+  const syncWithin = (node) => node.querySelectorAll?.('input[type="range"]').forEach(syncRangeFill);
+  root.addEventListener('input', (event) => syncRangeFill(event.target), true);
+  new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node instanceof HTMLInputElement) syncRangeFill(node);
+        else if (node instanceof Element) syncWithin(node);
+      }
+    }
+  }).observe(root, { childList: true, subtree: true });
+  syncWithin(root);
 }
 
 function bindOverrideSliders() {
@@ -13557,6 +13585,7 @@ async function ensureModal(ctx) {
   setupRegisterGestationSlider();
   setupRegisterOutletSelects();
   bindOverrideSliders();
+  bindRangeFill();
   // 改角色名后，上一个角色的推演结果就不再适用；留着会被误认为是这个角色的结果。
   // 以「编辑器内容属于谁」为准而不是 draft 是否存在——使用者看到的是编辑器内容。
   document.getElementById('bs-bt-register-name')?.addEventListener('input', () => {
