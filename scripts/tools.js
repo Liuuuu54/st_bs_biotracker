@@ -78,7 +78,7 @@ import {
 import {
   DUE_DATE_DAYS,
   EXTENSION_MONTH_DAYS,
-  FIRST_EXTENSION_UNTIL_DAYS,
+  EXTENSION_ATONY_FREE_DAYS,
   FIRST_STAGE_NATURAL_BIRTH_EXPERIENCE,
   GESTATION_SPEED_MAX,
   GESTATION_SPEED_MIN,
@@ -6235,9 +6235,8 @@ function regenerateExtensionAmnion(profile, tick) {
 }
 
 /**
- * 延产：第一次在逾期，或由逾期发动的产兆前驱使用，延到 52 周；
- * 之后在延产期满（或引产）进入的产兆前驱再用，每次再延 28 天。
- * 第二次起每延一次子宫乏力 +1。action=induce 是延产期唯一的出口：立即进入产兆前驱。
+ * 延产：第一次在逾期，或由逾期发动的产兆前驱使用；之后在延产期满（或引产）进入的产兆前驱再用。
+ * 每次都延 28 天（4 周）；终点超过 52 周的那几次，每次子宫乏力 +1（52 周以内不伤子宫）。action=induce 是延产期唯一的出口：立即进入产兆前驱。
  */
 function applyExtendPregnancy(chatState, args) {
   const female = String(args?.female || '').trim();
@@ -6286,11 +6285,10 @@ function applyExtendPregnancy(chatState, args) {
   const effectiveDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
   const previousCount = Math.max(0, Math.floor(clampNumber(pregnant.extensionCount, 0, 999, 0)));
   const count = previousCount + 1;
-  // 第一次延到 52 周；逾期拖得太久、已经过了 52 周才第一次延产的，就和之后一样再延 28 天
-  const untilDays = previousCount === 0 && effectiveDays < FIRST_EXTENSION_UNTIL_DAYS
-    ? FIRST_EXTENSION_UNTIL_DAYS
-    : effectiveDays + EXTENSION_MONTH_DAYS;
-  const atonyRaised = count >= 2;
+  // 每次都延 4 周（1.6.5 起；以前第一次一口气延到 52 周、之后每次 4 周）。
+  // 乏力照旧是「拖过 52 周才伤子宫」：这次的终点超过 52 周才加
+  const untilDays = effectiveDays + EXTENSION_MONTH_DAYS;
+  const atonyRaised = untilDays > EXTENSION_ATONY_FREE_DAYS;
   if (atonyRaised) base.uterineAtony = getUterineAtony(profile) + 1;
 
   // 回到延产期：产兆前驱与产程的暂态全部作废，已入盆的胎儿退回子宫低位

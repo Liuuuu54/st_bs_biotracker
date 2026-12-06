@@ -96,7 +96,7 @@ import {
 } from './skill_config.js';
 import { resolveWardrobeItemRef, sanitizeWearState } from './wardrobe_config.js';
 import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, writeDiaryEntry } from './tools.js';
-import { EXTENSION_MONTH_DAYS, FIRST_EXTENSION_UNTIL_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 export { QUICKENING_RULE, buildBreedingInferenceSystemPrompt, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
 
 const DEBUG_LAST_REGISTRY_REQUEST_KEY = '__bs_biotracker_debug_last_registry_request__';
@@ -1343,7 +1343,7 @@ function normalizeRegisteredPregnancy(profile, chatState) {
     pregnant.effectivePregnantDays = Math.max(1, pregnant.pregnantDays * gestationSpeed);
   }
   delete pregnant.gestationalAgeDays;
-  // 延产中：发育至少到逾期才算数；第一次延到 52 周，已超过就和之后一样再延 28 天
+  // 延产中：发育至少到逾期才算数；每次延 4 周，这一次从现在起再延 4 周
   const extensionCount = Math.max(0, Math.floor(Number(pregnant.extensionCount) || 0));
   // 资料写明在延产，但孕周写不到 42 周（多半把「过了预产期」也当延产）：延产必定已逾期，拉到刚满 42 周
   if (extensionCount > 0 && pregnant.effectivePregnantDays < POSTTERM_START_DAYS) {
@@ -1352,11 +1352,11 @@ function normalizeRegisteredPregnancy(profile, chatState) {
   }
   if (extensionCount > 0) {
     pregnant.extensionCount = extensionCount;
-    pregnant.extensionUntilDays = extensionCount === 1 && pregnant.effectivePregnantDays < FIRST_EXTENSION_UNTIL_DAYS
-      ? FIRST_EXTENSION_UNTIL_DAYS
-      : pregnant.effectivePregnantDays + EXTENSION_MONTH_DAYS;
+    pregnant.extensionUntilDays = pregnant.effectivePregnantDays + EXTENSION_MONTH_DAYS;
     const base = profile.base || {};
-    if (!Number.isFinite(Number(base.uterineAtony)) || Number(base.uterineAtony) <= 0) base.uterineAtony = extensionCount - 1;
+    // 乏力推定：把这几次延产当成连着的、每次 4 周，终点超过 52 周的那几次各 +1
+    const atonyGuess = Math.min(extensionCount, Math.max(0, Math.ceil((pregnant.extensionUntilDays - EXTENSION_ATONY_FREE_DAYS) / EXTENSION_MONTH_DAYS)));
+    if (!Number.isFinite(Number(base.uterineAtony)) || Number(base.uterineAtony) <= 0) base.uterineAtony = atonyGuess;
     profile.base = base;
   } else {
     pregnant.extensionCount = 0;

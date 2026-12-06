@@ -40,8 +40,8 @@ export const TERM_START_DAYS = PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_
 export const POSTTERM_START_DAYS = TERM_START_DAYS + PREGNANCY_STAGE_DAYS.临产期;
 
 /**
- * 延产：逾期（或由逾期发动的产兆前驱）第一次延产延到 52 周，
- * 之后每次在延产期满进入的产兆前驱再延 28 天。延产期是「黏住」的阶段：
+ * 延产：逾期（或由逾期发动的产兆前驱）延产，之后每次在延产期满进入的产兆前驱再延，每次都是 28 天（4 周）。
+ * 延到 52 周以内不伤子宫；终点超过 52 周的那几次，每次子宫乏力 +1。延产期是「黏住」的阶段：
  * 有到期日（pregnant.extensionUntilDays）就一律是延产期，不再按孕日推算成逾期。
  */
 /**
@@ -51,7 +51,7 @@ export const POSTTERM_START_DAYS = TERM_START_DAYS + PREGNANCY_STAGE_DAYS.临产
 export const GESTATION_SPEED_MIN = 0.03;
 export const GESTATION_SPEED_MAX = 30;
 
-export const FIRST_EXTENSION_UNTIL_DAYS = 364;
+export const EXTENSION_ATONY_FREE_DAYS = 364;
 export const EXTENSION_MONTH_DAYS = 28;
 
 export const LABOR_STAGE_BASE_HOURS = Object.freeze({

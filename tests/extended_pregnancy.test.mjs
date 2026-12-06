@@ -1,6 +1,6 @@
-// 延产（v1.0.7）：逾期用延产手段拖到 52 周，之后每次在产兆前驱再延 28 天。
+// 延产（v1.0.7）：逾期用延产手段拖着不生，每次延 4 周（1.6.5 起；以前第一次一口气延到 52 周）。
 // 延产期是「黏住」的妊娠阶段：宫压不累积、也不会引发流产或产程，羊膜每天回复，
-// 只能用 action=induce 引产退出；第二次延产起累积子宫乏力。
+// 只能用 action=induce 引产退出；延产的终点超过 52 周才累积子宫乏力。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -33,7 +33,7 @@ const call = (chatState, name, args) => applyToolCall(chatState, { name, argumen
 const passDays = (chatState, day) => call(chatState, 'bsPassedTime', { day });
 const extend = (chatState, reason = '延产圣术') => call(chatState, 'bsExtendPregnancy', { action: 'extend', reason });
 
-test('逾期第一次延产：进入延产期并维持到 52 周，宫压归零、羊膜回满', () => {
+test('逾期第一次延产：进入延产期并维持 4 周，宫压归零、羊膜回满', () => {
   const chatState = overdue();
   P(chatState).base.uterinePressure = 120;
   P(chatState).pregnant.fetuses[0].amnionDurability = 40;
@@ -41,7 +41,7 @@ test('逾期第一次延产：进入延产期并维持到 52 周，宫压归零�
   assert.equal(result.applied, true, result.message);
   assert.equal(P(chatState).base.stage, '延产期');
   assert.equal(P(chatState).pregnant.extensionCount, 1);
-  assert.equal(P(chatState).pregnant.extensionUntilDays, 364);
+  assert.equal(P(chatState).pregnant.extensionUntilDays, 328);
   assert.equal(P(chatState).base.uterinePressure, 0);
   assert.equal(P(chatState).pregnant.fetuses[0].amnionDurability, 100);
   assert.equal(P(chatState).base.uterineAtony, 0, '第一次延产不加乏力');
@@ -51,7 +51,7 @@ test('延产期间宫压再高也不会发动，离场超过 44 周也不强制�
   for (const isHere of [true, false]) {
     const chatState = overdue({ isHere });
     extend(chatState);
-    for (let day = 0; day < 60; day += 1) {
+    for (let day = 0; day < 25; day += 1) {
       call(chatState, 'bsUpdateCharacterStatus', { options: { uterinePressure: 999 } });
       passDays(chatState, 1);
       assert.equal(P(chatState).base.stage, '延产期', `isHere=${isHere} 第 ${day} 天不该离开延产期`);
@@ -71,25 +71,34 @@ test('延产期不自行累积宫压，羊膜每天回复 5', () => {
   assert.equal(P(chatState).pregnant.fetuses[0].amnionDurability, 60);
 });
 
-test('满 52 周进入产兆前驱；在产兆前驱再延 28 天并加深乏力', () => {
-  const chatState = overdue({ days: 360 });
+test('期满进入产兆前驱；在产兆前驱再延 4 周，终点在 52 周内不加乏力、超过才加', () => {
+  const chatState = overdue({ days: 300 });
   extend(chatState);
-  passDays(chatState, 5);
+  passDays(chatState, 29);
   assert.equal(P(chatState).base.stage, '产兆前驱');
   assert.equal(P(chatState).pregnant.prodromalOriginStage, '延产期');
   assert.equal(P(chatState).pregnant.extensionUntilDays, null);
 
-  const effective = P(chatState).pregnant.effectivePregnantDays;
+  let effective = P(chatState).pregnant.effectivePregnantDays;
   const result = extend(chatState);
   assert.equal(result.applied, true, result.message);
   assert.equal(P(chatState).base.stage, '延产期');
   assert.equal(P(chatState).pregnant.extensionCount, 2);
   assert.equal(P(chatState).pregnant.extensionUntilDays, effective + 28);
-  assert.equal(P(chatState).base.uterineAtony, 1);
+  assert.ok(effective + 28 <= 364);
+  assert.equal(P(chatState).base.uterineAtony, 0, '还在 52 周内');
   assert.equal(P(chatState).pregnant.prodromalRemainingHours, 0, '产兆前驱的暂态要清掉');
 
   extend(chatState); // 延产期内不能再延
   assert.equal(P(chatState).pregnant.extensionCount, 2);
+
+  passDays(chatState, 29);
+  effective = P(chatState).pregnant.effectivePregnantDays;
+  extend(chatState);
+  assert.equal(P(chatState).pregnant.extensionCount, 3);
+  assert.equal(P(chatState).pregnant.extensionUntilDays, effective + 28);
+  assert.ok(effective + 28 > 364);
+  assert.equal(P(chatState).base.uterineAtony, 1, '终点过了 52 周');
 });
 
 test('只能在逾期或由逾期／延产期进入的产兆前驱延产', () => {
@@ -106,7 +115,7 @@ test('只能在逾期或由逾期／延产期进入的产兆前驱延产', () =>
   Object.assign(P(prodromalFromOverdue).base, { stage: '产兆前驱' });
   P(prodromalFromOverdue).pregnant.prodromalOriginStage = '逾期';
   assert.equal(extend(prodromalFromOverdue).applied, true);
-  assert.equal(P(prodromalFromOverdue).pregnant.extensionUntilDays, 364);
+  assert.equal(P(prodromalFromOverdue).pregnant.extensionUntilDays, 328);
 
   const ruptured = overdue();
   P(ruptured).pregnant.fetuses[0].amnionDurability = 0;
@@ -130,8 +139,6 @@ test('延产期只能引产退出：剖腹与终止妊娠被拒，引产进入�
 
 test('子宫乏力：宫压与性欲上限下降，产后恢复变长，恢复结束后清零', () => {
   const chatState = overdue({ days: 360 });
-  extend(chatState);
-  passDays(chatState, 5);
   extend(chatState);
   passDays(chatState, 29);
   extend(chatState);
@@ -206,13 +213,13 @@ test('注册：只给实际天数时仍按种族妊娠速度换算（精灵怀�
 test('注册：延产中的角色直接进入延产期，乏力按次数推定', () => {
   const first = register(human({ gestationalAgeDays: 330, extensionCount: 1 }));
   assert.equal(first.base.stage, '延产期');
-  assert.equal(first.pregnant.extensionUntilDays, 364);
+  assert.equal(first.pregnant.extensionUntilDays, 358);
   assert.equal(first.base.uterineAtony, 0);
 
   const third = register(human({ gestationalAgeDays: 400, extensionCount: 3 }));
   assert.equal(third.base.stage, '延产期');
   assert.equal(third.pregnant.extensionUntilDays, 428);
-  assert.equal(third.base.uterineAtony, 2);
+  assert.equal(third.base.uterineAtony, 3, '三次连着、终点都过了 52 周');
 
   const noExtension = register(human({ gestationalAgeDays: 300 }));
   assert.equal(noExtension.base.stage, '逾期', '没写延产次数就只是逾期');
@@ -246,7 +253,7 @@ test('注册（用户案例）：写明延产但孕周不足 42 周，当作刚�
   const profile = register(human({ gestationalAgeDays: 281, extensionCount: 1 }));
   assert.equal(profile.base.stage, '延产期');
   assert.equal(profile.pregnant.effectivePregnantDays, 294);
-  assert.equal(profile.pregnant.extensionUntilDays, 364);
+  assert.equal(profile.pregnant.extensionUntilDays, 322);
 });
 
 test('注册（用户案例）：重新注册时，结果没有特殊变速就清掉上一次留下的倍率', () => {
