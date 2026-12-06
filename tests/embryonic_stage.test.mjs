@@ -177,3 +177,29 @@ test('成长速度（母体负担）在孕早期不补长：不会比 1.6.5 的�
     assert.ok(getFetalGrowthRate(99, shape) > 0, shape);
   }
 });
+
+test('孕期身体与孕肚：胚前期不变，孕早期平滑接上，14 周起与原本相同；胚前期流产没有产后回落', async () => {
+  const { getBodyProgress, getEarlyBodyRamp } = await import('../scripts/maternal_body.js');
+  const { calculatePregnantBellySize, getPregnancyBodyIncrements } = await import('../scripts/tools.js');
+  assert.equal(getBodyProgress(34), 0);
+  assert.equal(getEarlyBodyRamp(35), 0);
+  assert.ok(getBodyProgress(60) > 0 && getBodyProgress(60) < 60 / 280);
+  assert.equal(getBodyProgress(98), 98 / 280);
+  assert.equal(getBodyProgress(200), 200 / 280);
+  let previous = 0;
+  for (let day = 0; day <= 280; day += 1) {
+    assert.ok(getBodyProgress(day) >= previous - 1e-12, `${day} 天不该变小`);
+    previous = getBodyProgress(day);
+  }
+
+  const embryonic = setup({ days: 30, base: { bustGain: 3 } });
+  assert.equal(calculatePregnantBellySize(P(embryonic)), 0);
+  assert.deepEqual(getPregnancyBodyIncrements(P(embryonic)), { build: 0, bust: 0, hip: 0 });
+  assert.ok(calculatePregnantBellySize(P(setup({ stage: '孕早期', days: 70 }))) > 0);
+
+  const lost = setup({ days: 30, base: { bustGain: 3 } });
+  Math.random = () => 0;
+  toxin(lost, 'severe_decrease');
+  assert.equal(P(lost).base.stage, '产后恢复');
+  assert.deepEqual(P(lost).pregnant.postpartumBody ?? { build: 0, bust: 0, hip: 0 }, { build: 0, bust: 0, hip: 0 });
+});

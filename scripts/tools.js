@@ -1,6 +1,6 @@
 import {
   PSEUDO_PREGNANCY_PROGRESS_CAP, combineBody, computeBodyIncrements, decayPostpartumBody, getAllocationAlpha, getBodyBaseline,
-  getBodyProgress, getBulkDrive, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
+  getBodyProgress, getBulkDrive, getEarlyBodyRamp, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
   getFetalLossAllocationFactor, getFetusDemand, getShowingFactor, shiftCareTarget, splitPregnancyEndIncrements,
 } from './maternal_body.js';
 import { recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, syncPsychologyLifecycle, psychologySide, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
@@ -305,10 +305,12 @@ export const BELLY_SIZE_MAX = 15;
 export function calculatePregnantBellySize(profile) {
   const pregnant = profile?.pregnant || {};
   const effectiveDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
-  if (effectiveDays <= 0) return 0;
+  // 胚前期还没开始长（基础、孕程项与胎量都是 0），孕早期平滑接上，14 周起与原本相同
+  const ramp = getEarlyBodyRamp(effectiveDays);
+  if (ramp <= 0) return 0;
   // 以预产期为准，不用各阶段总长：临产期延到 42 周后总长是 294，会把孕程项整体压低
-  const progress = Math.min(1.25, effectiveDays / DUE_DATE_DAYS);
-  const base = 0.5;
+  const progress = Math.min(1.25, effectiveDays / DUE_DATE_DAYS) * ramp;
+  const base = 0.5 * ramp;
   const progressSize = Math.pow(progress, 1.35) * 5;
   const bulkSize = getFetalBulk(profile) * 1.5;
   return clampNumber(base + progressSize + bulkSize, 0, BELLY_SIZE_MAX, 0);

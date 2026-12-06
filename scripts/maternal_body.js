@@ -6,7 +6,7 @@
 // 每胎索取、本胎 α、孕期增量都即时算出、不存；只存基准、倾向，与产后待回落的那一份。
 import { getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile } from './race_config.js';
 import { getFetalGrowth } from './fetal_growth.js';
-import { DUE_DATE_DAYS } from './stage_config.js';
+import { DUE_DATE_DAYS, FIRST_TRIMESTER_END_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 
 export const BODY_BASE_DEFAULTS = Object.freeze({ build: 50, bust: 40, hip: 50 });
 export const BODY_BASE_MAX = 100;
@@ -228,9 +228,24 @@ export function getMaternalShare(alpha) {
 
 // ---- 孕期身体增量 ----
 
-/** 逾期、延产期超过 280 的部分只算一半，上限 1.25 */
+const BODY_RAMP_START = PREGNANCY_STAGE_DAYS.胚前期;
+
+/** 胚前期 0、孕早期 smoothstep 接上、14 周起 1：孕期身体与孕肚的孕程项都乘它 */
+export function getEarlyBodyRamp(effectivePregnantDays) {
+  const days = clamp(effectivePregnantDays, 0, 99999, 0);
+  if (days >= FIRST_TRIMESTER_END_DAYS) return 1;
+  if (days <= BODY_RAMP_START) return 0;
+  const u = (days - BODY_RAMP_START) / (FIRST_TRIMESTER_END_DAYS - BODY_RAMP_START);
+  return u * u * (3 - 2 * u);
+}
+
+/**
+ * 逾期、延产期超过 280 的部分只算一半，上限 1.25。
+ * 胚前期（前 5 周）身体不变；孕早期平滑接上，14 周起与原本相同（同胎儿生长曲线的做法）。
+ */
 export function getBodyProgress(effectivePregnantDays) {
   const days = clamp(effectivePregnantDays, 0, 99999, 0);
+  if (days < FIRST_TRIMESTER_END_DAYS) return (days / DUE_DATE_DAYS) * getEarlyBodyRamp(days);
   if (days <= DUE_DATE_DAYS) return days / DUE_DATE_DAYS;
   return Math.min(BODY_PROGRESS_MAX, 1 + 0.5 * ((days - DUE_DATE_DAYS) / DUE_DATE_DAYS));
 }

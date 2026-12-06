@@ -6531,7 +6531,9 @@ function buildFetalEventTimelineView(pregnant) {
     const health = effects.map((effect) => Number(effect?.health) || 0).filter((value) => value !== 0);
     const affinity = effects.map((effect) => Number(effect?.affinity) || 0).filter((value) => value !== 0);
     const signed = (value) => `${value > 0 ? '+' : ''}${formatFixedDisplay(value, 1)}`;
-    const effectText = [
+    // 胚前期全有或全无：不是扣血，是逐胎判死活
+    const lostCount = effects.filter((effect) => effect?.lost === true).length;
+    const effectText = event.allOrNone ? `全有或全无：${lostCount} 胎停止发育，${Math.max(0, ids.length - lostCount)} 胎未受影响` : [
       health.length ? `健康 ${health.map(signed).join('／')}` : '',
       affinity.length ? `亲和 ${affinity.map(signed).join('／')}` : '',
       Number(event.pressure) > 0 ? `宫压 +${formatFixedDisplay(event.pressure, 0)}` : '',
