@@ -1,5 +1,6 @@
 import {
-  PSEUDO_PREGNANCY_PROGRESS_CAP, combineBody, computeBodyIncrements, decayPostpartumBody, getAllocationAlpha, getBodyBaseline,
+  PSEUDO_PREGNANCY_PROGRESS_CAP, combineBody, computeBodyIncrements, decayPostpartumBody, getAllocationAlpha, getBellySizeTier, getBodyBaseline, getBuildText,
+  getCupLabel, getHipText, hasHumanFigure, BELLY_SIZE_TIERS,
   getBodyProgress, getBulkDrive, getEarlyBodyRamp, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
   getFetalLossAllocationFactor, getFetusDemand, getShowingFactor, shiftCareTarget, splitPregnancyEndIncrements,
 } from './maternal_body.js';
@@ -4371,6 +4372,111 @@ function pickMovementCue(candidates, minutesPassed) {
   return `胎动：${line}（这一轮正文带一笔胎动，一句即可${unaware ? '；她还不知道自己怀孕，照她的理解写成胀气、肠胃蠕动' : ''}）`;
 }
 
+// 产程宫缩节奏（1.6.7）：写节奏与间歇，不只写痛。阶段一换就给；平衡、沉浸另按楼层间隔再给，剧情优先只在换阶段时给
+const LABOR_CUE_STAGES = Object.freeze(['产兆前驱', '第一产程', '第二产程', '第三产程']);
+const LABOR_CUE_FLOORS = Object.freeze({ balanced: 4, immersive: 2 });
+const LABOR_RHYTHM = Object.freeze({
+  产兆前驱: { rhythm: '肚子不时发紧、往下坠，还不规律，十几分钟到半小时一阵', feel: '像经痛或腰酸', gap: '其余时间如常' },
+  潜伏期: { rhythm: '宫缩开始规律，五到十分钟一阵，每阵三四十秒', feel: '腰酸、下腹发紧', gap: '间歇时能说话、走动、做手边的事' },
+  活跃期: { rhythm: '宫缩三到五分钟一阵，每阵约一分钟', feel: '一阵比一阵紧，来时得停下来喘气', gap: '间歇还能说上几句话' },
+  过渡期: { rhythm: '宫缩几乎一阵接一阵', feel: '下坠与压迫感很重，开始想用力', gap: '间歇很短，只够喘口气' },
+  胎体下降: { rhythm: '宫缩一来就忍不住往下用力', feel: '压迫感一路往下移', gap: '间歇时喘口气、攒力气' },
+  胎体娩出: { rhythm: '孩子快出来了，只剩最后几阵', feel: '被撑开的灼热感', gap: '每阵之间几乎没有空档' },
+  间歇期: { rhythm: '宫缩缓了下来', feel: '累，肚子还隐隐发紧', gap: '能歇口气，等下一胎' },
+  供养器官娩出: { rhythm: '还有几阵轻一些的宫缩', feel: '胎盘还没出来', gap: '大部分时间能歇着' },
+});
+
+function laborRhythmKey(profile) {
+  const stage = String(profile?.base?.stage || '');
+  if (!LABOR_CUE_STAGES.includes(stage)) return '';
+  return stage === '产兆前驱' ? stage : String(profile.pregnant?.laborPhase || '');
+}
+
+function buildLaborCue(name, profile, key) {
+  const rhythm = LABOR_RHYTHM[key];
+  if (!rhythm) return '';
+  const ask = '这一轮带一笔即可，别整段只写痛';
+  if (key === '产兆前驱' && !knowsPregnancy(profile)) return `宫缩：${name}的肚子不时发紧、往下坠，她不明白是怎么回事；其余时间如常（${ask}）`;
+  const feel = profile.immune?.painPleasure ? `${rhythm.feel}，她把这份痛感受为快感` : rhythm.feel;
+  return `宫缩：${name}${rhythm.rhythm}，${feel}；${rhythm.gap}（${ask}）`;
+}
+
+/** 这一楼要不要给她宫缩提示；不在产程就清掉记号 */
+function collectLaborCue(name, profile, density, floor, { hadEvent }) {
+  const base = profile.base;
+  const key = laborRhythmKey(profile);
+  if (!key || !LABOR_RHYTHM[key]) {
+    delete base.laborCueKey;
+    delete base.laborCueFloor;
+    return '';
+  }
+  if (base.isHere === false) return '';
+  const changed = key !== base.laborCueKey;
+  const last = Number(base.laborCueFloor);
+  const gap = LABOR_CUE_FLOORS[density];
+  const due = Boolean(gap) && (!Number.isFinite(last) || floor - last >= gap);
+  if (!changed && !due) return '';
+  base.laborCueKey = key;
+  base.laborCueFloor = floor;
+  // 同一楼已经有「刚刚发生」（例如正式开始分娩）就不再叠一行，节奏照样从这一楼起算
+  return hadEvent ? '' : buildLaborCue(name, profile, key);
+}
+
+// 身材与孕期变化（1.6.7）：主模型只看得到当下快照，看不出「变了」。跨一级才给一次，只给变大、变紧的方向
+const PREG_FIT_CUE_TEXT = Object.freeze({
+  masking: '衣服遮不住肚子了',
+  support: '内衣和上衣撑不住，勒得难受',
+  capacity: '衣服绷得紧紧的，扣子快扣不上',
+  convenience: '肚子挡着，弯腰、穿鞋都费劲',
+});
+const BODY_CUE_STAGES = Object.freeze(['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '假孕期']);
+
+function takeBodySnapshot(profile) {
+  const body = getCurrentBody(profile);
+  const fitGap = profile.outfit?.pregFit?.gap || {};
+  return {
+    build: Math.round(Number(body.build) || 0),
+    buildText: getBuildText(body.build, profile.base?.vitalityLevel),
+    bust: Math.round(Number(body.bust) || 0),
+    cup: hasHumanFigure(profile.base) ? getCupLabel(body.bust) : '',
+    hip: Math.round(Number(body.hip) || 0),
+    hipText: hasHumanFigure(profile.base) ? getHipText(body.hip) : '',
+    belly: getBellySizeTier(getBellySize(profile)),
+    tight: Object.keys(PREG_FIT_CUE_TEXT).filter((key) => Number(fitGap[key]) < 0),
+    symptoms: describePregnancySymptoms(profile.pregnant || {}),
+  };
+}
+
+/** 和上一份快照比：变大、变紧、新冒出的症状各一句；第一次只记不给（升级或刚注册不会一口气冒一串） */
+function collectBodyCue(name, profile) {
+  const base = profile.base;
+  if (base.isHere === false) return '';
+  if (!BODY_CUE_STAGES.includes(String(base.stage || ''))) {
+    delete base.bodyCueSnapshot;
+    return '';
+  }
+  const now = takeBodySnapshot(profile);
+  const before = base.bodyCueSnapshot;
+  base.bodyCueSnapshot = now;
+  if (!before || typeof before !== 'object') return '';
+  const aware = knowsPregnancy(profile);
+  const parts = [];
+  if (now.belly > (Number(before.belly) || 0) && now.belly >= 1) {
+    parts.push(aware ? `肚子又大了一圈（${BELLY_SIZE_TIERS[now.belly][1]}）` : '小腹好像鼓起来了，她以为是胖了');
+  }
+  if (now.cup && now.bust > (Number(before.bust) || 0) && now.cup !== before.cup) parts.push(`胸部涨到${now.cup}罩杯，内衣紧了`);
+  if (now.hipText && now.hip > (Number(before.hip) || 0) && now.hipText !== before.hipText) parts.push(`臀部变得${now.hipText}`);
+  if (now.build > (Number(before.build) || 0) && now.buildText !== before.buildText) parts.push(`体重上来了，身形${now.buildText}`);
+  const tightBefore = Array.isArray(before.tight) ? before.tight : [];
+  for (const key of now.tight) if (!tightBefore.includes(key)) parts.push(PREG_FIT_CUE_TEXT[key]);
+  const symptomsBefore = Array.isArray(before.symptoms) ? before.symptoms : [];
+  const fresh = now.symptoms.filter((text) => !symptomsBefore.includes(text));
+  if (fresh.length) parts.push(`新出现的孕期变化：${fresh.join('、')}`);
+  if (!parts.length) return '';
+  const unawareNote = aware ? '' : '；她还不知道自己怀孕，照她的理解写成发胖、衣服缩水、肠胃不好';
+  return `身体变化：${name}${parts.join('；')}（这一轮让她察觉到一处即可${unawareNote}）`;
+}
+
 /** 每轮追踪结束：算出这一楼的叙事提示，存在 chatState.narrativeCues（主线每次生成都读它） */
 export function updateNarrativeCues(chatState, floor = 0) {
   if (!chatState) return [];
@@ -4381,6 +4487,18 @@ export function updateNarrativeCues(chatState, floor = 0) {
   const routine = [];
   for (const [name, character] of Object.entries(chatState.characters || {})) {
     const profile = character?.profile;
+    // 系统结算的事件（1.6.7：破水、生产、流产、分娩前兆、月经来潮）：不看代谢，在场就给，给一次就清
+    if (character?.initialized && profile?.base) {
+      const events = Array.isArray(profile.base.narrativeEvents) ? profile.base.narrativeEvents : [];
+      const here = profile.base.isHere !== false;
+      if (here) for (const text of events) cues.push(`${BREAK_CUE_PREFIX}${text}`);
+      delete profile.base.narrativeEvents;
+      const laborCue = collectLaborCue(name, profile, density, floor, { hadEvent: here && events.length > 0 });
+      if (laborCue) cues.push(laborCue);
+      // 剧情优先只给已结算的事；身材变化是描写层的，平衡、沉浸才给
+      const bodyCue = collectBodyCue(name, profile);
+      if (bodyCue && density !== 'story') cues.push(bodyCue);
+    }
     if (!character?.initialized || !profile?.metabolism || profile.immune?.metabolism) continue;
     const present = profile.base?.isHere !== false;
     const returned = present && wasHere[name] === false;
@@ -4545,6 +4663,7 @@ function applyFetalHealthCrisis(profile, runtime, female) {
           ? `${female}腹中${known.join('、')}停止发育，被母体吸收了`
           : `${female}下腹隐隐作痛，有少量出血`,
       };
+      noteNarrativeEvent(profile, `${female}下腹隐隐作痛，有少量出血`);
       return { changed: true, absorbed: collapsed.length };
     }
     const experience = profile.experience || {};
@@ -4552,7 +4671,11 @@ function applyFetalHealthCrisis(profile, runtime, female) {
     if (stage === '胚前期') {
       endEmbryonicPregnancyAsMenses(profile, runtime);
       profile.experience = experience;
+      const aware = knowsPregnancy(profile);
       profile.notify = { ...notify, firstly: `${female}进入了月经期`, secondly: `${female}腹中的胚胎停止发育，随这次出血流掉了，像一次晚来、量多一些的月经` };
+      noteNarrativeEvent(profile, aware
+        ? `${female}流产了：下身出血，胚胎随血流掉了`
+        : `${female}的月经来了，比平常晚，量也多一些`);
       return { changed: true, miscarried: true };
     }
     const recoveryDays = settlePostpartumRecoveryDays(profile, { miscarriage: true });
@@ -4564,6 +4687,7 @@ function applyFetalHealthCrisis(profile, runtime, female) {
     base.days = 0;
     profile.experience = experience;
     profile.notify = { ...notify, firstly: `${female}进入了产后恢复`, secondly: `${female}腹中胎儿的健康衰竭，流产了` };
+    noteNarrativeEvent(profile, `${female}流产了：腹部绞痛、下身大量出血`);
     return { changed: true, miscarried: true };
   }
   for (const fetus of collapsed) delete fetus.healthCollapsed;
@@ -6089,6 +6213,7 @@ function applyLaborAmnionWear(profile, female, options = {}) {
       ...(profile.notify || {}),
       secondly: `${female}破水了`,
     };
+    noteNarrativeEvent(profile, `${female}破水了：一股温热的羊水顺着腿流下来`);
   }
   return ruptured.length > 0;
 }
@@ -6199,7 +6324,7 @@ function birthOrderOf(pregnant, born) {
   return { mode: 'natural', firstOrder: delivered - born.length + 1, total: delivered + remaining };
 }
 
-function deliverPresentingFetus(profile, female, notify, { lead = '' } = {}) {
+function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth = false } = {}) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   const born = removePresentingFetus(pregnant);
@@ -6224,6 +6349,7 @@ function deliverPresentingFetus(profile, female, notify, { lead = '' } = {}) {
       firstly: `${female}进入了第三产程·供养器官娩出`,
       secondly: `${lead}${female}生下了${father}的孩子，性别为${gender}${enclosedNote}，正在娩出胎盘`,
     };
+    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了一个孩子（${gender}）${enclosedNote}，胎盘还没出来`);
   } else {
     beginLaborPhase(pregnant, '间歇期', pregnant.laborBirthNumber);
     updateLaborPain(profile, '第二产程', '间歇期', 0);
@@ -6232,6 +6358,7 @@ function deliverPresentingFetus(profile, female, notify, { lead = '' } = {}) {
       firstly: `${female}进入了第二产程·第${pregnant.laborBirthNumber}胎后间歇期`,
       secondly: `${lead}${female}生下了${father}的孩子，性别为${gender}${enclosedNote}，仍有${remaining.length}胎待产`,
     };
+    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了一个孩子（${gender}）${enclosedNote}，肚子里还有${remaining.length}胎`);
   }
   noteProlapseWorsened(profile, female, prolapseBefore);
   return true;
@@ -6299,7 +6426,24 @@ function reconcilePresentingReference(pregnant) {
   if (!fetuses.some((fetus) => fetus?.embryoId === pregnant.presentingEmbryoId)) pregnant.presentingEmbryoId = null;
 }
 
-function enterProdromalStage(profile, female, stage, message) {
+/**
+ * 系统自己结算、剧情还没写到的事（1.6.7）：叙事导演在她在场时给「刚刚发生：」，给一次就清（updateNarrativeCues）。
+ * 剧情先写、追踪再记的（bsChildbirth、bsAbortion、手动破水）不要走这里，免得主模型重写一次。
+ */
+export function noteNarrativeEvent(profile, text) {
+  const value = String(text || '').trim();
+  const base = profile?.base;
+  if (!base || !value) return;
+  const list = Array.isArray(base.narrativeEvents) ? base.narrativeEvents : [];
+  if (!list.includes(value)) base.narrativeEvents = [...list, value].slice(-6);
+}
+
+/** 她知不知道自己怀孕：做过产检就算知道（与胎动提示同一个判断） */
+function knowsPregnancy(profile) {
+  return Boolean(profile?.pregnant?.prenatalCare);
+}
+
+function enterProdromalStage(profile, female, stage, message, { cue = true } = {}) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   base.stage = '产兆前驱';
@@ -6323,6 +6467,11 @@ function enterProdromalStage(profile, female, stage, message) {
     firstly: `${female}进入了产兆前驱`,
     secondly: message,
   };
+  if (cue) {
+    noteNarrativeEvent(profile, knowsPregnancy(profile)
+      ? `${female}开始出现分娩前兆：肚子一阵阵发紧、往下坠，宫缩还不规律`
+      : `${female}的肚子一阵阵发紧、往下坠，她不明白是怎么回事`);
+  }
 }
 
 const EXTENSION_AMNION_REGEN_PER_DAY = 5;
@@ -6472,7 +6621,7 @@ function maybeStartOffscreenLabor(profile, female) {
   const currentPressure = clampNumber(base.uterinePressure, 0, pressureCap, 0);
   const effectiveDays = clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0);
   if (currentPressure < pressureCap * 0.5 && effectiveDays < OFFSCREEN_ONSET_DEADLINE_DAYS) return false;
-  enterProdromalStage(profile, female, stage, `${female}在场外出现分娩前兆，已进入待产`);
+  enterProdromalStage(profile, female, stage, `${female}在场外出现分娩前兆，已进入待产`, { cue: false });
   return true;
 }
 
@@ -6746,6 +6895,7 @@ function processLabor(profile, tick, female) {
       firstly: `${female}进入了第一产程`,
       secondly: `${female}的产兆前驱结束，宫缩进一步加剧，正式进入分娩`,
     };
+    noteNarrativeEvent(profile, `${female}的宫缩变得规律、一阵比一阵紧，正式开始分娩`);
     // 前驱走完后多出来的时间带进第一产程，不丢弃
     enteredFirstStage = true;
     stage = '第一产程';
@@ -7128,6 +7278,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
           firstly: `${female}进入了第三产程`,
           secondly: `${female}产程突然加速，生下了${father}的孩子，性别为${gender}${enclosedNote}，正在娩出胎盘`,
         };
+        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了一个孩子（${gender}）${enclosedNote}，胎盘还没出来`);
       } else {
         beginLaborPhase(pregnant, '胎体下降', clampNumber(pregnant.laborBirthNumber, 1, 99, 1) + 1);
         updateLaborPain(profile, '第二产程', '胎体下降', 0);
@@ -7135,6 +7286,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
           ...notify,
           secondly: `${female}产程突然加速，生下了${father}的孩子，性别为${gender}${enclosedNote}，仍有${remaining.length}胎待产`,
         };
+        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了一个孩子（${gender}）${enclosedNote}，肚子里还有${remaining.length}胎`);
       }
       return done(base.stage !== stage);
     }
@@ -7247,7 +7399,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       };
       return done(false);
     }
-    if (deliverPresentingFetus(profile, female, notify)) return next(base.stage !== stage);
+    if (deliverPresentingFetus(profile, female, notify, { cueBirth: true })) return next(base.stage !== stage);
     base.stage = '第三产程';
     base.days = 0;
     beginLaborPhase(pregnant, '供养器官娩出', 0);
@@ -9432,6 +9584,8 @@ function applyTimeToCharacter(character, tick) {
     // 同一 tick 写下的提示（异期胎揭晓、难产警示）不能被阶段提示盖掉；已含阶段提示就不重复
     firstly: stageChanged ? mergeStageNotice(`${next.name}进入了${stage}`, notify.firstly || currentNotify.firstly) : currentNotify.firstly || '',
   };
+  // 照周期来的月经（1.6.7）：从周期里的其他阶段进月经期才算；流产转成的月经在 applyFetalHealthCrisis 另给
+  if (stage === '月经期' && oldStage !== '月经期' && MENSTRUAL_STAGES.includes(oldStage)) noteNarrativeEvent(profile, `${next.name}的月经来了`);
   const finalCooldown = profile.cooldown || cooldown;
   profile.cooldown = {
     ...finalCooldown,
@@ -11787,7 +11941,7 @@ function applyDebugSetProdromal(chatState, args) {
   const progressPercent = clampNumber(args?.progressPercent, 0, 100, 0);
   const enteringProdromal = stage !== '产兆前驱';
   if (enteringProdromal) {
-    enterProdromalStage(profile, female, stage, `${female}已通过调试进入产兆前驱`);
+    enterProdromalStage(profile, female, stage, `${female}已通过调试进入产兆前驱`, { cue: false });
   }
 
   const initialHours = getProdromalInitialHours(profile);

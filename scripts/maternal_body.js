@@ -354,6 +354,20 @@ export function getHipText(hip) {
   return '宽大丰满';
 }
 
+/** 孕肚大小的文字级距（主线状态与叙事导演共用） */
+export const BELLY_SIZE_TIERS = Object.freeze([[0.3, '平坦'], [1.5, '微隆'], [3.5, '明显隆起'], [6, '浑圆'], [8, '足月大小'], [10, '硕大'], [Infinity, '巨大（任何衣服都包不住）']]);
+
+/** 孕肚落在第几级（0 是平坦） */
+export function getBellySizeTier(value) {
+  const num = Number(value) || 0;
+  const index = BELLY_SIZE_TIERS.findIndex(([limit]) => num < limit);
+  return index < 0 ? BELLY_SIZE_TIERS.length - 1 : index;
+}
+
+export function describeBellySize(value) {
+  return BELLY_SIZE_TIERS[getBellySizeTier(value)][1];
+}
+
 /** 胸部比孕前大了多少（增量的罩杯数，四舍五入到半个） */
 export function getBustGrowthText(increment) {
   const cups = Math.round((Number(increment) || 0) / 5) / 2;

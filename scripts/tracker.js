@@ -22,7 +22,7 @@ import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
 import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
-import { getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
+import { describeBellySize, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
 import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
@@ -1248,6 +1248,13 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.base.postpartumMilkScale;
   // 上次给胎动提示的时间（叙事导演冷却）只供机械结算
   delete profile.base.movementCueAt;
+  // 等叙事导演取用的系统事件（1.6.7）：走本楼生理提示，不在状态里重复
+  delete profile.base.narrativeEvents;
+  // 宫缩提示的冷却记号（1.6.7）只供机械结算
+  delete profile.base.laborCueKey;
+  delete profile.base.laborCueFloor;
+  // 身材变化提示的上一份快照（1.6.7）只供机械结算
+  delete profile.base.bodyCueSnapshot;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送
@@ -1629,11 +1636,6 @@ function describeAmnion(value) {
   if (!Number.isFinite(num)) return undefined;
   if (num <= 0) return '已破';
   return num >= 70 ? '完好' : num >= 40 ? '变薄' : '很薄';
-}
-
-function describeBellySize(value) {
-  const num = Number(value) || 0;
-  return tier(num, [[0.3, '平坦'], [1.5, '微隆'], [3.5, '明显隆起'], [6, '浑圆'], [8, '足月大小'], [10, '硕大'], [Infinity, '巨大（任何衣服都包不住）']]);
 }
 
 function describeFetalSize(weight) {
