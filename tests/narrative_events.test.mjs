@@ -224,7 +224,7 @@ test('body changes stay silent in story density, while absent, and after the bir
 });
 
 // ---- 1.6.7 症状风味与经前症状 ----
-import { describePmsSymptoms, describePregnancySymptoms, flushHeldSymptomCues, getSymptomStageBand, listSymptomsToName, setSymptomFlavor } from '../scripts/tools.js';
+import { describePmsSymptoms, describePregnancySymptoms, flushHeldSymptomCues, getSymptomStageBand, listActiveSymptomBadges, listSymptomsToName, needsSomaticBandPool, setSomaticBandPool, setSymptomFlavor, SOMATIC_ICON_KEYS } from '../scripts/tools.js';
 import { getTrackerToolDefinitions } from '../scripts/tracker.js';
 import { applySymptomFlavorResult, buildSymptomFlavorPayload, nameHeldSymptoms } from '../scripts/symptom_flavor.js';
 import { buildSymptomFlavorSystemPrompt } from '../scripts/prompts/rules.js';
@@ -691,7 +691,7 @@ test('1.6.7 immersive needs: one line per present character, skips absent and he
   assert.deepEqual(updateNarrativeCues(chatState, 2).filter((cue) => cue.startsWith('需求：')), []);
 });
 
-test('1.6.8 symptom stage bands: 5 bands with pseudopregnancy sharing early and postpartum separate; band switch rolls pregnancy flavors without bloat', () => {
+test('1.6.7 symptom stage bands: 5 bands with pseudopregnancy sharing early and postpartum separate; band switch rolls pregnancy flavors without bloat', () => {
   assert.equal(getSymptomStageBand('孕早期'), 'early');
   assert.equal(getSymptomStageBand('假孕期'), 'early');
   assert.equal(getSymptomStageBand('孕中期'), 'mid');
@@ -769,7 +769,7 @@ test('1.6.8 symptom stage bands: 5 bands with pseudopregnancy sharing early and 
   assert.equal(profile().symptomFlavors['pms:cravings'], '半夜偷啃蜜渍果干');
 });
 
-test('1.6.8 somatic symptoms: pure body sensation by band, plain in realistic mode, LLM-flavored in fantasy mode, and postpartum cues skip pregnancy growth', async () => {
+test('1.6.7 somatic symptoms: pure body sensation by band, plain in realistic mode, LLM-flavored in fantasy mode, and postpartum cues skip pregnancy growth', async () => {
   const realRandom = Math.random;
   try {
     // 1. 按档位抽躯体症状，且纯体感不改八意、活力、情压
@@ -827,5 +827,109 @@ test('1.6.8 somatic symptoms: pure body sensation by band, plain in realistic mo
     }
   } finally {
     Math.random = realRandom;
+  }
+});
+
+test('1.6.7 listActiveSymptomBadges & metabolism immunity: unifies somatic/pms/blockage/acceleration/expansion; metabolism immunity keeps somatic', () => {
+  const { ctx, settings, profile } = flavorSetup('西方龙', { stage: '孕晚期', days: 230 });
+  profile().pregnant = {
+    fetuses: [{ embryoId: 1, race: '西方龙', weight: 2200, health: 75 }],
+    blockage: { key: 'food', severity: 0.35 },
+    acceleration: { key: 'urine', severity: 0.25 },
+    expansion: { key: 'stool', severity: 1 },
+    somatic: { key: 'breathless' },
+  };
+  profile().base.pms = { keys: ['cravings'] };
+  setSymptomFlavor(profile(), 'somatic:breathless', '胸口发烫，喘气带火星');
+
+  const all = listActiveSymptomBadges(profile());
+  assert.deepEqual(all.map((b) => b.id), ['blockage:food', 'acceleration:urine', 'expansion:stool', 'somatic:breathless', 'pms:cravings']);
+  const somaticBadge = all.find((b) => b.id === 'somatic:breathless');
+  assert.equal(somaticBadge.typeLabel, '躯体');
+  assert.equal(somaticBadge.glyph, '喘');
+  assert.equal(somaticBadge.flavor, '胸口发烫，喘气带火星');
+  assert.match(somaticBadge.tooltip, /躯体·胸闷气喘：胸口发烫，喘气带火星｜胸闷气喘/);
+  const blockageBadge = all.find((b) => b.id === 'blockage:food');
+  assert.equal(blockageBadge.detail, '阻塞 35%');
+  const pmsBadge = all.find((b) => b.id === 'pms:cravings');
+  assert.equal(pmsBadge.typeLabel, '经前');
+  assert.equal(pmsBadge.glyph, '馋');
+
+  // 开启代谢免疫后：阻塞／快积／扩容／经前隐藏，但纯体感 somatic 仍然保留（UI 独立症状区块与主线提示词都看得到）
+  profile().immune = { metabolism: true };
+  const immuneBadges = listActiveSymptomBadges(profile());
+  assert.deepEqual(immuneBadges.map((b) => b.id), ['somatic:breathless']);
+  assert.deepEqual(listSymptomsToName({ ...profile(), symptomFlavors: {} }).map((e) => e.id), ['somatic:breathless']);
+  assert.match(buildMainFlowPrompt(ctx, settings), /胸口发烫，喘气带火星/);
+  assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /孕吐、消化不良/);
+});
+
+test('1.6.7 non-realistic somaticBandPool: invents 3 species-native somatic symptoms per band with 17 icon enums; realistic mode stays plain', async () => {
+  assert.equal(SOMATIC_ICON_KEYS.length, 17);
+  const { ctx, settings, chatState, profile } = flavorSetup('宝石人', { stage: '孕晚期', days: 225 });
+  profile().pregnant = {
+    fetuses: [{ embryoId: 1, race: '宝石人', weight: 1800, health: 80 }],
+    somatic: { slot: 1, key: 'legCramp' },
+  };
+  assert.equal(needsSomaticBandPool(profile()), true);
+  const payload = buildSymptomFlavorPayload('甲', profile());
+  assert.equal(payload.symptoms, undefined, '带 slot 的躯体症状走自由池，不硬送人类 legCramp');
+  assert.equal(payload.somatic_band_need.count, 3);
+  assert.deepEqual(payload.somatic_band_need.icon_choices, [...SOMATIC_ICON_KEYS]);
+
+  // 一次命名请求产出本档 3 格原生症状；不合法的 icon 自动退回 pain
+  profile().base.bodyCueSnapshot = { symptoms: [], symptomsSeen: [] };
+  syncSymptomFlavorIdentity(chatState);
+  updateNarrativeCues(chatState, 1);
+  const origFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                somatic_pool: [
+                  { title: '晶面起雾', desc: '腹侧晶体蒙上细密白雾，光泽略显发闷', icon: 'shell' },
+                  { title: '晶核微颤', desc: '受压处隐隐共振，连带着指节微微发麻', icon: 'glow' },
+                  { title: '折光失衡', desc: '强光下容易眩目发晕，得闭眼缓一下', icon: 'unknown_icon' },
+                ],
+              }),
+            },
+          }],
+        });
+      },
+    };
+  };
+  try {
+    const apiSettings = { apiUrl: 'https://symptoms.example.test/v1', apiKey: 'k', model: 'm', realisticWorld: false };
+    const [cue] = await nameHeldSymptoms(apiSettings, chatState);
+    assert.equal(calls, 1);
+    assert.equal(profile().somaticBandPool.length, 3);
+    assert.equal(profile().somaticBandPool[2].icon, 'pain', '不认识的 icon 退回 pain');
+    assert.match(cue, /晶核微颤：受压处隐隐共振/);
+    assert.doesNotMatch(cue, /小腿抽筋/, '异种自由池不硬附人类原文');
+
+    // 同档换抽到 slot 0：直接用本档池，不再请求；UI badge 拿到对应 icon 与标题
+    profile().pregnant.somatic = { slot: 0, key: 'backache' };
+    assert.equal(needsSomaticBandPool(profile()), false);
+    const [badge] = listActiveSymptomBadges(profile());
+    assert.equal(badge.shortLabel, '晶面起雾');
+    assert.equal(badge.icon, 'shell');
+    assert.match(buildMainFlowPrompt(ctx, settings), /晶面起雾：腹侧晶体蒙上细密白雾/);
+    assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /somaticBandPool/);
+    assert.doesNotMatch(JSON.stringify(buildTrackerPayload(ctx, settings, 'manual')), /somaticBandPool/);
+
+    // 跨到 over 档（延产期）：清空旧 somaticBandPool，并保留 carryover 供下一档延续
+    profile().base.stage = '延产期';
+    assert.deepEqual(syncSymptomFlavorIdentity(chatState), ['甲']);
+    assert.equal(profile().somaticBandPool, undefined);
+    assert.ok(Object.values(profile().symptomFlavorCarryover || {}).some((v) => v.includes('晶面起雾')));
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

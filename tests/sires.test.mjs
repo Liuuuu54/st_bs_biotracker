@@ -274,12 +274,14 @@ test('即时字段：描述还空着的在场角色不列，免得违反不新�
 });
 
 test('设定里存的是没改过的旧卵方预设就换成新的；改过的不动', async () => {
-  const { LEGACY_NORMAL_DESCRIPTION_GUIDE } = await import('../scripts/prompts/rules.js');
+  const { LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS } = await import('../scripts/prompts/rules.js');
   const fresh = (guide) => {
     const ctx = { chatId: `guide-${Math.random()}`, chat: [], characters: [], extensionSettings: { bs_biotracker: { registryDescriptionGuides: { normalDescription: guide } } }, saveSettingsDebounced() {} };
     return state.getSettings(ctx).registryDescriptionGuides.normalDescription;
   };
   assert.equal(fresh(LEGACY_NORMAL_DESCRIPTION_GUIDE), DEFAULT_REGISTRY_DESCRIPTION_GUIDES.normalDescription);
+  assert.equal(fresh(LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS), DEFAULT_REGISTRY_DESCRIPTION_GUIDES.normalDescription);
+  assert.doesNotMatch(DEFAULT_REGISTRY_DESCRIPTION_GUIDES.normalDescription, /症状\|/);
   assert.equal(fresh('我的字段|自己写的'), '我的字段|自己写的');
 });
 

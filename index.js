@@ -121,6 +121,7 @@ import {
   isFetusKnownToCharacter,
   getFetusGrowthShape,
   describeBirthRecord,
+  listActiveSymptomBadges,
 } from './scripts/tools.js';
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
@@ -5000,10 +5001,7 @@ function renderMetabolismNeedIcon(item) {
     ? (value > 0 ? '正极' : value < 0 ? '负极' : '平衡')
     : String(Math.round(value));
   return `
-    <div class="bs-bt-need-tile bs-bt-need-tile--${escapeHtml(key)} bs-bt-need-tile--${tone}${item.blocked ? ' is-blocked' : ''}${item.accelerated ? ' is-accelerated' : ''}${item.expanded ? ' is-expanded' : ''}" aria-label="${escapeHtml(title)}">
-      ${item.blocked ? '<span class="bs-bt-need-blockage" aria-hidden="true"></span>' : ''}
-      ${item.accelerated ? '<span class="bs-bt-need-acceleration" aria-hidden="true"></span>' : ''}
-      ${item.expanded ? '<span class="bs-bt-need-expansion" aria-hidden="true"></span>' : ''}
+    <div class="bs-bt-need-tile bs-bt-need-tile--${escapeHtml(key)} bs-bt-need-tile--${tone}" aria-label="${escapeHtml(title)}">
       <span class="bs-bt-need-icon-wrap" style="--bs-bt-need-fill: ${fill.toFixed(1)}%; --bs-bt-need-overfill: ${overfill.toFixed(1)}%;">
         <span class="bs-bt-need-icon bs-bt-need-icon--${escapeHtml(key)} bs-bt-need-icon-base" aria-hidden="true"></span>
         <span class="bs-bt-need-icon-fill" aria-hidden="true">
@@ -5765,6 +5763,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       reproEffects: describeReproEffects(profile, minutesPassed ?? runtimeChatState?.minutesPassed ?? 0),
       // 状态值标题旁的药效小圆饼（1.5.4）：每种生效中的药一个，照剩余时间递减
       drugPies: buildDrugPies(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
+      // 独立症状区块的图标（1.6.7）：汇总 somatic、经前与阻塞／快积／扩容；不受代谢免疫区块折叠影响
+      symptomBadges: listActiveSymptomBadges(profile),
       bodySizeLabel: formatCharacterBodySizeLabel(base),
       altFormBodySizeLabel: formatAltFormBodySizeLabel(base),
       sheathLabel: formatSheathLabel(base, profile.experience || {}),
@@ -6194,6 +6194,11 @@ function renderTrackOverview(viewModel) {
     <div class="bs-bt-track-section">
       <div class="bs-bt-track-section-title bs-bt-track-section-title--with-pies">状态值${renderDrugPies(viewModel.overview.drugPies)}</div>
       <div class="bs-bt-track-progress-list">${renderProgressList(viewModel.overview.stats)}</div>
+      ${viewModel.overview.symptomBadges?.length ? `
+      <div class="bs-bt-symptom-bar">
+        <span class="bs-bt-symptom-bar-label">症状</span>
+        ${renderSymptomBadges(viewModel.overview.symptomBadges)}
+      </div>` : ''}
     </div>
     <div class="bs-bt-track-section">
       <div class="bs-bt-track-section-title">代谢需求</div>
@@ -8398,6 +8403,174 @@ function renderDrugPies(pies = []) {
   return `<span class="bs-bt-drug-pies" role="list" aria-label="生效中的药">${pies.map((pie) => `<span class="bs-bt-drug-pie" role="listitem" style="--bsbt-pie:${Number(pie.percent) || 0}" title="${escapeHtml(pie.label)}" aria-label="${escapeHtml(pie.label)}"><span>${escapeHtml(pie.glyph)}</span></span>`).join('')}</span>`;
 }
 
+// 八意代谢与经前专用 SVG（固定池）＋ 17 种覆盖 129 族＋13 衍生的通用躯体 SVG
+const SYMPTOM_ICON_PATHS = Object.freeze({
+  // ---- 八意阻塞／快积／扩容／经前专用 ----
+  nausea: '<path d="M4 13c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 4.5 0 2.5 1.5 2.5 0"/><path d="M6.5 8c1.5-1.5 3.5-1.5 5 0s3.5 1.5 5 0"/><path d="M8 18h8"/>',
+  blockedDrop: '<path d="M12 3.5C8.5 8 6.5 11 6.5 14a5.5 5.5 0 0 0 11 0c0-3-2-6-5.5-10.5Z"/><line x1="7" y1="17" x2="17" y2="7"/>',
+  constipation: '<path d="M7 7h8a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/><line x1="15" y1="4.5" x2="9" y2="19.5"/>',
+  tenderChest: '<path d="M5 13a7 7 0 0 0 14 0"/><circle cx="12" cy="14" r="1.4" fill="currentColor" stroke="none"/><path d="M7 7l1.5 2M17 7l-1.5 2M12 5v2.5"/>',
+  insomnia: '<path d="M3.5 12s3.5-5 8.5-5 8.5 5 8.5 5-3.5 5-8.5 5-8.5-5-8.5-5Z"/><circle cx="12" cy="12" r="2.2"/>',
+  secretion: '<path d="M12 4c-2 2.8-3 4.6-3 6.2a3 3 0 0 0 6 0C15 8.6 14 6.8 12 4Z"/><path d="M6.5 13.5c-1.2 1.6-1.8 2.6-1.8 3.5a1.8 1.8 0 0 0 3.6 0c0-.9-.6-1.9-1.8-3.5Z"/><path d="M17.5 13.5c-1.2 1.6-1.8 2.6-1.8 3.5a1.8 1.8 0 0 0 3.6 0c0-.9-.6-1.9-1.8-3.5Z"/>',
+  avoidance: '<circle cx="9.5" cy="8" r="3"/><path d="M4 19a5.5 5.5 0 0 1 11 0"/><path d="M16 9l4 4m0-4l-4 4"/>',
+  fluxBlock: '<polygon points="12 3 19 12 12 21 5 12"/><line x1="7" y1="12" x2="17" y2="12"/>',
+  frequentUrine: '<path d="M9 5C6.5 8.3 5 10.5 5 12.8a4 4 0 0 0 8 0C13 10.5 11.5 8.3 9 5Z"/><path d="M16.5 11c-1.5 2-2.5 3.4-2.5 4.8a2.5 2.5 0 0 0 5 0c0-1.4-1-2.8-2.5-4.8Z"/>',
+  thirst: '<path d="M6 6h12l-1.5 13a2 2 0 0 1-2 1.8h-5a2 2 0 0 1-2-1.8L6 6Z"/><path d="M12 10c-1.2 1.6-1.8 2.6-1.8 3.6a1.8 1.8 0 0 0 3.6 0c0-1-.6-2-1.8-3.6Z"/>',
+  hungry: '<path d="M7 4v16M4.8 4v4.5a2.2 2.2 0 0 0 4.4 0V4"/><path d="M16.5 4c1.6 0 2.5 1.8 2.5 4s-.9 3.5-2.5 3.5V20"/>',
+  fastMilk: '<path d="M9.5 6c-2.5 3.4-4 5.6-4 8a4 4 0 0 0 8 0c0-2.4-1.5-4.6-4-8Z"/><path d="M15.5 10.5 18 8l2.5 2.5M15.5 15 18 12.5 20.5 15"/>',
+  drowsy: '<path d="M15 15.5A6 6 0 0 1 9.5 6a6 6 0 1 0 8.5 8.5 5.9 5.9 0 0 1-3 1Z"/><path d="M14 5h4l-4 4h4"/>',
+  warmSweat: '<path d="M10 5a2 2 0 0 1 4 0v8.2a3.5 3.5 0 1 1-4 0V5Z"/><path d="M17.5 7c1 1 1 2.5 0 3.5M17.5 13c1 1 1 2.5 0 3.5"/>',
+  clingy: '<path d="M12 19.5s-7-4.3-7-9.2A4.2 4.2 0 0 1 12 7.2a4.2 4.2 0 0 1 7 3.1c0 4.9-7 9.2-7 9.2Z"/>',
+  fluxFast: '<polygon points="13 2.5 5 13.5 11.5 13.5 11 21.5 19 10.5 12.5 10.5"/>',
+  gasBloat: '<circle cx="12" cy="12" r="5.2"/><path d="M4.5 9 3 12l1.5 3M19.5 9 21 12l-1.5 3"/>',
+  cravingFood: '<path d="M5 13.5h14a7 7 0 0 1-14 0Z"/><path d="M12 4l.8 2.2L15 7l-2.2.8L12 10l-.8-2.2L9 7l2.2-.8Z"/>',
+  cravingDrink: '<path d="M7 7h10l-1.2 12a1.8 1.8 0 0 1-1.8 1.5h-4a1.8 1.8 0 0 1-1.8-1.5L7 7Z"/><path d="M14.5 3.5 13 7"/><rect x="10" y="11.5" width="4" height="4" rx="0.6"/>',
+  milkExpand: '<path d="M9 5h6v3l2 3v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-7l2-3V5Z"/><path d="M10 14h4M12 12v4"/>',
+  energetic: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
+  scent: '<circle cx="12" cy="12" r="2.2"/><path d="M12 5a2.5 2.5 0 0 1 2.5 2.5M19 12a2.5 2.5 0 0 1-2.5 2.5M12 19a2.5 2.5 0 0 1-2.5-2.5M5 12a2.5 2.5 0 0 1 2.5-2.5"/><path d="M12 5a2.5 2.5 0 0 0-2.5 2.5M19 12a2.5 2.5 0 0 0-2.5-2.5M12 19a2.5 2.5 0 0 0 2.5-2.5M5 12a2.5 2.5 0 0 0 2.5 2.5"/>',
+  calmCompanion: '<circle cx="12" cy="12" r="7.5"/><path d="M12 15.5s-3.5-2.2-3.5-4.7a2.1 2.1 0 0 1 3.5-1.5 2.1 2.1 0 0 1 3.5 1.5c0 2.5-3.5 4.7-3.5 4.7Z"/>',
+  fluxExpand: '<polygon points="12 4 20 12 12 20 4 12"/><circle cx="12" cy="12" r="2"/>',
+  irritability: '<path d="M7 7.5 10 10.5 7 13.5M17 7.5l-3 3 3 3M9.5 17.5 12 14.5l2.5 3"/>',
+  // ---- 17 种通用躯体 SVG（覆盖 129 族＋13 衍生） ----
+  pain: '<path d="M3.5 12h3.5l2-5 3 10 2.5-7 1.5 2h4.5"/>',
+  pressure: '<path d="M5 13.5a7 7 0 0 0 14 0"/><path d="M12 4v8m-3-3 3 3 3-3"/>',
+  breath: '<path d="M3.5 9h10.5a2.3 2.3 0 1 0-2.3-2.3"/><path d="M3.5 13h14a2.3 2.3 0 1 1-2.3 2.3"/><path d="M3.5 17h7.5a1.8 1.8 0 1 1-1.8 1.8"/>',
+  dizzy: '<path d="M12 12a1.5 1.5 0 1 1 1.5-1.5c0 2-1.8 3.2-3.5 3.2-2.4 0-4-2-4-4.2 0-3 2.5-5.2 5.6-5.2 3.8 0 6.6 3 6.6 6.8 0 4.3-3.4 7.6-7.8 7.6"/>',
+  weak: '<path d="M12 19V9"/><path d="M12 11c0-4 3.5-6 7-5.5-.5 3.5-2.5 5.5-7 5.5Z"/><path d="M12 13c0-3-3-4.5-6-4 .5 3 2.5 4.5 6 4Z"/>',
+  fluid: '<path d="M12 4c-2.6 3.5-4 5.7-4 8a4 4 0 0 0 8 0c0-2.3-1.4-4.5-4-8Z"/><path d="M5.5 18.5c2 1.2 11 1.2 13 0"/>',
+  shell: '<polygon points="12 3 19 7 19 17 12 21 5 17 5 7"/><path d="M12 3v9m0 0 4 2.5M12 12l-3.5 3"/>',
+  spore: '<path d="M12 20v-7"/><path d="M12 13c0-3 2.5-5 5.5-4.5-.5 2.8-2.5 4.5-5.5 4.5Z"/><circle cx="7.5" cy="7.5" r="1.4"/><circle cx="12" cy="5.5" r="1.2"/><circle cx="17.5" cy="14" r="1.2"/>',
+  heat: '<path d="M12 3.5c2 2.8 5 5.3 5 9.2a5 5 0 1 1-10 0c0-2.1 1-4 2.2-5.4.3 1.4 1.2 2.2 2.2 2.2-.3-2.2 0-4.2.6-6Z"/>',
+  cold: '<path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9M10 5l2 2 2-2M10 19l2-2 2 2"/>',
+  shock: '<path d="M13 3 7 12h5l-2 9 7-10h-5l1-8Z"/>',
+  glow: '<path d="M12 3.5 13.8 9.2 19.5 11l-5.7 1.8L12 18.5l-1.8-5.7L4.5 11l5.7-1.8Z"/><path d="M5.5 5.5 7 7M18.5 5.5 17 7M5.5 17.5 7 16M18.5 17.5 17 16"/>',
+  magic: '<circle cx="12" cy="12" r="7.5"/><path d="M12 6.5 13.5 10.5 17.5 12 13.5 13.5 12 17.5 10.5 13.5 6.5 12 10.5 10.5Z"/>',
+  curse: '<path d="M4.5 13.5c1.8-4.2 4.3-6.5 7.5-6.5s5.7 2.3 7.5 6.5"/><circle cx="12" cy="12" r="2.2"/><path d="M6 18c2-1.4 3.8-2 6-2s4 .6 6 2"/><line x1="5.5" y1="5.5" x2="18.5" y2="18.5"/>',
+  signal: '<circle cx="12" cy="15" r="1.4" fill="currentColor" stroke="none"/><path d="M8.5 12a5 5 0 0 1 7 0M5.5 9a9 9 0 0 1 13 0M8 19h8"/>',
+  sense: '<path d="M6 17c1.2-1.5 1.2-3.5 0-5s-1.2-3.5 0-5M12 17c1.2-1.5 1.2-3.5 0-5s-1.2-3.5 0-5M18 17c1.2-1.5 1.2-3.5 0-5s-1.2-3.5 0-5"/>',
+  instinct: '<path d="M6.5 6c2 4 3 8 3.3 12M12 5c.9 4.5 1.3 9 1.3 14M17.5 6.5c-.6 4-1.6 8-3 11.5"/>',
+});
+
+const SYMPTOM_ID_TO_ICON = Object.freeze({
+  'blockage:food': 'nausea',
+  'blockage:urine': 'blockedDrop',
+  'blockage:stool': 'constipation',
+  'blockage:milk': 'tenderChest',
+  'blockage:sleep': 'insomnia',
+  'blockage:odor': 'secretion',
+  'blockage:companionship': 'avoidance',
+  'blockage:fluxPositive': 'fluxBlock',
+  'blockage:fluxNegative': 'fluxBlock',
+  'acceleration:urine': 'frequentUrine',
+  'acceleration:thirst': 'thirst',
+  'acceleration:food': 'hungry',
+  'acceleration:milk': 'fastMilk',
+  'acceleration:sleep': 'drowsy',
+  'acceleration:odor': 'warmSweat',
+  'acceleration:companionship': 'clingy',
+  'acceleration:fluxPositive': 'fluxFast',
+  'acceleration:fluxNegative': 'fluxFast',
+  'expansion:stool': 'gasBloat',
+  'expansion:food': 'cravingFood',
+  'expansion:thirst': 'cravingDrink',
+  'expansion:milk': 'milkExpand',
+  'expansion:sleep': 'energetic',
+  'expansion:odor': 'scent',
+  'expansion:companionship': 'calmCompanion',
+  'expansion:fluxPositive': 'fluxExpand',
+  'expansion:fluxNegative': 'fluxExpand',
+  'pms:breast': 'tenderChest',
+  'pms:cravings': 'cravingFood',
+  'pms:bloating': 'gasBloat',
+  'pms:fatigue': 'drowsy',
+  'pms:irritability': 'irritability',
+});
+
+function renderSymptomIconSvg(badge) {
+  const iconKey = (badge?.icon && SYMPTOM_ICON_PATHS[badge.icon])
+    ? badge.icon
+    : (SYMPTOM_ID_TO_ICON[badge?.id] || 'pain');
+  const paths = SYMPTOM_ICON_PATHS[iconKey] || SYMPTOM_ICON_PATHS.pain;
+  return `<svg class="bs-bt-symptom-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+/** 症状列 SVG 小标（1.6.7）：合并在状态值区块底部；仅走单一主题气泡，不叠浏览器原生 title */
+function renderSymptomBadges(badges = []) {
+  if (!Array.isArray(badges) || !badges.length) return '';
+  return `<span class="bs-bt-symptom-badges" role="list" aria-label="当前症状">${badges.map((badge) => `<button type="button" class="bs-bt-symptom-badge bs-bt-symptom-badge--${escapeHtml(badge.type)}" role="listitem" data-symptom-badge="${escapeHtml(badge.id)}" aria-label="${escapeHtml(badge.tooltip)}">${renderSymptomIconSvg(badge)}</button>`).join('')}</span>`;
+}
+
+let activeSymptomBubbleState = null;
+let symptomBubbleOutsideBound = false;
+
+function closeSymptomBubble() {
+  document.querySelectorAll('.bs-bt-symptom-bubble').forEach((node) => node.remove());
+  document.querySelectorAll('[data-symptom-badge].is-open').forEach((node) => node.classList.remove('is-open'));
+  activeSymptomBubbleState = null;
+}
+
+function showSymptomBubble(badge, anchor, { pinned = false } = {}) {
+  closeSymptomBubble();
+  if (!badge || !anchor) return;
+  const bubble = document.createElement('div');
+  bubble.className = 'bs-bt-wardrobe-detail-bubble bs-bt-symptom-bubble';
+  bubble.setAttribute('role', 'tooltip');
+  bubble.innerHTML = `
+    <div class="bs-bt-symptom-bubble-head">
+      <strong>${escapeHtml(badge.typeLabel)} · ${escapeHtml(badge.shortLabel)}</strong>
+      ${badge.detail ? `<span class="bs-bt-symptom-bubble-detail">${escapeHtml(badge.detail)}</span>` : ''}
+    </div>
+    ${badge.flavor ? `<div class="bs-bt-symptom-bubble-flavor">${escapeHtml(badge.flavor)}</div>` : ''}
+    <div class="bs-bt-symptom-bubble-plain">${escapeHtml(badge.plain)}</div>
+  `;
+  anchor.classList.add('is-open');
+  (document.getElementById(PANEL_ID) || document.body).appendChild(bubble);
+  positionWardrobeItemBubble(bubble, anchor);
+  activeSymptomBubbleState = { id: badge.id, pinned, anchor };
+}
+
+function bindSymptomBadges(root, badges = []) {
+  if (!root || !Array.isArray(badges) || !badges.length) return;
+  const byId = new Map(badges.map((badge) => [badge.id, badge]));
+  if (!symptomBubbleOutsideBound) {
+    symptomBubbleOutsideBound = true;
+    document.addEventListener('pointerdown', (event) => {
+      if (!activeSymptomBubbleState) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-symptom-badge]')) return;
+      closeSymptomBubble();
+    });
+  }
+  root.querySelectorAll('[data-symptom-badge]').forEach((node) => {
+    const id = String(node.getAttribute('data-symptom-badge') || '');
+    const badge = byId.get(id);
+    if (!badge) return;
+    node.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'touch') return;
+      if (activeSymptomBubbleState?.pinned && activeSymptomBubbleState.id !== id) return;
+      showSymptomBubble(badge, node, { pinned: Boolean(activeSymptomBubbleState?.pinned && activeSymptomBubbleState.id === id) });
+    });
+    node.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'touch') return;
+      if (activeSymptomBubbleState?.id === id && !activeSymptomBubbleState.pinned) closeSymptomBubble();
+    });
+    node.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (activeSymptomBubbleState?.pinned && activeSymptomBubbleState.id === id) {
+        closeSymptomBubble();
+      } else {
+        showSymptomBubble(badge, node, { pinned: true });
+      }
+    });
+    node.addEventListener('focus', () => {
+      if (!activeSymptomBubbleState?.pinned) showSymptomBubble(badge, node, { pinned: false });
+    });
+    node.addEventListener('blur', () => {
+      if (activeSymptomBubbleState?.id === id && !activeSymptomBubbleState.pinned) closeSymptomBubble();
+    });
+  });
+}
+
 function renderDrugDebugSection(drugs = {}) {
   const active = Array.isArray(drugs.active) ? drugs.active : [];
   const catalog = Array.isArray(drugs.catalog) ? drugs.catalog : [];
@@ -9927,10 +10100,12 @@ function renderStatusPanel(ctx) {
     if (content.querySelector('.bs-bt-cognition-timeline')?.dataset.cognitionRestorePending) restoreCognitionTimeline(content, owner);
     return;
   }
+  closeSymptomBubble();
   content.innerHTML = markup;
   trackContentRenderCache.set(content, { viewKey, markup });
   restoreCognitionTimeline(content, owner);
   fitSkillNumerals(content);
+  bindSymptomBadges(content, viewModel.overview?.symptomBadges);
   mountBellyView(ctx, content, viewModel);
   mountWombView(ctx, content, viewModel);
   bindDebugPregnancyDraftControls(content, () => renderStatusPanel(ctx));

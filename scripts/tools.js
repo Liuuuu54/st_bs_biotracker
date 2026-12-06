@@ -2929,7 +2929,7 @@ export function syncNeedTotals(profile) {
   }
 }
 
-/** 妊娠症状给模型看的文字（1.5.4 拆池；1.6.8 新增 somatic 纯体感躯体症状）：种类 × 落在哪一项 */
+/** 妊娠症状给模型看的文字（1.5.4 拆池；1.6.7 新增 somatic 纯体感躯体症状）：种类 × 落在哪一项 */
 const SYMPTOM_TEXT = Object.freeze({
   blockage: Object.freeze({
     stool: '便秘：上了厕所也只清得掉一部分', urine: '尿不干净、总有残尿感', food: '孕吐、消化不良：吃了也不太解饿',
@@ -2968,7 +2968,7 @@ const SYMPTOM_TEXT = Object.freeze({
   }),
 });
 
-/** 症状风味与躯体症状的 5 个阶段档位（1.6.8）：假孕与孕早共用，产后独立一档，换档滚动覆盖不累积 */
+/** 症状风味与躯体症状的 5 个阶段档位（1.6.7）：假孕与孕早共用，产后独立一档，换档滚动覆盖不累积 */
 export const SYMPTOM_STAGE_BAND_HINTS = Object.freeze({
   early: '孕早期／假孕期：荷尔蒙刚变化，害喜敏感、头晕倦怠，肚子还没明显撑大',
   mid: '孕中期：开始显怀，胃口和肠胃渐慢，腰背与下肢开始出现负担',
@@ -2995,27 +2995,216 @@ export function getSymptomStageBand(stage) {
   return '';
 }
 
-/** pregnant 上的四种症状（阻塞／快积／扩容／纯体感躯体症状）：{ id: 'blockage:food', plain: 原文 } */
-function listPregnancySymptomEntries(pregnant = {}) {
+/** 17 种覆盖 129 族＋13 衍生的通用躯体症状 SVG 图标键（1.6.7） */
+export const SOMATIC_ICON_KEYS = Object.freeze([
+  'pain', 'pressure', 'breath', 'dizzy', 'weak',
+  'fluid', 'shell', 'spore',
+  'heat', 'cold', 'shock', 'glow',
+  'magic', 'curse', 'signal',
+  'sense', 'instinct',
+]);
+
+export const SOMATIC_KEY_TO_ICON = Object.freeze({
+  dizziness: 'dizzy',
+  mildCramps: 'pain',
+  smellSensitivity: 'sense',
+  headache: 'pain',
+  backache: 'pain',
+  legCramp: 'shock',
+  heartburn: 'heat',
+  edema: 'fluid',
+  breathless: 'breath',
+  pelvicPain: 'pressure',
+  pelvicOverload: 'pressure',
+  heavyBackache: 'pressure',
+  heavyEdema: 'fluid',
+  skinTight: 'shell',
+  afterpains: 'pain',
+  soreness: 'pain',
+  weakness: 'weak',
+  nightSweats: 'fluid',
+});
+
+export const SOMATIC_BAND_POOL_SIZE = 3;
+export const SOMATIC_TITLE_MAX = 12;
+
+function getCustomSomaticItem(somatic, somaticBandPool) {
+  if (!somatic || typeof somatic !== 'object' || !Array.isArray(somaticBandPool)) return null;
+  const slot = Number(somatic.slot);
+  if (!Number.isInteger(slot) || slot < 0 || slot >= SOMATIC_BAND_POOL_SIZE) return null;
+  const item = somaticBandPool[slot];
+  if (!item || typeof item !== 'object') return null;
+  const title = String(item.title || '').trim();
+  const desc = String(item.desc || '').trim();
+  if (!title || !desc) return null;
+  const icon = SOMATIC_ICON_KEYS.includes(String(item.icon || '').trim()) ? String(item.icon).trim() : 'pain';
+  return { slot, title, desc, icon };
+}
+
+/** pregnant 上的四种症状（阻塞／快积／扩容／纯体感躯体症状）；非写实异种优先读本档 somaticBandPool */
+function listPregnancySymptomEntries(pregnant = {}, { metabolismImmune = false, somaticBandPool = null } = {}) {
   const entries = [];
-  for (const type of ['blockage', 'acceleration', 'expansion', 'somatic']) {
+  const types = metabolismImmune ? ['somatic'] : ['blockage', 'acceleration', 'expansion', 'somatic'];
+  for (const type of types) {
+    if (type === 'somatic') {
+      const somatic = pregnant?.somatic;
+      const custom = getCustomSomaticItem(somatic, somaticBandPool);
+      if (custom) {
+        entries.push({
+          id: `somatic:slot:${custom.slot}`,
+          type: 'somatic',
+          key: `slot:${custom.slot}`,
+          custom: true,
+          title: custom.title,
+          plain: custom.desc,
+          icon: custom.icon,
+        });
+        continue;
+      }
+      const rawKey = String(somatic?.key || '').trim();
+      const text = SYMPTOM_TEXT.somatic?.[rawKey];
+      if (text) entries.push({ id: `somatic:${rawKey}`, type: 'somatic', key: rawKey, plain: text, icon: SOMATIC_KEY_TO_ICON[rawKey] || 'pain' });
+      continue;
+    }
     const rawKey = String(pregnant?.[type]?.key || '').trim();
-    const key = type === 'somatic' ? rawKey : normalizeSymptomKey(type, rawKey);
+    const key = normalizeSymptomKey(type, rawKey);
     const text = SYMPTOM_TEXT[type]?.[key];
-    if (text) entries.push({ id: `${type}:${key}`, plain: text });
+    if (text) entries.push({ id: `${type}:${key}`, type, key, plain: text });
   }
   return entries;
 }
 
-/** 有风味（1.6.7）就写「风味（原文）」：模型照风味写样子、照原文知道作用 */
+/** 有风味（1.6.7）就写「风味（原文）」；异种自由编的 somatic 直接写「标题：描述」 */
 function describeSymptomEntry(entry, flavors) {
+  if (entry?.custom) return `${entry.title}：${entry.plain}`;
   const flavor = String(flavors?.[entry.id] || '').trim();
   return flavor ? `${flavor}（${entry.plain}）` : entry.plain;
 }
 
-/** pregnant 上的三种症状换成一句句文字；flavors 是角色身上的 symptomFlavors */
-export function describePregnancySymptoms(pregnant = {}, flavors = null) {
-  return listPregnancySymptomEntries(pregnant).map((entry) => describeSymptomEntry(entry, flavors));
+/** pregnant 上的症状换成一句句文字；flavors 是角色身上的 symptomFlavors；开代谢免疫时只保留纯体感 somatic */
+export function describePregnancySymptoms(pregnant = {}, flavors = null, { metabolismImmune = false, somaticBandPool = null } = {}) {
+  return listPregnancySymptomEntries(pregnant, { metabolismImmune, somaticBandPool }).map((entry) => describeSymptomEntry(entry, flavors));
+}
+
+const SYMPTOM_TYPE_LABELS = Object.freeze({
+  somatic: '躯体',
+  pms: '经前',
+  blockage: '阻塞',
+  acceleration: '快积',
+  expansion: '扩容',
+});
+
+const SYMPTOM_BADGE_META = Object.freeze({
+  somatic: Object.freeze({
+    dizziness: ['晕', '头晕'],
+    mildCramps: ['闷', '下腹闷痛'],
+    smellSensitivity: ['嗅', '嗅觉敏感'],
+    headache: ['痛', '偏头痛'],
+    backache: ['腰', '腰背酸痛'],
+    legCramp: ['筋', '小腿抽筋'],
+    heartburn: ['灼', '烧心反酸'],
+    edema: ['肿', '水肿发紧'],
+    breathless: ['喘', '胸闷气喘'],
+    pelvicPain: ['盆', '耻骨撑痛'],
+    pelvicOverload: ['坠', '骨盆坠痛'],
+    heavyBackache: ['腰', '腰背吃重'],
+    heavyEdema: ['肿', '下肢浮肿'],
+    skinTight: ['绷', '肚皮发紧'],
+    afterpains: ['缩', '产后宫缩'],
+    soreness: ['酸', '下身酸痛'],
+    weakness: ['虚', '全身虚软'],
+    nightSweats: ['汗', '产后盗汗'],
+  }),
+  pms: Object.freeze({
+    breast: ['乳', '经前乳胀'],
+    cravings: ['馋', '经前嘴馋'],
+    bloating: ['胀', '经前腹胀'],
+    fatigue: ['倦', '经前疲倦'],
+    irritability: ['躁', '经前烦躁'],
+  }),
+  blockage: Object.freeze({
+    stool: ['便', '便秘'],
+    urine: ['尿', '残尿感'],
+    food: ['吐', '孕吐'],
+    milk: ['乳', '乳胀痛'],
+    sleep: ['眠', '失眠'],
+    odor: ['泌', '分泌增多'],
+    companionship: ['避', '社交回避'],
+    fluxPositive: ['正', '正极受阻'],
+    fluxNegative: ['负', '负极受阻'],
+  }),
+  acceleration: Object.freeze({
+    urine: ['频', '频尿'],
+    thirst: ['渴', '口渴'],
+    food: ['饿', '易饿'],
+    milk: ['涨', '乳胀加快'],
+    sleep: ['困', '嗜睡'],
+    odor: ['热', '易出汗'],
+    companionship: ['黏', '黏人'],
+    fluxPositive: ['正', '正极加快'],
+    fluxNegative: ['负', '负极加快'],
+  }),
+  expansion: Object.freeze({
+    stool: ['胀', '肠胃胀气'],
+    food: ['味', '怪口味'],
+    thirst: ['饮', '想喝怪饮'],
+    milk: ['储', '储奶扩容'],
+    sleep: ['旺', '精力旺盛'],
+    odor: ['香', '孕期体香'],
+    companionship: ['伴', '较耐孤独'],
+    fluxPositive: ['正', '正极扩容'],
+    fluxNegative: ['负', '负极扩容'],
+  }),
+});
+
+/** UI 症状区块的图标资料（1.6.7）：统一汇总 somatic、经前与阻塞／快积／扩容；代谢免疫时仍保留纯体感 somatic */
+export function listActiveSymptomBadges(profile) {
+  if (!profile || typeof profile !== 'object') return [];
+  const metabolismImmune = Boolean(profile?.immune?.metabolism);
+  const pregnant = profile.pregnant || {};
+  const flavors = profile.symptomFlavors || {};
+  const entries = [
+    ...listPregnancySymptomEntries(pregnant, { metabolismImmune, somaticBandPool: profile.somaticBandPool }),
+    ...(metabolismImmune ? [] : getPmsKeys(profile).map((key) => ({ id: `pms:${key}`, type: 'pms', key, plain: PMS_TEXT[key] }))),
+  ];
+  return entries.map((entry) => {
+    const typeLabel = SYMPTOM_TYPE_LABELS[entry.type] || entry.type;
+    if (entry.custom) {
+      const headline = `${typeLabel}·${entry.title}`;
+      return {
+        id: entry.id,
+        type: entry.type,
+        typeLabel,
+        glyph: entry.title[0] || '症',
+        shortLabel: entry.title,
+        icon: entry.icon,
+        flavor: '',
+        plain: entry.plain,
+        detail: '',
+        tooltip: `${headline}：${entry.plain}`,
+      };
+    }
+    const [glyph, shortLabel] = SYMPTOM_BADGE_META[entry.type]?.[entry.key] || ['症', entry.key];
+    const flavor = String(flavors[entry.id] || '').trim();
+    let detail = '';
+    if (entry.type === 'blockage') detail = `阻塞 ${Math.round((Number(pregnant.blockage?.severity) || 0) * 100)}%`;
+    else if (entry.type === 'acceleration') detail = `快积 ${Math.round((Number(pregnant.acceleration?.severity) || 0) * 100)}%`;
+    else if (entry.type === 'expansion') detail = '扩容至 200';
+    const headline = `${typeLabel}·${shortLabel}${detail ? `（${detail}）` : ''}`;
+    const body = flavor ? `${flavor}｜${entry.plain}` : entry.plain;
+    return {
+      id: entry.id,
+      type: entry.type,
+      typeLabel,
+      glyph,
+      shortLabel,
+      icon: entry.type === 'somatic' ? (entry.icon || SOMATIC_KEY_TO_ICON[entry.key] || 'pain') : '',
+      flavor,
+      plain: entry.plain,
+      detail,
+      tooltip: `${headline}：${body}`,
+    };
+  });
 }
 
 // ---- 经前症状（1.6.7）：黄体期最后 3 天到月经期第 2 天，每个周期进窗口时掷一次 ----
@@ -3084,18 +3273,52 @@ export function describePmsSymptoms(profile) {
 export const SYMPTOM_FLAVOR_MAX = 40;
 
 function listActiveSymptomEntries(profile) {
+  const metabolismImmune = Boolean(profile?.immune?.metabolism);
   return [
-    ...listPregnancySymptomEntries(profile?.pregnant || {}),
-    ...getPmsKeys(profile).map((key) => ({ id: `pms:${key}`, plain: PMS_TEXT[key] })),
+    ...listPregnancySymptomEntries(profile?.pregnant || {}, { metabolismImmune, somaticBandPool: profile?.somaticBandPool }),
+    ...(metabolismImmune ? [] : getPmsKeys(profile).map((key) => ({ id: `pms:${key}`, type: 'pms', key, plain: PMS_TEXT[key] }))),
   ];
 }
 
-/** 正在生效、还没命名的症状 */
+/** 本档是否需要为异种自由拟定 3 格躯体症状池（1.6.7）：当前有带 slot 的 somatic 且本档池还没编好（也未手填旧 somatic 键风味） */
+export function needsSomaticBandPool(profile) {
+  const somatic = profile?.pregnant?.somatic;
+  if (!somatic || typeof somatic !== 'object') return false;
+  const slot = Number(somatic.slot);
+  if (!Number.isInteger(slot) || slot < 0 || slot >= SOMATIC_BAND_POOL_SIZE) return false;
+  if (getCustomSomaticItem(somatic, profile.somaticBandPool)) return false;
+  const legacyKey = String(somatic.key || '').trim();
+  if (legacyKey && String(profile?.symptomFlavors?.[`somatic:${legacyKey}`] || '').trim()) return false;
+  return Boolean(getSymptomStageBand(profile?.base?.stage));
+}
+
+/** 正在生效、还没命名的症状（代谢豁免时仍保留纯体感 somatic；带 slot 且将走自由池的 somatic 不放进固定命名列表） */
 export function listSymptomsToName(profile) {
-  // 人类也命名（写成她这个人的样子）；代谢豁免的身上不会有症状
-  if (profile?.immune?.metabolism) return [];
   const flavors = profile?.symptomFlavors || {};
-  return listActiveSymptomEntries(profile).filter((entry) => !String(flavors[entry.id] || '').trim());
+  const inventSomatic = needsSomaticBandPool(profile);
+  return listActiveSymptomEntries(profile).filter((entry) => {
+    if (entry.custom) return false;
+    if (inventSomatic && entry.type === 'somatic') return false;
+    return !String(flavors[entry.id] || '').trim();
+  });
+}
+
+/** 写入本档自由拟定的躯体症状池（最多 3 格，每格含 title / desc / icon） */
+export function setSomaticBandPool(profile, items) {
+  if (!profile || !Array.isArray(items)) return [];
+  const clean = [];
+  for (const raw of items) {
+    if (clean.length >= SOMATIC_BAND_POOL_SIZE) break;
+    if (!raw || typeof raw !== 'object') continue;
+    const title = String(raw.title ?? '').replace(/[\r\n\t]+/g, ' ').replace(/<\/?/g, '').trim().slice(0, SOMATIC_TITLE_MAX).replace(/[。．.，,；;！!、\s]+$/u, '');
+    const desc = String(raw.desc ?? '').replace(/[\r\n\t]+/g, ' ').replace(/<\/?/g, '').trim().slice(0, SYMPTOM_FLAVOR_MAX).replace(/[。．.，,；;！!、\s]+$/u, '');
+    const rawIcon = String(raw.icon ?? '').trim();
+    const icon = SOMATIC_ICON_KEYS.includes(rawIcon) ? rawIcon : 'pain';
+    if (title && desc) clean.push({ title, desc, icon });
+  }
+  if (!clean.length) return [];
+  profile.somaticBandPool = clean;
+  return clean;
 }
 
 function isKnownSymptomId(id) {
@@ -3122,21 +3345,25 @@ export function getFetalRaceSet(profile) {
 const SYMPTOM_CARRYOVER_MAX = 3;
 
 function clearPregnancySymptomFlavors(profile, { keepCarryover = false } = {}) {
-  if (!profile?.symptomFlavors || typeof profile.symptomFlavors !== 'object') {
-    if (!keepCarryover && profile) delete profile.symptomFlavorCarryover;
-    return false;
-  }
-  const pregnancyIds = Object.keys(profile.symptomFlavors).filter((id) => !id.startsWith('pms:'));
+  if (!profile) return false;
+  const flavors = profile.symptomFlavors && typeof profile.symptomFlavors === 'object' ? profile.symptomFlavors : null;
+  const pregnancyIds = flavors ? Object.keys(flavors).filter((id) => !id.startsWith('pms:')) : [];
   const namedEntries = pregnancyIds
-    .map((id) => [id, String(profile.symptomFlavors[id] || '').trim()])
+    .map((id) => [id, String(flavors[id] || '').trim()])
     .filter(([, text]) => text);
-  for (const id of pregnancyIds) delete profile.symptomFlavors[id];
-  if (keepCarryover && namedEntries.length) {
-    profile.symptomFlavorCarryover = Object.fromEntries(namedEntries.slice(0, SYMPTOM_CARRYOVER_MAX));
+  for (const id of pregnancyIds) delete flavors[id];
+  const oldPool = Array.isArray(profile.somaticBandPool) ? profile.somaticBandPool.filter((item) => item?.title && item?.desc) : [];
+  delete profile.somaticBandPool;
+  const carryoverEntries = [
+    ...namedEntries,
+    ...oldPool.map((item, idx) => [`somatic:${idx}`, `${item.title}：${item.desc}`]),
+  ];
+  if (keepCarryover && carryoverEntries.length) {
+    profile.symptomFlavorCarryover = Object.fromEntries(carryoverEntries.slice(0, SYMPTOM_CARRYOVER_MAX));
   } else {
     delete profile.symptomFlavorCarryover;
   }
-  if (!namedEntries.length) return false;
+  if (!namedEntries.length && !oldPool.length) return false;
   if (Array.isArray(profile.base?.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
   return true;
 }
@@ -3147,7 +3374,7 @@ export function syncSymptomFlavorIdentity(chatState) {
     const profile = character?.profile;
     if (!profile?.base) continue;
     let rolled = false;
-    // 1. 孕期／产后分档滚动覆盖（1.6.8）：5 档（early/mid/late/over/postpartum），换档清掉旧孕期键（经前保留），留最多 3 条作新档语气参考
+    // 1. 孕期／产后分档滚动覆盖（1.6.7）：5 档（early/mid/late/over/postpartum），换档清掉旧孕期键（经前保留），留最多 3 条作新档语气参考
     const band = getSymptomStageBand(profile.base.stage);
     if (band) {
       const previousBand = profile.symptomFlavorBand;
@@ -3171,8 +3398,10 @@ export function syncSymptomFlavorIdentity(chatState) {
     const previous = profile.symptomFlavorIdentity;
     profile.symptomFlavorIdentity = identity;
     if (previous === undefined || previous === identity) continue;
-    const hadFlavors = Object.values(profile.symptomFlavors || {}).some((text) => String(text || '').trim());
+    const hadFlavors = Object.values(profile.symptomFlavors || {}).some((text) => String(text || '').trim())
+      || (Array.isArray(profile.somaticBandPool) && profile.somaticBandPool.length > 0);
     delete profile.symptomFlavors;
+    delete profile.somaticBandPool;
     delete profile.symptomFlavorCarryover;
     if (!hadFlavors) continue;
     if (Array.isArray(profile.base.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
@@ -3602,7 +3831,8 @@ function refreshPregnancySymptoms(profile, tick) {
   const expandedKey = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, [key, acceleratedKey], 'expansion') : null;
   pregnant.expansion = expandedKey ? { key: expandedKey, severity: 1 } : null;
   const somaticKey = chance > 0 && Math.random() * 100 < chance ? pickSomaticSymptomKey(profile) : null;
-  pregnant.somatic = somaticKey ? { key: somaticKey } : null;
+  const poolLen = Array.isArray(profile.somaticBandPool) && profile.somaticBandPool.length ? profile.somaticBandPool.length : SOMATIC_BAND_POOL_SIZE;
+  pregnant.somatic = somaticKey ? { slot: Math.floor(Math.random() * poolLen), key: somaticKey } : null;
   profile.pregnant = pregnant;
 }
 
@@ -4694,7 +4924,7 @@ function takeBodySnapshot(profile) {
     hipText: hasHumanFigure(profile.base) ? getHipText(body.hip) : '',
     belly: getBellySizeTier(getBellySize(profile)),
     tight: Object.keys(PREG_FIT_CUE_TEXT).filter((key) => Number(fitGap[key]) < 0),
-    symptoms: listPregnancySymptomEntries(profile.pregnant || {}).map((entry) => entry.id),
+    symptoms: listPregnancySymptomEntries(profile.pregnant || {}, { metabolismImmune: Boolean(profile?.immune?.metabolism), somaticBandPool: profile.somaticBandPool }).map((entry) => entry.id),
   };
 }
 
@@ -4706,7 +4936,12 @@ function buildBodyCueLine(name, profile, parts) {
 }
 
 function describeFreshSymptoms(profile, ids) {
-  const entries = listPregnancySymptomEntries(profile.pregnant || {}).filter((entry) => ids.includes(entry.id));
+  const entries = listPregnancySymptomEntries(profile.pregnant || {}, { metabolismImmune: Boolean(profile?.immune?.metabolism), somaticBandPool: profile.somaticBandPool }).filter((entry) => {
+    if (ids.includes(entry.id)) return true;
+    // 压着等异种 somatic 自由池命名时，压之前记的是 somatic:<key>，命名后变成 somatic:slot:<n>
+    if (entry.custom && ids.some((id) => id.startsWith('somatic:'))) return true;
+    return false;
+  });
   const prefix = String(profile?.base?.stage || '') === '产后恢复' ? '新出现的产后不适' : '新出现的孕期变化';
   return entries.length ? `${prefix}：${entries.map((entry) => describeSymptomEntry(entry, profile.symptomFlavors)).join('、')}` : '';
 }
@@ -4751,7 +4986,8 @@ function collectBodyCue(name, profile) {
   const freshIds = now.symptoms.filter((id) => !seen.includes(id));
   now.symptomsSeen = [...seen, ...freshIds];
   const toName = new Set(listSymptomsToName(profile).map((entry) => entry.id));
-  if (freshIds.some((id) => toName.has(id) && !waited.includes(id))) {
+  const needPool = needsSomaticBandPool(profile) && freshIds.some((id) => id.startsWith('somatic:') && !waited.includes(id));
+  if (needPool || freshIds.some((id) => toName.has(id) && !waited.includes(id))) {
     base.bodyCueHeld = { parts, ids: [...new Set([...waited, ...freshIds])] };
     return '';
   }
@@ -4803,6 +5039,11 @@ export function flushHeldSymptomCues(chatState) {
       const parts = Array.isArray(held.parts) ? [...held.parts] : [];
       const symptomPart = describeFreshSymptoms(profile, Array.isArray(held.ids) ? held.ids : []);
       if (symptomPart) parts.push(symptomPart);
+      const customSomatic = getCustomSomaticItem(profile.pregnant?.somatic, profile.somaticBandPool);
+      if (customSomatic && Array.isArray(base.bodyCueSnapshot?.symptomsSeen)) {
+        const slotId = `somatic:slot:${customSomatic.slot}`;
+        if (!base.bodyCueSnapshot.symptomsSeen.includes(slotId)) base.bodyCueSnapshot.symptomsSeen.push(slotId);
+      }
       const line = density === 'story' ? '' : buildBodyCueLine(name, profile, parts);
       if (line) added.push(line);
     }

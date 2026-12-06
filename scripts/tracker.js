@@ -1059,9 +1059,9 @@ function shouldSendPregnantState(base = {}, pregnant = {}) {
     || stage === '假孕期';
 }
 
-/** 妊娠症状（1.5.4）：{key, severity} 模型读不出是什么，改送「便秘：上了厕所也只清得掉一部分」这种文字 */
-function getPromptFacingMetabolismSymptoms(pregnant = {}, flavors = null) {
-  const symptoms = describePregnancySymptoms(pregnant, flavors);
+/** 妊娠症状（1.5.4；1.6.7 含纯体感 somatic 与异种自由池）：{key, severity} 模型读不出是什么，改送文字；开代谢免疫时仍保留 somatic */
+function getPromptFacingMetabolismSymptoms(pregnant = {}, flavors = null, { metabolismImmune = false, somaticBandPool = null } = {}) {
+  const symptoms = describePregnancySymptoms(pregnant, flavors, { metabolismImmune, somaticBandPool });
   return symptoms.length ? { symptoms } : {};
 }
 
@@ -1271,6 +1271,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.symptomFlavorFetalRaces;
   delete profile.symptomFlavorBand;
   delete profile.symptomFlavorCarryover;
+  delete profile.somaticBandPool;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送
@@ -1324,7 +1325,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       ...getPromptFacingLaborState(base, pregnant),
       ...getPromptFacingExtensionState(pregnant),
       ...(amnion.uniform === null ? {} : { amnionDurability: amnion.uniform }),
-      ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors)),
+      ...getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors, { metabolismImmune: Boolean(immune.metabolism), somaticBandPool: item?.profile?.somaticBandPool }),
       ...(fetalEventWindow ? { fetalEvents: fetalEventWindow } : {}),
       // 待补写的镜头外胎儿事件（1.6.2）：数值已结算，追踪模型用 bsFetalEvent 给 routineId 补一句
       ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
@@ -1368,7 +1369,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       pregnantDays: Number.isFinite(Number(pregnant.pregnantDays)) ? Number(pregnant.pregnantDays) : 0,
       effectivePregnantDays: Number.isFinite(Number(pregnant.effectivePregnantDays)) ? Number(pregnant.effectivePregnantDays) : 0,
       ...getPromptFacingLaborState(base, pregnant),
-      ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors)),
+      ...getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors, { metabolismImmune: Boolean(immune.metabolism), somaticBandPool: item?.profile?.somaticBandPool }),
       fetuses: [],
     };
   }
@@ -1566,7 +1567,7 @@ function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true) {
           ...getPromptFacingExtensionState(pregnant),
           fetusesCount: hasFetuses ? pregnant.fetuses.filter(isFetusKnownToCharacter).length : 0,
           ...(getBellySize(profile) > 0 ? { bellySize: Number(getBellySize(profile).toFixed(1)) } : {}),
-          ...(metabolismImmune ? {} : getPromptFacingMetabolismSymptoms(pregnant, profile.symptomFlavors)),
+          ...getPromptFacingMetabolismSymptoms(pregnant, profile.symptomFlavors, { metabolismImmune, somaticBandPool: profile.somaticBandPool }),
           ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
         },
       } : {}),

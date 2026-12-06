@@ -134,7 +134,7 @@ test('a fertilized egg stays hidden from the narrator until it implants; the tra
   // 著床失败率照卵子品质（一般约 5%）：同样钉住乱数，0.05 不会判失败
   Math.random = () => 0.05;
   try {
-    for (let day = 0; day < 20 && profile().base.stage !== '孕早期'; day += 1) applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });
+    for (let day = 0; day < 40 && profile().base.stage !== '孕早期'; day += 1) applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });
   } finally {
     Math.random = realRandom;
   }

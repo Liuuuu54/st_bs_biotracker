@@ -7769,6 +7769,94 @@
   line-height: 1;
 }
 
+/* 状态值底部的症状 SVG 小标列（1.6.7）：与状态值合在一块，悬停／点击跳出单一主题气泡 */
+#bs-biotracker-settings .bs-bt-symptom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 16%, transparent);
+}
+#bs-biotracker-settings .bs-bt-symptom-bar-label {
+  font-size: 0.92em;
+  font-weight: 700;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+#bs-biotracker-settings .bs-bt-symptom-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+#bs-biotracker-settings .bs-bt-symptom-badge {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin: 0;
+  border-radius: 6px;
+  border: 1.5px solid color-mix(in srgb, var(--bsbt-lcd-text) 62%, transparent);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 9%, var(--bsbt-lcd-bg));
+  color: var(--bsbt-lcd-text);
+  cursor: help;
+  font: inherit;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+#bs-biotracker-settings .bs-bt-symptom-svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+#bs-biotracker-settings .bs-bt-symptom-badge--pms {
+  border-radius: 50%;
+  border-style: dashed;
+}
+#bs-biotracker-settings .bs-bt-symptom-badge--somatic {
+  border-radius: 6px;
+}
+#bs-biotracker-settings .bs-bt-symptom-badge:hover,
+#bs-biotracker-settings .bs-bt-symptom-badge:focus-visible,
+#bs-biotracker-settings .bs-bt-symptom-badge.is-open {
+  background: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  border-color: var(--bsbt-lcd-text);
+  outline: none;
+  transform: translateY(-1px);
+}
+.bs-bt-symptom-bubble {
+  max-width: min(280px, calc(100vw - 24px));
+  gap: 4px;
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+.bs-bt-symptom-bubble-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bs-bt-symptom-bubble-head strong {
+  font-weight: 800;
+}
+.bs-bt-symptom-bubble-detail {
+  font-size: 0.86em;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.bs-bt-symptom-bubble-flavor {
+  font-weight: 600;
+}
+.bs-bt-symptom-bubble-plain {
+  font-size: 0.9em;
+  opacity: 0.84;
+}
+
 /* ── 单键机身（1.5.4）：底部只留 Home；SYSTEM 是右上角的讯号格；电源是右侧侧键 ── */
 
 /* 讯号格：四格逐级变高，颜色跟着状态列；点它进 SYSTEM */

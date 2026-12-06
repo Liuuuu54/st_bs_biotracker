@@ -1,7 +1,7 @@
 import { normalizeExperience, normalizeCognitionRecords, normalizePaternityClaims, normalizeReproductiveSettings } from './reproductive.js';
 import { stripVariableUpdateBlocks } from './variable_isolation.js';
 import { syncCardSettings, importCardSkillSeed } from './card_settings.js';
-import { DEFAULT_DIARY_WRITING_PROMPT, LEGACY_DIARY_WRITING_PROMPT, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT, LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_SIRE_DESCRIPTION_GUIDE } from './prompts/rules.js';
+import { DEFAULT_DIARY_WRITING_PROMPT, LEGACY_DIARY_WRITING_PROMPT, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT, LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS, LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_SIRE_DESCRIPTION_GUIDE } from './prompts/rules.js';
 import {
   buildEmptyPsychologyGroup,
   normalizePsychologyGroup,
@@ -1397,7 +1397,10 @@ export function getSettings(ctx) {
     // 没改过的旧预设换成 1.2.0 的（带 *）；使用者改过就不动。比对忽略缩排与空行：编辑框存回去的版本没有缩排
     const sameGuide = (a, b) => String(a || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join('\n')
       === String(b || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join('\n');
-    if (sameGuide(mergedGuides.normalDescription, LEGACY_NORMAL_DESCRIPTION_GUIDE)) {
+    if (
+      sameGuide(mergedGuides.normalDescription, LEGACY_NORMAL_DESCRIPTION_GUIDE)
+      || sameGuide(mergedGuides.normalDescription, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS)
+    ) {
       mergedGuides.normalDescription = DEFAULT_REGISTRY_DESCRIPTION_GUIDES.normalDescription;
     }
     if (sameGuide(mergedGuides.pregnantDescription, LEGACY_PREGNANT_DESCRIPTION_GUIDE)) {

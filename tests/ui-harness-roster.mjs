@@ -112,11 +112,15 @@ export function buildRoster() {
   const characters = {
     // 第一代：千年萝。孩子索菲亚已注册
     卡蜜拉: female('卡蜜拉', {
-      base: { stage: '月经期', days: 1, age: 1200, race: '人类', derivedType: '血族', bodySize: 3, build: 28, bust: 25, hip: 32 },
+      base: { stage: '月经期', days: 1, age: 1200, race: '人类', derivedType: '血族', bodySize: 3, build: 28, bust: 25, hip: 32, pms: { keys: ['cravings', 'irritability'] } },
       display: { skinColor: '#ebe7ee', nippleColor: '#eaa3a3' },
       descriptions: { normalDescription: desc([['外貌', '银发红瞳、娇小苍白，看上去不过十四五岁'], ['神态', '慵懒地托着腮，眼底是活了千年的厌倦']]) },
       children: [kid({ id: 'cam-1', name: '索菲亚', gender: '女', race: '媚魔', fathers: '古老的骑士', fatherRace: '人类', age: 40, registeredAs: '索菲亚' })],
       metabolism: { hunger: 40, flux: 60 },
+      symptomFlavors: {
+        'pms:cravings': '喉头干得发痒，半夜总想找温热的红茶或带腥气的点心',
+        'pms:irritability': '眼底红光隐隐发躁，稍有响动就想把人赶出窗外',
+      },
     }),
     // 第二代：未孕综合
     晴岚: female('晴岚', {
@@ -210,12 +214,34 @@ export function buildRoster() {
     银月: female('银月', merge(pregnancy('孕早期', 40), {
       base: { age: 210, race: '精灵', build: 40, bust: 45, hip: 50 },
       metabolism: { hunger: 125 },
-      pregnant: { fetuses: [fetus({ race: '精灵', fatherRace: '精灵', fathers: '林间的游吟诗人', gender: '男', affinity: 15, health: 60, weight: 0.9 })] },
+      pregnant: {
+        blockage: { key: 'food', severity: 0.3 },
+        somatic: { slot: 0, key: 'smellSensitivity' },
+        fetuses: [fetus({ race: '精灵', fatherRace: '精灵', fathers: '林间的游吟诗人', gender: '男', affinity: 15, health: 60, weight: 0.9 })],
+      },
+      symptomFlavors: {
+        'blockage:food': '体内魔力被腹中往里牵，闻到甜味就反胃，吃不下东西',
+      },
+      somaticBandPool: [
+        { title: '魔力逆流', desc: '指尖凝聚术式时灵流忽然往小腹倒卷，耳尖跟着发烫发麻', icon: 'magic' },
+        { title: '尖耳敏嗅', desc: '尖耳微动就能嗅到远处油烟味，腻得连吟唱都接不下去', icon: 'sense' },
+        { title: '林息微晕', desc: '一离开草木气息就头晕发飘，眼底微光跟着暗下去', icon: 'dizzy' },
+      ],
     })),
-    // 纪录堆（原诺拉）
+    // 纪录堆（原诺拉）；四类孕期症状全齐样本（阻塞／快积／扩容／躯体）
     诺艾尔: female('诺艾尔', merge(pregnancy('孕中期', 30), {
       base: { age: 24, derivedType: '兽化', vitalityLevel: 5, build: 55, bust: 55, hip: 60 },
       metabolism: { excretion: 128 },
+      symptomFlavors: {
+        'blockage:food': '肚里一翻腾就不想碰熟食，只想啃点生冷浆果压胃',
+        'acceleration:urine': '下腹发沉压着膀胱，才刚歇下来没多久又想找地方解决',
+        'expansion:stool': '肠胃慢得像冬眠前夕，平日不觉得，攒久了才一阵阵发胀',
+      },
+      somaticBandPool: [
+        { title: '筑巢躁动', desc: '兽性本能阵阵上涌，总忍不住把毛毯与暖物往床边堆成一圈', icon: 'instinct' },
+        { title: '脊骨发沉', desc: '腰后兽脊发僵发酸，站久了总忍不住扶着后腰缓气', icon: 'pain' },
+        { title: '嗅觉躁敏', desc: '鼻尖对生人气息格外警觉，稍微靠近便脊背发紧', icon: 'sense' },
+      ],
       cognitionRecords: [
         { id: 'r:4', sequence: 4, time: '霜月二日', method: 'prenatal', content: '产婆温特按过小腹，说孩子大小对得上、位置也正，嘱她不许提重物、子时前睡下。', pin: true, minutesPassed: 0, storyDayIndex: 0 },
         { id: 'r:5', sequence: 5, time: '霜月九日', method: 'perception', content: '夜里第一次清楚感觉到胎动，像小鱼在肚子里翻身。', minutesPassed: 0, storyDayIndex: 0 },
@@ -229,6 +255,10 @@ export function buildRoster() {
       cognitionSummary: { count: 3, methods: { guess: 1, test: 1, perception: 1 }, from: '雨月二十日', to: '雨月底', notes: '月事迟了十来天、闻到油烟就想吐；用药草验过，确认有孕' },
       pregnant: {
         prenatalCare: 'attentive',
+        blockage: { key: 'food', severity: 0.28 },
+        acceleration: { key: 'urine', severity: 0.32 },
+        expansion: { key: 'stool', severity: 1 },
+        somatic: { slot: 0, key: 'backache' },
         fetuses: [
           fetus({ gender: '女', weight: 1.04, affinity: 6, health: 30, spermQuality: 1.2, talents: [{ skillId: 2, level: 1, exp: 20 }] }),
           // 未揭露的异期复孕
@@ -284,12 +314,22 @@ export function buildRoster() {
         ],
       },
     })),
-    // 孕体特写外观全套；外星胎父，轴偏父
+    // 孕体特写外观全套；外星胎父，轴偏父；开启代谢免疫但仍显示独立症状区块的纯体感 somatic
     黛安娜: female('黛安娜', merge(pregnancy('临产期', 10), {
       base: { age: 29, derivedType: '神祇', build: 65, bust: 85, hip: 85 },
+      immune: { metabolism: true },
       display: { skinColor: '#7e4e35', nippleColor: '#3d2c33', nippleSize: 1.6, navel: 'outie', navelSize: 'large', stretchMarks: 'both' },
       visualCue: { type: 'falseContraction', seq: 1 },
-      pregnant: { prenatalCare: 'devoted', fetuses: [fetus({ fathers: '泽塔', fatherRace: '灰人', fatherDerivedType: '星际', maternalDerivedTypeProgress: -40, race: '人类x灰人', gender: '女', weight: 1.3, health: 95, descentStage: -1, affinity: 30 })] },
+      pregnant: {
+        prenatalCare: 'devoted',
+        somatic: { slot: 0, key: 'breathless' },
+        fetuses: [fetus({ fathers: '泽塔', fatherRace: '灰人', fatherDerivedType: '星际', maternalDerivedTypeProgress: -40, race: '人类x灰人', gender: '女', weight: 1.3, health: 95, descentStage: -1, affinity: 30 })],
+      },
+      somaticBandPool: [
+        { title: '神辉发滞', desc: '周身神光被腹中异星胎牵扯得忽明忽暗，走两步便胸口发闷', icon: 'glow' },
+        { title: '星频杂音', desc: '耳畔时不时泛起细碎灵能杂讯，像有远方网路在低声回响', icon: 'signal' },
+        { title: '腹坠沉压', desc: '临产巨腹沉得连神躯都微微前倾，每迈一步骨盆都发胀', icon: 'pressure' },
+      ],
     })),
     // 产兆前驱，半人马兽躯孕肚，臀位，胎动激烈
     赫拉: female('赫拉', {
@@ -332,17 +372,27 @@ export function buildRoster() {
       metabolism: { sleep: 128 },
       pregnant: {
         effectivePregnantDays: 400, pregnantDays: 386, extensionCount: 3, extensionUntilDays: 420,
+        blockage: { key: 'sleep', severity: 0.4 },
+        somatic: { slot: 0, key: 'pelvicOverload' },
         fetuses: [fetus({ race: '雪族', fatherRace: '雪族', fathers: '冬之狩人', weight: 1.1, tendencyAngle: 90, affinity: 12, descentStage: -1, health: 8 })],
       },
+      symptomFlavors: {
+        'blockage:sleep': '灵台困倦却合不上眼，腹中寒沉压得翻身即醒',
+      },
+      somaticBandPool: [
+        { title: '霜脉凝滞', desc: '丹田寒气被超期孕肚拖得凝滞结霜，四肢隐隐发僵', icon: 'cold' },
+        { title: '冰石坠盆', desc: '腹中久滞不落，骨盆像坠了整块寒冰，迈步都吃力', icon: 'pressure' },
+        { title: '雪肤紧绷', desc: '肚皮绷得发亮起细霜，轻轻一碰就又紧又痒', icon: 'shell' },
+      ],
     }),
-    // 产后恢复：经历工具样本另外套用
+    // 产后恢复：经历工具样本另外套用；写实人类原文症状样本（无风味）
     玛格丽特: female('玛格丽特', {
       base: { stage: '产后恢复', days: 10, age: 27, eggs: 0, build: 55, bust: 70, hip: 65, sperms: [{ male: '凯', race: '人类', derivedType: null, value: 140 }] },
       display: { stretchMarks: 'lower' },
       metabolism: { milk: 128 },
       bio: { recoveryDays: 56 },
       experience: { pregnantExperience: 1, naturalBirthExperience: 1 },
-      pregnant: { deliveredBulk: 1.2 },
+      pregnant: { deliveredBulk: 1.2, acceleration: { key: 'milk', severity: 0.3 }, somatic: { key: 'afterpains' } },
       children: [kid({ id: 'mg-1', name: '待命名新生儿', selectedFather: null, gender: '女', race: '人类', fathers: '凯', fatherRace: '人类' })],
     }),
     // 回归期：bsWombReturn 套用
