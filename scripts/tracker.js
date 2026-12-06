@@ -1269,6 +1269,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.symptomFlavors;
   delete profile.symptomFlavorIdentity;
   delete profile.symptomFlavorFetalRaces;
+  delete profile.symptomFlavorBand;
+  delete profile.symptomFlavorCarryover;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送

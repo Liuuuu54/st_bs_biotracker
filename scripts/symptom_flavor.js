@@ -7,7 +7,7 @@ import { callOpenAICompatible } from './api.js';
 import { buildSymptomFlavorSystemPrompt } from './prompts/rules.js';
 import { getDerivedTypeIntroductionLine, getRaceComponents, getRaceIntroductionLine } from './race_config.js';
 import { descriptionListToObject } from './descriptions.js';
-import { flushHeldSymptomCues, getFetalRaceSet, listHeldSymptomCueNames, listSymptomsToName, setSymptomFlavor, SYMPTOM_FLAVOR_MAX } from './tools.js';
+import { flushHeldSymptomCues, getFetalRaceSet, getSymptomStageBand, listHeldSymptomCueNames, listSymptomsToName, setSymptomFlavor, SYMPTOM_FLAVOR_MAX, SYMPTOM_STAGE_BAND_HINTS } from './tools.js';
 import { isRealisticWorld } from './world_mode.js';
 
 /** 这名角色要送去命名的内容；没有待命名的回传 null */
@@ -28,22 +28,32 @@ export function buildSymptomFlavorPayload(name, profile, { worldBaseline = '' } 
   const base = profile?.base || {};
   const race = String(base.race || '').trim();
   const raceIntro = describeRaces([race]);
-  // 孕期症状才看胎儿（经前只看她自己）
-  const fetalRaces = symptoms.some(({ id }) => !id.startsWith('pms:')) ? getFetalRaceSet(profile) : [];
+  // 孕期／产后症状才看阶段与胎儿（经前只看她自己）
+  const hasPregnancySymptom = symptoms.some(({ id }) => !id.startsWith('pms:'));
+  const stage = hasPregnancySymptom ? String(base.stage || '').trim() : '';
+  const band = hasPregnancySymptom ? getSymptomStageBand(stage) : '';
+  const stageHint = band ? (SYMPTOM_STAGE_BAND_HINTS[band] || '') : '';
+  const fetalRaces = hasPregnancySymptom ? getFetalRaceSet(profile) : [];
   const fetalIntro = describeRaces(fetalRaces.filter((item) => item !== race));
   const derivedType = String(base.derivedType || '').trim();
   const derivedIntro = derivedType ? getDerivedTypeIntroductionLine(derivedType) : '';
   const appearance = descriptionListToObject(profile?.descriptions?.normalDescription);
   const named = Object.entries(profile?.symptomFlavors || {}).filter(([, text]) => String(text || '').trim());
+  const carryover = hasPregnancySymptom && profile?.symptomFlavorCarryover && typeof profile.symptomFlavorCarryover === 'object'
+    ? Object.entries(profile.symptomFlavorCarryover).filter(([, text]) => String(text || '').trim())
+    : [];
   return {
     target_character: name,
     race,
     ...(raceIntro.length ? { race_intro: raceIntro } : {}),
+    ...(stage ? { stage } : {}),
+    ...(stageHint ? { stage_hint: stageHint } : {}),
     ...(fetalRaces.length ? { fetus_races: fetalRaces, ...(fetalIntro.length ? { fetus_race_intro: fetalIntro } : {}) } : {}),
     ...(String(worldBaseline || '').trim() ? { world_baseline: String(worldBaseline).trim().slice(0, WORLD_BASELINE_MAX) } : {}),
     ...(derivedType ? { derived_type: derivedType, ...(derivedIntro ? { derived_intro: derivedIntro } : {}) } : {}),
     ...(Object.keys(appearance).length ? { appearance } : {}),
     ...(named.length ? { already_named: Object.fromEntries(named) } : {}),
+    ...(carryover.length ? { previous_band_flavors: Object.fromEntries(carryover) } : {}),
     symptoms: symptoms.map(({ id, plain }) => ({ symptom: id, plain })),
   };
 }
@@ -55,6 +65,9 @@ export function applySymptomFlavorResult(profile, payload, result) {
   const applied = [];
   for (const [id, text] of Object.entries(names)) {
     if (sent.has(id) && setSymptomFlavor(profile, id, text)) applied.push(id);
+  }
+  if (applied.some((id) => !id.startsWith('pms:')) && profile?.symptomFlavorCarryover) {
+    delete profile.symptomFlavorCarryover;
   }
   return applied;
 }

@@ -2929,7 +2929,7 @@ export function syncNeedTotals(profile) {
   }
 }
 
-/** 妊娠症状给模型看的文字（1.5.4 拆池）：种类 × 落在哪一项 */
+/** 妊娠症状给模型看的文字（1.5.4 拆池；1.6.8 新增 somatic 纯体感躯体症状）：种类 × 落在哪一项 */
 const SYMPTOM_TEXT = Object.freeze({
   blockage: Object.freeze({
     stool: '便秘：上了厕所也只清得掉一部分', urine: '尿不干净、总有残尿感', food: '孕吐、消化不良：吃了也不太解饿',
@@ -2946,13 +2946,61 @@ const SYMPTOM_TEXT = Object.freeze({
     milk: '储奶量变大', sleep: '精力旺盛（代偿）', odor: '孕期体香盖过了不适', companionship: '胎儿带来陪伴感，较耐孤独',
     fluxPositive: '正极需求容量变大', fluxNegative: '负极需求容量变大',
   }),
+  somatic: Object.freeze({
+    dizziness: '头晕目眩，起身或站久了容易眼前发黑',
+    mildCramps: '下腹隐隐牵扯闷痛',
+    smellSensitivity: '嗅觉过分敏锐，闻到气味就发腻',
+    headache: '昏沉、隐隐作痛的偏头痛',
+    backache: '腰背酸痛发沉',
+    legCramp: '小腿容易抽筋，夜里更明显',
+    heartburn: '烧心反酸，胸口发灼',
+    edema: '下肢或手脚水肿发紧',
+    breathless: '胸闷气喘，走几步就得停下来换气',
+    pelvicPain: '耻骨与骨盆撑痛、迈步发沉',
+    pelvicOverload: '骨盆与耻骨持续坠痛，迈步吃力',
+    heavyBackache: '腰背被沉重孕肚拖得直不起来',
+    heavyEdema: '下肢沉重浮肿，久站发胀',
+    skinTight: '肚皮绷得发紧发痒',
+    afterpains: '产后宫缩阵痛，喂奶时更明显',
+    soreness: '骨盆与下身酸痛，坐卧都得小心',
+    weakness: '全身虚软无力，站久了发飘',
+    nightSweats: '产后盗汗，稍微一动就出虚汗',
+  }),
 });
 
-/** pregnant 上的三种症状：{ id: 'blockage:food', plain: 原文 }；旧存档的整个泄意／食意照种类换成对应的池 */
+/** 症状风味与躯体症状的 5 个阶段档位（1.6.8）：假孕与孕早共用，产后独立一档，换档滚动覆盖不累积 */
+export const SYMPTOM_STAGE_BAND_HINTS = Object.freeze({
+  early: '孕早期／假孕期：荷尔蒙刚变化，害喜敏感、头晕倦怠，肚子还没明显撑大',
+  mid: '孕中期：开始显怀，胃口和肠胃渐慢，腰背与下肢开始出现负担',
+  late: '孕晚期／临产期：大肚子带来明显物理压迫（顶胃、压膀胱、腰骶吃重、翻身或喘气费劲）',
+  over: '逾期／延产期：超期滞留、超负荷沉重与持续紧绷，骨盆与腰背压迫感极强',
+  postpartum: '产后恢复期：胎儿已娩出，处于泌乳、子宫收缩复旧、骨盆酸痛与身体虚弱阶段',
+});
+
+const SOMATIC_BAND_KEYS = Object.freeze({
+  early: Object.freeze(['dizziness', 'mildCramps', 'smellSensitivity', 'headache']),
+  mid: Object.freeze(['backache', 'legCramp', 'heartburn', 'edema', 'dizziness']),
+  late: Object.freeze(['backache', 'breathless', 'pelvicPain', 'edema', 'heartburn', 'legCramp']),
+  over: Object.freeze(['pelvicOverload', 'breathless', 'heavyBackache', 'heavyEdema', 'skinTight']),
+  postpartum: Object.freeze(['afterpains', 'soreness', 'weakness', 'nightSweats']),
+});
+
+export function getSymptomStageBand(stage) {
+  const s = String(stage || '').trim();
+  if (s === '孕早期' || s === '假孕期') return 'early';
+  if (s === '孕中期') return 'mid';
+  if (s === '孕晚期' || s === '临产期' || s === '产兆前驱' || LABOR_STAGES.includes(s)) return 'late';
+  if (s === '逾期' || s === '延产期') return 'over';
+  if (s === '产后恢复') return 'postpartum';
+  return '';
+}
+
+/** pregnant 上的四种症状（阻塞／快积／扩容／纯体感躯体症状）：{ id: 'blockage:food', plain: 原文 } */
 function listPregnancySymptomEntries(pregnant = {}) {
   const entries = [];
-  for (const type of ['blockage', 'acceleration', 'expansion']) {
-    const key = normalizeSymptomKey(type, String(pregnant?.[type]?.key || '').trim());
+  for (const type of ['blockage', 'acceleration', 'expansion', 'somatic']) {
+    const rawKey = String(pregnant?.[type]?.key || '').trim();
+    const key = type === 'somatic' ? rawKey : normalizeSymptomKey(type, rawKey);
     const text = SYMPTOM_TEXT[type]?.[key];
     if (text) entries.push({ id: `${type}:${key}`, plain: text });
   }
@@ -3071,34 +3119,61 @@ export function getFetalRaceSet(profile) {
   return [...new Set(fetuses.map((fetus) => String(fetus?.race || '').trim()).filter(Boolean))].sort();
 }
 
-const hasNamed = (flavors, ids) => ids.some((id) => String(flavors?.[id] || '').trim());
+const SYMPTOM_CARRYOVER_MAX = 3;
+
+function clearPregnancySymptomFlavors(profile, { keepCarryover = false } = {}) {
+  if (!profile?.symptomFlavors || typeof profile.symptomFlavors !== 'object') {
+    if (!keepCarryover && profile) delete profile.symptomFlavorCarryover;
+    return false;
+  }
+  const pregnancyIds = Object.keys(profile.symptomFlavors).filter((id) => !id.startsWith('pms:'));
+  const namedEntries = pregnancyIds
+    .map((id) => [id, String(profile.symptomFlavors[id] || '').trim()])
+    .filter(([, text]) => text);
+  for (const id of pregnancyIds) delete profile.symptomFlavors[id];
+  if (keepCarryover && namedEntries.length) {
+    profile.symptomFlavorCarryover = Object.fromEntries(namedEntries.slice(0, SYMPTOM_CARRYOVER_MAX));
+  } else {
+    delete profile.symptomFlavorCarryover;
+  }
+  if (!namedEntries.length) return false;
+  if (Array.isArray(profile.base?.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
+  return true;
+}
 
 export function syncSymptomFlavorIdentity(chatState) {
   const changed = [];
   for (const [name, character] of Object.entries(chatState?.characters || {})) {
     const profile = character?.profile;
     if (!profile?.base) continue;
-    // 孕期症状另看胎儿：怀的是另一族的胎就清掉孕期那几项（经前照旧）；没怀孕时不动，下次怀同一族照旧沿用
+    let rolled = false;
+    // 1. 孕期／产后分档滚动覆盖（1.6.8）：5 档（early/mid/late/over/postpartum），换档清掉旧孕期键（经前保留），留最多 3 条作新档语气参考
+    const band = getSymptomStageBand(profile.base.stage);
+    if (band) {
+      const previousBand = profile.symptomFlavorBand;
+      profile.symptomFlavorBand = band;
+      if (previousBand !== undefined && previousBand !== band) {
+        if (clearPregnancySymptomFlavors(profile, { keepCarryover: true })) rolled = true;
+      }
+    }
+    // 2. 孕期症状另看胎儿：怀的是另一族的胎就清掉孕期那几项（经前照旧）；没怀孕时不动，下次怀同一族照旧沿用
     const fetalRaces = getFetalRaceSet(profile).join('、');
     if (fetalRaces) {
       const previousFetal = profile.symptomFlavorFetalRaces;
       profile.symptomFlavorFetalRaces = fetalRaces;
-      if (previousFetal !== undefined && previousFetal !== fetalRaces && profile.symptomFlavors) {
-        const pregnancyIds = Object.keys(profile.symptomFlavors).filter((id) => !id.startsWith('pms:'));
-        const had = hasNamed(profile.symptomFlavors, pregnancyIds);
-        for (const id of pregnancyIds) delete profile.symptomFlavors[id];
-        if (had) {
-          if (Array.isArray(profile.base.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
-          changed.push(name);
-        }
+      if (previousFetal !== undefined && previousFetal !== fetalRaces) {
+        if (clearPregnancySymptomFlavors(profile, { keepCarryover: false })) rolled = true;
       }
     }
+    if (rolled) changed.push(name);
+    // 3. 自身身份变了（种族、衍生、扶她）：全部清掉重来
     const identity = getSymptomFlavorIdentity(chatState, name, profile);
     const previous = profile.symptomFlavorIdentity;
     profile.symptomFlavorIdentity = identity;
     if (previous === undefined || previous === identity) continue;
     const hadFlavors = Object.values(profile.symptomFlavors || {}).some((text) => String(text || '').trim());
     delete profile.symptomFlavors;
+    delete profile.symptomFlavorCarryover;
     if (!hadFlavors) continue;
     if (Array.isArray(profile.base.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
     if (profile.base.pms) delete profile.base.pms.cued;
@@ -3497,6 +3572,13 @@ function pickPregnancySymptomKey(profile, excludedKeys = [], type = 'blockage') 
   return pickWeightedKey(weights);
 }
 
+function pickSomaticSymptomKey(profile) {
+  const band = getSymptomStageBand(profile?.base?.stage);
+  const pool = SOMATIC_BAND_KEYS[band] || [];
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)] || null;
+}
+
 function refreshPregnancySymptoms(profile, tick) {
   const pregnant = profile?.pregnant || {};
   if (tick.passedDays <= 0) return;
@@ -3504,6 +3586,7 @@ function refreshPregnancySymptoms(profile, tick) {
     pregnant.blockage = null;
     pregnant.acceleration = null;
     pregnant.expansion = null;
+    pregnant.somatic = null;
     profile.pregnant = pregnant;
     return;
   }
@@ -3518,6 +3601,8 @@ function refreshPregnancySymptoms(profile, tick) {
     : null;
   const expandedKey = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, [key, acceleratedKey], 'expansion') : null;
   pregnant.expansion = expandedKey ? { key: expandedKey, severity: 1 } : null;
+  const somaticKey = chance > 0 && Math.random() * 100 < chance ? pickSomaticSymptomKey(profile) : null;
+  pregnant.somatic = somaticKey ? { key: somaticKey } : null;
   profile.pregnant = pregnant;
 }
 
@@ -4595,7 +4680,7 @@ const PREG_FIT_CUE_TEXT = Object.freeze({
   capacity: '衣服绷得紧紧的，扣子快扣不上',
   convenience: '肚子挡着，弯腰、穿鞋都费劲',
 });
-const BODY_CUE_STAGES = Object.freeze(['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '假孕期']);
+const BODY_CUE_STAGES = Object.freeze(['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '假孕期', '产后恢复']);
 
 function takeBodySnapshot(profile) {
   const body = getCurrentBody(profile);
@@ -4615,13 +4700,15 @@ function takeBodySnapshot(profile) {
 
 function buildBodyCueLine(name, profile, parts) {
   if (!parts.length) return '';
-  const unawareNote = knowsPregnancy(profile) ? '' : '；她还不知道自己怀孕，照她的理解写成发胖、衣服缩水、肠胃不好';
+  const isPostpartum = String(profile?.base?.stage || '') === '产后恢复';
+  const unawareNote = isPostpartum || knowsPregnancy(profile) ? '' : '；她还不知道自己怀孕，照她的理解写成发胖、衣服缩水、肠胃不好';
   return `身体变化：${name}${parts.join('；')}（这一轮让她察觉到一处即可${unawareNote}）`;
 }
 
 function describeFreshSymptoms(profile, ids) {
   const entries = listPregnancySymptomEntries(profile.pregnant || {}).filter((entry) => ids.includes(entry.id));
-  return entries.length ? `新出现的孕期变化：${entries.map((entry) => describeSymptomEntry(entry, profile.symptomFlavors)).join('、')}` : '';
+  const prefix = String(profile?.base?.stage || '') === '产后恢复' ? '新出现的产后不适' : '新出现的孕期变化';
+  return entries.length ? `${prefix}：${entries.map((entry) => describeSymptomEntry(entry, profile.symptomFlavors)).join('、')}` : '';
 }
 
 /**
@@ -4634,7 +4721,8 @@ function collectBodyCue(name, profile) {
   const held = base.bodyCueHeld && typeof base.bodyCueHeld === 'object' ? base.bodyCueHeld : null;
   delete base.bodyCueHeld;
   if (base.isHere === false) return '';
-  if (!BODY_CUE_STAGES.includes(String(base.stage || ''))) {
+  const stage = String(base.stage || '');
+  if (!BODY_CUE_STAGES.includes(stage)) {
     delete base.bodyCueSnapshot;
     return '';
   }
@@ -4647,14 +4735,16 @@ function collectBodyCue(name, profile) {
   }
   const aware = knowsPregnancy(profile);
   const parts = held && Array.isArray(held.parts) ? [...held.parts] : [];
-  if (now.belly > (Number(before.belly) || 0) && now.belly >= 1) {
-    parts.push(aware ? `肚子又大了一圈（${BELLY_SIZE_TIERS[now.belly][1]}）` : '小腹好像鼓起来了，她以为是胖了');
+  if (stage !== '产后恢复') {
+    if (now.belly > (Number(before.belly) || 0) && now.belly >= 1) {
+      parts.push(aware ? `肚子又大了一圈（${BELLY_SIZE_TIERS[now.belly][1]}）` : '小腹好像鼓起来了，她以为是胖了');
+    }
+    if (now.cup && now.bust > (Number(before.bust) || 0) && now.cup !== before.cup) parts.push(`胸部涨到${now.cup}罩杯，内衣紧了`);
+    if (now.hipText && now.hip > (Number(before.hip) || 0) && now.hipText !== before.hipText) parts.push(`臀部变得${now.hipText}`);
+    if (now.build > (Number(before.build) || 0) && now.buildText !== before.buildText) parts.push(`体重上来了，身形${now.buildText}`);
+    const tightBefore = Array.isArray(before.tight) ? before.tight : [];
+    for (const key of now.tight) if (!tightBefore.includes(key)) parts.push(PREG_FIT_CUE_TEXT[key]);
   }
-  if (now.cup && now.bust > (Number(before.bust) || 0) && now.cup !== before.cup) parts.push(`胸部涨到${now.cup}罩杯，内衣紧了`);
-  if (now.hipText && now.hip > (Number(before.hip) || 0) && now.hipText !== before.hipText) parts.push(`臀部变得${now.hipText}`);
-  if (now.build > (Number(before.build) || 0) && now.buildText !== before.buildText) parts.push(`体重上来了，身形${now.buildText}`);
-  const tightBefore = Array.isArray(before.tight) ? before.tight : [];
-  for (const key of now.tight) if (!tightBefore.includes(key)) parts.push(PREG_FIT_CUE_TEXT[key]);
   // 症状每天重掷：这次怀孕第一次出现才提，之后它再来来去去不提
   const seen = Array.isArray(before.symptomsSeen) ? before.symptomsSeen : [];
   const waited = held && Array.isArray(held.ids) ? held.ids : [];
@@ -5671,6 +5761,7 @@ function clearPregnancyState(profile) {
   pregnant.blockage = null;
   pregnant.acceleration = null;
   pregnant.expansion = null;
+  pregnant.somatic = null;
   profile.base = base;
   profile.pregnant = pregnant;
 }

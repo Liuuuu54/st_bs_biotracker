@@ -217,12 +217,14 @@ test('body changes stay silent in story density, while absent, and after the bir
   assert.equal(away.profile().base.bodyCueSnapshot, undefined);
 
   const after = pregnantChat({ days: 100, base: { stage: '产后恢复', bodyCueSnapshot: { belly: 4 } } });
+  assert.deepEqual(bodyCues(after.chatState), [], '产后恢复不报孕肚／身材变大');
+  after.profile().base.stage = '卵泡期';
   assert.deepEqual(bodyCues(after.chatState), []);
   assert.equal(after.profile().base.bodyCueSnapshot, undefined);
 });
 
 // ---- 1.6.7 症状风味与经前症状 ----
-import { describePmsSymptoms, describePregnancySymptoms, flushHeldSymptomCues, listSymptomsToName, setSymptomFlavor } from '../scripts/tools.js';
+import { describePmsSymptoms, describePregnancySymptoms, flushHeldSymptomCues, getSymptomStageBand, listSymptomsToName, setSymptomFlavor } from '../scripts/tools.js';
 import { getTrackerToolDefinitions } from '../scripts/tracker.js';
 import { applySymptomFlavorResult, buildSymptomFlavorPayload, nameHeldSymptoms } from '../scripts/symptom_flavor.js';
 import { buildSymptomFlavorSystemPrompt } from '../scripts/prompts/rules.js';
@@ -687,4 +689,143 @@ test('1.6.7 immersive needs: one line per present character, skips absent and he
 
   chatState.narrativeDensity = 'story';
   assert.deepEqual(updateNarrativeCues(chatState, 2).filter((cue) => cue.startsWith('需求：')), []);
+});
+
+test('1.6.8 symptom stage bands: 5 bands with pseudopregnancy sharing early and postpartum separate; band switch rolls pregnancy flavors without bloat', () => {
+  assert.equal(getSymptomStageBand('孕早期'), 'early');
+  assert.equal(getSymptomStageBand('假孕期'), 'early');
+  assert.equal(getSymptomStageBand('孕中期'), 'mid');
+  assert.equal(getSymptomStageBand('孕晚期'), 'late');
+  assert.equal(getSymptomStageBand('临产期'), 'late');
+  assert.equal(getSymptomStageBand('产兆前驱'), 'late');
+  assert.equal(getSymptomStageBand('第一产程'), 'late');
+  assert.equal(getSymptomStageBand('逾期'), 'over');
+  assert.equal(getSymptomStageBand('延产期'), 'over');
+  assert.equal(getSymptomStageBand('产后恢复'), 'postpartum');
+  assert.equal(getSymptomStageBand('卵泡期'), '');
+  assert.equal(getSymptomStageBand('胚前期'), '');
+
+  const { ctx, settings, chatState, profile } = flavorSetup('精灵', { stage: '假孕期' });
+  profile().pregnant = { blockage: { key: 'food', severity: 0.3 }, somatic: { key: 'dizziness' } };
+  profile().base.pms = { keys: ['cravings'] };
+  setSymptomFlavor(profile(), 'blockage:food', '指尖光散，闻甜味就反胃');
+  setSymptomFlavor(profile(), 'somatic:dizziness', '起身时魔力发飘、眼前发白');
+  setSymptomFlavor(profile(), 'pms:cravings', '半夜偷啃蜜渍果干');
+  profile().base.bodyCueSnapshot = { symptoms: ['blockage:food', 'somatic:dizziness'], symptomsSeen: ['blockage:food', 'somatic:dizziness'] };
+
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '第一次只记档位');
+  assert.equal(profile().symptomFlavorBand, 'early');
+
+  // 假孕期 ↔ 孕早期同属 early，沿用不重洗
+  profile().base.stage = '孕早期';
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '假孕与孕早共用 early 档');
+  assert.equal(profile().symptomFlavors['blockage:food'], '指尖光散，闻甜味就反胃');
+
+  // 跨到孕晚期（late）：滚动清掉孕期与躯体键，经前保留，最多带 3 条旧风味作新档语气参考
+  profile().base.stage = '孕晚期';
+  profile().pregnant = { blockage: { key: 'food', severity: 0.3 }, somatic: { key: 'breathless' } };
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), ['甲']);
+  assert.equal(profile().symptomFlavorBand, 'late');
+  assert.equal(profile().symptomFlavors['blockage:food'], undefined);
+  assert.equal(profile().symptomFlavors['somatic:dizziness'], undefined);
+  assert.equal(profile().symptomFlavors['pms:cravings'], '半夜偷啃蜜渍果干', '经前保留');
+  assert.deepEqual(profile().base.bodyCueSnapshot.symptomsSeen, [], '新档重新提一次');
+  assert.deepEqual(profile().symptomFlavorCarryover, {
+    'blockage:food': '指尖光散，闻甜味就反胃',
+    'somatic:dizziness': '起身时魔力发飘、眼前发白',
+  });
+
+  // 提示词投影绝不泄露内部档位与参考栏位
+  assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /symptomFlavorBand|symptomFlavorCarryover/);
+  assert.doesNotMatch(JSON.stringify(buildTrackerPayload(ctx, settings, 'manual')), /symptomFlavorBand|symptomFlavorCarryover/);
+
+  // 命名 payload 带 stage、stage_hint、previous_band_flavors；套用一次后 carryover 即删，绝不累积
+  const payload = buildSymptomFlavorPayload('甲', profile());
+  assert.equal(payload.stage, '孕晚期');
+  assert.match(payload.stage_hint, /物理压迫/);
+  assert.equal(payload.previous_band_flavors['blockage:food'], '指尖光散，闻甜味就反胃');
+  assert.ok(payload.symptoms.some((item) => item.symptom === 'somatic:breathless'));
+
+  const applied = applySymptomFlavorResult(profile(), payload, {
+    names: {
+      'blockage:food': '魔力被大肚顶在胸口，吃两口就发闷',
+      'somatic:breathless': '胸口发紧，吸气时灵流断断续续',
+    },
+  });
+  assert.deepEqual(applied.sort(), ['blockage:food', 'somatic:breathless']);
+  assert.equal(profile().symptomFlavorCarryover, undefined, 'carryover 用完即清');
+
+  // 孕晚期 → 临产期同属 late，不重洗；进延产期（over）和产后恢复（postpartum）各滚一次
+  profile().base.stage = '临产期';
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '孕晚与临产同属 late');
+  profile().base.stage = '延产期';
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), ['甲'], '进入 over 档滚动覆盖');
+  assert.equal(profile().symptomFlavorBand, 'over');
+  setSymptomFlavor(profile(), 'somatic:pelvicOverload', '骨盆像坠了铅石，连魔力都往下沉');
+  profile().base.stage = '产后恢复';
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), ['甲'], '进入 postpartum 档滚动覆盖');
+  assert.equal(profile().symptomFlavorBand, 'postpartum');
+  assert.equal(profile().symptomFlavors['somatic:pelvicOverload'], undefined);
+  assert.equal(profile().symptomFlavors['pms:cravings'], '半夜偷啃蜜渍果干');
+});
+
+test('1.6.8 somatic symptoms: pure body sensation by band, plain in realistic mode, LLM-flavored in fantasy mode, and postpartum cues skip pregnancy growth', async () => {
+  const realRandom = Math.random;
+  try {
+    // 1. 按档位抽躯体症状，且纯体感不改八意、活力、情压
+    const { chatState, profile } = flavorSetup('人类', { stage: '产后恢复', days: 1 });
+    profile().metabolism = { excretion: 10, urine: 10, stool: 10, hunger: 10, food: 10, thirst: 10, sleep: 10, milk: 10, odor: 10, companionship: 10 };
+    profile().base.vitality = 90;
+    profile().base.psyStress = 40;
+    Math.random = () => 0;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });
+    assert.ok(['afterpains', 'soreness', 'weakness', 'nightSweats'].includes(profile().pregnant?.somatic?.key), '产后只抽产后躯体池');
+    assert.equal(profile().base.psyStress, 40, '纯体感不改情压');
+
+    // 2. 写实模式下不发命名请求，直接给人类惯例原文；产后提示写「新出现的产后不适」，不写肚子变大或不知情怀孕
+    const realistic = flavorSetup('人类', { stage: '产后恢复', days: 1 });
+    realistic.profile().pregnant = {};
+    updateNarrativeCues(realistic.chatState, 1);
+    realistic.profile().pregnant = { somatic: { key: 'afterpains' } };
+    realistic.profile().base.bust = 120; // 产后不报罩杯／肚子变大
+    assert.deepEqual(updateNarrativeCues(realistic.chatState, 2), [], '先压着等命名流程');
+    let fetches = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      fetches += 1;
+      return { ok: true, json: async () => ({ choices: [{ message: { content: '{}' } }] }) };
+    };
+    try {
+      const [line] = await nameHeldSymptoms({ ...realistic.settings, realisticWorld: true }, realistic.chatState);
+      assert.equal(fetches, 0, '写实模式不发命名请求');
+      assert.match(line, /新出现的产后不适：产后宫缩阵痛，喂奶时更明显/);
+      assert.doesNotMatch(line, /罩杯|不知道自己怀孕/);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // 3. 非写实模式下躯体症状照种族＋阶段走 LLM 命名，主线显示「风味（原文）」
+    const fantasy = flavorSetup('西方龙', { stage: '孕晚期', days: 220 });
+    fantasy.profile().pregnant = { fetuses: [{ embryoId: 1, race: '西方龙', weight: 2000, health: 70 }], somatic: { key: 'breathless' } };
+    const apiSettings = { apiUrl: 'https://symptoms.example.test/v1', apiKey: 'k', model: 'm', realisticWorld: false };
+    const origFetch2 = globalThis.fetch;
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify({ choices: [{ message: { content: JSON.stringify({ names: { 'somatic:breathless': '胸口闷得发烫，喘气带出零星热雾' } }) } }] });
+      },
+    });
+    try {
+      fantasy.profile().base.bodyCueSnapshot = { symptoms: [], symptomsSeen: [] };
+      updateNarrativeCues(fantasy.chatState, 1);
+      const [line] = await nameHeldSymptoms(apiSettings, fantasy.chatState);
+      assert.match(line, /胸口闷得发烫，喘气带出零星热雾（胸闷气喘，走几步就得停下来换气）/);
+      assert.match(describePregnancySymptoms(fantasy.profile().pregnant, fantasy.profile().symptomFlavors).join('；'), /胸口闷得发烫，喘气带出零星热雾（胸闷气喘/);
+    } finally {
+      globalThis.fetch = origFetch2;
+    }
+  } finally {
+    Math.random = realRandom;
+  }
 });
