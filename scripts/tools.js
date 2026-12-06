@@ -3055,6 +3055,35 @@ function isKnownSymptomId(id) {
   return type === 'pms' ? Boolean(PMS_TEXT[key]) : Boolean(SYMPTOM_TEXT[type]?.[key]);
 }
 
+/** 症状风味是照这副身体命名的：种族、衍生类型、有没有阴茎（扶她）任一样变了，旧名字就不算数 */
+function getSymptomFlavorIdentity(chatState, name, profile) {
+  const base = profile?.base || {};
+  return [String(base.race || '').trim(), String(base.derivedType || '').trim(), hasSireBody(chatState, name) ? 'sword' : ''].join('|');
+}
+
+/**
+ * 身份变了（转化、重新注册、长出或失去阴茎）：清掉症状风味；原本有命名的，正在生效的症状与这一轮的经前症状当作新出现，
+ * 导演会照新身份重新命名、重新提一次。第一次看到（还没记身份）只记下，不清。
+ */
+export function syncSymptomFlavorIdentity(chatState) {
+  const changed = [];
+  for (const [name, character] of Object.entries(chatState?.characters || {})) {
+    const profile = character?.profile;
+    if (!profile?.base) continue;
+    const identity = getSymptomFlavorIdentity(chatState, name, profile);
+    const previous = profile.symptomFlavorIdentity;
+    profile.symptomFlavorIdentity = identity;
+    if (previous === undefined || previous === identity) continue;
+    const hadFlavors = Object.values(profile.symptomFlavors || {}).some((text) => String(text || '').trim());
+    delete profile.symptomFlavors;
+    if (!hadFlavors) continue;
+    if (Array.isArray(profile.base.bodyCueSnapshot?.symptomsSeen)) profile.base.bodyCueSnapshot.symptomsSeen = [];
+    if (profile.base.pms) delete profile.base.pms.cued;
+    changed.push(name);
+  }
+  return changed;
+}
+
 /** 存一句症状风味：只认合法编号（不要求还在生效：同一轮症状重掷掉了照样收）；去掉换行与闭合标签、截到上限 */
 export function setSymptomFlavor(profile, id, value) {
   const symptom = String(id || '').trim();
@@ -12433,6 +12462,8 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
   settleConditionDiapause(chatState);
   ageRoutineFetalEvents(chatState, pendingBefore);
   expireStaleStoryHolds(chatState, timePassed);
+  // 这一轮有人转化、长出或失去阴茎：先清掉旧身份的症状风味，导演才会照新身份重新提
+  syncSymptomFlavorIdentity(chatState);
   updateNarrativeCues(chatState, getHostChat(ctx).length);
   if (result?.scene_summary !== undefined) chatState.sceneSummary = String(result.scene_summary || '');
   chatState.lastRawResult = summarizeRawResult(result);

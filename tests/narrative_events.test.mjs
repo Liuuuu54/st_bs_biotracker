@@ -407,3 +407,64 @@ test('a named symptom reaches the main state block as flavor (plain)', () => {
   assert.match(prompt, /叶尖发黄卷起，闻到肉味就反胃（孕吐/);
   assert.doesNotMatch(prompt, /symptomFlavors|symptomsToName/);
 });
+
+// ---- 1.6.7 身份变了，症状风味重来 ----
+import { syncSymptomFlavorIdentity } from '../scripts/tools.js';
+import { applyToolCallsResult } from '../scripts/tools.js';
+
+function namedElf() {
+  const { chatState, profile } = elfPregnant();
+  bodyCues(chatState);
+  setSymptomFlavor(profile(), 'blockage:food', '魔力被胎儿往里牵，闻到甜味就反胃');
+  flushHeldSymptomCues(chatState);
+  assert.deepEqual(syncSymptomFlavorIdentity(chatState), [], '第一次只记身份');
+  assert.equal(profile().symptomFlavorIdentity, '精灵||');
+  return { chatState, profile };
+}
+
+test('a derived transform or growing a penis clears the flavors and re-announces the active symptoms under the new identity', () => {
+  const derived = namedElf();
+  derived.profile().base.derivedType = '血族';
+  assert.deepEqual(syncSymptomFlavorIdentity(derived.chatState), ['艾拉']);
+  assert.equal(derived.profile().symptomFlavors, undefined);
+  assert.deepEqual(derived.profile().base.bodyCueSnapshot.symptomsSeen, []);
+  assert.deepEqual(bodyCues(derived.chatState), [], '照新身份先压着等命名');
+  assert.deepEqual(derived.profile().base.bodyCueHeld.ids, ['blockage:food']);
+  setSymptomFlavor(derived.profile(), 'blockage:food', '喉头发干，只想喝血，闻到面包味就反胃');
+  assert.match(flushHeldSymptomCues(derived.chatState)[0], /只想喝血.*（孕吐/);
+
+  const futa = namedElf();
+  const ctx = { chatId: 'flavor-identity', chat: [{ is_user: false, name: 'N', mes: '夜。' }], characters: [], name1: 'U', name2: 'N', extensionSettings: {}, saveSettingsDebounced() {} };
+  const settings = state.getSettings(ctx);
+  const chatState = state.getChatState(ctx, settings);
+  Object.assign(chatState, futa.chatState);
+  const result = applyToolCallsResult(ctx, { tool_calls: [{ name: 'bsRecordExperience', arguments: { female: '艾拉', action: 'transform', time: '夜', body: 'gainSword', content: '秘药' } }] });
+  assert.ok(chatState.sires['艾拉'], '变扶她');
+  const profile = chatState.characters['艾拉'].profile;
+  assert.equal(profile.symptomFlavorIdentity, '精灵||sword');
+  assert.equal(profile.symptomFlavors, undefined, '追踪这一轮就清掉');
+  assert.ok(profile.base.bodyCueHeld, '同一轮压着等重新命名');
+  assert.ok(result);
+});
+
+test('the PMS cue comes back after a race change; a human or a nameless body changing identity is only recorded', () => {
+  const { chatState, profile } = flavorSetup('精灵', { stage: '月经期', days: 0 });
+  profile().base.pms = { keys: ['fatigue'] };
+  updateNarrativeCues(chatState, 0);
+  setSymptomFlavor(profile(), 'pms:fatigue', '体内的光暗下去');
+  flushHeldSymptomCues(chatState);
+  syncSymptomFlavorIdentity(chatState);
+  assert.equal(profile().base.pms.cued, true);
+  profile().base.race = '龙族';
+  syncSymptomFlavorIdentity(chatState);
+  assert.equal(profile().base.pms.cued, undefined);
+  assert.deepEqual(updateNarrativeCues(chatState, 1).filter((cue) => cue.startsWith('经前：')), [], '照龙族先压着等命名');
+  assert.ok(profile().base.pms.held);
+
+  const plain = flavorSetup('精灵', { stage: '月经期', days: 0 });
+  plain.profile().base.pms = { keys: ['fatigue'], cued: true };
+  syncSymptomFlavorIdentity(plain.chatState);
+  plain.profile().base.race = '人类';
+  syncSymptomFlavorIdentity(plain.chatState);
+  assert.equal(plain.profile().base.pms.cued, true, '原本就没有名字，不重提');
+});

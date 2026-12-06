@@ -1263,6 +1263,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   else delete profile.base.pms;
   // 症状风味（1.6.7）已经并进症状文字；命名走追踪后的另一次请求（symptom_flavor.js）
   delete profile.symptomFlavors;
+  delete profile.symptomFlavorIdentity;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送

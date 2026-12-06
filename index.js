@@ -122,7 +122,7 @@ import {
   getFetusGrowthShape,
   describeBirthRecord,
 } from './scripts/tools.js';
-import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, writeDiaryEntry } from './scripts/tools.js';
+import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
@@ -12228,6 +12228,8 @@ async function clearCurrentGlobalWorldbookSelections(ctx) {
 function updateMainFlowPrompt(ctx) {
   const settings = getSettings(ctx);
   syncRacePhysiologyOverrides(settings);
+  // 重新注册、在精方页建档变扶她这类追踪外的改动：旧身份的症状风味不再送（1.6.7）
+  syncSymptomFlavorIdentity(getChatState(ctx, settings));
   // 总开关关掉时连状态都不注入；写空字串把先前注入的清掉
   const prompt = settings.enabled ? buildMainFlowPrompt(ctx, settings) : '';
   globalThis[MAINFLOW_PROMPT_TOKEN_INPUT_KEY] = { capturedAt: Date.now(), prompt };
