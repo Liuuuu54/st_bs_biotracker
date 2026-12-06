@@ -207,7 +207,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- pregnant.prenatalCare: 镜头外的产前护理（悉心安胎／用心／一般／未察觉／疏忽／虐孕）。还没设定时是「未察觉」：她还不知道自己怀孕，照平常过日子、没有特别照顾。她知道或相信自己怀孕的那条认知（bsRecordExperience 的 cognition）一定要附 prenatalCare，没什么特别就给 normal，否则一直当未察觉；态度改变时再给。它管镜头外的日常养胎，描写她的生活习惯须一致。',
   '- pregnant.fetalEvents: 胎儿事件纪录的窗口。events 每条有 time、kind、change、target（第几胎／全部）、content，pin=true 为钉选，counted=false 表示当天同类已结算、只留纪录；earlier 是更早事件的摘要，「要点」与 events 一样是已发生的事实；countedToday 是今天已结算的 kind，同一胎同一天再记同类无效。不要重复记已有的事件。',
   '- 胎位操作、胎儿自主活动、两胎互动（bsAssistFetalPosition action=sibling）与插入推顶的规则写在各工具说明里（bsAssistFetalPosition、bsAddSperm），胎儿伤害、照料、母胎亲近与疏离用 bsFetalEvent，依工具回传描写。',
-  '- symptoms: 当日妊娠症状（文字），含义见 [metabolism]。',
+  '- symptoms: 当日妊娠症状（文字），含义见 [metabolism]。写成「风味（原文）」的，风味是她这一族身上的样子，原文是作用。',
   '- fetuses: 胎儿列表。',
   '- fetuses[*].fathers: 实际遗传父方（系统真相）。',
   '- fetuses[*].selectedFather / paternityClaims: 角色自己心里认定的父亲（可以与真相不符）与最近几笔认定纪录（她怎么认定、对外怎么说、告诉了谁、对方反应）；对外谎称的对象写在纪录里，不是 selectedFather。不改 fathers，也不代表任何人知道真相；记录用 bsRecordExperience(action=claim)。',
@@ -337,6 +337,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '  - companionship: 胎儿带来内在陪伴感，可以忍受更长的孤独。',
   '- fluxPositive / fluxNegative 的阻塞、快积与扩容需按该衍生种族的正负极需求解释；解放 flux 时传 options.flux。',
   '- 对 derivedType 角色来说，被衍生代谢抵免的需求不会出现在 metabolism 中；未出现的需求不要主动提醒或要求处理。',
+  '- base.pms 是经前症状（黄体期最后几天到月经期头两天，每个周期掷一次；文字）：乳房胀痛、嘴馋、腹胀水肿、疲倦嗜睡、烦躁易怒，作用由系统算，照剧情自然带进身体与情绪描写即可。',
   '',
   '[wardrobe / outfit]',
   '- wardrobe.items 是长期衣柜；outfit 是当前穿着。衣柜无需预先准备。',
@@ -2724,5 +2725,17 @@ export function buildRecordNotesSystemPrompt({ maxChars = 300 } = {}) {
     '- 每项是一个刚出生的孩子，draft 是系统拼出的固定格式（妊娠要点、跟这一胎有关的事件、分娩经过）。',
     '- 改写成一段通顺的孕期经历，照时间顺序，从这个孩子的角度看（例如「在母亲腹中时……」），保留最重要的几件事与分娩经过；只用 draft 里有的内容，不补充、不推测，不写健康以外的数值。',
     '- 回传 child_index 与 log，child_index 照 payload 原样。',
+  ].join('\n');
+}
+
+/** 症状风味命名（1.6.7）：追踪后另发一次请求，照种族特点给新症状写一句「长什么样」 */
+export function buildSymptomFlavorSystemPrompt({ maxChars = 40 } = {}) {
+  return [
+    '你是 AIRP 症状命名器。payload.target_character 不是人类，身上刚出现几项症状（孕期或经前）。系统已经决定每项症状的作用（plain），你只决定它在她这一族身上长什么样。',
+    '只输出 JSON：{"names":{"编号":"一句"}}；编号照 payload.symptoms[].symptom 原样填，每一项都要给。',
+    '先看她这一族的特点：race、race_intro（种族短叙述）、derived_type 与 derived_intro（衍生类型）、appearance（她本人的设定）。从里面挑最有辨识度的东西写进症状：魔力、元素、灵力、特殊器官、鳞羽角尾、植物或矿物的身体、与自然或星辰的连结等。',
+    '例：龙族孕吐写成「喉头发烫、吐出火星，看到肉就反胃」；精灵孕吐写成「体内魔力被往里牵，施法时指尖的光散掉，闻到甜味就反胃」。人类那层感受（反胃、腹胀、嘴馋）可以留着当底，但要让人一看就知道是这一族。',
+    `每一句不超过 ${maxChars} 字，不写数字、不加引号与标点以外的符号；不改作用（plain 说是食欲受阻就仍是吃不下，不要写成别的）。`,
+    'already_named 是她已经有的命名，新的写法跟它们同一套身体逻辑，不要矛盾，也不要重复同一个意象。',
   ].join('\n');
 }

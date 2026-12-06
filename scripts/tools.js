@@ -2948,15 +2948,122 @@ const SYMPTOM_TEXT = Object.freeze({
   }),
 });
 
-/** pregnant 上的三种症状换成一句句文字；旧存档的整个泄意／食意照种类换成对应的池 */
-export function describePregnancySymptoms(pregnant = {}) {
-  const lines = [];
+/** pregnant 上的三种症状：{ id: 'blockage:food', plain: 原文 }；旧存档的整个泄意／食意照种类换成对应的池 */
+function listPregnancySymptomEntries(pregnant = {}) {
+  const entries = [];
   for (const type of ['blockage', 'acceleration', 'expansion']) {
     const key = normalizeSymptomKey(type, String(pregnant?.[type]?.key || '').trim());
     const text = SYMPTOM_TEXT[type]?.[key];
-    if (text) lines.push(text);
+    if (text) entries.push({ id: `${type}:${key}`, plain: text });
   }
-  return lines;
+  return entries;
+}
+
+/** 有风味（1.6.7）就写「风味（原文）」：模型照风味写样子、照原文知道作用 */
+function describeSymptomEntry(entry, flavors) {
+  const flavor = String(flavors?.[entry.id] || '').trim();
+  return flavor ? `${flavor}（${entry.plain}）` : entry.plain;
+}
+
+/** pregnant 上的三种症状换成一句句文字；flavors 是角色身上的 symptomFlavors */
+export function describePregnancySymptoms(pregnant = {}, flavors = null) {
+  return listPregnancySymptomEntries(pregnant).map((entry) => describeSymptomEntry(entry, flavors));
+}
+
+// ---- 经前症状（1.6.7）：黄体期最后 3 天到月经期第 2 天，每个周期进窗口时掷一次 ----
+const PMS_TEXT = Object.freeze({
+  breast: '乳房胀痛：一碰就疼，乳意累积得快',
+  cravings: '嘴馋：特别想吃甜的咸的，容易饿',
+  bloating: '腹胀水肿：肚子胀、裤头变紧，排便不顺',
+  fatigue: '疲倦嗜睡：整天没精神、想睡',
+  irritability: '烦躁易怒：小事也容易发火或想哭',
+});
+const PMS_KEYS = Object.freeze(Object.keys(PMS_TEXT));
+const PMS_CHANCE = 0.6;
+const PMS_SECOND_CHANCE = 0.25;
+const PMS_LUTEAL_DAYS = 3;
+const PMS_MENSES_DAYS = 2;
+const PMS_ACCELERATION = Object.freeze({ food: ['cravings', 0.3], sleep: ['fatigue', 0.3] });
+const PMS_BREAST_MULTIPLIER = 1.5;
+const PMS_BLOATING_RETENTION = 0.2;
+const PMS_IRRITABILITY_STRESS = 10;
+
+function isInPmsWindow(profile) {
+  const stage = String(profile?.base?.stage || '');
+  const days = clampNumber(profile?.base?.days, 0, 9999, 0);
+  if (stage === '月经期') return days < PMS_MENSES_DAYS;
+  if (stage !== '黄体期') return false;
+  return days >= getStageLimit(profile, '黄体期') - PMS_LUTEAL_DAYS;
+}
+
+function getPmsKeys(profile) {
+  const keys = profile?.base?.pms?.keys;
+  return Array.isArray(keys) ? keys.filter((key) => PMS_KEYS.includes(key)) : [];
+}
+
+function hasPms(profile, key) {
+  return getPmsKeys(profile).includes(key) && !profile?.immune?.metabolism;
+}
+
+/** 进窗口那一刻掷一次（没中也记下，免得每天重掷）；离开窗口清掉 */
+function refreshPmsSymptoms(profile) {
+  const base = profile?.base;
+  if (!base) return;
+  if (profile.immune?.metabolism || !isInPmsWindow(profile)) {
+    delete base.pms;
+    return;
+  }
+  if (!base.pms || typeof base.pms !== 'object') {
+    const keys = [];
+    if (Math.random() < PMS_CHANCE) {
+      const pool = PMS_KEYS.filter((key) => !(key === 'breast' && isMetabolismExempt(profile, 'milk')));
+      const pick = () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      if (pool.length) keys.push(pick());
+      if (pool.length && Math.random() < PMS_SECOND_CHANCE) keys.push(pick());
+    }
+    base.pms = { keys };
+    // 烦躁易怒：进窗口那一刻加一次情压（不逐日加：情压会影响周期结算，逐段改会打乱混合池时间线）
+    if (keys.includes('irritability')) raisePsyStress(profile, PMS_IRRITABILITY_STRESS);
+  }
+}
+
+/** 经前症状给模型看的文字（有风味照风味） */
+export function describePmsSymptoms(profile) {
+  return getPmsKeys(profile).map((key) => describeSymptomEntry({ id: `pms:${key}`, plain: PMS_TEXT[key] }, profile?.symptomFlavors));
+}
+
+// ---- 症状风味（1.6.7）：系统决定症状做什么，追踪后另发一次命名请求照种族写一句「长什么样」，之后一直沿用 ----
+export const SYMPTOM_FLAVOR_MAX = 40;
+
+function listActiveSymptomEntries(profile) {
+  return [
+    ...listPregnancySymptomEntries(profile?.pregnant || {}),
+    ...getPmsKeys(profile).map((key) => ({ id: `pms:${key}`, plain: PMS_TEXT[key] })),
+  ];
+}
+
+/** 正在生效、还没命名的症状；人类照原文，不必命名 */
+export function listSymptomsToName(profile) {
+  const race = String(profile?.base?.race || '').trim();
+  if (!race || race === '人类' || profile?.immune?.metabolism) return [];
+  const flavors = profile?.symptomFlavors || {};
+  return listActiveSymptomEntries(profile).filter((entry) => !String(flavors[entry.id] || '').trim());
+}
+
+function isKnownSymptomId(id) {
+  const [type, key] = String(id || '').split(':');
+  return type === 'pms' ? Boolean(PMS_TEXT[key]) : Boolean(SYMPTOM_TEXT[type]?.[key]);
+}
+
+/** 存一句症状风味：只认合法编号（不要求还在生效：同一轮症状重掷掉了照样收）；去掉换行与闭合标签、截到上限 */
+export function setSymptomFlavor(profile, id, value) {
+  const symptom = String(id || '').trim();
+  const text = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/<\/?/g, '').trim().slice(0, SYMPTOM_FLAVOR_MAX)
+    // 句尾标点去掉：显示时后面紧接「（原文）」
+    .replace(/[。．.，,；;！!、\s]+$/u, '');
+  if (!profile || !isKnownSymptomId(symptom) || !text) return false;
+  profile.symptomFlavors = { ...(profile.symptomFlavors && typeof profile.symptomFlavors === 'object' ? profile.symptomFlavors : {}), [symptom]: text };
+  return true;
 }
 
 /** 主导那一池的叫法：尿意／便意／泄意、食意／渴意／食意 */
@@ -3363,8 +3470,10 @@ function refreshPregnancySymptoms(profile, tick) {
 }
 
 function getActiveBlockageRetention(profile, key, currentFlux = 0) {
+  // 经前腹胀（1.6.7）：排便轻度不顺；孕期没有阻塞时才看它（经前与孕期不会同时）
+  const pmsRetention = key === 'stool' && hasPms(profile, 'bloating') && !isMetabolismExempt(profile, key) ? PMS_BLOATING_RETENTION : 0;
   const blockage = profile?.pregnant?.blockage;
-  if (!blockage || typeof blockage !== 'object') return 0;
+  if (!blockage || typeof blockage !== 'object') return pmsRetention;
   const blockageKey = normalizeSymptomKey('blockage', String(blockage.key || '').trim());
   if (!blockageKey) return 0;
   if (blockageKey === 'fluxPositive') {
@@ -3378,6 +3487,8 @@ function getActiveBlockageRetention(profile, key, currentFlux = 0) {
 }
 
 function getActiveAccelerationMultiplier(profile, key, currentFlux = 0) {
+  const [pmsKey, pmsBoost] = PMS_ACCELERATION[key] || [];
+  if (pmsKey && hasPms(profile, pmsKey) && !isMetabolismExempt(profile, key)) return 1 + pmsBoost;
   const acceleration = profile?.pregnant?.acceleration;
   if (!acceleration || typeof acceleration !== 'object') return 1;
   const accelerationKey = normalizeSymptomKey('acceleration', String(acceleration.key || '').trim());
@@ -3399,7 +3510,8 @@ function applyCycleBreastNeedGain(profile, hours) {
   const stage = String(profile?.base?.stage || '');
   const hourlyRate = stage === '黄体期' ? 0.15 : stage === '月经期' ? 0.10 : 0;
   if (hourlyRate <= 0) return 0;
-  return addMetabolismValue(profile, 'milk', hourlyRate * hours, 0, 150);
+  const pms = hasPms(profile, 'breast') ? PMS_BREAST_MULTIPLIER : 1;
+  return addMetabolismValue(profile, 'milk', hourlyRate * hours * pms, 0, 150);
 }
 
 /**
@@ -4443,13 +4555,30 @@ function takeBodySnapshot(profile) {
     hipText: hasHumanFigure(profile.base) ? getHipText(body.hip) : '',
     belly: getBellySizeTier(getBellySize(profile)),
     tight: Object.keys(PREG_FIT_CUE_TEXT).filter((key) => Number(fitGap[key]) < 0),
-    symptoms: describePregnancySymptoms(profile.pregnant || {}),
+    symptoms: listPregnancySymptomEntries(profile.pregnant || {}).map((entry) => entry.id),
   };
 }
 
-/** 和上一份快照比：变大、变紧、新冒出的症状各一句；第一次只记不给（升级或刚注册不会一口气冒一串） */
+function buildBodyCueLine(name, profile, parts) {
+  if (!parts.length) return '';
+  const unawareNote = knowsPregnancy(profile) ? '' : '；她还不知道自己怀孕，照她的理解写成发胖、衣服缩水、肠胃不好';
+  return `身体变化：${name}${parts.join('；')}（这一轮让她察觉到一处即可${unawareNote}）`;
+}
+
+function describeFreshSymptoms(profile, ids) {
+  const entries = listPregnancySymptomEntries(profile.pregnant || {}).filter((entry) => ids.includes(entry.id));
+  return entries.length ? `新出现的孕期变化：${entries.map((entry) => describeSymptomEntry(entry, profile.symptomFlavors)).join('、')}` : '';
+}
+
+/**
+ * 和上一份快照比：变大、变紧、新冒出的症状各一句；第一次只记不给（升级或刚注册不会一口气冒一串）。
+ * 新冒出的症状还没命名（非人类）：整行先压着（base.bodyCueHeld），等追踪后的命名请求跑完由 flushHeldSymptomCues 补上，
+ * 主模型第一次写到就是种族版；没补上（命名没跑、聊天换了）就在下一轮照原文给，只等一轮。
+ */
 function collectBodyCue(name, profile) {
   const base = profile.base;
+  const held = base.bodyCueHeld && typeof base.bodyCueHeld === 'object' ? base.bodyCueHeld : null;
+  delete base.bodyCueHeld;
   if (base.isHere === false) return '';
   if (!BODY_CUE_STAGES.includes(String(base.stage || ''))) {
     delete base.bodyCueSnapshot;
@@ -4458,9 +4587,12 @@ function collectBodyCue(name, profile) {
   const now = takeBodySnapshot(profile);
   const before = base.bodyCueSnapshot;
   base.bodyCueSnapshot = now;
-  if (!before || typeof before !== 'object') return '';
+  if (!before || typeof before !== 'object') {
+    now.symptomsSeen = [...now.symptoms];
+    return '';
+  }
   const aware = knowsPregnancy(profile);
-  const parts = [];
+  const parts = held && Array.isArray(held.parts) ? [...held.parts] : [];
   if (now.belly > (Number(before.belly) || 0) && now.belly >= 1) {
     parts.push(aware ? `肚子又大了一圈（${BELLY_SIZE_TIERS[now.belly][1]}）` : '小腹好像鼓起来了，她以为是胖了');
   }
@@ -4469,12 +4601,76 @@ function collectBodyCue(name, profile) {
   if (now.build > (Number(before.build) || 0) && now.buildText !== before.buildText) parts.push(`体重上来了，身形${now.buildText}`);
   const tightBefore = Array.isArray(before.tight) ? before.tight : [];
   for (const key of now.tight) if (!tightBefore.includes(key)) parts.push(PREG_FIT_CUE_TEXT[key]);
-  const symptomsBefore = Array.isArray(before.symptoms) ? before.symptoms : [];
-  const fresh = now.symptoms.filter((text) => !symptomsBefore.includes(text));
-  if (fresh.length) parts.push(`新出现的孕期变化：${fresh.join('、')}`);
-  if (!parts.length) return '';
-  const unawareNote = aware ? '' : '；她还不知道自己怀孕，照她的理解写成发胖、衣服缩水、肠胃不好';
-  return `身体变化：${name}${parts.join('；')}（这一轮让她察觉到一处即可${unawareNote}）`;
+  // 症状每天重掷：这次怀孕第一次出现才提，之后它再来来去去不提
+  const seen = Array.isArray(before.symptomsSeen) ? before.symptomsSeen : [];
+  const waited = held && Array.isArray(held.ids) ? held.ids : [];
+  const freshIds = now.symptoms.filter((id) => !seen.includes(id));
+  now.symptomsSeen = [...seen, ...freshIds];
+  const toName = new Set(listSymptomsToName(profile).map((entry) => entry.id));
+  if (freshIds.some((id) => toName.has(id) && !waited.includes(id))) {
+    base.bodyCueHeld = { parts, ids: [...new Set([...waited, ...freshIds])] };
+    return '';
+  }
+  const symptomPart = describeFreshSymptoms(profile, [...new Set([...waited, ...freshIds])]);
+  if (symptomPart) parts.push(symptomPart);
+  return buildBodyCueLine(name, profile, parts);
+}
+
+/** 经前症状（1.6.7）：进窗口后她在场的第一楼给一行；剧情优先只记下不给；还没命名的先压一轮等命名（同身体变化） */
+function collectPmsCue(name, profile, density) {
+  const pms = profile.base?.pms;
+  if (!pms || pms.cued || profile.base.isHere === false || !getPmsKeys(profile).length) return '';
+  if (density !== 'story' && !pms.held && listSymptomsToName(profile).some((entry) => entry.id.startsWith('pms:'))) {
+    pms.held = true;
+    return '';
+  }
+  pms.cued = true;
+  delete pms.held;
+  if (density === 'story') return '';
+  return buildPmsCueLine(name, profile);
+}
+
+function buildPmsCueLine(name, profile) {
+  return `经前：${name}这几天${describePmsSymptoms(profile).join('；')}（一笔即可）`;
+}
+
+/** 这一轮被压着等命名的角色名（追踪后的命名请求只需处理这些人） */
+export function listHeldSymptomCueNames(chatState) {
+  return Object.entries(chatState?.characters || {})
+    .filter(([, character]) => character?.profile?.base?.bodyCueHeld || (character?.profile?.base?.pms?.held && !character.profile.base.pms.cued))
+    .map(([name]) => name);
+}
+
+/**
+ * 命名请求跑完（成功与否都调）：把这一轮压着的身体变化与经前那一行补进 narrativeCues。
+ * 只补这两种，不重跑 updateNarrativeCues（事件与冷却已经消耗过）。回传补上的行。
+ */
+export function flushHeldSymptomCues(chatState) {
+  if (!chatState) return [];
+  const density = normalizeNarrativeDensity(chatState.narrativeDensity);
+  const added = [];
+  for (const [name, character] of Object.entries(chatState.characters || {})) {
+    const profile = character?.profile;
+    const base = profile?.base;
+    if (!base) continue;
+    const held = base.bodyCueHeld;
+    if (held && typeof held === 'object') {
+      delete base.bodyCueHeld;
+      const parts = Array.isArray(held.parts) ? [...held.parts] : [];
+      const symptomPart = describeFreshSymptoms(profile, Array.isArray(held.ids) ? held.ids : []);
+      if (symptomPart) parts.push(symptomPart);
+      const line = density === 'story' ? '' : buildBodyCueLine(name, profile, parts);
+      if (line) added.push(line);
+    }
+    const pms = base.pms;
+    if (pms?.held && !pms.cued) {
+      pms.cued = true;
+      delete pms.held;
+      if (getPmsKeys(profile).length) added.push(buildPmsCueLine(name, profile));
+    }
+  }
+  if (added.length) chatState.narrativeCues = [...(Array.isArray(chatState.narrativeCues) ? chatState.narrativeCues : []), ...added];
+  return added;
 }
 
 /** 每轮追踪结束：算出这一楼的叙事提示，存在 chatState.narrativeCues（主线每次生成都读它） */
@@ -4498,6 +4694,8 @@ export function updateNarrativeCues(chatState, floor = 0) {
       // 剧情优先只给已结算的事；身材变化是描写层的，平衡、沉浸才给
       const bodyCue = collectBodyCue(name, profile);
       if (bodyCue && density !== 'story') cues.push(bodyCue);
+      const pmsCue = collectPmsCue(name, profile, density);
+      if (pmsCue) cues.push(pmsCue);
     }
     if (!character?.initialized || !profile?.metabolism || profile.immune?.metabolism) continue;
     const present = profile.base?.isHere !== false;
@@ -9569,6 +9767,7 @@ function applyTimeToCharacter(character, tick) {
     days,
   };
   refreshPregnancySymptoms(profile, tick);
+  refreshPmsSymptoms(profile);
   applyMetabolismCapacityLimits(profile);
   refreshOutfitPregFit(profile);
   profile.pregnant = {

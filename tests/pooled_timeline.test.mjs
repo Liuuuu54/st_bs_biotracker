@@ -418,3 +418,23 @@ test('延产到期交阶段hook转前驱而后续产程钟留宿主', () => {
   close(plan.pregnancyMinutes, DAY);
   close(profile.pregnant.effectivePregnantDays, 364);
 });
+
+test('a phase a hair short of its limit (below the clock precision) still ends instead of stalling the scheduler', async () => {
+  const state = await import('../scripts/state.js');
+  const { applyToolCall, getStageLimit } = await import('../scripts/tools.js');
+  const chatState = state.createEmptyChatState();
+  const character = state.createDefaultFemaleState('A');
+  character.initialized = true;
+  Object.assign(character.profile.base, { age: 22, race: '人类', stage: '排卵期', days: 0 });
+  chatState.characters.A = character;
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 1 } });
+  const profile = chatState.characters.A.profile;
+  // 情压改了周期长度系数，阶段长度不再是整数；剩 4.5e-14 天，换成分钟比时钟的浮点精度还小
+  profile.base.cycleLengthFactor = 1.002;
+  profile.base.days = getStageLimit(profile, '排卵期') - 4.5e-14;
+  chatState.minutesPassed = 1627583.76;
+  profile.base.spermPool.lastMinute = chatState.minutesPassed;
+  const result = applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 3 } });
+  assert.equal(result.applied, true);
+  assert.equal(chatState.characters.A.profile.base.stage, '黄体期');
+});

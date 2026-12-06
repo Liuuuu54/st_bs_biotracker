@@ -218,3 +218,192 @@ test('body changes stay silent in story density, while absent, and after the bir
   assert.deepEqual(bodyCues(after.chatState), []);
   assert.equal(after.profile().base.bodyCueSnapshot, undefined);
 });
+
+// ---- 1.6.7 症状风味与经前症状 ----
+import { describePmsSymptoms, describePregnancySymptoms, flushHeldSymptomCues, listSymptomsToName, setSymptomFlavor } from '../scripts/tools.js';
+import { getTrackerToolDefinitions } from '../scripts/tracker.js';
+import { applySymptomFlavorResult, buildSymptomFlavorPayload, nameHeldSymptoms } from '../scripts/symptom_flavor.js';
+import { buildSymptomFlavorSystemPrompt } from '../scripts/prompts/rules.js';
+
+const REAL_FETCH = globalThis.fetch;
+
+function flavorSetup(race = '精灵', base = {}) {
+  const env = setup('甲', { race, ...base });
+  return { ...env, profile: () => env.chatState.characters['甲'].profile };
+}
+
+test('symptoms to name: only non-human races, only active and unnamed ones; naming sticks and shows as flavor (plain)', () => {
+  const human = flavorSetup('人类');
+  human.profile().pregnant = { ...human.profile().pregnant, blockage: { key: 'food', severity: 0.3 } };
+  assert.deepEqual(listSymptomsToName(human.profile()), []);
+  assert.equal(buildSymptomFlavorPayload('甲', human.profile()), null);
+
+  const { chatState, ctx, settings, profile } = flavorSetup();
+  profile().pregnant = { ...profile().pregnant, blockage: { key: 'food', severity: 0.3 } };
+  assert.deepEqual(listSymptomsToName(profile()).map((entry) => entry.id), ['blockage:food']);
+  assert.doesNotMatch(JSON.stringify(buildTrackerPayload(ctx, settings, 'manual')), /symptomsToName|symptomFlavors/, '命名不走追踪');
+  assert.ok(!getTrackerToolDefinitions(settings, chatState.characters).some((tool) => tool.name === 'bsNameSymptom'));
+
+  const payload = buildSymptomFlavorPayload('甲', profile());
+  assert.equal(payload.race, '精灵');
+  assert.match(payload.race_intro.join(''), /魔法/, '带种族短叙述');
+  assert.deepEqual(payload.symptoms.map((item) => item.symptom), ['blockage:food']);
+  assert.match(buildSymptomFlavorSystemPrompt(), /魔力/);
+
+  assert.equal(setSymptomFlavor(profile(), 'pms:nope', '馋'), false, '不认得的编号不收');
+  assert.equal(setSymptomFlavor(profile(), 'pms:cravings', '嘴里发苦，想啃树皮'), true, '已经重掷掉的症状照样能存');
+  assert.equal(profile().symptomFlavors['pms:cravings'], '嘴里发苦，想啃树皮');
+  setSymptomFlavor(profile(), 'pms:cravings', '嘴里发苦，想啃树皮。');
+  assert.equal(profile().symptomFlavors['pms:cravings'], '嘴里发苦，想啃树皮', '句尾标点去掉');
+  const applied = applySymptomFlavorResult(profile(), payload, { names: { 'blockage:food': '魔力被往里牵，\n指尖的光散掉</bs_biotracker>', 'pms:bloating': '没送的不收' } });
+  assert.deepEqual(applied, ['blockage:food']);
+  const flavor = profile().symptomFlavors['blockage:food'];
+  assert.doesNotMatch(flavor, /\n|<\//);
+  assert.ok(flavor.length <= 40);
+  assert.equal(profile().symptomFlavors['pms:bloating'], undefined);
+  assert.deepEqual(listSymptomsToName(profile()), []);
+  assert.match(describePregnancySymptoms(profile().pregnant, profile().symptomFlavors)[0], /^魔力被往里牵.*（孕吐、消化不良/);
+  assert.match(JSON.stringify(buildSymptomFlavorPayload('甲', { ...profile(), pregnant: { blockage: { key: 'sleep' } } }).already_named), /魔力被往里牵/);
+  assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /symptomFlavors/);
+});
+
+function elfPregnant() {
+  const { chatState, profile } = pregnantChat({ days: 100, base: { race: '精灵' } });
+  bodyCues(chatState);
+  profile().pregnant.blockage = { key: 'food' };
+  return { chatState, profile };
+}
+
+test('a fresh unnamed symptom holds the body line until naming, then comes out flavored the same floor', () => {
+  const { chatState, profile } = elfPregnant();
+  profile().pregnant.effectivePregnantDays = 250;
+  profile().pregnant.pregnantDays = 250;
+  assert.deepEqual(bodyCues(chatState), [], '整行先压着');
+  assert.ok(profile().base.bodyCueHeld);
+  setSymptomFlavor(profile(), 'blockage:food', '魔力被胎儿往里牵，闻到甜味就反胃');
+  const [line] = flushHeldSymptomCues(chatState);
+  assert.match(line, /^身体变化：艾拉/);
+  assert.match(line, /肚子又大了一圈/, '压着的其他变化一起补上');
+  assert.match(line, /魔力被胎儿往里牵，闻到甜味就反胃（孕吐/);
+  assert.doesNotMatch(line, /照她的种族/);
+  assert.ok(chatState.narrativeCues.includes(line));
+  assert.equal(profile().base.bodyCueHeld, undefined);
+  assert.deepEqual(flushHeldSymptomCues(chatState), []);
+  assert.deepEqual(bodyCues(chatState), [], '补过就不再提');
+});
+
+test('a held body line that was never flushed goes out plainly next round, waiting only once', () => {
+  const { chatState } = elfPregnant();
+  assert.deepEqual(bodyCues(chatState), []);
+  const [line] = bodyCues(chatState, 1);
+  assert.match(line, /新出现的孕期变化：孕吐/);
+});
+
+test('nameHeldSymptoms: one request names the held symptoms; failure or a realistic world still flushes plainly; a stale chat flushes nothing', async () => {
+  const bodies = [];
+  globalThis.fetch = async (url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return { ok: true, status: 200, async text() { return JSON.stringify({ choices: [{ message: { content: JSON.stringify({ names: { 'blockage:food': '体内魔力往腹中沉，施法时指尖光点散掉' } }) } }] }); } };
+  };
+  try {
+    const settings = { apiUrl: 'https://symptoms.example.test/v1', apiKey: 'k', model: 'm' };
+    const named = elfPregnant();
+    bodyCues(named.chatState);
+    const [line] = await nameHeldSymptoms(settings, named.chatState);
+    assert.equal(bodies.length, 1);
+    const user = JSON.parse(bodies[0].messages.find((message) => message.role === 'user').content);
+    assert.equal(user.target_character, '艾拉');
+    assert.match(line, /体内魔力往腹中沉，施法时指尖光点散掉（孕吐/);
+
+    const realistic = elfPregnant();
+    bodyCues(realistic.chatState);
+    const [plain] = await nameHeldSymptoms({ ...settings, realisticWorld: true }, realistic.chatState);
+    assert.equal(bodies.length, 1, '写实世界不发请求');
+    assert.match(plain, /新出现的孕期变化：孕吐/);
+
+    const stale = elfPregnant();
+    bodyCues(stale.chatState);
+    assert.deepEqual(await nameHeldSymptoms(settings, stale.chatState, () => false), []);
+    assert.equal(stale.profile().symptomFlavors, undefined);
+    assert.ok(stale.profile().base.bodyCueHeld, '留给下一轮照原文给');
+  } finally {
+    globalThis.fetch = REAL_FETCH;
+  }
+});
+
+test('daily re-rolled pregnancy symptoms are announced once per pregnancy, not every time they come back', () => {
+  const { chatState, profile } = pregnantChat({ days: 100 });
+  bodyCues(chatState);
+  profile().pregnant.blockage = { key: 'food' };
+  assert.equal(bodyCues(chatState).length, 1);
+  profile().pregnant.blockage = null;
+  bodyCues(chatState);
+  profile().pregnant.blockage = { key: 'food' };
+  assert.deepEqual(bodyCues(chatState), [], '同一种症状再出现不再提');
+});
+
+test('PMS: the window opens late in the luteal phase, rolls once per cycle, and the effects work', () => {
+  const { chatState, profile } = flavorSetup('人类', { stage: '黄体期', days: 0 });
+  const day = () => applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });
+  const random = Math.random;
+  Math.random = () => 0.01;
+  try {
+    let entered = null;
+    for (let i = 0; i < 40 && !entered; i += 1) {
+      day();
+      if (profile().base.pms) entered = { ...profile().base };
+    }
+    assert.ok(entered, '进了经前窗口');
+    assert.equal(entered.stage, '黄体期');
+    assert.ok(profile().base.pms.keys.length >= 1);
+    const keys = [...profile().base.pms.keys];
+    day();
+    if (profile().base.pms) assert.deepEqual(profile().base.pms.keys, keys, '窗口内不重掷');
+    for (let i = 0; i < 6 && profile().base.pms; i += 1) day();
+    assert.equal(profile().base.pms, undefined, '离开窗口清掉');
+    assert.notEqual(profile().base.stage, '黄体期');
+  } finally {
+    Math.random = random;
+  }
+});
+
+test('PMS cravings speed up hunger; the cue is given once and not in story density', () => {
+  const run = (keys) => {
+    const { chatState, profile } = flavorSetup('人类', { stage: '月经期', days: 0 });
+    profile().base.pms = { keys };
+    profile().metabolism = { ...profile().metabolism, food: 0, hunger: 0 };
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 4 } });
+    return profile().metabolism.food;
+  };
+  assert.ok(run(['cravings']) > run([]) * 1.2, `${run(['cravings'])} vs ${run([])}`);
+
+  const { chatState, profile } = flavorSetup('精灵', { stage: '月经期', days: 0 });
+  profile().base.pms = { keys: ['fatigue'] };
+  assert.deepEqual(updateNarrativeCues(chatState, 0).filter((cue) => cue.startsWith('经前：')), [], '还没命名先压着');
+  setSymptomFlavor(profile(), 'pms:fatigue', '体内的光暗下去，整天想躺在树荫里');
+  const [line] = flushHeldSymptomCues(chatState);
+  assert.match(line, /^经前：甲这几天体内的光暗下去，整天想躺在树荫里（疲倦嗜睡/);
+  assert.deepEqual(updateNarrativeCues(chatState, 1).filter((cue) => cue.startsWith('经前：')), []);
+  assert.deepEqual(describePmsSymptoms(profile()), ['体内的光暗下去，整天想躺在树荫里（疲倦嗜睡：整天没精神、想睡）']);
+  delete profile().symptomFlavors;
+  assert.deepEqual(describePmsSymptoms(profile()), ['疲倦嗜睡：整天没精神、想睡']);
+
+  const story = flavorSetup('人类', { stage: '月经期', days: 0 });
+  story.chatState.narrativeDensity = 'story';
+  story.profile().base.pms = { keys: ['bloating'] };
+  assert.deepEqual(updateNarrativeCues(story.chatState, 0).filter((cue) => cue.startsWith('经前：')), []);
+  assert.equal(story.profile().base.pms.cued, true);
+});
+
+test('a named symptom reaches the main state block as flavor (plain)', () => {
+  const { ctx, settings, profile } = flavorSetup('精灵', { stage: '孕中期' });
+  profile().pregnant = {
+    ...profile().pregnant, effectivePregnantDays: 140, pregnantDays: 140, prenatalCare: 'normal',
+    fetuses: [{ embryoId: 1, race: '精灵', weight: 1, health: 60, conceivedAtDays: 0 }],
+    blockage: { key: 'food', severity: 0.3 },
+  };
+  profile().symptomFlavors = { 'blockage:food': '叶尖发黄卷起，闻到肉味就反胃' };
+  const prompt = buildMainFlowPrompt(ctx, settings);
+  assert.match(prompt, /叶尖发黄卷起，闻到肉味就反胃（孕吐/);
+  assert.doesNotMatch(prompt, /symptomFlavors|symptomsToName/);
+});

@@ -10,13 +10,14 @@ import { BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCat
 import { describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
-import { describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents } from './tools.js';
+import { describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
 import { buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
+import { nameHeldSymptoms } from './symptom_flavor.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
 import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
@@ -1058,8 +1059,8 @@ function shouldSendPregnantState(base = {}, pregnant = {}) {
 }
 
 /** 妊娠症状（1.5.4）：{key, severity} 模型读不出是什么，改送「便秘：上了厕所也只清得掉一部分」这种文字 */
-function getPromptFacingMetabolismSymptoms(pregnant = {}) {
-  const symptoms = describePregnancySymptoms(pregnant);
+function getPromptFacingMetabolismSymptoms(pregnant = {}, flavors = null) {
+  const symptoms = describePregnancySymptoms(pregnant, flavors);
   return symptoms.length ? { symptoms } : {};
 }
 
@@ -1255,6 +1256,13 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.base.laborCueFloor;
   // 身材变化提示的上一份快照（1.6.7）只供机械结算
   delete profile.base.bodyCueSnapshot;
+  delete profile.base.bodyCueHeld;
+  // 经前症状（1.6.7）：只送文字；窗口内没中的不送
+  const pmsText = describePmsSymptoms(item?.profile);
+  if (pmsText.length) profile.base.pms = pmsText;
+  else delete profile.base.pms;
+  // 症状风味（1.6.7）已经并进症状文字；命名走追踪后的另一次请求（symptom_flavor.js）
+  delete profile.symptomFlavors;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送
@@ -1308,7 +1316,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       ...getPromptFacingLaborState(base, pregnant),
       ...getPromptFacingExtensionState(pregnant),
       ...(amnion.uniform === null ? {} : { amnionDurability: amnion.uniform }),
-      ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant)),
+      ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors)),
       ...(fetalEventWindow ? { fetalEvents: fetalEventWindow } : {}),
       // 待补写的镜头外胎儿事件（1.6.2）：数值已结算，追踪模型用 bsFetalEvent 给 routineId 补一句
       ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
@@ -1352,7 +1360,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       pregnantDays: Number.isFinite(Number(pregnant.pregnantDays)) ? Number(pregnant.pregnantDays) : 0,
       effectivePregnantDays: Number.isFinite(Number(pregnant.effectivePregnantDays)) ? Number(pregnant.effectivePregnantDays) : 0,
       ...getPromptFacingLaborState(base, pregnant),
-      ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant)),
+      ...(immune.metabolism ? {} : getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors)),
       fetuses: [],
     };
   }
@@ -1550,7 +1558,7 @@ function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true) {
           ...getPromptFacingExtensionState(pregnant),
           fetusesCount: hasFetuses ? pregnant.fetuses.filter(isFetusKnownToCharacter).length : 0,
           ...(getBellySize(profile) > 0 ? { bellySize: Number(getBellySize(profile).toFixed(1)) } : {}),
-          ...(metabolismImmune ? {} : getPromptFacingMetabolismSymptoms(pregnant)),
+          ...(metabolismImmune ? {} : getPromptFacingMetabolismSymptoms(pregnant, profile.symptomFlavors)),
           ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
         },
       } : {}),
@@ -2401,6 +2409,8 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
   await inferPendingPsychology(ctx, settings, chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
   // 纪录堆这一轮有条目并进摘要时，另发一次请求整理要点；要在记快照之前，结果才会跟着快照走
   await summarizePendingRecords(settings, chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
+  // 导演为了等命名压着的身体变化、经前提示：另发一次请求照种族命名，再补进这一楼的提示（失败照原文补）
+  await nameHeldSymptoms(settings, chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
   if (getChatKey(ctx) !== branchKey || buildSignature(ctx, messageIndex + 1) !== acceptedSignature) return { discarded: true, triggered: true };
   chatState.lastProcessedSignature = silentReplacementDuringRun ? postCallSignature : attemptedSignature;
   chatState.lastFailedChatSignature = '';
