@@ -156,6 +156,8 @@ test('堕胎药：全部流掉照人工终止结算', () => {
   assert.equal(base(chat).stage, '产后恢复');
   assert.equal(chat.characters.A.profile.experience.abortionExperience, 1);
   assert.match(chat.characters.A.profile.notify.secondly, /落胎丸.*流掉了/);
+  // 1.6.7：主线不读 notify，结果交给叙事导演
+  assert.deepEqual(chat.characters.A.profile.base.narrativeEvents, ['A服下落胎丸后腹痛出血，胎儿流掉了']);
 });
 
 test('堕胎药：没流掉的还在、受了伤，通知写成像是流掉了', () => {
@@ -171,6 +173,7 @@ test('堕胎药：没流掉的还在、受了伤，通知写成像是流掉了',
   // 主线只看到客观事实，给追踪模型的认知指示拿掉
   assert.equal(narrativeReminders(p.notify.secondly), 'A服下红花汤后腹痛、少量出血，像是流掉了，其实胎儿还在、受了伤（她不知道，多半以为已经流产）');
   assert.equal(p.experience.abortionExperience ?? 0, 0, '没流掉不计');
+  assert.deepEqual(p.base.narrativeEvents, ['A服下红花汤后腹痛、少量出血，像是流掉了；其实还有胎儿留在腹中（她不知道，多半以为已经流产）']);
 });
 
 test('堕胎药：双胎只流掉一胎，留下的那胎照样在', () => {
@@ -213,6 +216,7 @@ test('催产药：孕晚期也能催（早产），孕中期拒绝；没成只�
   assert.equal(act(term, { drug: '催生散' }).applied, true);
   assert.equal(base(term).stage, '临产期');
   assert.match(term.characters.A.profile.notify.secondly, /宫缩了几阵又停了/);
+  assert.deepEqual(term.characters.A.profile.base.narrativeEvents, ['A服下催生散后宫缩了几阵又停了，没有发动']);
   Math.random = () => 0;
   const extended = pregnantSetup('延产期', 300);
   assert.equal(act(extended, { drug: '催生散' }).applied, true);

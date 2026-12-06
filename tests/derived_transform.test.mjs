@@ -134,6 +134,8 @@ test('转化要时间：转化中、期间不能再转，时间到才改衍生',
   pass(chatState, 5);
   assert.equal(P(chatState).base.derivedType, '血族');
   assert.equal(P(chatState).base.transforming, undefined);
+  // 1.6.7：到点完成是系统结算的，交给叙事导演
+  assert.deepEqual(P(chatState).base.narrativeEvents, ['转化完成了：A转化为血族（被卡蜜拉初拥）']);
 });
 
 test('衍生转化关掉时，追踪工具里拿掉 transform', () => {
@@ -278,6 +280,7 @@ test('1.5.1 性转：长出阴茎变扶她、失去子宫后只剩精方、再�
   assert.equal(chatState.characters.A, undefined);
   pass(chatState, 6);
   assert.ok(chatState.characters.A, '恢复原本的卵方档');
+  assert.ok(P(chatState).base.narrativeEvents?.some((text) => text.startsWith('转化完成了：A')), JSON.stringify(P(chatState).base.narrativeEvents));
   assert.equal(P(chatState).base.stage, '卵泡期');
   assert.equal(P(chatState).children.length, 1);
   assert.equal(chatState.dormant.characters.A, undefined);

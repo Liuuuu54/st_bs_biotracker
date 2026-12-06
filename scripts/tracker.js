@@ -1255,6 +1255,9 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   // 宫缩提示的冷却记号（1.6.7）只供机械结算
   delete profile.base.laborCueKey;
   delete profile.base.laborCueFloor;
+  // 产程卡住／停滞已给过主线的记号（1.6.7）只供机械结算
+  delete profile.base.obstructionCued;
+  delete profile.base.laborStallCued;
   // 身材变化提示的上一份快照（1.6.7）只供机械结算
   delete profile.base.bodyCueSnapshot;
   delete profile.base.bodyCueHeld;

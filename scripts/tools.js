@@ -4572,6 +4572,8 @@ function collectLaborCue(name, profile, density, floor, { hadEvent }) {
   if (!key || !LABOR_RHYTHM[key]) {
     delete base.laborCueKey;
     delete base.laborCueFloor;
+    delete base.obstructionCued;
+    delete base.laborStallCued;
     return '';
   }
   if (base.isHere === false) return '';
@@ -4725,6 +4727,23 @@ export function flushHeldSymptomCues(chatState) {
   return added;
 }
 
+/**
+ * 限制（1.6.7）：系统还没结算的事，主线不能抢先写成已经发生。原本挂在 notify 里给主线，
+ * 主线不再读 notify 后改由导演每楼给（不看密度，只要她在场）；工具指引仍留在 notify 给追踪模型
+ */
+function collectRestrictionCue(name, profile) {
+  const base = profile.base;
+  if (base.isHere === false) return '';
+  const stage = String(base.stage || '');
+  const parts = [];
+  if (stage === '延产期') parts.push('在延产期：不会破水，也不会发动分娩');
+  else if (['临产期', '逾期', '产兆前驱', '第一产程', '第二产程'].includes(stage) && Number(getPresentingAmnionDurability(profile.pregnant || {})) > 0) {
+    parts.push('还没破水：不要写破水、羊水流出');
+  }
+  if (['临产期', '逾期', '产兆前驱', '第一产程'].includes(stage)) parts.push('还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）');
+  return parts.length ? `限制：${name}${parts.join('；')}` : '';
+}
+
 /** 每轮追踪结束：算出这一楼的叙事提示，存在 chatState.narrativeCues（主线每次生成都读它） */
 export function updateNarrativeCues(chatState, floor = 0) {
   if (!chatState) return [];
@@ -4748,6 +4767,8 @@ export function updateNarrativeCues(chatState, floor = 0) {
       if (bodyCue && density !== 'story') cues.push(bodyCue);
       const pmsCue = collectPmsCue(name, profile, density);
       if (pmsCue) cues.push(pmsCue);
+      const restriction = collectRestrictionCue(name, profile);
+      if (restriction) cues.push(restriction);
     }
     if (!character?.initialized || !profile?.metabolism || profile.immune?.metabolism) continue;
     const present = profile.base?.isHere !== false;
@@ -4758,7 +4779,8 @@ export function updateNarrativeCues(chatState, floor = 0) {
     if (present) for (const text of breaks) cues.push(`${BREAK_CUE_PREFIX}${text}`);
     delete profile.metabolism.recentBreaks;
     cues.push(...collectHeldCues(name, profile, { present, returned }));
-    if (!present || density !== 'balanced') continue;
+    if (!present || density === 'story') continue;
+    const own = [];
     for (const key of HOLDABLE_NEEDS) {
       if (isMetabolismExempt(profile, key) || isNeedHeld(profile, key) || (key === 'flux' && !hasDerivedMetabolism(profile))) continue;
       if (getSelfCareLevel(profile) === 'enduring' && (SELF_CARE_GROUPS.some((group) => group.includes(key)) || key === 'flux')) continue;
@@ -4766,8 +4788,12 @@ export function updateNarrativeCues(chatState, floor = 0) {
       if (!levelAtLeast(level, '高')) continue;
       const cap = key === 'flux' ? getMetabolismCap(profile, 'flux', Number(profile.metabolism.flux) || 0) : (POOL_PARENT[key] ? getPoolCap(profile, key) : getMetabolismCap(profile, key));
       const value = key === 'flux' ? Math.abs(Number(profile.metabolism.flux) || 0) : Number(profile.metabolism[key]) || 0;
-      routine.push({ name, key, rank: levelRank(level), ratio: value / Math.max(1, cap) });
+      own.push({ name, key, level, rank: levelRank(level), ratio: value / Math.max(1, cap) });
     }
+    // 沉浸（1.6.7）：原本靠主线读 notify 每轮看到需求，主线不再读 notify 后改由导演每楼逐人给一行
+    if (density === 'immersive') {
+      if (own.length) cues.push(`需求：${name}${own.sort((a, b) => b.rank - a.rank || b.ratio - a.ratio).map((item) => `${ROUTINE_CUE_TEXT[item.key]}（${CUE_LEVEL_TEXT[item.level] || item.level}）`).join('、')}`);
+    } else routine.push(...own);
   }
   const last = Number(director.lastRoutineCueFloor);
   if (density === 'balanced' && routine.length && (!Number.isFinite(last) || floor - last >= ROUTINE_CUE_FLOORS)) {
@@ -6688,6 +6714,16 @@ export function noteNarrativeEvent(profile, text) {
   if (!list.includes(value)) base.narrativeEvents = [...list, value].slice(-6);
 }
 
+/** 产程卡住（1.6.7）：同一种卡法只给主线一次，解开后再卡才再给 */
+function noteObstructionEvent(profile, female, obstruction) {
+  const base = profile?.base;
+  if (!base || base.obstructionCued === obstruction.type) return;
+  base.obstructionCued = obstruction.type;
+  noteNarrativeEvent(profile, obstruction.type === 'shoulder_dystocia'
+    ? `${female}的孩子头已经出来了，肩膀却卡住，生不下来`
+    : `${female}的产程卡住了：${String(obstruction.message || '').replace(/（[^）]*）$/, '')}`);
+}
+
 /** 她知不知道自己怀孕：做过产检就算知道（与胎动提示同一个判断） */
 function knowsPregnancy(profile) {
   return Boolean(profile?.pregnant?.prenatalCare);
@@ -6949,6 +6985,10 @@ function applyPressureCrisis(profile, runtime, female, tick = null) {
         : `${female}子宫压力过高，有提前发动产程的风险；若下次时间推进时仍未缓解，可能会进入产兆前驱`;
     profile.cooldown = { ...cooldown, pregnancyPressureWarning: true };
     profile.notify = { ...notify, secondly: warningText };
+    // 主线读不到 notify（1.6.7）：每一波高宫压给一次体感，不讲后果
+    noteNarrativeEvent(profile, (isFirstTrimesterStage(stage) || stage === '孕中期' || !knowsPregnancy(profile))
+      ? `${female}小腹一阵阵发紧、坠胀，不太舒服`
+      : `${female}的肚子一阵阵发紧、发硬，又不像真的要生`);
     return { changed: false, warned: true };
   }
 
@@ -7157,6 +7197,11 @@ function processLabor(profile, tick, female) {
 
   // 真实分娩模式的停滞：跨过的每个整点判定一次，停滞的那几小时没有进度，其余时间照常推进
   const stall = settleHourlyLaborStall(profile, female, tick, rawHours);
+  // 停滞给主线一次（1.6.7）：同一段停滞不重复，宫缩回来后再停才再给
+  if (stall.hours > 0) {
+    if (!base.laborStallCued) noteNarrativeEvent(profile, `${female}的宫缩变弱、变稀，产程停住了`);
+    base.laborStallCued = true;
+  } else delete base.laborStallCued;
   if (stall.hours >= rawHours - 1e-9) return enteredFirstStage;
   rawHours -= stall.hours;
 
@@ -7447,7 +7492,8 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
   const obstruction = getLaborObstruction(profile);
   if (obstruction) {
     notify.firstly = `${female}发生难产警示：${obstruction.message}，${OBSTRUCTION_ADVICE[obstruction.type] || ''}或使用 bsChildbirth 进行手术产`;
-  }
+    noteObstructionEvent(profile, female, obstruction);
+  } else delete base.obstructionCued;
   const threshold = resolveLaborPhaseHours(profile, stage, phase, fetuses);
 
   currentStageHours += rawHours;
@@ -7647,6 +7693,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
         firstly: `${female}发生难产警示：胎头已出但肩部卡住（肩难产），${OBSTRUCTION_ADVICE.shoulder_dystocia}或使用 bsChildbirth 进行手术产`,
         secondly: `${female}的第${pregnant.laborBirthNumber}胎胎头已经娩出，但肩部卡住，无法自然完成分娩`,
       };
+      noteObstructionEvent(profile, female, { type: 'shoulder_dystocia' });
       return done(false);
     }
     if (deliverPresentingFetus(profile, female, notify, { cueBirth: true })) return next(base.stage !== stage);
@@ -7666,6 +7713,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
         firstly: `${female}进入了第三产程·产后观察`,
         secondly: `${female}的供养器官已娩出，开始观察产后状态`,
       };
+      noteNarrativeEvent(profile, `${female}把胎盘也娩出来了`);
       return next(false);
     }
     return done(applyChildbirthInternal(profile, female, true));
@@ -8816,7 +8864,9 @@ function advanceSireTransforming(chatState, nowMinutes) {
     if (record.kind === 'body') {
       const { transforming: _done, ...rest } = sire;
       chatState.sires[name] = normalizeSireRecord(rest, Number(nowMinutes) || 0);
-      completeBodyTransform(chatState, name, record);
+      // 长回子宫后才有卵方档可以接提示（1.6.7）；纯精方的提示没处给
+      const text = completeBodyTransform(chatState, name, record);
+      noteNarrativeEvent(chatState.characters?.[name]?.profile, `转化完成了：${text}`);
       continue;
     }
     delete record.body;
@@ -9032,7 +9082,8 @@ function advanceDerivedTransforming(profile, tick, female) {
       return;
     }
     delete record.body;
-    completeDerivedTransform(profile, female, record, until);
+    // 时间到了才完成的转化是系统结算的（1.6.7）：主线读不到 notify，交给导演
+    noteNarrativeEvent(profile, `转化完成了：${completeDerivedTransform(profile, female, record, until)}`);
     tick.onDerivedTransformed?.(female, record.to || null);
   }
 }
@@ -10050,7 +10101,10 @@ function passTimeMinutes(chatState, totalMinutes) {
   transferProviderChildren(chatState);
   advanceSireAges(chatState, totalMinutes / 1440);
   advanceSireTransforming(chatState, Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes);
-  for (const [who, record] of dueBodyTransforms) completeBodyTransform(chatState, who, record);
+  for (const [who, record] of dueBodyTransforms) {
+    const text = completeBodyTransform(chatState, who, record);
+    noteNarrativeEvent(chatState.characters?.[who]?.profile, `转化完成了：${text}`);
+  }
   const elapsedMinutes = totalMinutes;
   const previousMinutes = Math.max(0, Number(chatState.minutesPassed) || 0);
   chatState.minutesPassed = previousMinutes + elapsedMinutes;
@@ -11476,6 +11530,7 @@ function applyAbortifacient(chatState, female, strength, label) {
       const next = cloneValue(character);
       const purged = purgeDormantEmbryos(next.profile, dormantChance);
       next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}服下${label}，小腹隐隐作痛、见了一点红；${purged ? `系统：冲掉了 ${purged} 个沉睡的胚胎（她不知道）` : '系统：沉睡的胚胎没被冲掉（她不知道）'}` };
+      noteNarrativeEvent(next.profile, `${female}服下${label}，小腹隐隐作痛、见了一点红`);
       chatState.characters[female] = next;
       return { applied: true, summary: purged ? `堕胎（冲掉 ${purged} 个沉睡胚胎）` : '堕胎（沉睡胚胎没冲掉）' };
     }
@@ -11484,6 +11539,7 @@ function applyAbortifacient(chatState, female, strength, label) {
   }
   if (profile0.immune?.miscarriage) {
     profile0.notify = { ...(profile0.notify || {}), secondly: `${female}服下${label}，但胚胎受到保护，什么事也没发生` };
+    noteNarrativeEvent(profile0, `${female}服下${label}，什么事也没发生`);
     return fail('miscarriage immune：受流产保护，药物无效。');
   }
   const chance = (ABORTIFACIENT_CHANCE[strength] ?? ABORTIFACIENT_CHANCE.normal) * abortifacientTermFactor(profile0.pregnant?.effectivePregnantDays);
@@ -11496,6 +11552,7 @@ function applyAbortifacient(chatState, female, strength, label) {
     const after = chatState.characters[female].profile;
     const purgedAll = purgeDormantEmbryos(after, dormantChance);
     after.notify = { ...(after.notify || {}), secondly: `${female}服下${label}后腹痛出血，胎儿流掉了${purgedAll ? `；系统：另冲掉 ${purgedAll} 个沉睡的胚胎（她不知道）` : ''}` };
+    noteNarrativeEvent(after, `${female}服下${label}后腹痛出血，胎儿流掉了`);
     return { applied: true, summary: `堕胎（全部流掉${purgedAll ? `，另冲掉 ${purgedAll} 个沉睡胚胎` : ''}）` };
   }
   const next = cloneValue(character);
@@ -11523,6 +11580,7 @@ function applyAbortifacient(chatState, female, strength, label) {
       ? `${female}服下${label}后腹痛出血，流出了一些东西，像是流掉了，其实还有 ${left} 胎留在腹中${embryonic ? '、没受影响' : '、受了伤'}（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`
       : `${female}服下${label}后腹痛、少量出血，像是流掉了，其实胎儿还在${embryonic ? '、没受影响' : '、受了伤'}（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`,
   };
+  noteNarrativeEvent(profile, `${female}服下${label}后腹痛、${expelled.size > 0 ? '出血，流出了一些东西' : '少量出血'}，像是流掉了；其实还有胎儿留在腹中（她不知道，多半以为已经流产）`);
   chatState.characters[female] = next;
   const purgedNote = purged ? `，另冲掉 ${purged} 个沉睡胚胎` : '';
   return { applied: true, summary: expelled.size > 0 ? `堕胎（流掉 ${expelled.size} 胎，还有胎儿留着${purgedNote}）` : `堕胎（没流掉${purgedNote}）` };
@@ -11564,6 +11622,7 @@ function applyInduceDrug(chatState, female, strength, label) {
     return { applied: true, summary: '催产（发动了）' };
   }
   profile.notify = { ...(profile.notify || {}), secondly: `${female}服下${label}后宫缩了几阵又停了，没有发动` };
+  noteNarrativeEvent(profile, `${female}服下${label}后宫缩了几阵又停了，没有发动`);
   chatState.characters[female] = next;
   return { applied: true, summary: '催产（没发动）' };
 }

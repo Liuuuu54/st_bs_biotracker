@@ -518,3 +518,50 @@ test('a pregnancy with another race: the fetus race rides with the naming payloa
   assert.equal(profile().symptomFlavors['pms:cravings'], '半夜翻柜子找辣条', '经前照旧');
   assert.deepEqual(profile().base.bodyCueSnapshot.symptomsSeen, [], '重新提一次');
 });
+
+test('1.6.7 high uterine pressure is told once per wave as a body feeling, without the consequence', () => {
+  const { chatState } = setup();
+  applyToolCall(chatState, { name: 'bsDebugInjectPregnancy', arguments: { female: '甲', fetusCount: 1, equivalentDays: 150 } });
+  chatState.characters['甲'].profile.base.uterinePressure = 9999;
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  assert.deepEqual(events(chatState), ['刚刚发生：甲小腹一阵阵发紧、坠胀，不太舒服']);
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  assert.deepEqual(events(chatState), [], '同一波不重复');
+});
+
+test('1.6.7 a labour stall is told once until the contractions come back; the placenta is told after the birth', () => {
+  const realRandom = Math.random;
+  try {
+    const chatState = laborChat({ base: { stage: '第一产程', uterinePressure: 0 } });
+    chatState.characters['艾拉'].profile.immune = { realisticLabor: true };
+    Math.random = () => 0;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    assert.ok(chatState.characters['艾拉'].profile.base.laborStallCued);
+    assert.ok(events(chatState).includes('刚刚发生：艾拉的宫缩变弱、变稀，产程停住了'));
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    assert.deepEqual(events(chatState).filter((cue) => cue.includes('停住')), [], '还在停就不重复');
+  } finally {
+    Math.random = realRandom;
+  }
+
+  const chatState = laborChat();
+  const seen = [];
+  for (let i = 0; i < 120 && !seen.some((cue) => cue.includes('胎盘也娩出来了')); i += 1) {
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    seen.push(...events(chatState));
+  }
+  assert.ok(seen.includes('刚刚发生：艾拉把胎盘也娩出来了'), seen.join(' / '));
+  assert.ok(seen.findIndex((cue) => cue.includes('生下了')) < seen.findIndex((cue) => cue.includes('胎盘也')));
+});
+
+test('1.6.7 restriction lines: extended pregnancy bans rupture and labour; none after the waters broke or outside the late stages', () => {
+  const restrictions = (chatState) => updateNarrativeCues(chatState, 0).filter((cue) => cue.startsWith('限制：'));
+  const extended = laborChat({ base: { stage: '延产期' } });
+  assert.deepEqual(restrictions(extended), ['限制：艾拉在延产期：不会破水，也不会发动分娩']);
+  const ruptured = laborChat({ base: { stage: '第一产程' }, pregnant: { fetuses: [{ embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', tendencyAngle: 0, affinity: 0, amnionDurability: 0 }] } });
+  assert.deepEqual(restrictions(ruptured), ['限制：艾拉还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）']);
+  const second = laborChat({ base: { stage: '第二产程' }, pregnant: { fetuses: [{ embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', tendencyAngle: 0, affinity: 0, amnionDurability: 0 }] } });
+  assert.deepEqual(restrictions(second), []);
+  const { chatState } = setup('甲', { stage: '孕中期' });
+  assert.deepEqual(restrictions(chatState), []);
+});

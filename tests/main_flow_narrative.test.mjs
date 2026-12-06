@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { applyToolCall } from '../scripts/tools.js';
+import { applyToolCall, updateNarrativeCues } from '../scripts/tools.js';
 import { buildMainFlowPrompt, buildTrackerPayload } from '../scripts/tracker.js';
 import { narrativeReminders } from '../scripts/prompts/rules.js';
 
@@ -22,7 +22,7 @@ function setup(characters) {
   return { ctx, settings, chatState };
 }
 
-test('high needs reach the narrator as a neutral body state, not as a tool order', () => {
+test('high needs reach the narrator as a director cue, not as a tool order', () => {
   const { ctx, settings, chatState } = setup([['甲', '卵泡期', (p) => { p.metabolism = { ...p.metabolism, excretion: 149, hunger: 120 }; }]]);
   // 描写密度「沉浸」（1.6.2）维持旧写法：每项到高都提
   chatState.narrativeDensity = 'immersive';
@@ -31,9 +31,11 @@ test('high needs reach the narrator as a neutral body state, not as a tool order
   assert.match(original, /应优先使用 bsAdjustMetabolism/);
 
   const prompt = buildMainFlowPrompt(ctx, settings);
-  assert.doesNotMatch(prompt, /bs(?:Adjust|Excrete)Metabolism|应优先/);
-  // 1.5.4 拆池：写主导的那一池（旧值整个落在尿池）
-  assert.match(prompt, /甲有明显的生理需求（尿意:爆、饿意:满）：可自然体现身体状态，不要求本轮处理/);
+  assert.doesNotMatch(prompt, /bs(?:Adjust|Excrete)Metabolism|应优先|"notify"/);
+  // 1.5.4 拆池：写主导的那一池（旧值整个落在尿池）；1.6.7 起主线不读 notify，改由导演每楼给一行
+  const needs = (floor) => updateNarrativeCues(chatState, floor).filter((cue) => cue.startsWith('需求：'));
+  assert.deepEqual(needs(1), ['需求：甲想上厕所（快到极限）、饿了（很难受了）']);
+  assert.deepEqual(needs(2), ['需求：甲想上厕所（快到极限）、饿了（很难受了）'], '沉浸每楼都给');
   // 追踪模型仍要知道该用哪个工具
   assert.equal(buildTrackerPayload(ctx, settings, 'manual').existing_state['甲'].profile.notify.thirdly, original);
 });
@@ -133,8 +135,11 @@ test('an obstruction warning reaches the narrator without the tool advice', () =
   for (let i = 0; i < 4 && !/难产/.test(chatState.characters['甲'].profile.notify.firstly); i += 1) applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 30 } });
   assert.match(chatState.characters['甲'].profile.notify.firstly, /横位，无法入盆，可用 bsAssistFetalPosition/);
   const prompt = buildMainFlowPrompt(ctx, settings);
-  assert.match(prompt, /"firstly":"(甲进入了第一产程；)?甲发生难产警示：领头的胎儿呈横位，无法入盆"/);
-  assert.doesNotMatch(prompt, /\bbs[A-Z]\w*/);
+  assert.doesNotMatch(prompt, /\bbs[A-Z]\w*|难产警示/);
+  // 1.6.7：卡住改由导演给一次「刚刚发生」，同一种卡法不重复
+  assert.ok(updateNarrativeCues(chatState, 1).includes('刚刚发生：甲的产程卡住了：领头的胎儿呈横位，无法入盆'));
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 30 } });
+  assert.equal(updateNarrativeCues(chatState, 2).some((cue) => cue.includes('卡住')), false);
 });
 
 test('a fertilized egg stays hidden from the narrator until it implants; the tracker still sees it', () => {
@@ -184,8 +189,14 @@ test('before the second stage the narrator is banned from writing the birth, wit
   assert.equal(profile.base.stage, '临产期');
   assert.match(profile.notify.thirdly, /尚未进入第二产程：禁止描写胎儿经产道娩出、自然生下孩子；剖腹等手术产不受此限，可以照剧情写。若剧情已经写出自然分娩，以 bsChildbirth（mode=natural）同步/);
   const narration = buildMainFlowPrompt(ctx, settings);
-  assert.match(narration, /甲尚未进入第二产程：禁止描写胎儿经产道娩出、自然生下孩子；剖腹等手术产不受此限/);
-  assert.doesNotMatch(narration, /mode=natural/);
+  assert.doesNotMatch(narration, /mode=natural|尚未进入第二产程/);
+  // 1.6.7：禁令改由导演每楼给「限制：」，不看密度
+  for (const density of ['story', 'balanced', 'immersive']) {
+    chatState.narrativeDensity = density;
+    assert.ok(updateNarrativeCues(chatState, 1).includes('限制：甲还没破水：不要写破水、羊水流出；还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）'), density);
+  }
+  chatState.characters['甲'].profile.base.isHere = false;
+  assert.equal(updateNarrativeCues(chatState, 2).some((cue) => cue.startsWith('限制：')), false, '不在场不给');
 });
 
 test('story contractions at term start the prodromal stage at once, and descend shortens it by half a stage', () => {

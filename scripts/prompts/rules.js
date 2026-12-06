@@ -771,7 +771,6 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
   if (profiles.some((profile) => profile.psychology)) {
     lines.push('- psychology 各项的 *_interpret 是心理解释，优先依它描写。');
   }
-  lines.push('- notify 是本轮系统事件提示（阶段变化、风险、胎动等），可自然融入叙事，不要照抄。');
   return lines.join('\n');
 }
 
@@ -809,7 +808,7 @@ export function buildMainFlowStatePrompt(payload = {}) {
     .map(({ staleFields: _staleFields, isHere: _isHere, bodyChangedAtAge: _bodyChangedAtAge, ...sire }) => sire);
   if (Object.keys(trackedState).length === 0) return '';
   const density = ['story', 'balanced', 'immersive'].includes(payload?.narrative_density) ? payload.narrative_density : 'balanced';
-  const existingState = projectNarrativeState(trackedState, payload.recent_operation_results, { density });
+  const existingState = projectNarrativeState(trackedState, payload.recent_operation_results);
   const racePhysiologyPrompt = payload?.realistic_world === true ? '' : buildRacePhysiologyPrompt(payload || {});
   // 特殊来历的胎儿只丢一串 tags 给主线模型，它无从判断该怎么写。
   // 与种族短叙述同规则：只解释本轮真的出现过的标签，没出现就不占 token。
@@ -858,7 +857,8 @@ export function buildMainFlowCueBlock(cuesInput, styleInput = '') {
     '<bs_biotracker_cues>',
     '[本楼生理提示]（并行生理追踪，只读；不要在回复中复述本段）',
     '需求可自然带进叙事，不要求本轮处理；忍着的需求照原因写她的忍耐与身体反应，不替任何人决定去处理。',
-    '以「刚刚发生：」开头的是系统已经结算、已经发生的事（撑到极限撑不住了、破水、分娩前兆、生下孩子、流产、月经来了），这一轮正文必须写到，写成不由自主的身体反应，不能当作没发生，也不能改成她还在忍、或改成她及时赶到。',
+    '以「刚刚发生：」开头的是系统已经结算、已经发生的事（撑到极限撑不住了、破水、分娩前兆、产程卡住、生下孩子、流产、服药的结果、月经来了），这一轮正文必须写到，写成不由自主的身体反应，不能当作没发生，也不能改成她还在忍、或改成她及时赶到。',
+    '以「限制：」开头的是系统还没结算的事，正文不能抢先写成已经发生。',
     style ? `写法（用户指定，只管怎么写；与上面冲突时以上面为准）：\n${style}` : '',
     serializeStateForPrompt(cues),
     '</bs_biotracker_cues>',
@@ -880,11 +880,6 @@ const NARRATIVE_REMINDER_DROPS = [/供养力/, /^若释放量足够大/, /^清�
   // 沉睡胚胎（1.6.4）同异期胎揭晓前：她不知道，旁白读到会写破，系统那一段整段丢掉
   /沉睡的?胚|滞育|潜伏的胚体/];
 
-/** 需求提醒（「某某的生理需求（…）」）拿掉：改由叙事提示每升一级给一次 */
-function dropNeedReminders(text, name) {
-  return String(text || '').split('；').filter((part) => !part.trim().startsWith(`${name}的生理需求（`)).join('；');
-}
-
 /** 旁白不能调用工具：禁令留下，「须先调用某工具」这类句子或分句拿掉，仍带工具名的片段整段丢弃 */
 export function narrativeReminders(text) {
   return String(text || '').split('；').map((part) => part.trim()).filter(Boolean).map((part) => {
@@ -899,7 +894,7 @@ export function narrativeReminders(text) {
  * 主线叙事看到的角色状态：避孕结果只在刚结算后的下一次叙事出现（之后仍保存在资料里，
  * 但不再每轮提醒），代谢提醒改成中性描述
  */
-export function projectNarrativeState(existingState = {}, recentResults = [], { density = 'balanced' } = {}) {
+export function projectNarrativeState(existingState = {}, recentResults = []) {
   const results = Array.isArray(recentResults) ? recentResults : [];
   const fresh = (tool, test = () => true) => new Set(results.filter((item) => item?.name === tool && test(item)).map((item) => item.female));
   const condomFresh = fresh('bsAddSperm', (item) => String(item.message || '').includes('deposit'));
@@ -937,15 +932,8 @@ export function projectNarrativeState(existingState = {}, recentResults = [], { 
       const { fetalEvents: _fetalEvents, ...pregnant } = profile.pregnant;
       profile.pregnant = pregnant;
     }
-    if (profile.notify) {
-      // 难产警示、阶段通知同样可能写着「可用某工具」，三栏一起改写
-      // 叙事导演（1.6.2）：「沉浸」之外，需求提醒改由「本楼生理提示」每升一级给一次，这里不再每轮重复
-      const dropNeeds = density !== 'immersive';
-      const notify = Object.fromEntries(Object.entries(profile.notify)
-        .map(([key, value]) => [key, typeof value === 'string' ? narrativeReminders(dropNeeds ? dropNeedReminders(value, name) : value) : value])
-        .filter(([, value]) => String(value || '').trim()));
-      profile.notify = Object.keys(notify).length > 0 ? notify : undefined;
-    }
+    // notify 是写给追踪模型的（1.6.7）：主线要知道的事改由叙事导演给（「刚刚发生」「限制」等提示）
+    delete profile.notify;
     return [name, { ...item, profile }];
   }));
 }
