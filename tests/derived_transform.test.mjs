@@ -136,6 +136,14 @@ test('转化要时间：转化中、期间不能再转，时间到才改衍生',
   assert.equal(P(chatState).base.transforming, undefined);
   // 1.6.7：到点完成是系统结算的，交给叙事导演
   assert.deepEqual(P(chatState).base.narrativeEvents, ['转化完成了：A转化为血族（被卡蜜拉初拥）']);
+
+  // 卵方侧延时身体转化（passTimeMinutes 的 dueBodyTransforms 路径）同样交由导演
+  const bodyDelay = setup({ stage: '卵泡期' });
+  assert.equal(applyToolCall(bodyDelay, { name: 'bsRecordExperience', arguments: { female: 'A', action: 'transform', time: '某日', body: 'gainSword', content: '秘药', hours: 4 } }).applied, true);
+  assert.equal(bodyDelay.sires.A, undefined);
+  pass(bodyDelay, 5);
+  assert.ok(bodyDelay.sires.A);
+  assert.ok(P(bodyDelay).base.narrativeEvents?.some((text) => text.startsWith('转化完成了：A')), JSON.stringify(P(bodyDelay).base.narrativeEvents));
 });
 
 test('衍生转化关掉时，追踪工具里拿掉 transform', () => {

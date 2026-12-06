@@ -12562,7 +12562,9 @@ function hasIntactPresentingSac(profile) {
 /** 助产、离场或手术解开阻塞后，不留下「难产警示／产程持续受阻」给下一轮叙事 */
 function clearResolvedObstructionNotice(profile) {
   const notify = profile?.notify;
-  if (!notify || getLaborObstruction(profile)) return;
+  if (getLaborObstruction(profile)) return;
+  if (profile?.base) delete profile.base.obstructionCued;
+  if (!notify) return;
   const strip = (text, marker) => String(text || '').split('；').filter((part) => !part.includes(marker)).join('；');
   if (String(notify.firstly || '').includes('发生难产警示')) notify.firstly = strip(notify.firstly, '发生难产警示');
   if (String(notify.secondly || '').includes('产程持续受阻')) notify.secondly = strip(notify.secondly, '产程持续受阻');

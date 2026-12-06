@@ -9,6 +9,7 @@ import { normalizeReproductiveSettings } from '../scripts/reproductive.js';
 import { getWakeAction } from '../scripts/diapause.js';
 import { getFetalEventPhase, isAllOrNoneFetalEvent, getAllOrNoneLossChance } from '../scripts/fetal_health.js';
 import { getFetalGrowth } from '../scripts/fetal_growth.js';
+import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import {
   EMBRYONIC_STAGE_LAST_DAY, FIRST_TRIMESTER_END_DAYS, MENSTRUAL_STAGES, PREGNANCY_STAGES, PREGNANCY_STAGE_DAYS, TERM_START_DAYS,
   isFirstTrimesterStage,
@@ -73,6 +74,8 @@ test('著床落点超过 34 天的（注册时记下旧週期的角色）夹到�
   P(chatState).pregnant = { pregnantDays: 0, effectivePregnantDays: 0, fetusesCount: 1, fetalEnergyDrain: 0, nutritionBurst: {},
     fetuses: [fetus(1, { race: '原兽族', pendingImplantation: true, health: undefined })] };
   P(chatState).base.fertilizationDays = 5.99;
+  // 着床骰子由混合池的 seed 决定，不吃 Math.random；固定种子避免 ~5% 偶发着床失败
+  enablePooledConception(P(chatState).base, 0, { seed: 'embryonic-clamp' });
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 30 } });
   assert.equal(P(chatState).base.stage, '胚前期');
   assert.ok(P(chatState).pregnant.effectivePregnantDays <= 34 + 5 * (30 / 1440) + 1e-6, `${P(chatState).pregnant.effectivePregnantDays}`);

@@ -268,12 +268,29 @@ test('植入潜伏不受「恢复／假孕须先进月经」的关卡挡住；�
   }
 });
 
-test('主线旁白看不到沉睡胚胎：滞育的通知整段丢掉，同段的客观事实留着', async () => {
-  const { narrativeReminders } = await import('../scripts/prompts/rules.js');
-  assert.equal(narrativeReminders('甲在累计第 30 分钟受精，胚胎带着熊的种先睡了（滞育，系统结算，不代表角色知情）'), '');
-  assert.equal(narrativeReminders('甲体内沉睡的胚胎醒了，开始着床（滞育结束，系统结算，不代表角色知情）'), '');
-  assert.equal(narrativeReminders('甲体内被植入了1个潜伏的胚体（来自触手怪），约 10 天后才着床（滞育，系统结算，不代表角色知情）'), '');
-  assert.equal(narrativeReminders('甲服下落胎丸，小腹隐隐作痛、见了一点红；系统：冲掉了 1 个沉睡的胚胎（她不知道）'), '甲服下落胎丸，小腹隐隐作痛、见了一点红');
+test('主线旁白看不到沉睡胚胎：主线状态整栏拿掉 notify，堕胎药只把客观体感交给导演', async () => {
+  const { projectNarrativeState } = await import('../scripts/prompts/rules.js');
+  const { setDrugCatalogProvider } = await import('../scripts/repro_effects.js');
+  const existing = {
+    甲: {
+      name: '甲',
+      profile: {
+        base: { stage: '卵泡期', isHere: true },
+        notify: { secondly: '甲在累计第 30 分钟受精，胚胎带着熊的种先睡了（滞育，系统结算，不代表角色知情）' },
+      },
+    },
+  };
+  assert.equal(projectNarrativeState(existing).甲.profile.notify, undefined, '主线整栏不读 notify');
+
+  const REAL = Math.random;
+  setDrugCatalogProvider(() => [{ name: '落胎丸', effects: [{ effect: 'abortifacient', strength: 'strong' }] }]);
+  try {
+    const chatState = chatWith({ stage: '卵泡期', days: 2, eggs: 0 });
+    applyToolCall(chatState, { name: 'bsImplantEmbryo', arguments: { female: '冒险者', provider: '触手怪', race: '触手怪', count: 1, sleepDays: 30 } });
+    Math.random = () => 0;
+    assert.equal(applyToolCall(chatState, { name: 'bsReproductiveIntervention', arguments: { female: '冒险者', drug: '落胎丸' } }).applied, true);
+    assert.deepEqual(P(chatState).base.narrativeEvents, ['冒险者服下落胎丸，小腹隐隐作痛、见了一点红']);
+  } finally { Math.random = REAL; setDrugCatalogProvider(null); }
 });
 
 test('醒来著床后，主线看不到这胎睡过：滞育标签与来历说明都不送', async () => {

@@ -507,7 +507,10 @@ test('追踪全流程：模型用原生工具调用回包，状态照常结算�
   globalThis.SillyTavern = { getContext: () => ctx };
   const settings = state.getSettings(ctx);
   Object.assign(settings, { enabled: true, apiUrl: 'https://api.example.test/v1', apiKey: 'k', model: 'tool-model', replyFormat: 'tools' });
-  state.getChatState(ctx, settings).characters['艾拉'] = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  const ella = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  // 预设周期随机：落进经前窗口会多一次症状命名请求，钉在卵泡期开头
+  Object.assign(ella.profile.base, { stage: '卵泡期', days: 0 });
+  state.getChatState(ctx, settings).characters['艾拉'] = ella;
   const bodies = [];
   globalThis.fetch = async (_url, options) => {
     bodies.push(JSON.parse(options.body));

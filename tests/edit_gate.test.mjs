@@ -139,7 +139,10 @@ function makeCtx({ editGate = true, decide = () => jsonResponse(decisionAnswers(
     settings.editGateApiKey = 'decision-key';
     settings.editGateModel = 'decision-model';
   }
-  state.getChatState(ctx, settings).characters['艾拉'] = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  const ella = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  // 预设周期随机：落进经前窗口会多一次症状命名请求，钉在卵泡期开头
+  Object.assign(ella.profile.base, { stage: '卵泡期', days: 0 });
+  state.getChatState(ctx, settings).characters['艾拉'] = ella;
   const counter = { tracker: 0, decision: 0, decisionBodies: [] };
   globalThis.fetch = async (url, init) => {
     if (String(url) === DECISION_URL) {

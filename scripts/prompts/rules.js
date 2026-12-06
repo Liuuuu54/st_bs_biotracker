@@ -865,34 +865,9 @@ export function buildMainFlowCueBlock(cuesInput, styleInput = '') {
   ].filter(Boolean).join('\n');
 }
 
-// notify.thirdly 是写给追踪模型的工具提示（「应优先使用 bsAdjustMetabolism」、供养力的奖惩），
-// 写剧情的模型读到会以为本轮必须安排角色去处理。这里改写成中性的身体状态，奖惩与操作建议删掉；
-// 破水禁令等限制原样保留。改写依赖 tools.js 产生的固定句式，见 main_flow_narrative 测试。
-const NARRATIVE_REMINDER_RULES = [
-  [/^(.+?)有强烈的生理需求（(.+?)），应优先使用 bs(?:Adjust|Excrete)Metabolism 缓解生理不适$/, '$1有明显的生理需求（$2）：可自然体现身体状态，不要求本轮处理'],
-  [/^(.+?)仍有未被衍生代谢抵免的生理需求（(.+?)），可用 bs(?:Adjust|Excrete)Metabolism 处理$/, '$1仍有生理需求（$2）：可自然体现，不要求本轮处理'],
-  [/^(.+?)已达到(.+?)，应优先使用 bs(?:Adjust|Excrete)Metabolism 进行解放$/, '$1已达到$2：可自然体现，不要求本轮处理'],
-  [/^(.+?)渴望陪伴，可优先给予陪伴、交流或安抚$/, '$1渴望陪伴'],
-  [/^(.+?)渴望陪伴，但当前臭意会妨碍社交舒适度$/, '$1渴望陪伴，但身上的气味令人在意'],
-];
-// 受精本身无从察觉（着床前身体没有任何变化），旁白读到「受精成功」会让角色提早出现孕兆、去验孕
-const NARRATIVE_REMINDER_DROPS = [/供养力/, /^若释放量足够大/, /^清洁后再给予陪伴/, /\bbs[A-Z]\w*/, /受精成功/, /再度受精/, /结出了新的受精卵/, /^认知照她的理解写/,
-  // 沉睡胚胎（1.6.4）同异期胎揭晓前：她不知道，旁白读到会写破，系统那一段整段丢掉
-  /沉睡的?胚|滞育|潜伏的胚体/];
-
-/** 旁白不能调用工具：禁令留下，「须先调用某工具」这类句子或分句拿掉，仍带工具名的片段整段丢弃 */
-export function narrativeReminders(text) {
-  return String(text || '').split('；').map((part) => part.trim()).filter(Boolean).map((part) => {
-    const rule = NARRATIVE_REMINDER_RULES.find(([pattern]) => pattern.test(part));
-    if (rule) return part.replace(rule[0], rule[1]);
-    const stripped = part.replace(/。[^。]*\bbs[A-Z]\w*[^。]*/g, '').replace(/，[^，。]*\bbs[A-Z]\w*[^。]*/g, (clause, at, whole) => (whole.slice(0, at).includes('：') ? '' : clause));
-    return NARRATIVE_REMINDER_DROPS.some((pattern) => pattern.test(stripped)) ? '' : stripped;
-  }).filter(Boolean).join('；');
-}
-
 /**
  * 主线叙事看到的角色状态：避孕结果只在刚结算后的下一次叙事出现（之后仍保存在资料里，
- * 但不再每轮提醒），代谢提醒改成中性描述
+ * 但不再每轮提醒）；notify 整栏拿掉，改由叙事导演给提示
  */
 export function projectNarrativeState(existingState = {}, recentResults = []) {
   const results = Array.isArray(recentResults) ? recentResults : [];

@@ -558,10 +558,133 @@ test('1.6.7 restriction lines: extended pregnancy bans rupture and labour; none 
   const restrictions = (chatState) => updateNarrativeCues(chatState, 0).filter((cue) => cue.startsWith('限制：'));
   const extended = laborChat({ base: { stage: '延产期' } });
   assert.deepEqual(restrictions(extended), ['限制：艾拉在延产期：不会破水，也不会发动分娩']);
+  const overdue = laborChat({ base: { stage: '逾期' } });
+  assert.deepEqual(restrictions(overdue), ['限制：艾拉还没破水：不要写破水、羊水流出；还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）']);
+  const prodromal = laborChat({ base: { stage: '产兆前驱' } });
+  assert.deepEqual(restrictions(prodromal), ['限制：艾拉还没破水：不要写破水、羊水流出；还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）']);
+  // 助产破水后同一轮立刻拿掉「还没破水」限制
+  assert.equal(applyToolCall(prodromal, { name: 'bsAssistFetalPosition', arguments: { female: '艾拉', action: 'rupture' } }).applied, true);
+  assert.deepEqual(restrictions(prodromal), ['限制：艾拉还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）']);
   const ruptured = laborChat({ base: { stage: '第一产程' }, pregnant: { fetuses: [{ embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', tendencyAngle: 0, affinity: 0, amnionDurability: 0 }] } });
   assert.deepEqual(restrictions(ruptured), ['限制：艾拉还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）']);
+  const unrupturedSecond = laborChat({ base: { stage: '第二产程' }, pregnant: { fetuses: [{ embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', tendencyAngle: 0, affinity: 0, amnionDurability: 100 }] } });
+  assert.deepEqual(restrictions(unrupturedSecond), ['限制：艾拉还没破水：不要写破水、羊水流出']);
   const second = laborChat({ base: { stage: '第二产程' }, pregnant: { fetuses: [{ embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', tendencyAngle: 0, affinity: 0, amnionDurability: 0 }] } });
   assert.deepEqual(restrictions(second), []);
-  const { chatState } = setup('甲', { stage: '孕中期' });
+  const { ctx, settings, chatState } = setup('甲', { stage: '孕中期' });
   assert.deepEqual(restrictions(chatState), []);
+  chatState.narrativeCues = ['限制：甲还没破水：不要写破水、羊水流出'];
+  assert.match(buildMainFlowCuePrompt(ctx, settings), /以「限制：」开头的是系统还没结算的事，正文不能抢先写成已经发生。/);
+});
+
+test('1.6.7 high uterine pressure: late-pregnancy aware vs unaware wording, and a second wave cues again', () => {
+  const aware = pregnantChat({ days: 230, base: { stage: '孕晚期', uterinePressure: 9999 }, pregnant: { prenatalCare: 'normal' } });
+  applyToolCall(aware.chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  assert.deepEqual(events(aware.chatState), ['刚刚发生：艾拉的肚子一阵阵发紧、发硬，又不像真的要生']);
+  // 降回安全区后再冲高，算新一波
+  aware.profile().base.uterinePressure = 0;
+  aware.profile().cooldown = {};
+  applyToolCall(aware.chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  aware.profile().base.uterinePressure = 9999;
+  applyToolCall(aware.chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  assert.deepEqual(events(aware.chatState), ['刚刚发生：艾拉的肚子一阵阵发紧、发硬，又不像真的要生']);
+
+  const unaware = pregnantChat({ days: 230, base: { stage: '孕晚期', uterinePressure: 9999 }, pregnant: { prenatalCare: null } });
+  applyToolCall(unaware.chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+  assert.deepEqual(events(unaware.chatState), ['刚刚发生：艾拉小腹一阵阵发紧、坠胀，不太舒服']);
+});
+
+test('1.6.7 obstructions (shoulder dystocia & twin lock), re-cue after clearing, stall recovery, and internal flags stay hidden', () => {
+  const realRandom = Math.random;
+  try {
+    // 肩难产（头已出、肩卡住：真实分娩＋宫压到顶＋体力耗尽）
+    const shoulder = laborChat({
+      base: { stage: '第二产程', uterinePressure: 999, vitality: 0 },
+      pregnant: {
+        laborPhase: '胎体娩出', laborHours: 1.9, effectiveLaborHours: 1.9, laborBirthNumber: 1, presentingEmbryoId: 1,
+        fetuses: [{ embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', weight: 1.4, tendencyAngle: 0, descentStage: 2, affinity: 0, amnionDurability: 0 }],
+      },
+    });
+    shoulder.characters['艾拉'].profile.immune = { realisticLabor: true };
+    Math.random = () => 0.99;
+    applyToolCall(shoulder, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    assert.equal(shoulder.characters['艾拉'].profile.base.obstructionCued, 'shoulder_dystocia');
+    assert.ok(events(shoulder).includes('刚刚发生：艾拉的孩子头已经出来了，肩膀却卡住，生不下来'));
+
+    // 双胎互锁＋解开后再卡会再给一次
+    const twinLock = laborChat({
+      base: { stage: '第二产程', uterinePressure: 100 },
+      pregnant: {
+        laborPhase: '胎体下降', laborHours: 0, effectiveLaborHours: 0, laborBirthNumber: 1, presentingEmbryoId: 1, fetusesCount: 2,
+        fetuses: [
+          { embryoId: 1, fathers: '莱昂', gender: '女', embryoType: '胎生', weight: 1, tendencyAngle: 180, descentStage: 0, affinity: 0, amnionDurability: 0 },
+          { embryoId: 2, fathers: '莱昂', gender: '男', embryoType: '胎生', weight: 1, tendencyAngle: 0, descentStage: 0, inletIntruder: true, affinity: -30, amnionDurability: 100 },
+        ],
+      },
+    });
+    twinLock.characters['艾拉'].profile.immune = { realisticLabor: true };
+    Math.random = () => 0.99;
+    applyToolCall(twinLock, { name: 'bsPassedTime', arguments: { minute: 30 } });
+    assert.equal(twinLock.characters['艾拉'].profile.base.obstructionCued, 'twin_lock');
+    assert.ok(events(twinLock).includes('刚刚发生：艾拉的产程卡住了：臀位的先露胎与头位的另一胎在骨盆入口互锁'));
+    // 助产把第 2 胎转开解开互锁后，obstructionCued 立刻清掉
+    assert.equal(applyToolCall(twinLock, { name: 'bsAssistFetalPosition', arguments: { female: '艾拉', action: 'rotate', fetusIndex: 1, targetAngle: 30 } }).applied, true);
+    assert.equal(twinLock.characters['艾拉'].profile.base.obstructionCued, undefined, '解开阻塞应清掉去重记号');
+    // 若再次出现互锁，能再次给提示
+    Object.assign(twinLock.characters['艾拉'].profile.pregnant.fetuses[0], { tendencyAngle: 180, descentStage: 0 });
+    Object.assign(twinLock.characters['艾拉'].profile.pregnant.fetuses[1], { tendencyAngle: 0, descentStage: 0, inletIntruder: true });
+    applyToolCall(twinLock, { name: 'bsPassedTime', arguments: { minute: 30 } });
+    assert.ok(events(twinLock).includes('刚刚发生：艾拉的产程卡住了：臀位的先露胎与头位的另一胎在骨盆入口互锁'), '解开后再卡要再给');
+
+    // 停滞恢复后再停滞会再次提醒，且内部记号不泄露到提示词
+    const { ctx, settings, chatState } = setup('艾拉', { stage: '第一产程', uterinePressure: 0 });
+    Object.assign(chatState.characters['艾拉'].profile, laborChat({ base: { stage: '第一产程', uterinePressure: 0 } }).characters['艾拉'].profile);
+    chatState.characters['艾拉'].profile.immune = { realisticLabor: true };
+    Math.random = () => 0;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    assert.equal(chatState.characters['艾拉'].profile.base.laborStallCued, true);
+    assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /laborStallCued|obstructionCued/);
+    assert.doesNotMatch(JSON.stringify(buildTrackerPayload(ctx, settings, 'manual')), /laborStallCued|obstructionCued/);
+    events(chatState);
+    // 宫缩恢复（宫压回升、不判停滞）→ 再变弱停滞
+    chatState.characters['艾拉'].profile.base.uterinePressure = 100;
+    Math.random = () => 0.99;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    assert.equal(chatState.characters['艾拉'].profile.base.laborStallCued, undefined);
+    chatState.characters['艾拉'].profile.base.uterinePressure = 0;
+    Math.random = () => 0;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    assert.ok(events(chatState).includes('刚刚发生：艾拉的宫缩变弱、变稀，产程停住了'), '宫缩回来后再停要再给');
+  } finally {
+    Math.random = realRandom;
+  }
+});
+
+test('1.6.7 immersive needs: one line per present character, skips absent and held needs, silent in story mode', () => {
+  const { chatState } = setup('甲', { stage: '卵泡期', days: 0 });
+  const yi = state.createDefaultFemaleState('乙');
+  yi.initialized = true;
+  Object.assign(yi.profile.base, { stage: '卵泡期', days: 0, isHere: true });
+  const bing = state.createDefaultFemaleState('丙');
+  bing.initialized = true;
+  Object.assign(bing.profile.base, { stage: '卵泡期', days: 0, isHere: false });
+  chatState.characters['乙'] = yi;
+  chatState.characters['丙'] = bing;
+  chatState.characters['甲'].profile.metabolism = { ...chatState.characters['甲'].profile.metabolism, urine: 145, food: 110 };
+  yi.profile.metabolism = { ...yi.profile.metabolism, sleep: 85, food: 115 };
+  bing.profile.metabolism = { ...bing.profile.metabolism, urine: 145 };
+  // 乙正在忍着饿意：只进忍着提示，不重复进「需求：」
+  applyToolCall(chatState, { name: 'bsAdjustMetabolism', arguments: { female: '乙', options: { hold: { needs: ['food'], reason: '斋戒' } }, reason: '斋戒' } });
+
+  chatState.narrativeDensity = 'immersive';
+  const cues = updateNarrativeCues(chatState, 1);
+  const needs = cues.filter((cue) => cue.startsWith('需求：'));
+  assert.deepEqual(needs, [
+    '需求：甲想上厕所（快到极限）、饿了（很难受了）',
+    '需求：乙困了（开始难耐）',
+  ]);
+  assert.ok(cues.some((cue) => cue.includes('乙正忍着饿意（斋戒）')));
+
+  chatState.narrativeDensity = 'story';
+  assert.deepEqual(updateNarrativeCues(chatState, 2).filter((cue) => cue.startsWith('需求：')), []);
 });

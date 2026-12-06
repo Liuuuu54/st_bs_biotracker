@@ -5,7 +5,6 @@ import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
 import { describeReproEffects, normalizeDrugCatalog, setDrugCatalogProvider } from '../scripts/repro_effects.js';
-import { narrativeReminders } from '../scripts/prompts/rules.js';
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; setDrugCatalogProvider(null); });
@@ -170,8 +169,6 @@ test('堕胎药：没流掉的还在、受了伤，通知写成像是流掉了',
   assert.equal(p.pregnant.fetuses.length, 1);
   assert.equal(p.pregnant.fetuses[0].health, 42, '轻效没流掉扣 8');
   assert.match(p.notify.secondly, /像是流掉了，其实胎儿还在/);
-  // 主线只看到客观事实，给追踪模型的认知指示拿掉
-  assert.equal(narrativeReminders(p.notify.secondly), 'A服下红花汤后腹痛、少量出血，像是流掉了，其实胎儿还在、受了伤（她不知道，多半以为已经流产）');
   assert.equal(p.experience.abortionExperience ?? 0, 0, '没流掉不计');
   assert.deepEqual(p.base.narrativeEvents, ['A服下红花汤后腹痛、少量出血，像是流掉了；其实还有胎儿留在腹中（她不知道，多半以为已经流产）']);
 });
@@ -188,6 +185,7 @@ test('堕胎药：双胎只流掉一胎，留下的那胎照样在', () => {
   assert.equal(p.base.stage, '孕早期');
   assert.equal(p.pregnant.fetusesCount, 1);
   assert.match(p.notify.secondly, /还有 1 胎留在腹中/);
+  assert.deepEqual(p.base.narrativeEvents, ['A服下落胎丸后腹痛、出血，流出了一些东西，像是流掉了；其实还有胎儿留在腹中（她不知道，多半以为已经流产）']);
 });
 
 test('堕胎药：着床前、延产期、流产保护都拒绝；名录里没有就不能用', () => {
@@ -199,6 +197,12 @@ test('堕胎药：着床前、延产期、流产保护都拒绝；名录里没�
   const immune = pregnantSetup('孕早期', 40);
   immune.characters.A.profile.immune = { miscarriage: true };
   assert.equal(act(immune, { drug: '落胎丸' }).applied, false);
+  assert.deepEqual(immune.characters.A.profile.base.narrativeEvents, ['A服下落胎丸，什么事也没发生']);
+  // 只有沉睡胚胎：主线只见隐隐作痛见了一点红，不泄沉睡胚胎
+  const dormantOnly = setup('卵泡期', 2);
+  assert.equal(applyToolCall(dormantOnly, { name: 'bsImplantEmbryo', arguments: { female: 'A', provider: '熊', race: '熊', count: 1, sleepDays: 30 } }).applied, true);
+  assert.equal(act(dormantOnly, { drug: '落胎丸' }).applied, true);
+  assert.deepEqual(dormantOnly.characters.A.profile.base.narrativeEvents, ['A服下落胎丸，小腹隐隐作痛、见了一点红']);
   setDrugCatalogProvider(null);
   assert.match(act(pregnantSetup('孕早期', 40), { effect: 'abortifacient' }).message, /药物名录里定义/);
 });

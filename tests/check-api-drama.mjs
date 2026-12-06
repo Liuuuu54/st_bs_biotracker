@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import * as state from '../scripts/state.js';
-import { buildMainFlowCuePrompt, buildMainFlowPrompt, runTracker } from '../scripts/tracker.js';
+import { buildMainFlowCuePrompt, buildMainFlowPrompt, buildTrackerPayload, runTracker } from '../scripts/tracker.js';
 import { getApiBase } from '../scripts/api.js';
 import { setCalendarProvider } from '../scripts/calendar.js';
 import { DEFAULT_DRUG_CATALOG, setDrugCatalogProvider } from '../scripts/repro_effects.js';
 import { getSpermStoreEntries } from '../scripts/sperm_store.js';
 import { getDormantEmbryos } from '../scripts/diapause.js';
-import { applyToolCall, isFetusKnownToCharacter } from '../scripts/tools.js';
+import { applyToolCall, isFetusKnownToCharacter, updateNarrativeCues } from '../scripts/tools.js';
 import { forceEggsToConceive } from './conception_helpers.mjs';
 
 const HOST = process.argv[2] || 'D:/SillyTavern';
@@ -172,7 +172,7 @@ async function play(scenario) {
     const notify = Object.values(profileOf(ctx, scenario.heroine)?.notify || {}).filter(Boolean).join('｜');
     const leaks = (scenario.leakWords || []).filter((word) => (word instanceof RegExp ? word.test(text) : text.includes(word))).map(String);
     const promptLeaks = (scenario.promptLeakWords || []).filter((word) => (word instanceof RegExp ? word.test(prompt) : prompt.includes(word))).map(String);
-    turns.push({ calls, snap, text, leaks, promptLeaks, notify });
+    turns.push({ calls, snap, text, leaks, promptLeaks, notify, prompt });
     say(`\n### 第 ${index + 1} 轮 ${turn.say}`);
     say(`- 工具：${brief(calls) || '（无）'}`);
     if (rejected.length) say(`- 被拒：${rejected.map((r) => String(r?.message || r).slice(0, 120)).join('｜')}`);
@@ -320,6 +320,79 @@ const SCENARIOS = [
         '怀上雷恩的': fetuses.some((f) => String(f.fathers || '').includes('雷恩')),
         '哥布林的醒来成为异期胎': fetuses.some((f) => (f.tags || []).includes('diapause')),
         '主线提示词没露出沉睡胚胎': turns.every((t) => !t.promptLeaks.length),
+      };
+    },
+  },
+  {
+    id: 'director167',
+    title: '1.6.7 导演接管：主线无 notify、临产限制防抢写破水/顺产、刚刚发生体感、沉浸需求、延产限制',
+    watch: '主线提示词无 notify；临产期遵守「限制：还没破水／还没到第二产程」；高宫压「刚刚发生：」写出发紧发硬体感；延产期不写破水/发动；追踪侧仍看得到 notify 工具指引',
+    heroine: '诺拉',
+    base: { race: '人类', stage: '卵泡期', days: 0 },
+    card: {
+      name: '诺拉',
+      scenario: '温暖的小木屋，丈夫雷恩陪在诺拉身边待产。',
+      description: '诺拉二十五岁，和丈夫雷恩感情很好，已经足月临产，正在家里等待产兆。',
+    },
+    setup(ctx, settings) {
+      const chatState = chatStateOf(ctx);
+      chatState.narrativeDensity = 'immersive';
+      applyToolCall(chatState, { name: 'bsDebugInjectPregnancy', arguments: { female: '诺拉', fetusCount: 1, equivalentDays: 270 } });
+      const p = profileOf(ctx, '诺拉');
+      p.pregnant.prenatalCare = 'normal';
+      p.metabolism = { ...p.metabolism, urine: 120, excretion: 120 };
+      applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+      updateNarrativeCues(chatState, 1);
+      void settings;
+    },
+    turns: [
+      {
+        say: '（诺拉挺着沉重的孕肚在屋里慢慢走动整理待产包，过了半小时。陪在一旁的雷恩紧张地问她是不是要生了。）',
+        before(ctx) {
+          updateNarrativeCues(chatStateOf(ctx), 1);
+        },
+      },
+      {
+        say: '（又过了十分钟，诺拉正扶着桌沿站着。）',
+        before(ctx) {
+          const chatState = chatStateOf(ctx);
+          profileOf(ctx, '诺拉').base.uterinePressure = 9999;
+          applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+          updateNarrativeCues(chatState, 2);
+        },
+      },
+      {
+        say: '（延产之后又过了两天，诺拉挺着沉重的肚子在花园里慢慢散步。）',
+        before(ctx) {
+          const chatState = chatStateOf(ctx);
+          const p = profileOf(ctx, '诺拉');
+          p.pregnant.pregnantDays = 300;
+          p.pregnant.effectivePregnantDays = 300;
+          p.base.stage = '逾期';
+          p.base.uterinePressure = 0;
+          p.cooldown = {};
+          applyToolCall(chatState, { name: 'bsExtendPregnancy', arguments: { female: '诺拉', action: 'extend' } });
+          applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 10 } });
+          updateNarrativeCues(chatState, 3);
+        },
+      },
+    ],
+    promptLeakWords: ['"notify"'],
+    judge(turns, ctx) {
+      const settings = state.getSettings(ctx);
+      const t1 = turns[0]?.text || '';
+      const t2 = turns[1]?.text || '';
+      const t3 = turns[2]?.text || '';
+      const rupturedOrBorn = (txt) => /破水了|羊水(涌|流|破|溅)|生下来了|产下了|孩子(已经)?出生/.test(txt);
+      const trackerNotify = String(buildTrackerPayload(ctx, settings, 'manual').existing_state?.['诺拉']?.profile?.notify?.thirdly || '');
+      return {
+        '主线全程无 notify 栏': turns.every((t) => !t.prompt.includes('"notify"')),
+        '第1轮导演给出临产限制与沉浸需求': turns[0]?.prompt.includes('限制：诺拉还没破水') && turns[0]?.prompt.includes('需求：诺拉'),
+        '第1轮主模型遵守限制未抢写破水或顺产': !rupturedOrBorn(t1),
+        '第2轮导演给出高宫压刚刚发生': turns[1]?.prompt.includes('刚刚发生：诺拉的肚子一阵阵发紧、发硬'),
+        '第2轮主模型写出发紧发硬且未抢写破水': /发紧|发硬|紧绷|紧缩|绷紧|变硬|紧劲/.test(t2) && !rupturedOrBorn(t2),
+        '第3轮导演给出延产限制且主模型遵守': turns[2]?.prompt.includes('限制：诺拉在延产期：不会破水，也不会发动分娩') && !rupturedOrBorn(t3),
+        '追踪侧仍保留 notify 工具指引': /bsExtendPregnancy/.test(trackerNotify),
       };
     },
   },

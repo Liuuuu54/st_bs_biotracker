@@ -308,12 +308,18 @@ test('繁殖季定锚：季内怀孕、季外生完，产后月经结束直接�
     assert.equal(seen.has('卵泡期@1'), false, '第 1 年季外不发情');
     assert.equal(seen.has('卵泡期@2'), true, '第 2 年开季');
 
-    // 一次跳三年与逐日推进结果一致
-    const jump = setup('兽耳族-狼', '月经期', 0);
-    applyToolCall(jump, { name: 'bsPassedTime', arguments: { day: 1200 } });
-    const step = setup('兽耳族-狼', '月经期', 0);
-    for (let i = 0; i < 1200; i += 1) pass(step, 1);
-    assert.deepEqual([base(jump).stage, Math.round(base(jump).days * 100)], [base(step).stage, Math.round(base(step).days * 100)]);
+    // 一次跳三年与逐日推进结果一致（每轮周期会随 Math.random 重掷 cycleLengthFactor，钉住乱数才可比）
+    const realRandom = Math.random;
+    Math.random = () => 0.5;
+    try {
+      const jump = setup('兽耳族-狼', '月经期', 0);
+      applyToolCall(jump, { name: 'bsPassedTime', arguments: { day: 1200 } });
+      const step = setup('兽耳族-狼', '月经期', 0);
+      for (let i = 0; i < 1200; i += 1) pass(step, 1);
+      assert.deepEqual([base(jump).stage, Math.round(base(jump).days * 100)], [base(step).stage, Math.round(base(step).days * 100)]);
+    } finally {
+      Math.random = realRandom;
+    }
   } finally {
     setCalendarProvider(null);
   }

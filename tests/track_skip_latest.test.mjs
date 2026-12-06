@@ -61,7 +61,9 @@ function makeEnv() {
   globalThis.SillyTavern = { getContext: () => ctx };
   const settings = state.getSettings(ctx);
   Object.assign(settings, { enabled: true, apiUrl: 'https://example.invalid/v1', apiKey: 'k', model: 'test-model' });
-  state.getChatState(ctx, settings).characters['艾拉'] = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  const ella = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  Object.assign(ella.profile.base, { stage: '卵泡期', days: 0 });
+  state.getChatState(ctx, settings).characters['艾拉'] = ella;
   const tracked = [];
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
