@@ -22,8 +22,8 @@ test('monthly progress reaches the actual engine threshold with ratio and trait 
   }
 });
 
-test('pregnancy bars use the four effective-day intervals and their engine boundaries', () => {
-  for (const [stage,start,max] of [['孕早期',0,98],['孕中期',98,98],['孕晚期',196,63],['临产期',259,35]]) {
+test('pregnancy bars use the five effective-day intervals and their engine boundaries', () => {
+  for (const [stage,start,max] of [['胚前期',0,35],['孕早期',35,63],['孕中期',98,98],['孕晚期',196,63],['临产期',259,35]]) {
     const p=progressProfile(stage,{days:max/2,bio:{gestationModifierMultiplier:0.1}});
     const progress=getStageProgress(p);assert.equal(progress.max,max);assert.equal(progress.value,max/2);
     assert.equal(derivePregnancyStageState(start+max/2).stage,stage);

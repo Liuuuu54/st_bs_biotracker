@@ -51,7 +51,7 @@ test('×0.03（约 25 年）推进一年：只走约 11 个有效孕日，胎重
   for (let week = 0; week < 52; week += 1) applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 7 } });
   const profile = chatState.characters.A.profile;
   assert.ok(Math.abs(profile.pregnant.effectivePregnantDays - (20 + 364 * 0.03)) < 0.01);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.ok(profile.pregnant.fetuses[0].weight <= 1.2, `胎重 ${profile.pregnant.fetuses[0].weight}`);
 });
 

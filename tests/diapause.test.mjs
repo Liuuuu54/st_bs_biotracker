@@ -247,11 +247,11 @@ test('假孕中醒来：直接着床，假孕成真；没着上就照旧假孕',
     pass(chatState, 1);
     return P(chatState);
   };
-  const real = run(findSeed('pseudo-real', (seed) => run(seed).base.stage === '孕早期'));
+  const real = run(findSeed('pseudo-real', (seed) => run(seed).base.stage === '胚前期'));
   assert.ok(!real.base.dormantEmbryos, '醒了就拿掉');
   assert.equal(real.pregnant.fetuses.length, 1);
   assert.ok(real.pregnant.fetuses[0].tags.includes('diapause'));
-  const missed = run(findSeed('pseudo-miss', (seed) => run(seed).base.stage !== '孕早期'));
+  const missed = run(findSeed('pseudo-miss', (seed) => run(seed).base.stage !== '胚前期'));
   assert.equal(missed.base.stage, '假孕期', '没着上就照旧假孕');
   assert.equal(missed.pregnant.fetuses.length, 0);
   assert.ok(!missed.base.dormantEmbryos);
@@ -352,7 +352,7 @@ test('看处境补判：追踪先推进时间才记下惊吓，同一轮结束�
   const implanted = chatWith();
   conceive(implanted, '哥布林');
   pass(implanted, 10);
-  assert.ok(/孕/.test(P(implanted).base.stage));
+  assert.ok(/孕|胚前/.test(P(implanted).base.stage));
   P(implanted).base.vitality = 5;
   settleConditionDiapause(implanted);
   assert.ok(!P(implanted).base.dormantEmbryos);
@@ -363,7 +363,7 @@ test('一次推进好几个月：沉睡胚胎在自己醒来那一刻照当下�
   const chatState = chatWith();
   conceive(chatState, '人类');
   pass(chatState, 10);
-  assert.equal(P(chatState).base.stage, '孕早期');
+  assert.equal(P(chatState).base.stage, '胚前期');
   const now = Number(chatState.minutesPassed);
   const before = P(chatState).pregnant.fetuses.length;
   const fetus = { fathers: '熊', fatherRace: '熊人族', race: '人类', embryoType: '胎生', weight: 1, tags: [] };
@@ -382,7 +382,7 @@ test('过了孕中受孕窗口才醒：胚胎消失，通知留得到推进结�
   const chatState = chatWith();
   conceive(chatState, '人类');
   pass(chatState, 10);
-  assert.equal(P(chatState).base.stage, '孕早期');
+  assert.equal(P(chatState).base.stage, '胚前期');
   const now = Number(chatState.minutesPassed);
   const before = P(chatState).pregnant.fetuses.length;
   const fetus = { fathers: '熊', fatherRace: '熊人族', race: '人类', embryoType: '胎生', weight: 1, tags: [] };

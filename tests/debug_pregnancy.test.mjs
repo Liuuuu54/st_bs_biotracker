@@ -64,7 +64,7 @@ test('一般受孕可强制让每颗基础胚胎分裂为同卵双胎', () => {
   const result = inject(chatState, { mode: 'normal', equivalentDays: 20, forceIdentical: true });
   assert.equal(result.applied, true, result.message);
   const profile = profileOf(chatState);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.equal(profile.pregnant.fetuses.length, 2);
   assert.deepEqual(profile.pregnant.fetuses.map((fetus) => fetus.identicalGroup), [1, 1]);
   assert.ok(profile.pregnant.fetuses.every((fetus) => fetus.tags.includes('identical')));
@@ -197,7 +197,7 @@ test('胎内回归调试跳过回归期且忽略旧版强制同卵参数', () =>
   });
   assert.equal(result.applied, true, result.message);
   const profile = profileOf(chatState);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.equal(profile.base.days, 1);
   assert.equal(profile.pregnant.wombReturn, undefined);
   assert.equal(profile.pregnant.fetuses.length, 1);

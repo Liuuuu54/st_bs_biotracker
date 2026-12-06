@@ -1,6 +1,6 @@
 // 只调度生殖事件；角色的代谢、心理与产程仍由宿主整批推进。
 import { MENSTRUAL_STAGES, PREGNANCY_STAGES, PREGNANCY_STAGE_DAYS,
-  POSTTERM_START_DAYS } from './stage_config.js';
+  POSTTERM_START_DAYS, isFirstTrimesterStage } from './stage_config.js';
 import { advancePooledConception, invalidatePooledSegment, isPooledConception,
   projectPooledSperms, syncPooledEggs } from './pooled_reproduction.js';
 import { getSuperfetationBreakpoints, getSuperfetationTimeScale } from './superfetation_curve.js';
@@ -223,7 +223,7 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
       hourEvent = nextCalendar(60, carryHour);
       end = Math.min(end, hourEvent);
     }
-    const windowDays = stage === '孕早期' ? nonnegative(hooks.superfetationWindowDays?.(profile)) : 0;
+    const windowDays = isFirstTrimesterStage(stage) ? nonnegative(hooks.superfetationWindowDays?.(profile)) : 0;
     const superfetation = windowDays > effectiveStart;
     const canFertilize = (isNatural(stage) && stage !== '月经期') || superfetation;
     const events = advancePooledConception(base, end, {

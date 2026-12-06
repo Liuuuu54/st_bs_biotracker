@@ -2,7 +2,7 @@
 // 每一型足月（自身孕龄 280 天）一律为 1，所以足月的孕肚锚点（单胎 7、双胎 8.5…）与出生胎重不变；
 // 各型差在「什么时候长得快」。份量只增不减。魔力、灵魂之类别的成长不进公式，写在种族短敘述里。
 
-import { DUE_DATE_DAYS } from './stage_config.js';
+import { DUE_DATE_DAYS, FIRST_TRIMESTER_END_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 
 export const FETAL_GROWTH_SHAPES = Object.freeze(['human', 'early', 'even', 'late', 'peak', 'valley']);
 export const FETAL_GROWTH_SHAPE_LABELS = Object.freeze({
@@ -106,13 +106,31 @@ export function getDefaultFetalGrowthShape(embryoType) {
 const curveOf = (shape) => CURVES[normalizeFetalGrowthShape(shape) || 'human'];
 const ageOf = (ownAge) => Math.max(0, Number(ownAge) || 0);
 
+/**
+ * 胚前期（自身孕龄 35 天内）胎量一律 0：着床才刚完成，孕肚、宫压、供养都还没开始（1.6.6）。
+ * 原曲线乘一个孕早期（35～98 天）内平滑升到 1 的系数：14 周起与原曲线完全相同，足月仍是 1、胎动与校准都不变；
+ * 早熟型在孕早期把胚前期没长的补回来。两者都不减，乘起来也只增不减。
+ */
+const RAMP_START = PREGNANCY_STAGE_DAYS.胚前期;
+const RAMP_DAYS = FIRST_TRIMESTER_END_DAYS - RAMP_START;
+function evaluateDays(curve, days) {
+  const base = evaluate(curve, Math.min(1, days / DUE_DATE_DAYS));
+  if (days >= FIRST_TRIMESTER_END_DAYS) return base;
+  if (days <= RAMP_START) return { value: 0, slope: 0 };
+  const u = (days - RAMP_START) / RAMP_DAYS;
+  const ramp = u * u * (3 - 2 * u);
+  // 斜率单位是每 280 天：系数对天数的导数要乘 280
+  const rampSlope = 6 * u * (1 - u) / RAMP_DAYS * DUE_DATE_DAYS;
+  return { value: base.value * ramp, slope: base.slope * ramp + base.value * rampSlope };
+}
+
 /** 份量：自身孕龄 ownAge 天时占足月的比例；足月为 1，逾期照缓升继续长 */
 export function getFetalGrowth(ownAge, shape) {
   const days = ageOf(ownAge);
   const curve = curveOf(shape);
-  if (days <= DUE_DATE_DAYS) return evaluate(curve, days / DUE_DATE_DAYS).value;
+  if (days <= DUE_DATE_DAYS) return evaluateDays(curve, days).value;
   const tau = days - DUE_DATE_DAYS;
-  const start = evaluate(curve, 1).slope;
+  const start = evaluateDays(curve, DUE_DATE_DAYS).slope;
   const floor = start * OVERDUE_FLOOR;
   const eased = OVERDUE_EASE_DAYS * (1 - Math.exp(-tau / OVERDUE_EASE_DAYS));
   return 1 + (start * eased + floor * (tau - eased)) / DUE_DATE_DAYS;
@@ -122,8 +140,8 @@ export function getFetalGrowth(ownAge, shape) {
 export function getFetalGrowthRate(ownAge, shape) {
   const days = ageOf(ownAge);
   const curve = curveOf(shape);
-  if (days <= DUE_DATE_DAYS) return evaluate(curve, days / DUE_DATE_DAYS).slope;
-  const start = evaluate(curve, 1).slope;
+  if (days <= DUE_DATE_DAYS) return evaluateDays(curve, days).slope;
+  const start = evaluateDays(curve, DUE_DATE_DAYS).slope;
   const ease = Math.exp(-(days - DUE_DATE_DAYS) / OVERDUE_EASE_DAYS);
   return start * ease + start * OVERDUE_FLOOR * (1 - ease);
 }

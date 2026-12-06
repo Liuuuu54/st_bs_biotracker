@@ -190,7 +190,7 @@ for (const pooled of [true]) { // 1.6.1 起只剩混合池
     assert.equal(base(chat).stage, '乏情期');
     assert.equal(profile(chat).pregnant.effectivePregnantDays, 0);
     fixedRandom(0.5, () => pass(chat, 0.75));
-    assert.equal(base(chat).stage, '孕早期');
+    assert.equal(base(chat).stage, '胚前期');
     // 活动周期42日的一半为21；孕速0.8，曲线封顶公式使用(9+21)*0.8而非全年364日。
     const initial = 98 * 24 / (24 + 98 - 20);
     near(profile(chat).pregnant.effectivePregnantDays, initial + 0.5 / DAY * 0.8);

@@ -155,7 +155,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '[base]',
   '- isHere: 是否在场。false 时角色仍会随时间推进，但幕外角色只发送少量状态给你。',
   '- stage: 当前阶段。可能是月经阶段（卵泡期、排卵期、黄体期、月经期、乏情期；乏情期是长周期物种月经后的静止期，不会自然排卵；子宫被灌满且至少八成是异种精液时，高潮可诱发排卵，受孕的胎儿较弱）、妊娠阶段、假孕期、回归期、产兆前驱、第一/第二/第三产程、产后恢复、无经期、未激活。',
-  '- 回归期：胎内回归的过渡阶段，由 bsWombReturn 产生。此期间孕肚大小顶到上限、体内那一胎的胎重为上限 3.0，两者随 pregnant.wombReturn.remainingHours 归零而线性回落，之后自动转入孕早期。',
+  '- 回归期：胎内回归的过渡阶段，由 bsWombReturn 产生。此期间孕肚大小顶到上限、体内那一胎的胎重为上限 3.0，两者随 pregnant.wombReturn.remainingHours 归零而线性回落，之后自动转入胚前期。',
   '- 回归期不受子宫压力影响，不会自然流产；此期间呼叫 bsAbortion 代表回归者被消化吸收、并入承载者，而不是被排出。',
   '- pregnant.wombReturn: 回归期的进度，含 returner（回归者名）、totalHours、remainingHours。不在回归期时不出现。',
   '- days: 当前阶段已经过了多少天，使用 0 起算的 elapsed/progress 语义；进入新阶段时为 0，超过该阶段上限后才切换下一阶段。',
@@ -178,7 +178,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- sperms[*].value: 当前残留量，用于多父竞争与受精判定；每天自动衰减 10，无需手动清除。',
   '- eggs: 当前可受精卵子数。',
   '- libido: 性欲。角色在剧情中达到高潮时，用 bsUpdateCharacterStatus 传 options.orgasm=true（同一段性事只传一次），由系统结算高潮排卵并让性欲归零；事后的满足不要用减少 libido 代替。',
-  '- uterinePressure: 宫压，越高越接近妊娠风险或分娩。临产期或逾期时，剧情出现规律宫缩、见红等分娩发动的迹象，用 bsUpdateCharacterStatus 把 uterinePressure 加到接近上限（可直接给 +150，系统会夹在上限内），系统当下进入产兆前驱（约 48 小时后进入第一产程）；剧情明确写到已经规律宫缩、产程走得比这快时，用 bsAssistFetalPosition（action=descend）推送领头胎儿，每次缩短约 24 小时；孕早期、孕中期、孕晚期不要这样做：宫压过上限一半是宫压危机，孕早中期会一路伤胎（伤到见底才流产），孕晚期每次推进都可能提前发动。要流产或催生，照剧情用 bsReproductiveIntervention（药物、法术）或 bsAbortion（结果已确定的处置），不要拿宫压硬推。「直接给 +150」只用在触发临产。进入产程后宫压代表宫缩强弱，是一个取舍：越高产程越快，但越痛、休息也越难缓过来（满宫压时疲劳消退只剩一半）；剧情写到放松呼吸、宫缩间隙、镇痛、宫缩减弱时，用 bsUpdateCharacterStatus 给负值降宫压，换来疼痛减轻、休息更有效，代价是产程变慢，不要一律维持在上限。临产以前也一样：宫压危机（过上限一半）时，剧情写到卧床休息、情绪平复、安胎的药草或法术让小腹发紧缓下来，用负值降宫压，否则宫压一直卡在高处会持续伤胎；没有缓解的迹象就不要降。宫压在这段时间里就变了（例如宫缩缓下来后才歇着），这次 bsUpdateCharacterStatus 要排在这段时间的 bsPassedTime 之前，否则这段时间仍按原本的宫压结算。非真实分娩模式下宫压达到上限、而且这次推进跨过整点时，会让产程突然加速、直接跳过一个阶段，每跳一次用力疲劳 +30；用力疲劳要在 20 以下（缓过来了）才会突然加速，所以不能连跳，中间要先休息。',
+  '- uterinePressure: 宫压，越高越接近妊娠风险或分娩。临产期或逾期时，剧情出现规律宫缩、见红等分娩发动的迹象，用 bsUpdateCharacterStatus 把 uterinePressure 加到接近上限（可直接给 +150，系统会夹在上限内），系统当下进入产兆前驱（约 48 小时后进入第一产程）；剧情明确写到已经规律宫缩、产程走得比这快时，用 bsAssistFetalPosition（action=descend）推送领头胎儿，每次缩短约 24 小时；胚前期、孕早期、孕中期、孕晚期不要这样做：宫压过上限一半是宫压危机，孕早中期会一路伤胎（伤到见底才流产），孕晚期每次推进都可能提前发动。要流产或催生，照剧情用 bsReproductiveIntervention（药物、法术）或 bsAbortion（结果已确定的处置），不要拿宫压硬推。「直接给 +150」只用在触发临产。进入产程后宫压代表宫缩强弱，是一个取舍：越高产程越快，但越痛、休息也越难缓过来（满宫压时疲劳消退只剩一半）；剧情写到放松呼吸、宫缩间隙、镇痛、宫缩减弱时，用 bsUpdateCharacterStatus 给负值降宫压，换来疼痛减轻、休息更有效，代价是产程变慢，不要一律维持在上限。临产以前也一样：宫压危机（过上限一半）时，剧情写到卧床休息、情绪平复、安胎的药草或法术让小腹发紧缓下来，用负值降宫压，否则宫压一直卡在高处会持续伤胎；没有缓解的迹象就不要降。宫压在这段时间里就变了（例如宫缩缓下来后才歇着），这次 bsUpdateCharacterStatus 要排在这段时间的 bsPassedTime 之前，否则这段时间仍按原本的宫压结算。非真实分娩模式下宫压达到上限、而且这次推进跨过整点时，会让产程突然加速、直接跳过一个阶段，每跳一次用力疲劳 +30；用力疲劳要在 20 以下（缓过来了）才会突然加速，所以不能连跳，中间要先休息。',
   '- vitality: 活力。',
   '- psyStress: 情压/精神压力。',
   '- vitalityLevel / psyStressLevel: 个体等级，决定对应数值上限与体质倾向。',
@@ -193,6 +193,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- allocation: 这次怀孕养分偏给谁（平衡、偏养母、偏养宝、极度…），只读：偏养母的人会丰腴、臀腿变厚，胎儿偏小但稳；偏养宝的胎儿长得大，母体容易饿、累、消瘦。',
   '- bellySize: 孕肚大小（0–15），系统按孕程与肚子里装的量算出，只读。足月单胎约 7、双胎约 8.5、三胎约 10；超过 10 是任何衣服都包不住的巨大孕肚。产后恢复期间从约 4 随恢复回缩到 0，胎内回归的回归期从 10 回落。描写孕肚外观以它为准，不要把数值写进叙事。',
   '- laborHours / effectiveLaborHours / laborPhase / laborBirthNumber / laborPain 仅在产兆前驱或正式产程期间发送；产后恢复不再表示分娩疼痛。',
+  '- 妊娠阶段依序是胚前期（0～5 周，刚着床、还没有任何症状，性别看不出来）、孕早期（5～14 周）、孕中期、孕晚期、临产期（37～42 周）、逾期；阶段由有效孕日自动推算，不要用工具改。',
   '- 延产期：逾期后以特殊手段（bsExtendPregnancy）让妊娠拖着不生的妊娠阶段。extensionCount 是本次妊娠已延产几次，extensionUntilDays 是这次延产到期的有效孕日（到期会进入产兆前驱）。延产期间宫压不会自行累积，再高也不会引发流产或产程；羊膜每天回复、不会破水；不能剖腹或终止妊娠，唯一出口是 bsExtendPregnancy（action=induce）引产。',
   '- base.uterineAtony：子宫乏力级数，第二次延产起每延一次加 1，产后恢复结束才清零。每级让宫压与性欲上限下降 10%、第一／第二产程变慢 10%、产后恢复变长 10%；剧情可描写宫缩无力、子宫松弛。',
   '- laborHours: 当前产程内部阶段已消耗的实际时长。',
@@ -309,7 +310,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- 普通种族的需求是八意：urine 尿意、stool 便意、food 饿意、thirst 渴意、sleep 困意、milk 乳意、odor 臭意、companionship 伴意。excretion（泄意）＝尿与便里比较急的那一个，hunger（食意）＝饿与渴里比较急的那一个，只是合计，调整时写子项。需求会随时间自己累积（尿最快、约 8 小时到满；渴、饿、困次之；便要一天多；臭与伴要好几天），时间推进由系统算，不要为了「过了几小时」去加需求。一次推进 12 小时以上时，没写到的时段当作照常生活，需求最多停在「中」；要写她一直没能处理（被关着、昏迷、赶路不停），就分段推进，每段不到 12 小时。',
   '- 镜头外自理（1.6.2）：日常吃喝拉撒系统会照角色的自理档位（base.selfCareLevel）在镜头外自己处理，剧情没写到的上厕所、吃饭不必补记，也不必为她安排。剧情明确写到她有需求却不能或不准处理（找不到厕所、被命令不准去、考试中想睡、斋戒、被关着、被封印）时，用 bsAdjustMetabolism 的 options.hold 标忍着（needs 省略＝尿、便、饿、渴；reason 一句原因）；user 只是随口一说、没有真的阻碍就不要标。忍着的需求撑到极限会由系统自己发生（失禁、睡着、头晕、溢奶、暴走）并写进 notify：那是系统已经结算的事，那一项已经降下来、忍着也已放开，不要再加那一项，也不要再标它忍着（除非剧情明确写到她之后又在憋）。她这一轮仍在忍就每轮再标一次，这一轮推进了时间却没再标，系统当作阻碍已经解除、自动放开；只标真的还被拦着的人，不要整群一起标。剧情真的处理了那一项（significant 或 severe 的降）会自动放开；偷偷释放一点（slight_decrease）不放开，她还在忍，照样每轮再标。也可以给 hold.release=true。离场的角色照样可以忍着（例如在幕外被关着），同样要每轮再标。',
   '- 若角色具有 derivedType，则 metabolism 一定包含 flux，并只保留该衍生类型未抵免的普通需求。flux 通常是 -150 到 150 的单一极性需求值；被 pregnant.expansion 命中的方向可扩至 -200 或 200。正值持续走向更正，负值持续走向更负，绝对值越高代表越需要使用 bsAdjustMetabolism（options.flux 给释放量）进行一次“解放”。解放会按释放量抵消当前需求，只有在抵消过头时才会跨过 0 翻转极性。',
-  '- 剧情里有身体上的原因才用 bsAdjustMetabolism 调整，加减同一种写法：每项给 slight／significant／severe 加 _increase 或 _decrease（小、明显、大，约当下容量的 15%／40%／80%），并写 reason。降：小解 urine、大号 stool、吃东西 food、喝水 thirst、睡觉 sleep、哺乳或挤奶 milk、清洗 odor、陪伴 companionship；尿干净、拉干净、吃饱一顿、喝够、睡饱一觉、洗个澡都用 severe_decrease（吃饱就是吃饱，不要因为份量写得普通就降一级）；吃点心、小睡用 significant_decrease，喝几口、打个盹用 slight_decrease。剧情写到她去了厕所、吃了喝了、睡了，就算只挤出一点、只吃几口，也要用 slight_decrease 记下；便秘、尿不干净这类阻塞会让效果自动打折，照剧情给分级就好，不要因为「没解干净」就不记。她睡了就降 sleep（睡饱一觉 severe、小睡 significant），系统会让睡着那段时间的饿、渴、尿、便少累积一些。汤、粥、带料的饮品算吃也算喝，food 与 thirst 都要降。升：喝了大量的水或利尿的茶（urine）、吃坏肚子（stool）、劳动奔波（food、thirst、sleep）、吃太咸（thirst）、熬夜或被下药（sleep）、乳房被刺激（milk）、流汗打滚弄脏（odor）、被冷落或分离（companionship）。同一项一轮只调一次；不要为了制造剧情张力而加。剧情写的胀、渗、饿得咕噜叫、憋得发慌只是需求本身的表现（时间累积出来的），不是加的理由；要有额外的原因（喝了大量的水、被刺激、吃坏肚子）才加。种族的天性标签是固定的，环境变了照剧情调：水栖角色离水太久（上岸赶路、被关在干燥处）会干渴，用 thirst 的 _increase 表现，泡回水里再降；独居角色被迫长时间待在人群里会烦躁，用 bsUpdateCharacterStatus 加心理压力，不要动伴意。连锁由系统算：喝水降渴会加尿、吃东西降饿会加便、排泄后加一点臭意，不必另外写。milk 代表乳意：普通周期中为乳房胀敏或周期不适，黄体期/月经期会随时间累积，排卵期可因性欲波动少量累积；妊娠时孕早期与孕中期前段是乳房胀痛、敏感（早孕常见），孕中后期起才可能溢出少量初乳，多数到孕晚期或产后才明显；假孕以胀痛为主；产后恢复为泌乳需求。immune.lactating=true 是产乳体质：不怀孕也会产奶，乳意照常累积，怀孕与产后再多一份；胸部增长倾向高的人（一怀孕胸就涨得夸张）奶水也多。odor 代表需要清理的臭意，companionship 代表渴望陪伴或社交的伴意。',
+  '- 剧情里有身体上的原因才用 bsAdjustMetabolism 调整，加减同一种写法：每项给 slight／significant／severe 加 _increase 或 _decrease（小、明显、大，约当下容量的 15%／40%／80%），并写 reason。降：小解 urine、大号 stool、吃东西 food、喝水 thirst、睡觉 sleep、哺乳或挤奶 milk、清洗 odor、陪伴 companionship；尿干净、拉干净、吃饱一顿、喝够、睡饱一觉、洗个澡都用 severe_decrease（吃饱就是吃饱，不要因为份量写得普通就降一级）；吃点心、小睡用 significant_decrease，喝几口、打个盹用 slight_decrease。剧情写到她去了厕所、吃了喝了、睡了，就算只挤出一点、只吃几口，也要用 slight_decrease 记下；便秘、尿不干净这类阻塞会让效果自动打折，照剧情给分级就好，不要因为「没解干净」就不记。她睡了就降 sleep（睡饱一觉 severe、小睡 significant），系统会让睡着那段时间的饿、渴、尿、便少累积一些。汤、粥、带料的饮品算吃也算喝，food 与 thirst 都要降。升：喝了大量的水或利尿的茶（urine）、吃坏肚子（stool）、劳动奔波（food、thirst、sleep）、吃太咸（thirst）、熬夜或被下药（sleep）、乳房被刺激（milk）、流汗打滚弄脏（odor）、被冷落或分离（companionship）。同一项一轮只调一次；不要为了制造剧情张力而加。剧情写的胀、渗、饿得咕噜叫、憋得发慌只是需求本身的表现（时间累积出来的），不是加的理由；要有额外的原因（喝了大量的水、被刺激、吃坏肚子）才加。种族的天性标签是固定的，环境变了照剧情调：水栖角色离水太久（上岸赶路、被关在干燥处）会干渴，用 thirst 的 _increase 表现，泡回水里再降；独居角色被迫长时间待在人群里会烦躁，用 bsUpdateCharacterStatus 加心理压力，不要动伴意。连锁由系统算：喝水降渴会加尿、吃东西降饿会加便、排泄后加一点臭意，不必另外写。milk 代表乳意：普通周期中为乳房胀敏或周期不适，黄体期/月经期会随时间累积，排卵期可因性欲波动少量累积；妊娠时孕早期（胚前期还没有）与孕中期前段是乳房胀痛、敏感（早孕常见），孕中后期起才可能溢出少量初乳，多数到孕晚期或产后才明显；假孕以胀痛为主；产后恢复为泌乳需求。immune.lactating=true 是产乳体质：不怀孕也会产奶，乳意照常累积，怀孕与产后再多一份；胸部增长倾向高的人（一怀孕胸就涨得夸张）奶水也多。odor 代表需要清理的臭意，companionship 代表渴望陪伴或社交的伴意。',
   '- 时间累积满一周时会进行日常生活结算：基本清洁会清除臭意，日常往来会缓解部分伴意；普通周期进入新一轮卵泡期时，周期型乳意会清零。妊娠、假孕或产后恢复的泌乳型乳意不会因跨周自动清除。',
   '- 只有剧情确实发生陪伴或社交时，才用 options.companionship 缓解伴意；臭意达到高等级时会降低陪伴缓解效果。伴意解除不额外转化为乳意；乳意仍由周期、妊娠/假孕/产后恢复与性欲波动等既有来源产生。',
   '- pregnant.symptoms 是当日妊娠症状（文字），由系统每天掷出；三种症状不会同时落在同一项需求上。阻塞会降低对应需求的解除效果，快积会加快累积、也让刚缓解的需求较快回升，扩容让可承受量从 150 提高到 200。各症状的意思：',
@@ -754,6 +755,9 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
       '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（偏小、适中、偏大）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致。',
     );
   }
+  if (profiles.some((profile) => profile.base?.stage === '胚前期')) {
+    lines.push('- 胚前期：怀孕 5 周内，受精卵刚着床。没有孕吐、乳房胀痛、频尿等任何症状，肚子毫无变化，月经可能才刚迟到；除非验孕或世界观里的诊察手段，本人与旁人都察觉不到怀孕。胎儿性别还看不出来（fetuses 不带性别），不要写出性别。');
+  }
   if (profiles.some((profile) => profile.base?.stage === '延产期' || Number(profile.pregnant?.extensionCount) > 0)) {
     lines.push('- 延产期：以特殊手段让逾期妊娠拖着不生；期间不会自然发动、不会破水，宫压再高也不会分娩。extensionCount 为已延产次数，extensionUntilDays 为这次延产到期的有效孕日。');
   }
@@ -905,13 +909,20 @@ export function projectNarrativeState(existingState = {}, recentResults = [], { 
     }
     if (!condomFresh.has(name)) delete profile.lastCondomResult;
     if (!emergencyFresh.has(name)) delete profile.lastEmergencyResult;
-    // 还在经期阶段就已经有胎儿，是受精卵尚未着床：旁白看不到，等着床进入孕早期才出现
+    // 还在经期阶段就已经有胎儿，是受精卵尚未着床：旁白看不到，等着床进入胚前期才出现
     if (profile.pregnant && MENSTRUAL_STAGES.includes(String(profile.base?.stage || ''))) delete profile.pregnant;
     // 日记（1.5.1）：主线只送最近 MAINFLOW_DIARY_LIMIT 篇
     if (Array.isArray(profile.diary) && profile.diary.length > MAINFLOW_DIARY_LIMIT) profile.diary = profile.diary.slice(-MAINFLOW_DIARY_LIMIT);
     // 胎儿事件纪录是给追踪模型防重复的，主线只看各胎的健康刻度
     if (Array.isArray(profile.pregnant?.fetuses)) {
-      profile.pregnant = { ...profile.pregnant, fetuses: profile.pregnant.fetuses.map(stripNarrativeHiddenTags) };
+      // 胚前期（5 周内）性腺还没分化，旁白拿不到性别；进孕早期才给
+      const embryonic = profile.base?.stage === '胚前期';
+      profile.pregnant = { ...profile.pregnant, fetuses: profile.pregnant.fetuses.map((fetus) => {
+        const stripped = stripNarrativeHiddenTags(fetus);
+        if (!embryonic || !stripped || typeof stripped !== 'object') return stripped;
+        const { gender: _gender, ...rest } = stripped;
+        return rest;
+      }) };
     }
     if (Array.isArray(profile.children)) profile.children = profile.children.map(stripNarrativeHiddenTags);
     if (profile.pregnant?.fetalEvents) {
@@ -1669,7 +1680,7 @@ function buildSpermCalculationBlock(characterState) {
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   const stage = String(base.stage || '');
   const fertilizationDays = Number(base.fertilizationDays || 0);
-  const hasPregnancyState = fetuses.length > 0 || fertilizationDays > 0 || ['孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程', '假孕期'].includes(stage);
+  const hasPregnancyState = fetuses.length > 0 || fertilizationDays > 0 || ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程', '假孕期'].includes(stage);
   if (hasPregnancyState) return '';
 
   const motherRace = String(base.race || '').trim();
@@ -2202,7 +2213,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '- 身材（体重比例、胸、臀）一律填「人类等效值」：想象她是一名同样身材的人类女性时是多少，体重比例也一样，不按兽躯的真实重量。半人形（马身、蛇尾、蛛身、鱼尾等）按人身上半部的胖瘦与胸填；臀部填人身与下半身相接处的宽度（马身看前躯与腰胯相接处，蛇尾、鱼尾看尾根的腰胯），角色卡写了能化成人形的，化人形时的身材就是这组值。形体不定者（史莱姆、触手怪、元素灵等）按她平常最常维持、或剧情里最常拟成的人形填；没有固定人形就照常态的丰盈程度估体重，胸、臀填预设。非人形（兽、鸟、虫、鱼、植物等）只有体重比例有意义（整体胖瘦），胸填 0、臀填 50，增长倾向都填 0；之后会只用胖瘦描写。',
     '- 注册孩子时可参考父母的身材与倾向。胸部大小与奶量无关，不要因为胸大就写奶多。',
     '- base.libido: 初始性欲。非妊娠上限100；妊娠後会随孕期提升，临产最后一天上限可达150。若角色开场就在发情、催情、强欲状态，可给较高值。',
-    '- base.uterinePressure: 初始宫压。非妊娠上限50；妊娠後会随进度平滑提升，臨產期上限达150。孕早期与孕中期前期上限很低，超过约 15 就进入宫压危机（会持续伤到胎儿）；除非开局正在临盆或剧烈腹痛，否则填 0。',
+    '- base.uterinePressure: 初始宫压。非妊娠上限50；妊娠後会随进度平滑提升，臨產期上限达150。胚前期、孕早期与孕中期前期上限很低，超过约 15 就进入宫压危机（会持续伤到胎儿）；除非开局正在临盆或剧烈腹痛，否则填 0。',
     '- base.latestSexDays: 距最近一次性行为经过的天数。若 experience.latestSexPartner 有意义，建议一并填写；若已超过最近一月经周期或无从判断，可为 null。',
     '- base.penetrationState / penetrationSource: 当前可受孕生殖道的插入状态（idle/inserted/spent）与来源；一般开场为 idle/null，插入不等于射精。',
     '- base.sperms: 体内残留精液来源列表。适用于刚性交结束、仍有精液残留的开局；每项包含 male、race、value，value 以人类精方 10-30 为准，按精方体型每级翻倍（每天自动衰减，人类女方 10，同样按女方体型每级翻倍）。race 可直接写 [衍生]种族，系统会自动拆出 derivedType。',

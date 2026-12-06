@@ -727,7 +727,7 @@ export function derivePregnancyStageState(pregnantDays, gestationSpeed = 1, { ex
   if (extensionUntilDays !== null && extensionUntilDays !== undefined && Number.isFinite(Number(extensionUntilDays))) {
     return { stage: '延产期', days: Math.max(0, actualPregnantDays - POSTTERM_START_DAYS) };
   }
-  const stageNames = ['孕早期', '孕中期', '孕晚期', '临产期'];
+  const stageNames = ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期'];
   let totalPregnancyDays = 0;
   for (const stageName of stageNames) totalPregnancyDays += PREGNANCY_STAGE_DAYS[stageName] / speed;
 
@@ -740,7 +740,7 @@ export function derivePregnancyStageState(pregnantDays, gestationSpeed = 1, { ex
     };
   }
 
-  let stage = '孕早期';
+  let stage = '胚前期';
   let baseDays = 0;
   let currentStageDays = 0;
   for (const stageName of stageNames) {

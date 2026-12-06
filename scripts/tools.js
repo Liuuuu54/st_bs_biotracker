@@ -18,7 +18,7 @@ import {
   FETAL_EVENT_DAILY_AFFINITY_CAP, FETAL_EVENT_DAILY_CARE_CAP, FETAL_EVENT_DECAY_DAYS, FETAL_EVENT_HEALTH, FETAL_EVENT_KINDS,
   FETAL_EVENT_NESTED_FACTOR, FETAL_EVENT_PRESSURE, FETAL_HEALTH_BASE, FETAL_HEALTH_FLOOR_RATIO, addFetalHealth, buildPrenatalLogDraft, buildPrenatalSummary, compactFetalEvents,
   createFetalHealthFields, describeFetalEventKind, describeFetalEventMagnitude, getChangeMagnitude, getChangeSign,
-  applyFetalGuardRegen, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
+  applyFetalGuardRegen, getAllOrNoneLossChance, isAllOrNoneFetalEvent, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
   settleFetalHealthWeek,
   getConceptionTimingFactor,
 } from './fetal_health.js';
@@ -93,6 +93,9 @@ import {
   POSTTERM_START_DAYS,
   PREGNANCY_STAGES,
   TERM_START_DAYS,
+  FIRST_TRIMESTER_END_DAYS,
+  EMBRYONIC_STAGE_LAST_DAY,
+  isFirstTrimesterStage,
 } from './stage_config.js';
 import {
   computePostpartumRecoveryDays,
@@ -432,7 +435,7 @@ function applyWombReturnWeight(profile) {
 }
 
 /**
- * 结算回归期：转入孕早期。overflowDays 是超出回归期的那段时间，
+ * 结算回归期：转入胚前期。overflowDays 是超出回归期的那段时间，
  * 带进妊娠而不是丢掉——否则一次推进 5 小时、回归期只剩 2 小时的话，
  * 另外 3 小时会凭空消失。
  */
@@ -444,10 +447,10 @@ function finishWombReturn(profile, overflowDays, name, notify) {
   applyWombReturnWeight(profile);
   delete pregnant.wombReturn;
 
-  // 孕早期第一天。不能从 0 起算——syncCharacterStageFromProfile 会把
-  // 「孕早期但孕龄 0」判定成尚未着床，直接把阶段弹回排卵期，回归结果就此消失。
+  // 胚前期第一天。不能从 0 起算——syncCharacterStageFromProfile 会把
+  // 「妊娠阶段但孕龄 0」判定成尚未着床，直接把阶段弹回排卵期，回归结果就此消失。
   // 也不套用正常受孕的产科偏移（约半个周期）：回归没有受精事件，
-  // 凭空多出两周孕龄会让它变成「孕早期第 14 天」，与「回归结束即第一天」矛盾。
+  // 凭空多出两周孕龄会让它变成「胚前期第 14 天」，与「回归结束即第一天」矛盾。
   const carried = Math.max(0, Number(overflowDays) || 0);
   const speed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
   const startDays = 1 + carried;
@@ -455,7 +458,7 @@ function finishWombReturn(profile, overflowDays, name, notify) {
   pregnant.effectivePregnantDays = startDays * speed;
   for (const fetus of Array.isArray(pregnant.fetuses) ? pregnant.fetuses : []) fetus.amnionDurability = AMNION_INTACT;
   pregnant.fetusesCount = Array.isArray(pregnant.fetuses) ? pregnant.fetuses.length : 0;
-  base.stage = '孕早期';
+  base.stage = '胚前期';
   base.days = startDays;
   base.fertilizationDays = 0;
   profile.experience = {
@@ -464,11 +467,11 @@ function finishWombReturn(profile, overflowDays, name, notify) {
   };
   refreshOutfitPregFit(profile);
   updateFetalEnergyDrain(profile);
-  if (notify) notify.firstly = `${name}的回归期结束，进入了孕早期`;
+  if (notify) notify.firstly = `${name}的回归期结束，进入了胚前期`;
   return true;
 }
 
-/** 回归期的时间推进。回传是否已结算进孕早期 */
+/** 回归期的时间推进。回传是否已结算进胚前期 */
 function advanceWombReturn(profile, deltaDays, name, notify) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
@@ -536,7 +539,7 @@ function applyWombReturn(chatState, args) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
 
-  // 子宫直接净空：残留精液不清的话，回归期结束进孕早期时会再受精一次，
+  // 子宫直接净空：残留精液不清的话，回归期结束进胚前期时会再受精一次，
   // 变成「回归胎 + 野生胎」的双胞胎
   base.sperms = [];
   base.eggs = 0;
@@ -610,7 +613,7 @@ function applyWombReturn(chatState, args) {
 
   const notify = profile.notify || {};
   if (hours <= 0) {
-    // 瞬间完成：当场结算进孕早期，否则阶段会停在「回归期、剩 0 小时」，
+    // 瞬间完成：当场结算进胚前期，否则阶段会停在「回归期、剩 0 小时」，
     // 要等下一次 bsPassedTime 才翻页
     finishWombReturn(profile, 0, female, notify);
   } else {
@@ -974,19 +977,20 @@ function getObstetricPregnancyOffsetDays(profile) {
 
 /** 人类著床当下的产科孕龄：受精后约 6 天著床，加上末次月经起算的 14 天 */
 const HUMAN_IMPLANTATION_GESTATION_DAYS = calculateImplantationDays(28) + 14;
-const IMPLANTATION_GESTATION_CAP_DAYS = Number(PREGNANCY_STAGE_DAYS['孕早期']) || 98;
+const IMPLANTATION_GESTATION_CAP_DAYS = FIRST_TRIMESTER_END_DAYS;
 
 /**
  * 著床当下的孕龄（有效孕日）。原始值是（著床前天数 + 半个周期）× 妊娠速度，也就是这段时间占物种孕期的比例换回人类刻度；
  * 它是线性的，周期很长（天使、恶魔约一年）或孕速很快（10 倍以上）的物种一著床就会冲过孕早期。
- * 改用饱和曲线：孕龄 = 上限 × 原始 ÷（原始 + 上限 − 20），人类原始 20 仍是 20，排序不变，越接近孕早期结尾越平，永远到不了孕中期。
+ * 改用饱和曲线：孕龄 = 上限 × 原始 ÷（原始 + 上限 − 20），人类原始 20 仍是 20，排序不变，越接近 14 周越平，永远到不了孕中期。
+ * 1.6.6 起着床一律落在胚前期：曲线值超过胚前期最后一天（34）就夹到 34（内置种族都调到 34 以内，夹的是旧角色与自订种族）。
  * scale 是压缩比例，产科偏移（妊娠察觉用来扣掉的那段）按同一比例缩。
  */
 function getImplantationGestation(profile) {
   const speed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
   const raw = (getImplantationDays(profile) + getObstetricPregnancyOffsetDays(profile)) * speed;
   const cap = IMPLANTATION_GESTATION_CAP_DAYS;
-  const days = raw > 0 ? (cap * raw) / (raw + cap - HUMAN_IMPLANTATION_GESTATION_DAYS) : 0;
+  const days = raw > 0 ? Math.min(EMBRYONIC_STAGE_LAST_DAY, (cap * raw) / (raw + cap - HUMAN_IMPLANTATION_GESTATION_DAYS)) : 0;
   const scale = raw > 0 ? days / raw : 1;
   return { days, scale, speed, offsetDays: getObstetricPregnancyOffsetDays(profile) * speed * scale };
 }
@@ -1050,12 +1054,12 @@ export function getConceptionWeight(gender, weightRatio = 1.0) {
  * 有效孕日对所有物种都是 0-280 的同一把尺（累加时乘妊娠速度，阶段门槛用固定值），
  * 所以下面这些天数不必再乘物种项。
  */
-const SUPERFETATION_STAGE = '孕早期';
+/** 异期复孕看头三个月（胚前期＋孕早期），用 isFirstTrimesterStage 判断 */
 const SUPERFETATION_FULL_TERM_DAYS = DUE_DATE_DAYS;
-/** 孕早期长度，也就是可以再受精的原始视窗。从阶段表推导，别再写死一次 */
-const SUPERFETATION_RAW_WINDOW_DAYS = Number(PREGNANCY_STAGE_DAYS['孕早期']) || 84;
+/** 头三个月（14 周），也就是可以再受精的原始视窗。从阶段表推导，别再写死一次 */
+const SUPERFETATION_RAW_WINDOW_DAYS = FIRST_TRIMESTER_END_DAYS;
 /**
- * 揭晓时机：孕中期一开始，也就是孕早期结束的那一刻。
+ * 揭晓时机：孕中期一开始，也就是头三个月结束的那一刻。
  * 在此之前模型与追踪页都看不到这一胎。
  * 这同时也是待著床胚胎被清除的时点——到了孕中期，没著床的没了，
  * 著床了的当场揭晓，不会有「已经存在却还藏着」的中间地带。
@@ -1118,7 +1122,7 @@ function pickNestedHostFetus(profile) {
 }
 
 /**
- * 受精视窗上限。不是整个孕早期——着床要花 getImplantationDays 个真实日，
+ * 受精视窗上限。不是整个头三个月——着床要花 getImplantationDays 个真实日，
  * 视窗末尾受精的胚胎会来不及着床就撞上孕中期的强制清除，形成一段
  * 「受精看似成功、实则注定作废」的死区。把视窗提前关闭，死区由构造上消失。
  * 妊娠速度极快的物种可能算出负值，那就是该物种不可能异期复孕。
@@ -1953,7 +1957,7 @@ export function calculatePositionDifficulty(angle, fetus) {
 // 阵列遍历先后不会让谁天然占便宜；最后交给 reconcileFetalDescent 夹上限与容量。
 
 /** 各孕期阶段一天内产生位移（上下或左右）的机率；多胎时再乘 1/√胎数，表示挤 */
-const FETAL_MOVE_CHANCE = Object.freeze({ 孕早期: 0.6, 孕中期: 0.5, 孕晚期: 0.35, 临产期: 0.25, 逾期: 0.15, 延产期: 0.15 });
+const FETAL_MOVE_CHANCE = Object.freeze({ 胚前期: 0, 孕早期: 0.6, 孕中期: 0.5, 孕晚期: 0.35, 临产期: 0.25, 逾期: 0.15, 延产期: 0.15 });
 /** 位移中上下移动所占比例，其余为左右换位 */
 const FETAL_VERTICAL_SHARE = 0.6;
 /** 越接近足月越倾向往下 */
@@ -2126,8 +2130,8 @@ function updateFetalPositions(profile, tick, female) {
   const stage = String(profile?.base?.stage || '');
   const pregnant = profile.pregnant || {};
   if (!Array.isArray(pregnant.fetuses) || pregnant.fetuses.length === 0 || !PREGNANCY_STAGES.includes(stage)) return;
-  // 孕早期的胚胎只有几毫米，谈不上胎位或「降到子宫低位」；孕中期（约略也是能感觉到胎动的时候）才开始浮动
-  if (stage === '孕早期') return;
+  // 头三个月的胚胎只有几毫米到几公分，谈不上胎位或「降到子宫低位」；孕中期（约略也是能感觉到胎动的时候）才开始浮动
+  if (isFirstTrimesterStage(stage)) return;
 
   const gestationSpeed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
   // 逐日步进的上限：bsPassedTime 可以叠出十几万天，逐日推进会拖死 UI。
@@ -2415,7 +2419,7 @@ function processPooledConception(profile, tick, notify, name) {
           clearProdromalState(p.pregnant);
         }
       }
-      if (from === SUPERFETATION_STAGE && to !== SUPERFETATION_STAGE) {
+      if (isFirstTrimesterStage(from) && !isFirstTrimesterStage(to)) {
         p.pregnant.fetuses = (p.pregnant.fetuses || []).filter((fetus) => !fetus.pendingImplantation);
         p.pregnant.fetusesCount = p.pregnant.fetuses.length;
         p.base.fertilizationDays = 0;
@@ -2453,14 +2457,14 @@ function processPooledConception(profile, tick, notify, name) {
       applyIdenticalSplit(p, batch, random);
       resolvePendingChimeraGenders(p.pregnant.fetuses, random);
       if (!superfetation) {
-        p.base.stage = '孕早期'; p.base.days = 0;
+        p.base.stage = '胚前期'; p.base.days = 0;
         p.pregnant.effectivePregnantDays = initial.days;
         p.pregnant.pregnantDays = initial.speed > 0 ? initial.days / initial.speed
           : getImplantationDays(p) + getObstetricPregnancyOffsetDays(p);
         p.experience = { ...(p.experience || {}), pregnantExperience: clampNumber(p.experience?.pregnantExperience, 0, 999, 0) + 1 };
         syncPsychologyLifecycle(p, '卵泡期');
         setVisualCue(p, 'implantation');
-        notify.firstly = `${name}进入了孕早期`;
+        notify.firstly = `${name}的受精卵著床，进入了胚前期`;
       }
       for (const fetus of batch) fetus.amnionDurability = AMNION_INTACT;
     }
@@ -2672,7 +2676,7 @@ export function settleConditionDiapause(chatState) {
 
 /**
  * 到点的沉睡胚胎醒来（1.6.4）：一次定案，醒了不再睡。
- * 月经周期里直接着床（等待天数已含在睡眠里）；孕早期窗口内照孕中受孕（够条件成胎中胎）；
+ * 月经周期里直接着床（等待天数已含在睡眠里）；胚前期、孕早期窗口内照孕中受孕（够条件成胎中胎）；
  * 产后恢复、假孕、回归期顺延；其余孕程已过窗口，着不上床就消失。
  */
 function joinNotifyParts(current, message) {
@@ -2689,7 +2693,7 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
     if (!(Number(item.wakeMinute) <= nowMinute)) { keep.push(item); continue; }
     const stage = String(base.stage || '');
     const action = getWakeAction(stage, { menstrualStages: MENSTRUAL_STAGES,
-      withinSuperfetationWindow: stage === '孕早期' && clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0) < getSuperfetationWindowDays(profile) });
+      withinSuperfetationWindow: isFirstTrimesterStage(stage) && clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0) < getSuperfetationWindowDays(profile) });
     if (action === 'wait') { keep.push({ ...item, postponed: true }); continue; }
     const fetus = item.fetus;
     const pregnant = profile.pregnant || (profile.pregnant = {});
@@ -2763,13 +2767,13 @@ function leakSpermStoreAtOvulation(profile, atMinute) {
 }
 
 /**
- * 储精囊开着没（1.6.3）：月经周期内（含乏情）照常收、放；孕早期在异期复孕窗口内也照常；
+ * 储精囊开着没（1.6.3）：月经周期内（含乏情）照常收、放；胚前期、孕早期在异期复孕窗口内也照常；
  * 孕中期起宫颈黏液栓封住，新射进来的上不来、也不放（没有排卵），产后恢复期一样封着，等回到月经周期。
  */
 export function isSpermStoreOpen(profile) {
   const stage = String(profile?.base?.stage || '');
   if (MENSTRUAL_STAGES.includes(stage)) return true;
-  if (stage === '孕早期') return clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0) < getSuperfetationWindowDays(profile);
+  if (isFirstTrimesterStage(stage)) return clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0) < getSuperfetationWindowDays(profile);
   return false;
 }
 
@@ -3161,8 +3165,10 @@ function applyRetention(reduction, retentionRate) {
   return value * (1 - retentionRate);
 }
 
+// 胚前期（0～5 周）完全没有症状：孕吐、频尿都从孕早期才开始
 const PREGNANCY_BLOCKAGE_STAGE_CHANCE = Object.freeze({
   假孕期: 10,
+  胚前期: 0,
   孕早期: 28,
   孕中期: 22,
   孕晚期: 34,
@@ -4121,11 +4127,13 @@ function applyRoutineFetalEffect(profile, kind, change, stage) {
 /** 一个孕周的镜头外事件：结算并攒进这次推进的草稿（profile.__routineCollect，推进结束时写成一条） */
 function applyRoutineFetalWeek(profile, week) {
   if (!routineFetalEventsEnabled) return;
+  // 胚前期（5 周内）多半还不知道怀孕，谈不上产前照料，镜头外事件不抽
+  const day = week * 7;
+  if (day < PREGNANCY_STAGE_DAYS.胚前期) return;
   const events = drawRoutineFetalWeek(profile, week);
   if (!events.length) return;
   // 敏感度看这一周落在哪个孕期（不是推进结束时的阶段），一次跳很久也和逐日推进一样
-  const day = week * 7;
-  const stage = day < PREGNANCY_STAGE_DAYS.孕早期 ? '孕早期' : day < PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_DAYS.孕中期 ? '孕中期' : '孕晚期';
+  const stage = day < FIRST_TRIMESTER_END_DAYS ? '孕早期' : day < FIRST_TRIMESTER_END_DAYS + PREGNANCY_STAGE_DAYS.孕中期 ? '孕中期' : '孕晚期';
   const collect = profile.__routineCollect || (profile.__routineCollect = { kinds: {}, positive: 0, negative: 0, effects: {} });
   for (const { kind, change } of events) {
     const effects = applyRoutineFetalEffect(profile, kind, change, stage);
@@ -4385,8 +4393,8 @@ function describeFetalHealthWarning(profile, female) {
   const pending = fetuses.filter((fetus) => isImplantedFetus(fetus) && fetus.healthWarned);
   if (pending.length === 0) return '';
   const stage = String(profile?.base?.stage || '');
-  const outcome = profile?.immune?.miscarriage || !['孕早期', '孕中期', '孕晚期', '临产期', '逾期'].includes(stage) ? ''
-    : (stage === '孕早期' || stage === '孕中期')
+  const outcome = profile?.immune?.miscarriage || !['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期'].includes(stage) ? ''
+    : (isFirstTrimesterStage(stage) || stage === '孕中期')
       ? (getImplantedFetuses(profile).length > pending.length ? '停止发育、被母体吸收' : '流产')
       : '早产';
   const visible = fetuses.filter(isFetusKnownToCharacter);
@@ -4417,9 +4425,9 @@ function applyFetalHealthCrisis(profile, runtime, female) {
     return { changed: false };
   };
   if (profile?.immune?.miscarriage) return hold(`${female}腹中胎儿的健康见底，但受到保护，依旧留着`);
-  if (!['孕早期', '孕中期', '孕晚期', '临产期', '逾期'].includes(stage)) return hold('');
+  if (!['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期'].includes(stage)) return hold('');
 
-  if (stage === '孕早期' || stage === '孕中期') {
+  if (isFirstTrimesterStage(stage) || stage === '孕中期') {
     const implanted = getImplantedFetuses(profile);
     if (collapsed.length < implanted.length) {
       const gone = new Set(collapsed.map((fetus) => Number(fetus.embryoId)).filter(Number.isFinite));
@@ -4920,7 +4928,7 @@ function applyAmnionDurabilityFromPressure(profile, finalPressure, female) {
   profile.pregnant = pregnant;
 
   const notify = profile.notify || {};
-  if (stage === '孕早期' || stage === '孕中期') {
+  if (isFirstTrimesterStage(stage) || stage === '孕中期') {
     notify.secondly = `${female}子宫压力过高，再不缓解会伤到胎儿`;
   } else if (stage === '延产期') {
     notify.secondly = `${female}子宫压力升高，但延产手段压住了宫缩，不会因此发动`;
@@ -6131,7 +6139,7 @@ function noteProlapseWorsened(profile, female, before) {
   return text;
 }
 
-/** 时间推进：第二产程高宫压用力会加重，没在用力时自然回复；孕早期脱出外口会伤胎（prolapse.js） */
+/** 时间推进：第二产程高宫压用力会加重，没在用力时自然回复；头三个月脱出外口会伤胎（prolapse.js） */
 function applyProlapseTimeTick(profile, tick, female) {
   const hours = Math.max(0, Number(tick?.passedHours) || 0);
   if (hours <= 0 || !profile?.base) return;
@@ -6148,7 +6156,7 @@ function applyProlapseTimeTick(profile, tick, female) {
     recoveryCoefficient: getRecoveryCoefficientByRace(profile.base.race, profile.base.bloodline),
   });
   noteProlapseWorsened(profile, female, before);
-  // 孕早期 III 度以上：宫颈外露，每天扣一点胎儿健康；见底才会流产（由胎儿健康危机结算）
+  // 头三个月 III 度以上：宫颈外露，每天扣一点胎儿健康；见底才会流产（由胎儿健康危机结算）
   const drain = getProlapsePregnancyHealthDrain(profile, hours);
   if (drain > 0) {
     const floor = FETAL_HEALTH_BASE * FETAL_HEALTH_FLOOR_RATIO;
@@ -6398,7 +6406,7 @@ export function getPregnancyPressureRisk(profile) {
   // 临产、逾期宫压达 66% 时下一小时就自然发动，不看流产免疫
   const termOnset = (stage === '临产期' || stage === '逾期') && ratio >= 0.66;
   if (!termOnset && ratio < 0.5) return null;
-  const type = stage === '孕早期' || stage === '孕中期' ? 'damage' : stage === '孕晚期' ? 'preterm' : 'labor';
+  const type = isFirstTrimesterStage(stage) || stage === '孕中期' ? 'damage' : stage === '孕晚期' ? 'preterm' : 'labor';
   if (type === 'preterm' && profile?.immune?.miscarriage) return null;
   const imminent = termOnset || Boolean(profile?.cooldown?.pregnancyPressureWarning);
   const percent = Math.round(ratio * 100);
@@ -6427,7 +6435,7 @@ function applyPressureCrisis(profile, runtime, female, tick = null) {
 
   const notify = profile.notify || {};
   if (!cooldown.pregnancyPressureWarning) {
-    const warningText = (stage === '孕早期' || stage === '孕中期')
+    const warningText = (isFirstTrimesterStage(stage) || stage === '孕中期')
       ? `${female}子宫压力过高；若一直不缓解，会持续伤到胎儿，伤到见底就可能流产`
       : stage === '孕晚期'
         ? `${female}子宫压力过高，有提前发动的风险；宫压越高、拖得越久越可能早产`
@@ -6440,7 +6448,7 @@ function applyPressureCrisis(profile, runtime, female, tick = null) {
   const hours = Math.max(0, Number(tick?.deltaMinutes) || 0) / 60;
   const excess = pressureExcess(ratio);
 
-  if (stage === '孕早期' || stage === '孕中期') {
+  if (isFirstTrimesterStage(stage) || stage === '孕中期') {
     if (hours <= 0) return { changed: false, warned: false };
     const drain = hours * (PRESSURE_CRISIS_DRAIN_MIN + (PRESSURE_CRISIS_DRAIN_MAX - PRESSURE_CRISIS_DRAIN_MIN) * excess);
     const floor = FETAL_HEALTH_BASE * FETAL_HEALTH_FLOOR_RATIO;
@@ -7397,7 +7405,7 @@ function applyImplantEmbryo(chatState, args) {
   }
   const isAdditionalSurrogacy = !sleepDays && !wakeOnTransform && isPregnancyStage(currentStage);
   if (isAdditionalSurrogacy) {
-    if (currentStage !== SUPERFETATION_STAGE || getImplantedFetuses(profile).length === 0) {
+    if (!isFirstTrimesterStage(currentStage) || getImplantedFetuses(profile).length === 0) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: additional implantation is only available during early pregnancy.` };
     }
     const windowDays = getSuperfetationWindowDays(profile);
@@ -7519,7 +7527,7 @@ function applyImplantEmbryo(chatState, args) {
     secondly: nestedHost
       ? `${female}腹中第${Number(args.hostFetusIndex) + 1}胎体内被植入了${count}个胚胎，正等待共同著床窗口`
       : isAdditionalSurrogacy
-      ? `${female}在孕早期追加了${count}个来自${provider}的代孕异期胚胎，正等待共同著床窗口`
+      ? `${female}在${currentStage}追加了${count}个来自${provider}的代孕异期胚胎，正等待共同著床窗口`
       : `${female}加入了${count}个来自${provider}的受精卵，正等待共同著床窗口`,
   };
   if (!isAdditionalSurrogacy) setVisualCue(profile, 'surrogacy');
@@ -7606,13 +7614,13 @@ function applyChildbirth(chatState, args) {
   if (childbirthStage === '延产期') {
     return { applied: false, message: `bsChildbirth skipped for ${female}: 延产期间不能手术分娩，需先调用 bsExtendPregnancy（action=induce）引产进入产兆前驱。` };
   }
-  const childbirthAllowedStages = ['孕早期', '孕中期', '孕晚期', '临产期', '逾期', '产兆前驱', '第一产程', '第二产程', '第三产程'];
+  const childbirthAllowedStages = ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '产兆前驱', '第一产程', '第二产程', '第三产程'];
   if (!childbirthAllowedStages.includes(childbirthStage)) {
     return { applied: false, message: `bsChildbirth skipped for ${female}: stage ${childbirthStage || '(none)'} 不允许手术分娩（需已着床进入妊娠阶段）。` };
   }
-  // 剧情抢在第二产程前写出自然分娩时，没有别的工具能如实记录；孕早、中期的娩出是流产，不算分娩
+  // 剧情抢在第二产程前写出自然分娩时，没有别的工具能如实记录；胚前、孕早、中期的娩出是流产，不算分娩
   const natural = args?.mode === 'natural';
-  if (natural && ['孕早期', '孕中期'].includes(childbirthStage)) {
+  if (natural && ['胚前期', '孕早期', '孕中期'].includes(childbirthStage)) {
     return { applied: false, message: `bsChildbirth skipped for ${female}: ${childbirthStage}不能自然分娩；胎儿娩出属于流产。` };
   }
 
@@ -8658,6 +8666,10 @@ function applyFetalEvent(chatState, args, source = '') {
   const magnitude = getChangeMagnitude(change);
   const effects = {};
   const blocked = [];
+  // 胚前期毒物：全有或全无，逐胎擲生死（fetal_health.js）
+  const allOrNone = isAllOrNoneFetalEvent(kind, stage);
+  const lost = [];
+  const spared = [];
   for (const fetus of targets) {
     normalizeFetalHealthFields(fetus);
     const id = String(fetus.embryoId ?? '');
@@ -8685,6 +8697,18 @@ function applyFetalEvent(chatState, args, source = '') {
         const healed = Math.round(addFetalHealth(fetus, Math.min(REJECTION_BONDING_HEALTH[magnitude] * decay, room)) * 100) / 100;
         if (healed > 0) effects[id] = { ...(effects[id] || {}), health: healed };
       }
+    } else if (allOrNone) {
+      const nested = getEnclosingHost(fetus, fetuses) ? FETAL_EVENT_NESTED_FACTOR : 1;
+      const chance = getAllOrNoneLossChance(change, getFetalHarmFactor(profile, fetus), nested);
+      if (Math.random() < chance) {
+        const before = clampNumber(fetus.health, 0, FETAL_HEALTH_BASE, 0);
+        fetus.health = 0;
+        fetus.healthCollapsed = true;
+        effects[id] = { health: -Math.round(before * 100) / 100, lost: true };
+        lost.push(fetus);
+      } else {
+        spared.push(fetus);
+      }
     } else {
       const nested = getEnclosingHost(fetus, fetuses) ? FETAL_EVENT_NESTED_FACTOR : 1;
       let amount = FETAL_EVENT_HEALTH[magnitude] * nested * decay;
@@ -8709,7 +8733,7 @@ function applyFetalEvent(chatState, args, source = '') {
     pressure = Math.round((base.uterinePressure - before) * 100) / 100;
   }
 
-  const counted = Object.keys(effects).length > 0;
+  const counted = Object.keys(effects).length > 0 || spared.length > 0;
   const sequence = (events.at(-1)?.sequence || 0) + 1;
   events.push({
     id: `${sequence}`,
@@ -8726,6 +8750,7 @@ function applyFetalEvent(chatState, args, source = '') {
     ...(args.pin === true ? { pin: true } : {}),
     effects,
     ...(pressure > 0 ? { pressure } : {}),
+    ...(allOrNone && counted ? { allOrNone: true } : {}),
     counted,
   });
   pregnant.fetalEvents = events;
@@ -8741,19 +8766,24 @@ function applyFetalEvent(chatState, args, source = '') {
     summary = '';
   } else if (meta.group === 'affinity') {
     summary = `${female}与${targetText}${meta.sign > 0 ? '更亲近了' : '疏远了'}（${describeFetalEventMagnitude(change)}）`;
+  } else if (allOrNone) {
+    summary = lost.length === 0 ? `${targetText}挺过了${describeFetalEventKind(kind)}（胚前期全有或全无：没有留下损伤）` : '';
   } else if (meta.group === 'harm') {
     summary = `${targetText}受到${describeFetalEventKind(kind)}影响（${describeFetalEventMagnitude(change)}）${pressure > 0 ? '，宫压随之升高' : ''}`;
   } else {
     summary = `${targetText}得到${describeFetalEventKind(kind)}（${describeFetalEventMagnitude(change)}）`;
   }
   if (summary) profile.notify = { ...(profile.notify || {}), secondly: summary };
+  // 全有或全无判死的胎当场结算：一胎没了另一胎还在就吸收，全没了就流产；流产免疫挡得住（健康回到见底线）
+  if (lost.length) applyFetalHealthCrisis(profile, next.runtime || {}, female);
   next.profile = profile;
   chatState.characters[female] = next;
   if (!counted) {
     return { applied: true, message: `bsFetalEvent recorded for ${female}: ${kind} already counted today (or capped), so it has no further effect.` };
   }
   const partial = blocked.length > 0 ? ` ${blocked.length} fetus(es) already had ${kind} counted today.` : '';
-  return { applied: true, message: `bsFetalEvent applied to ${female}: ${kind}${change ? ` ${change}` : ''}.${partial}` };
+  const verdict = allOrNone ? ` 胚前期全有或全无：${lost.length} 胎停止发育，${spared.length} 胎未受影响。` : '';
+  return { applied: true, message: `bsFetalEvent applied to ${female}: ${kind}${change ? ` ${change}` : ''}.${partial}${verdict}` };
 }
 
 /**
@@ -9072,7 +9102,7 @@ function applyPooledPregnancyBatch(profile, tick, plan, runtime, isHere, name, n
     try { consume(part); }
     finally { profile.base.stage = savedStage; profile.pregnant.effectivePregnantDays = savedDays; }
   };
-  inFrame((stage) => PREGNANCY_STAGES.includes(stage) && stage !== '孕早期',
+  inFrame((stage) => PREGNANCY_STAGES.includes(stage) && !isFirstTrimesterStage(stage),
     (part) => updateFetalPositions(profile, part, name));
   inFrame((stage) => stage === '临产期' || stage === '逾期', (part) => applyTermPressure(profile, part, name), true);
   inFrame((stage) => stage === '延产期', (part) => regenerateExtensionAmnion(profile, part));
@@ -11127,8 +11157,8 @@ function applyDebugInjectPregnancy(chatState, args) {
   if (!isAdditionalConception && hasConceptionState) {
     return { applied: false, message: `bsDebugInjectPregnancy skipped for ${female}: pregnancy/conception state already exists.` };
   }
-  if (isAdditionalConception && currentStage !== SUPERFETATION_STAGE) {
-    return { applied: false, message: `bsDebugInjectPregnancy skipped for ${female}: ${mode} is only available during 孕早期.` };
+  if (isAdditionalConception && !isFirstTrimesterStage(currentStage)) {
+    return { applied: false, message: `bsDebugInjectPregnancy skipped for ${female}: ${mode} is only available during 胚前期 or 孕早期.` };
   }
   if (isAdditionalConception && !existingFetuses.some((fetus) => isImplantedFetus(fetus))) {
     return { applied: false, message: `bsDebugInjectPregnancy skipped for ${female}: an implanted fetus is required.` };
@@ -11170,7 +11200,7 @@ function applyDebugInjectPregnancy(chatState, args) {
     updateFetalEnergyDrain(returnedProfile);
     returnedProfile.notify = {
       ...(returnedProfile.notify || {}),
-      secondly: `${returner}已由调试工具直接进入${female}的孕早期${forceIdentical ? '，并分裂为同卵双胎' : ''}`,
+      secondly: `${returner}已由调试工具直接进入${female}的胚前期${forceIdentical ? '，并分裂为同卵双胎' : ''}`,
     };
     return { applied: true, message: `bsDebugInjectPregnancy applied womb return to ${female}.` };
   }
@@ -11284,7 +11314,7 @@ function applyDebugInjectPregnancy(chatState, args) {
     const fetus = createSimpleFetus(
       profile,
       spermSeed,
-      isAdditionalConception || equivalentDays > 0 ? '孕早期' : currentStage,
+      isAdditionalConception || equivalentDays > 0 ? '胚前期' : currentStage,
       {
         geneticProfile: usesSecondaryProvider ? secondaryGeneticProfile : geneticProfile,
         provider: usesSecondaryProvider ? secondaryProvider : provider,

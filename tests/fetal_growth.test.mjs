@@ -48,7 +48,7 @@ test('各型的快慢段落在对的孕期', () => {
   assert.ok(at(14, 'human') < 0.1);
   assert.ok(rate(37, 'human') > rate(20, 'human') && rate(20, 'human') > rate(10, 'human'));
   // 早熟型：一开始就快，越长越慢
-  assert.ok(at(14, 'early') > 0.5 && rate(5, 'early') > rate(35, 'early'));
+  assert.ok(at(14, 'early') > 0.5 && rate(8, 'early') > rate(35, 'early'));
   // 均匀型：孕期内等速
   near(at(20, 'even'), 0.5, 1e-9);
   // 晚成型比人类更晚
@@ -56,7 +56,7 @@ test('各型的快慢段落在对的孕期', () => {
   // 中段型：中段最快，两端慢
   assert.ok(rate(20, 'peak') > rate(5, 'peak') && rate(20, 'peak') > rate(38, 'peak'));
   // 两段型：孕早、孕晚长，孕中停滞
-  assert.ok(rate(5, 'valley') > rate(20, 'valley') && rate(38, 'valley') > rate(20, 'valley'));
+  assert.ok(rate(8, 'valley') > rate(20, 'valley') && rate(38, 'valley') > rate(20, 'valley'));
 });
 
 test('逾期照缓升继续长，速度从足月的斜率平滑降下来', () => {

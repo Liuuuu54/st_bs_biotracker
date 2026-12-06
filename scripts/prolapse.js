@@ -4,6 +4,8 @@
 // III 以上要先推回（reduce），托住（support）期间来源减半、回复加倍、III 以上也能慢慢回；修复（repair）归零但要休养。
 // 孕中期起子宫大到卡在骨盆上方，分级最多显示 II，累积照算，生完才掉出来。
 
+import { isFirstTrimesterStage } from './stage_config.js';
+
 export const PROLAPSE_MAX = 4;
 export const PROLAPSE_LABELS = Object.freeze(['正常位置', 'I 度·在通道内下降', 'II 度·接近外口', 'III 度·明显突出外口', 'IV 度·通道近乎完全外翻']);
 export const PROLAPSE_STRAIN = Object.freeze({ strain_slight: 0.25, strain_significant: 0.6, strain_severe: 1.2 });
@@ -167,12 +169,12 @@ export function applyProlapseAction(profile, action, { now = 0, hours } = {}) {
 }
 
 /**
- * 孕早期子宫还在骨盆里，脱到 III 度以上宫颈外露、容易受伤感染：每天扣每一胎的健康（流产仍只走健康见底）。
+ * 头三个月（胚前期、孕早期）子宫还在骨盆里，脱到 III 度以上宫颈外露、容易受伤感染：每天扣每一胎的健康（流产仍只走健康见底）。
  * 回传这段时间每胎要扣的健康；不适用回 0。
  */
 export const PROLAPSE_EARLY_HEALTH_PER_DAY = 2;
 export function getProlapsePregnancyHealthDrain(profile, hours) {
-  if (String(profile?.base?.stage || '') !== '孕早期') return 0;
+  if (!isFirstTrimesterStage(String(profile?.base?.stage || ''))) return 0;
   if (getProlapseValue(profile) < OUTSIDE) return 0;
   return PROLAPSE_EARLY_HEALTH_PER_DAY * Math.max(0, Number(hours) || 0) / 24;
 }
@@ -198,7 +200,7 @@ export function describeProlapse(profile, now = 0) {
   if (grade === 1) parts.push('下腹坠胀，久站、提重物时明显');
   if (grade === 2) parts.push('站着用力时宫颈会顶到入口，躺下会缩回一点，咳嗽打喷嚏容易漏尿');
   if (grade >= 3) parts.push('宫颈露在外口外，走路会摩擦，不会自己缩回去，要推回去再托住');
-  if (grade >= 3 && profile?.base?.stage === '孕早期') parts.push('孕早期宫颈外露容易受伤感染，胎儿会慢慢受损');
+  if (grade >= 3 && isFirstTrimesterStage(profile?.base?.stage)) parts.push('怀孕头三个月宫颈外露容易受伤感染，胎儿会慢慢受损');
   if (raw >= 3 && profile?.base?.stage === '第一产程') parts.push('宫颈水肿，扩张比平常慢');
   if (supportActive(profile, now)) parts.push('目前有托住');
   if (restActive(profile, now)) parts.push('修复后休养中，容易再脱');

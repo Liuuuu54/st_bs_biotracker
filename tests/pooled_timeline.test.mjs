@@ -309,7 +309,7 @@ test('普通着床优先同刻月经边界而不是先被冲走', () => {
   const trace = [];
   const plan = advancePooledTimeline(profile, { fromMinute: 0, toMinute: DAY }, mockHooks(trace));
   assert.equal(plan.implantationEvents.length, 1);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.equal(trace.some((event) => event.type === '阶段' && event.to === '月经期'), false);
   close(plan.pregnancyMinutes, 0.5 * DAY);
 });

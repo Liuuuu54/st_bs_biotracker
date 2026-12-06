@@ -99,6 +99,7 @@ import {
   LABOR_STAGES,
   MENSTRUAL_STAGES,
   PREGNANCY_STAGES,
+  PREGNANCY_STAGE_DAYS,
   GESTATION_SPEED_MAX,
   GESTATION_SPEED_MIN,
 } from './scripts/stage_config.js';
@@ -6614,7 +6615,8 @@ function renderWombFetusCard(item, index, data) {
   const inner = layout.fetuses.flatMap((fetus) => fetus.inner).find((fetus) => fetus.embryoId === item.embryoId);
   const ownAge = Math.max(0, (Number(data.effectivePregnantDays) || 0) - Math.max(0, Number(item?.conceivedAtDays) || 0));
   const sprite = drawn?.sprite || inner?.sprite || getFetusSpriteSpec(item, ownAge);
-  const gender = String(item?.gender || '').trim() || '无';
+  // 胚前期（自身孕龄 5 周内）性腺还没分化，性别先不显示，进孕早期才看得到
+  const gender = ownAge < PREGNANCY_STAGE_DAYS.胚前期 ? '未分化' : String(item?.gender || '').trim() || '无';
   const talents = Array.isArray(item?.talents) ? item.talents : [];
   const id = String(item.embryoId);
   // 百合妊娠（1.6.5）：fathers 是另一位母亲
@@ -7901,7 +7903,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
     ),
   ].join('');
 
-  const hasProtectedPregnancyState = hasConceptionState || ['孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程'].includes(currentStage);
+  const hasProtectedPregnancyState = hasConceptionState || ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程'].includes(currentStage);
   const canEnterProdromal = ['孕晚期', '临产期', '逾期', '延产期'].includes(currentStage);
   const isProdromal = currentStage === '产兆前驱';
   const prodromalOrigin = String(viewModel.pregnancy?.prodromalOriginStage || '');
@@ -7911,7 +7913,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const uterineAtony = Math.max(0, Number(viewModel.pregnancy?.uterineAtony) || 0);
   const canSetProdromal = canEnterProdromal || isProdromal;
   const canTriggerFetalActivity = Number(counts.fetuses) > 0
-    && ['孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程'].includes(currentStage);
+    && ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程'].includes(currentStage);
   const prodromalProgress = isProdromal && Number(viewModel.overview?.stageProgress?.max) > 0
     ? Math.round(Math.max(0, Math.min(100, (Number(viewModel.overview.stageProgress.value) / Number(viewModel.overview.stageProgress.max)) * 100)))
     : 0;
@@ -7925,7 +7927,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
     debugInjectDraft = {
       ...debugInjectDraft,
       owner: selectedTrackName,
-      mode: currentStage === '孕早期' ? 'superfetation' : 'normal',
+      mode: (currentStage === '胚前期' || currentStage === '孕早期') ? 'superfetation' : 'normal',
       father: defaultFather,
       hostFetusIndex: '',
     };
@@ -7934,7 +7936,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const implantedFetuses = debugFetuses.filter((fetus) => !fetus.pendingImplantation);
   const canStartNewPregnancy = !hasConceptionState;
   const canWombReturn = canStartNewPregnancy && ['卵泡期', '排卵期', '黄体期', '月经期', '乏情期', '无经期'].includes(currentStage);
-  const canAddDuringPregnancy = currentStage === '孕早期' && implantedFetuses.length > 0;
+  const canAddDuringPregnancy = (currentStage === '胚前期' || currentStage === '孕早期') && implantedFetuses.length > 0;
   // 孕中孕宿主只列胎生、胎转卵生、不定型：卵生在壳里、卵胎生在卵膜里，进不去
   const nestedHostFetuses = implantedFetuses.filter((fetus) => fetus.canHostNested);
   const conceptionModes = {
@@ -7945,9 +7947,9 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
         ? '保留原胎并植入外源胚胎；新胎同时标记代孕与异期复孕。'
         : '由当前角色承载，胎儿母源归属于指定卵源。',
     },
-    womb_return: { label: '胎内回归', available: canWombReturn, description: '跳过回归期，直接从孕早期第 1 天开始；已登记回归者会被冻结。' },
-    superfetation: { label: '异期受孕', available: canAddDuringPregnancy, description: '仅限孕早期；保留原胎并加入一批等待着床的新胚胎。' },
-    nested: { label: '孕中孕', available: canAddDuringPregnancy && nestedHostFetuses.length > 0, description: '仅限孕早期；必须指定一颗已着床的胎生、胎转卵生或不定型胎儿作为宿主。' },
+    womb_return: { label: '胎内回归', available: canWombReturn, description: '跳过回归期，直接从胚前期第 1 天开始；已登记回归者会被冻结。' },
+    superfetation: { label: '异期受孕', available: canAddDuringPregnancy, description: '仅限胚前期、孕早期；保留原胎并加入一批等待着床的新胚胎。' },
+    nested: { label: '孕中孕', available: canAddDuringPregnancy && nestedHostFetuses.length > 0, description: '仅限胚前期、孕早期；必须指定一颗已着床的胎生、胎转卵生或不定型胎儿作为宿主。' },
   };
   const requestedMode = Object.prototype.hasOwnProperty.call(conceptionModes, debugInjectDraft.mode) ? debugInjectDraft.mode : 'normal';
   const fallbackMode = Object.keys(conceptionModes).find((key) => conceptionModes[key].available) || requestedMode;
@@ -8193,7 +8195,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
         </label>`}
         <button type="button" class="menu_button" data-debug-action="inject-pregnancy">执行${escapeHtml(selectedMode.label)}注入</button>
       </fieldset>
-      <div class="bs-bt-track-debug-hint">${selectedMode.available ? (conceptionMode === 'womb_return' ? '此调试模式不计算回归期，执行后立即是孕早期第 1 天。' : conceptionMode === 'nested' ? '宿主只能是已着床的胎生、胎转卵生或不定型胎儿。' : conceptionMode === 'superfetation' ? '新胎使用当前妊娠时钟记录受孕时间，并先进入等待着床状态。' : isAdditionalSurrogacy ? '新胎沿用当前妊娠时钟并等待著床，同时带有代孕与异期复孕标记。' : '父亲名字、父亲种族、性别可用逗号逐胎填写。') : '当前阶段没有可执行的受孕注入模式。'}</div>
+      <div class="bs-bt-track-debug-hint">${selectedMode.available ? (conceptionMode === 'womb_return' ? '此调试模式不计算回归期，执行后立即是胚前期第 1 天。' : conceptionMode === 'nested' ? '宿主只能是已着床的胎生、胎转卵生或不定型胎儿。' : conceptionMode === 'superfetation' ? '新胎使用当前妊娠时钟记录受孕时间，并先进入等待着床状态。' : isAdditionalSurrogacy ? '新胎沿用当前妊娠时钟并等待著床，同时带有代孕与异期复孕标记。' : '父亲名字、父亲种族、性别可用逗号逐胎填写。') : '当前阶段没有可执行的受孕注入模式。'}</div>
     </div>
     <div class="bs-bt-track-section" style="margin-top: 10px;">
       <div class="bs-bt-track-section-title">产兆前驱调试</div>

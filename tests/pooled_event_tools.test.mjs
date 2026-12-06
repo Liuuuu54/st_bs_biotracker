@@ -130,7 +130,7 @@ test('真实受精时刻启动六天等待，着床只消费之后的真实余�
   assert.ok(!base(chat).stage.startsWith('孕'));
   assert.equal(profile(chat).pregnant.effectivePregnantDays, 0);
   pass(chat, { minute: 0.75 });
-  assert.equal(base(chat).stage, '孕早期');
+  assert.equal(base(chat).stage, '胚前期');
   near(profile(chat).pregnant.effectivePregnantDays, 20 + 0.5 / 1440);
   near(profile(chat).pregnant.pregnantDays, 20 + 0.5 / 1440);
   assert.equal(base(chat).fertilizationDays, 0);

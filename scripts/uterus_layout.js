@@ -2,7 +2,7 @@
 // 纯函式，不碰 DOM、不写回状态；状态改变时算一次，绘制层每帧只照着画。
 // 几何沿用 Sol 6 试作：子宫在画框中央随孕程从小长到大，胎儿按左右顺序排格、
 // 按下降位置分高度，再做有轮数上限的推挤。
-import { LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 import { describeFetalPosition, getFetusGrowthShape, getLaborObstruction, getPregnancyPressureRisk, isFetusKnownToCharacter, isSpermStoreOpen } from './tools.js';
 import { getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './sperm_store.js';
 import { getFetalGrowth } from './fetal_growth.js';
@@ -62,9 +62,9 @@ export function getPenetrationFitView(record) {
   };
 }
 
-// 胚胎／中期／后期外形与羊膜囊可见，跟孕期曆的孕中期（14 周）、孕晚期（28 周）起点对齐
-const MID_TRIMESTER_DAYS = PREGNANCY_STAGE_DAYS.孕早期;
-const LATE_TRIMESTER_DAYS = PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_DAYS.孕中期;
+// 胚胎／中期／后期外形与羊膜囊可见，跟孕期曆的孕中期（14 周）、孕晚期（28 周）起点对齐；胚前期与孕早期共用胚胎图
+const MID_TRIMESTER_DAYS = FIRST_TRIMESTER_END_DAYS;
+const LATE_TRIMESTER_DAYS = FIRST_TRIMESTER_END_DAYS + PREGNANCY_STAGE_DAYS.孕中期;
 const SAC_VISIBLE_DAYS = MID_TRIMESTER_DAYS;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -84,7 +84,7 @@ const POSTPARTUM_START_SIZE_DAYS = 140;
 const SEMEN_SWELL_PX = 1;
 
 
-/** 孕程长大曲线：孕早期几乎不变，之后加速 */
+/** 孕程长大曲线：头三个月几乎不变，之后加速 */
 function getGrowth(days) {
   return clamp(days / FULL_TERM_DAYS, 0, 1) ** 1.7;
 }
@@ -109,7 +109,7 @@ export function getFetusSpriteSpec(fetus, ownAge) {
   };
 }
 
-/** 胎儿图块阶段：以自身孕龄分孕早、孕中、孕晚 */
+/** 胎儿图块阶段：以自身孕龄分头三个月（胚前、孕早）、孕中、孕晚 */
 export function getSpriteStage(ownAge) {
   if (ownAge < MID_TRIMESTER_DAYS) return 0;
   if (ownAge < LATE_TRIMESTER_DAYS) return 1;

@@ -99,16 +99,16 @@ test('设回在场即解除冻结', () => {
   assert.ok(returnerOf(chatState).base.days > 0, '解冻后应恢复推进');
 });
 
-test('hours=0 当场结算进孕早期，胎重立刻回到 1.0', () => {
+test('hours=0 当场结算进胚前期，胎重立刻回到 1.0', () => {
   const chatState = setup();
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 0 });
   const profile = hostOf(chatState);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.equal(profile.pregnant.fetuses[0].weight, 1.0);
   assert.equal(profile.pregnant.wombReturn, undefined);
 });
 
-test('过渡期间胎重线性回落，时间到才转孕早期', () => {
+test('过渡期间胎重线性回落，时间到才转胚前期', () => {
   const chatState = setup();
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 24 });
 
@@ -120,7 +120,7 @@ test('过渡期间胎重线性回落，时间到才转孕早期', () => {
 
   call(chatState, 'bsPassedTime', { hour: 12 });
   profile = hostOf(chatState);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.equal(profile.pregnant.fetuses[0].weight, 1.0);
 });
 
@@ -129,9 +129,9 @@ test('超出回归期的时间带进妊娠，不会凭空消失', () => {
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 2 });
   call(chatState, 'bsPassedTime', { hour: 26 });
   const profile = hostOf(chatState);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   // 26 小时里有 2 小时属于回归期，剩下 24 小时（1 天）算进妊娠。
-  // 回归结束即孕早期第一天，所以是 1 + 1
+  // 回归结束即胚前期第一天，所以是 1 + 1
   assert.ok(Math.abs(profile.pregnant.pregnantDays - 2) < 0.01,
     `孕龄应约为 2 天（第一天 + 溢出 1 天），实际 ${profile.pregnant.pregnantDays}`);
 });
@@ -215,11 +215,11 @@ test('生下来是全新个体，孩子带 rebirth 标签与继承来的天赋',
   assert.equal(children[0].talents[0].skillId, 2, '继承来的天赋跟到孩子身上');
 });
 
-test('hours=0 落在孕早期第一天，不是产科偏移的第 14 天', () => {
+test('hours=0 落在胚前期第一天，不是产科偏移的第 14 天', () => {
   const chatState = setup();
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 0 });
   const profile = hostOf(chatState);
-  assert.equal(profile.base.stage, '孕早期');
+  assert.equal(profile.base.stage, '胚前期');
   assert.equal(profile.pregnant.pregnantDays, 1);
   assert.equal(profile.base.days, 1);
 });
@@ -257,7 +257,7 @@ test('回归期不会因宫压过高而自然流产', () => {
 test('已经进入妊娠之后流产，回归者不再复原', () => {
   const chatState = setup();
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 0 });
-  assert.equal(hostOf(chatState).base.stage, '孕早期');
+  assert.equal(hostOf(chatState).base.stage, '胚前期');
 
   call(chatState, 'bsAbortion', { female: '艾拉' });
   assert.equal(returnerOf(chatState).base.isHere, false, '回归已成立，不再放人回来');

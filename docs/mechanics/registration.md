@@ -62,7 +62,7 @@
 | `base.eggQuality` | 卵子品質的個人基準，0.25～4（1 一般）。角色卡寫了生育力（年紀大、體弱、受過傷偏低，天生多產、被祝福偏高）才填；沒寫照活力等級換算。註冊頁「手動指定卵子品質」拉桿勾了就以使用者為準。之後隨歲月的變化（年紀大了變差、調養變好）由 `bsGrowBody` 的 `eggQuality` 記下，與精方的精子品質同一種做法。見[卵子品質](cycles-and-conception.md#卵子品質)。 |
 | `base.birthday` | 設了曆法、角色卡或世界書寫明生日時給 `{ month, day }`（月份從 1 起，照目前曆法）；系統把年齡的小數調成下一個生日落在那天，不另存。註冊頁勾了「手動指定生日」就以表單的日子為準（勾下去先擲一個，可重擲）；精方表單同一個欄位。見[對話曆法](settings-and-encyclopedia.md#對話曆法)。 |
 | `base.libido` | 開局性欲，註冊清理限制 0–150；後續使用角色當下上限，孕期上限可變。性欲變動可連動乳意與高潮排卵。[註冊清理](../../scripts/registry.js)、[狀態工具](../../scripts/tools.js) |
-| `base.uterinePressure` | 開局宮壓，註冊清理限制 0–150；正常開局宜低，因孕早期相對個人上限達 50% 就進入宮壓危機（示警後持續扣胎兒健康）。[註冊清理](../../scripts/registry.js)、[宮壓危機](../../scripts/tools.js) |
+| `base.uterinePressure` | 開局宮壓，註冊清理限制 0–150；正常開局宜低，因胚前期、孕早期相對個人上限達 50% 就進入宮壓危機（示警後持續扣胎兒健康）。[註冊清理](../../scripts/registry.js)、[宮壓危機](../../scripts/tools.js) |
 | `base.latestSexDays` | 距最近性行為的故事天數；超過按種族倍率換算的週期長度時，套用註冊結果會標為 `-1`。後續時間推進也會讓它失效，並清理近期性伴。[套用](../../scripts/registry.js) |
 | `base.penetrationState`、`penetrationSource` | `idle/inserted/spent` 與來源。來源缺失時強制回 `idle`；插入與沉積的後續有效順序見 [`bsAddSperm`](tool-reference.md#精源受孕與分娩)。[清理](../../scripts/registry.js) |
 | `base.sperms` | 每項保留 `male/race/derivedType/value`；沒有姓名／種族或量不大於 0 的項目被丟棄，量夾在 0–9999。故事時間會使精源衰減。[清理](../../scripts/registry.js)、[精源生命週期](../../scripts/tools.js) |

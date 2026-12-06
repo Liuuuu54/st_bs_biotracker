@@ -208,7 +208,7 @@ test('异期胎著床失败时只掉自己，先来那胎不受影响', () => {
   assert.ok(chatState, '五十个种子里总有失败的（失败率 40%）');
   assert.equal(P(chatState).pregnant.fetuses.length, 1, '只该掉待著床那一颗');
   assert.equal(P(chatState).pregnant.fetuses[0].fathers, '甲');
-  assert.equal(P(chatState).base.stage, '孕早期', '先来那胎的妊娠不该被清掉');
+  assert.equal(P(chatState).base.stage, '胚前期', '先来那胎的妊娠不该被清掉');
 });
 
 test('两胎一起生，异期标签跟到孩子身上', () => {

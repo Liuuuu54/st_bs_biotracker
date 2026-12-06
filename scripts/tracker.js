@@ -953,7 +953,7 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
     hiddenTools.add('bsChangeOutfit');
   }
   if (!skillEnabled) hiddenTools.add('bsTrainSkill');
-  // 没有人在妊娠阶段（孕早期起、含产兆前驱与产程）时，延产与手术分娩用不到；bsAbortion 留着（事后避孕在着床前用）
+  // 没有人在妊娠阶段（胚前期起、含产兆前驱与产程）时，延产与手术分娩用不到；bsAbortion 留着（事后避孕在着床前用）
   if (!hasPregnancyStageCharacter(existingState)) {
     hiddenTools.add('bsExtendPregnancy');
     hiddenTools.add('bsChildbirth');

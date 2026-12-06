@@ -94,7 +94,7 @@ export function planDiapause({ mode, conceivedMinute, implantationDays = 6, cycl
 export function getWakeAction(stage, { menstrualStages = [], withinSuperfetationWindow = false } = {}) {
   const value = String(stage || '');
   if (menstrualStages.includes(value)) return 'implant';
-  if (value === '孕早期' && withinSuperfetationWindow) return 'superfetation';
+  if ((value === '胚前期' || value === '孕早期') && withinSuperfetationWindow) return 'superfetation';
   if (value === '假孕期') return 'pseudo';
   if (['产后恢复', '回归期'].includes(value)) return 'wait';
   return 'lost';

@@ -32,7 +32,7 @@ export function getVulvaRacePreset(race, bloodline = null, tie = null) {
   return VULVA_RACE_PRESETS[toTraditionalName(base)] || VULVA_RACE_PRESETS[base] || null;
 }
 
-const PREGNANCY_LEVEL = { 孕早期: 1, 孕中期: 2 };
+const PREGNANCY_LEVEL = { 胚前期: 1, 孕早期: 1, 孕中期: 2 };
 const LATE_STAGES = new Set(['孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程']);
 
 /** 剑与鞘的差距（级，剑 − 鞘）→ 预览的尺寸差 −4…4 */

@@ -412,11 +412,11 @@ test('an implanted pregnancy carried to term hands the children back', () => {
     const trial = structuredClone(chatState);
     setPoolSeed(trial, '代孕者', candidate);
     applyToolCall(trial, { name: 'bsPassedTime', arguments: { day: 7 } });
-    return trial.characters['代孕者'].profile.base.stage === '孕早期';
+    return trial.characters['代孕者'].profile.base.stage === '胚前期';
   });
   setPoolSeed(chatState, '代孕者', seed);
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 7 } });
-  assert.equal(chatState.characters['代孕者'].profile.base.stage, '孕早期');
+  assert.equal(chatState.characters['代孕者'].profile.base.stage, '胚前期');
   applyToolCall(chatState, { name: 'bsChildbirth', arguments: { female: '代孕者' } });
 
   // 端到端：移入受精卵 → 共用窗口着床 → 分娩 → 孩子回到委托方
@@ -494,7 +494,7 @@ test('two early embryos can fuse across races and keep dual parents under the ca
     const later = structuredClone(candidate);
     applyToolCall(later, { name: 'bsPassedTime', arguments: { day: 5 } });
     const profile = later.characters['孕母'].profile;
-    return profile.base.stage === '孕早期' && profile.pregnant.fetuses[0]?.gender === '双';
+    return profile.base.stage === '胚前期' && profile.pregnant.fetuses[0]?.gender === '双';
   };
   let chatState = null;
   for (let index = 0; index < 400 && !chatState; index += 1) {
@@ -515,7 +515,7 @@ test('two early embryos can fuse across races and keep dual parents under the ca
 
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 5 } });
   const implanted = chatState.characters['孕母'].profile;
-  assert.equal(implanted.base.stage, '孕早期');
+  assert.equal(implanted.base.stage, '胚前期');
   assert.equal(implanted.pregnant.fetuses[0].gender, '双', '异性嵌合体按 40/40/20 在着床时解析');
 
   applyToolCall(chatState, { name: 'bsChildbirth', arguments: { female: '孕母' } });

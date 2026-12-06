@@ -78,7 +78,7 @@ test('着床成功不分胚型，一律记为 implantation', () => {
   Math.random = () => 0.99;
   for (const embryoType of ['胎生', '胎转卵生', '卵生', '卵胎生', '不定型']) {
     const chatState = implant(embryoType);
-    assert.equal(P(chatState).base.stage, '孕早期', embryoType);
+    assert.equal(P(chatState).base.stage, '胚前期', embryoType);
     assert.equal(cue(chatState)?.type, 'implantation', embryoType);
   }
 });

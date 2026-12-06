@@ -6,7 +6,7 @@ import { getCompanionEggBulk, getFetalBulkRatioByRace } from './race_config.js';
 
 export const FULL_TERM_DAYS = 280;
 export const EMPTY_STAGES = Object.freeze(['月经期', '乏情期', '卵泡期', '排卵期', '黄体期', '产后恢复', '假孕期']);
-export const GESTATION_STAGES = Object.freeze(['孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '回归期', ...LABOR_STAGES]);
+export const GESTATION_STAGES = Object.freeze(['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '回归期', ...LABOR_STAGES]);
 
 const SEMEN_CAPACITY_FLOOR = 25;
 

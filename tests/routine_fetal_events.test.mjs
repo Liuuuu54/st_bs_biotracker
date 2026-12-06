@@ -118,7 +118,7 @@ test('校准：足月胎重照档位排序，落在 1.6.1 周回归目标版本�
     const chatState = setup(level, `calib-${seed}`);
     for (let guard = 0; guard < 60; guard += 1) {
       const p = P(chatState);
-      if (Number(p.pregnant?.effectivePregnantDays) >= 266 || !['孕早期', '孕中期', '孕晚期'].includes(p.base.stage)) break;
+      if (Number(p.pregnant?.effectivePregnantDays) >= 266 || !['胚前期', '孕早期', '孕中期', '孕晚期'].includes(p.base.stage)) break;
       pass(chatState, 7);
     }
     return Number(P(chatState).pregnant.fetuses[0].weight);

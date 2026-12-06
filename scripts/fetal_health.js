@@ -333,9 +333,27 @@ export const FETAL_EVENT_DECAY_DAYS = 7;
 export const FETAL_EVENT_NESTED_FACTOR = 0.5;
 
 const SENSITIVITY = Object.freeze({
-  toxic: { early: 1.5, mid: 1, late: 0.7 },
-  physical: { early: 0.7, mid: 1, late: 1.3 },
+  toxic: { embryonic: 1.5, early: 1.5, mid: 1, late: 0.7 },
+  physical: { embryonic: 0.7, early: 0.7, mid: 1, late: 1.3 },
 });
+
+/**
+ * 胚前期（1.6.6）的毒物类伤害是「全有或全无」：每一胎各自擲一次，死了就停止发育（交给健康危机吸收或流产），
+ * 活下来的完全不受影响。机率按程度，再乘这一胎的耐受系数（母体体质、顽强度）与孕中孕减半，最多 95%。
+ */
+export const EMBRYONIC_ALL_OR_NONE_LOSS = Object.freeze({ slight: 0.1, significant: 0.35, severe: 0.7 });
+export const EMBRYONIC_ALL_OR_NONE_MAX = 0.95;
+
+/** 这件事在这个阶段是不是走全有或全无：胚前期的毒物类伤害（中毒、生病、诅咒） */
+export function isAllOrNoneFetalEvent(kind, stage) {
+  return getFetalEventPhase(stage) === 'embryonic' && FETAL_EVENT_KINDS[kind]?.group === 'harm'
+    && FETAL_EVENT_KINDS[kind]?.sensitivity === 'toxic';
+}
+
+export function getAllOrNoneLossChance(change, harmFactor = 1, nestedFactor = 1) {
+  const base = EMBRYONIC_ALL_OR_NONE_LOSS[getChangeMagnitude(change)] || 0;
+  return clamp(base * (Number(harmFactor) || 1) * (Number(nestedFactor) || 1), 0, EMBRYONIC_ALL_OR_NONE_MAX, 0);
+}
 
 export function getChangeMagnitude(change) {
   const key = String(change || '').split('_')[0];
@@ -354,9 +372,10 @@ export function describeFetalEventMagnitude(change) {
   return MAGNITUDE_LABELS[getChangeMagnitude(change)] || '';
 }
 
-/** 孕期分段：孕早期最敏感于毒物，孕晚期起（含产兆前驱、产程、延产期）最怕外伤 */
+/** 孕期分段：胚前期毒物全有或全无，孕早期最敏感于毒物，孕晚期起（含产兆前驱、产程、延产期）最怕外伤 */
 export function getFetalEventPhase(stage) {
   const text = String(stage || '');
+  if (text === '胚前期') return 'embryonic';
   if (text === '孕早期') return 'early';
   if (text === '孕中期' || text === '回归期') return 'mid';
   return 'late';

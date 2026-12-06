@@ -96,7 +96,7 @@ import {
 } from './skill_config.js';
 import { resolveWardrobeItemRef, sanitizeWearState } from './wardrobe_config.js';
 import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, writeDiaryEntry } from './tools.js';
-import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 export { QUICKENING_RULE, buildBreedingInferenceSystemPrompt, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
 
 const DEBUG_LAST_REGISTRY_REQUEST_KEY = '__bs_biotracker_debug_last_registry_request__';
@@ -1236,8 +1236,8 @@ function normalizeRegisteredFetusTags(pregnant) {
     if (fetus.revealed === undefined) {
       // 与运行期同一把尺：一般异期胎在孕中期（14 周）揭晓，孕中孕在孕晚期（28 周）
       const threshold = fetus.nestedInEmbryoId
-        ? PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_DAYS.孕中期
-        : PREGNANCY_STAGE_DAYS.孕早期;
+        ? FIRST_TRIMESTER_END_DAYS + PREGNANCY_STAGE_DAYS.孕中期
+        : FIRST_TRIMESTER_END_DAYS;
       fetus.revealed = effectiveDays >= threshold;
     }
     if (!fetus.revealed) delete fetus.revealed;

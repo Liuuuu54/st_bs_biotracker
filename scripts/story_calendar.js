@@ -1,7 +1,7 @@
 // 日历页（1.5.2）：把一位角色的生理阶段排到故事时间轴上。
 // 往后是推算（照现在的阶段与天数，用引擎同一套阶段长度往前排）；往前用楼层快照回推（每份快照起推到下一份快照）。
 // 纯计算：复制档案再推，不改任何状态，不掷骰（受孕、假孕、生产时机这类机率事件一律不推算）。
-import { DORMANCY_STAGE, DUE_DATE_DAYS, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+import { DORMANCY_STAGE, DUE_DATE_DAYS, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGE_DAYS, PREGNANCY_STAGES } from './stage_config.js';
 import { getGestationEffectiveSpeed } from './state.js';
 import { applySeasonAnchor, getNextMenstrualStage, getPseudoPregnancyLimit, getStageLimit } from './tools.js';
 import { cycleLengthSpread } from './egg_quality.js';
@@ -10,7 +10,7 @@ const MINUTES_PER_DAY = 24 * 60;
 const MAX_SEGMENTS = 2000;
 const PREGNANCY_BOUNDS = (() => {
   let total = 0;
-  return ['孕早期', '孕中期', '孕晚期', '临产期'].map((stage) => {
+  return ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期'].map((stage) => {
     total += PREGNANCY_STAGE_DAYS[stage];
     return { stage, end: total };
   });
@@ -24,7 +24,7 @@ const PREGNANCY_BOUNDS = (() => {
 export const CALENDAR_STAGE_GROUPS = Object.freeze([
   { key: 'menses', label: '月经', stages: ['月经期'] },
   { key: 'ovulation', label: '排卵／发情', stages: ['排卵期'] },
-  { key: 'pregnancy', label: '孕期', stages: ['孕早期', '孕中期', '孕晚期', '临产期'] },
+  { key: 'pregnancy', label: '孕期', stages: ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期'] },
   { key: 'overdue', label: '逾期／延产', stages: ['逾期', '延产期'] },
   { key: 'postpartum', label: '产后恢复', stages: ['产后恢复'] },
   { key: 'pseudo', label: '假孕', stages: ['假孕期'] },
@@ -100,7 +100,7 @@ export function projectStageTimeline(profile, fromMinutes, toMinutes) {
       p.base.seasonCycle = Math.max(0, Math.floor(num(p.base.seasonCycle)));
       continue;
     }
-    if (['孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期'].includes(stage)) {
+    if (PREGNANCY_STAGES.includes(stage)) {
       const speed = Math.max(0, num(getGestationEffectiveSpeed(p), 1));
       const effective = Math.max(0, num(p.pregnant.effectivePregnantDays));
       const extension = p.pregnant.extensionUntilDays;
