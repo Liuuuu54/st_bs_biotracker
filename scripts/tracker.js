@@ -1269,6 +1269,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   }
   // 整个混合池只供机械结算：包括种子、卵风险预算、索引，以及 segment 中的锚点和冻结来源，均不进入模型视角。
   delete profile.base.spermPool;
+  // 流产后泌乳比例只供机械结算
+  delete profile.base.postpartumMilkScale;
   // 子宫乏力只在反复延产后才有；没有就不送
   if (!(Number(base.uterineAtony) > 0)) delete profile.base.uterineAtony;
   // 宫脱（1.6.0）只送文字，0 度不送

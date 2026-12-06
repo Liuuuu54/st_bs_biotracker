@@ -96,7 +96,7 @@ test('异期复孕、储精囊、沉睡胚胎醒来都把胚前期当成窗口�
   assert.equal(getWakeAction('胚前期', { menstrualStages: MENSTRUAL_STAGES }), 'lost');
 });
 
-test('胚前期见底：多胎吸收那一胎，单胎流产，不会卡住不结算', () => {
+test('胚前期见底：多胎吸收那一胎，单胎流产直接进月经期（不进产后恢复），不会卡住不结算', () => {
   const twins = setup({ fetuses: [fetus(1, { health: 0, healthCollapsed: true }), fetus(2)] });
   Math.random = () => 0.99;
   applyToolCall(twins, { name: 'bsPassedTime', arguments: { hour: 1 } });
@@ -105,7 +105,9 @@ test('胚前期见底：多胎吸收那一胎，单胎流产，不会卡住不�
 
   const single = setup({ fetuses: [fetus(1, { health: 0, healthCollapsed: true })] });
   applyToolCall(single, { name: 'bsPassedTime', arguments: { hour: 1 } });
-  assert.equal(P(single).base.stage, '产后恢复');
+  assert.equal(P(single).base.stage, '月经期');
+  assert.equal(P(single).experience.miscarriageExperience, 1);
+  assert.equal(P(single).pregnant.fetuses.length, 0);
 });
 
 test('毒物在胚前期全有或全无：逐胎擲，判死的停止发育，活下来的不扣健康', () => {
@@ -136,7 +138,8 @@ test('毒物在胚前期全有或全无：逐胎擲，判死的停止发育，�
   const lost = setup();
   Math.random = () => 0;
   toxin(lost, 'slight_decrease');
-  assert.equal(P(lost).base.stage, '产后恢复');
+  assert.equal(P(lost).base.stage, '月经期');
+  assert.equal(P(lost).base.days, 0);
   assert.equal(P(lost).experience.miscarriageExperience, 1);
 
   const immune = setup({ immune: { metabolism: true, miscarriage: true } });
@@ -200,6 +203,43 @@ test('孕期身体与孕肚：胚前期不变，孕早期平滑接上，14 周�
   const lost = setup({ days: 30, base: { bustGain: 3 } });
   Math.random = () => 0;
   toxin(lost, 'severe_decrease');
-  assert.equal(P(lost).base.stage, '产后恢复');
-  assert.deepEqual(P(lost).pregnant.postpartumBody ?? { build: 0, bust: 0, hip: 0 }, { build: 0, bust: 0, hip: 0 });
+  assert.equal(P(lost).base.stage, '月经期');
+  assert.equal(P(lost).pregnant.postpartumBody, undefined);
+});
+
+test('胚前期堕胎（bsAbortion、堕胎药全流掉）直接进月经期，记堕胎经验；堕胎药没流掉的胎不扣健康', async () => {
+  const aborted = setup({ days: 20 });
+  const result = applyToolCall(aborted, { name: 'bsAbortion', arguments: { female: 'A', purpose: 'termination' } });
+  assert.equal(result.applied, true, result.message);
+  assert.equal(P(aborted).base.stage, '月经期');
+  assert.equal(P(aborted).experience.abortionExperience, 1);
+  assert.equal(P(aborted).base.postpartumMilkScale, undefined, '没进产后恢复，不涨奶');
+
+  const { setDrugCatalogProvider } = await import('../scripts/repro_effects.js');
+  setDrugCatalogProvider(() => [{ name: '落胎丸', effects: [{ effect: 'abortifacient', strength: 'strong' }] }]);
+  try {
+    const pill = setup({ days: 20 });
+    Math.random = () => 0;
+    assert.equal(applyToolCall(pill, { name: 'bsReproductiveIntervention', arguments: { female: 'A', drug: '落胎丸' } }).applied, true);
+    assert.equal(P(pill).base.stage, '月经期');
+
+    const missed = setup({ days: 20, fetuses: [fetus(1), fetus(2)] });
+    Math.random = () => 0.99;
+    applyToolCall(missed, { name: 'bsReproductiveIntervention', arguments: { female: 'A', drug: '落胎丸' } });
+    assert.equal(P(missed).base.stage, '胚前期');
+    assert.deepEqual(F(missed).map((item) => item.health), [50, 50], '全有或全无：没流掉的不受伤');
+    assert.match(P(missed).notify.secondly, /没受影响/);
+
+    const later = setup({ stage: '孕早期', days: 50 });
+    applyToolCall(later, { name: 'bsReproductiveIntervention', arguments: { female: 'A', drug: '落胎丸' } });
+    assert.ok(F(later)[0].health < 50, '孕早期起照旧扣健康');
+  } finally { setDrugCatalogProvider(null); }
+});
+
+test('孕早期以后流产：产后泌乳照怀到哪里算，分娩照足量', () => {
+  const early = setup({ stage: '孕早期', days: 70 });
+  applyToolCall(early, { name: 'bsAbortion', arguments: { female: 'A', purpose: 'miscarriage' } });
+  assert.equal(P(early).base.stage, '产后恢复');
+  assert.equal(P(early).base.postpartumMilkScale, 0.25);
+  assert.equal(P(early).base.postpartumCount, 1);
 });

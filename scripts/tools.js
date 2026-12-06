@@ -2415,6 +2415,7 @@ function processPooledConception(profile, tick, notify, name) {
         if (from === '假孕期') { p.pregnant.pregnantDays = 0; p.pregnant.effectivePregnantDays = 0; }
         if (from === '产后恢复') {
           p.base.uterineAtony = 0;
+          delete p.base.postpartumMilkScale;
           delete p.pregnant.postpartumBody;
           Object.assign(p.pregnant, { pregnantDays: 0, effectivePregnantDays: 0, laborHours: 0,
             effectiveLaborHours: 0, laborPhase: null, laborBirthNumber: 0, presentingEmbryoId: null, laborPain: 0 });
@@ -3138,7 +3139,11 @@ function getNursingCount(profile) {
 function getMilkFetalLoad(profile) {
   const stage = String(profile?.base?.stage || '');
   const constitution = profile?.immune?.lactating === true ? MILK_CONSTITUTION_BASE : 0;
-  if (stage === '产后恢复') return MILK_POSTPARTUM_BASE * getNursingCount(profile) ** MILK_COUNT_EXPONENT + constitution;
+  if (stage === '产后恢复') {
+    // 流产、堕胎后的泌乳照怀到哪里算（越早越少）；分娩没有这个栏位，照足量
+    const lossScale = clampNumber(profile?.base?.postpartumMilkScale, 0, 1, 1);
+    return MILK_POSTPARTUM_BASE * getNursingCount(profile) ** MILK_COUNT_EXPONENT * lossScale + constitution;
+  }
   if (stage === '假孕期') return MILK_PSEUDO_BASE + constitution;
   if (!isTruePregnancyStage(stage)) return constitution;
   const effectiveDays = clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0);
@@ -4409,6 +4414,39 @@ function describeFetalHealthWarning(profile, female) {
  * 见底中断：连续两次周结算见底的胎儿。孕早中期单胎（或全部见底）流产、多胎只吸收那一胎，
  * 孕晚期起早产（进产兆前驱）。流产免疫、延产期与其他阶段不中断，健康停在 1%。
  */
+/**
+ * 流产、堕胎进产后恢复前（清空妊娠之前）调用：泌乳照怀到哪里、怀了几个算。
+ * 分娩另由 recordDeliveredBulk 写胎数并清掉比例。
+ */
+function markPregnancyLossLactation(profile) {
+  const base = profile.base || (profile.base = {});
+  const lost = getImplantedFetuses(profile).filter((fetus) => !(fetus.nestedInEmbryoId && !fetus.nestedReleased)).length;
+  base.postpartumCount = Math.max(1, lost);
+  base.postpartumMilkScale = Math.round(clampNumber(clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0) / DUE_DATE_DAYS, 0, 1, 0) * 1000) / 1000;
+}
+
+/**
+ * 胚前期整个妊娠结束（流产、堕胎、全有或全无判死）：不进产后恢复，那次出血就当晚来的月经，
+ * 直接从月经期第 0 天开始新的一轮。身体没长过、不涨奶，也没有产后宫缩；经验由呼叫端照记。
+ */
+function endEmbryonicPregnancyAsMenses(profile, runtime) {
+  const base = profile.base || (profile.base = {});
+  const previousStage = String(base.stage || '');
+  clearPregnancyState(profile);
+  restorePregnancyPhysiology(profile, runtime || {});
+  delete profile.pregnant?.postpartumBody;
+  base.stage = '月经期';
+  base.days = 0;
+  base.eggs = 0;
+  base.spermContacts = (base.spermContacts || []).map((source) => ({ ...source, value: 0 }));
+  profile.base = base;
+  refreshCognition(profile);
+  const cooldown = profile.cooldown || {};
+  profile.cooldown = { ...cooldown, ...nextOrgasmOvulationCooldown('月经期', cooldown),
+    naturalOvulationUsed: shouldResetNaturalOvulation('月经期') ? false : Boolean(cooldown.naturalOvulationUsed) };
+  syncPsychologyLifecycle(profile, previousStage, true);
+}
+
 function applyFetalHealthCrisis(profile, runtime, female) {
   const base = profile?.base || {};
   const pregnant = profile?.pregnant || {};
@@ -4449,13 +4487,20 @@ function applyFetalHealthCrisis(profile, runtime, female) {
       return { changed: true, absorbed: collapsed.length };
     }
     const experience = profile.experience || {};
+    experience.miscarriageExperience = clampNumber(experience.miscarriageExperience, 0, 999, 0) + 1;
+    if (stage === '胚前期') {
+      endEmbryonicPregnancyAsMenses(profile, runtime);
+      profile.experience = experience;
+      profile.notify = { ...notify, firstly: `${female}进入了月经期`, secondly: `${female}腹中的胚胎停止发育，随这次出血流掉了，像一次晚来、量多一些的月经` };
+      return { changed: true, miscarried: true };
+    }
     const recoveryDays = settlePostpartumRecoveryDays(profile, { miscarriage: true });
+    markPregnancyLossLactation(profile);
     clearPregnancyState(profile);
     restorePregnancyPhysiology(profile, runtime || {});
     assignPostpartumRecoveryDays(profile, recoveryDays);
     base.stage = '产后恢复';
     base.days = 0;
-    experience.miscarriageExperience = clampNumber(experience.miscarriageExperience, 0, 999, 0) + 1;
     profile.experience = experience;
     profile.notify = { ...notify, firstly: `${female}进入了产后恢复`, secondly: `${female}腹中胎儿的健康衰竭，流产了` };
     return { changed: true, miscarried: true };
@@ -7304,7 +7349,23 @@ function applyAbortion(chatState, args) {
     ? String(pregnant.wombReturn?.returner || '').trim()
     : '';
 
+  const lossField = args.purpose === 'miscarriage' ? 'miscarriageExperience' : 'abortionExperience';
+  if (stage === '胚前期') {
+    endEmbryonicPregnancyAsMenses(profile, next.runtime || {});
+    experience[lossField] = clampNumber(experience[lossField], 0, 999, 0) + 1;
+    profile.experience = experience;
+    profile.notify = {
+      ...notify,
+      firstly: `${female}进入了月经期`,
+      secondly: `${female}流产了：胚胎随出血流掉，像一次晚来、量多一些的月经`,
+    };
+    next.profile = profile;
+    chatState.characters[female] = syncCharacterStageFromProfile(next);
+    return { applied: true, message: `bsAbortion applied to ${female}.` };
+  }
+
   const recoveryDays = settlePostpartumRecoveryDays(profile, { miscarriage: true });
+  if (PREGNANCY_STAGES.includes(stage)) markPregnancyLossLactation(profile);
   clearPregnancyState(profile);
   restorePregnancyPhysiology(profile, next.runtime || {});
 
@@ -7330,7 +7391,6 @@ function applyAbortion(chatState, args) {
     assignPostpartumRecoveryDays(profile, recoveryDays);
     base.stage = '产后恢复';
     base.days = 0;
-    const lossField = args.purpose === 'miscarriage' ? 'miscarriageExperience' : 'abortionExperience';
     experience[lossField] = clampNumber(experience[lossField], 0, 999, 0) + 1;
     profile.experience = experience;
     profile.notify = {
@@ -7781,6 +7841,7 @@ function recordDeliveredBulk(profile, born) {
   if (!profile.base || typeof profile.base !== 'object') profile.base = {};
   profile.base.postpartumBulk = pregnant.deliveredBulk;
   profile.base.postpartumCount = pregnant.deliveredNursing;
+  delete profile.base.postpartumMilkScale;
   // 育儿袋（1.6.0，只给孕体特写）：这次活产了几个、生下来是胎、蛋还是不定型；产后恢复结束就清掉，流产不记
   const first = born[0];
   const kind = isShelledAtBirth(first) ? 'egg' : String(first?.embryoType || '') === '不定型' ? 'blob' : 'fetus';
@@ -10978,9 +11039,11 @@ function applyAbortifacient(chatState, female, strength, label) {
   pregnant.fetuses = (pregnant.fetuses || []).filter((fetus) => !gone(fetus));
   pregnant.fetusesCount = pregnant.fetuses.length;
   const purged = purgeDormantEmbryos(profile, dormantChance);
-  const harm = ABORTIFACIENT_HARM[strength] ?? ABORTIFACIENT_HARM.normal;
+  // 胚前期全有或全无：没流掉的完全不受影响
+  const embryonic = stage === '胚前期';
+  const harm = embryonic ? 0 : ABORTIFACIENT_HARM[strength] ?? ABORTIFACIENT_HARM.normal;
   const floor = FETAL_HEALTH_BASE * FETAL_HEALTH_FLOOR_RATIO;
-  for (const fetus of pregnant.fetuses) {
+  for (const fetus of harm > 0 ? pregnant.fetuses : []) {
     if (!isImplantedFetus(fetus)) continue;
     normalizeFetalHealthFields(fetus);
     fetus.health = Math.round(Math.max(floor, (Number(fetus.health) || 0) - harm) * 10000) / 10000;
@@ -10991,8 +11054,8 @@ function applyAbortifacient(chatState, female, strength, label) {
   profile.notify = {
     ...(profile.notify || {}),
     secondly: expelled.size > 0
-      ? `${female}服下${label}后腹痛出血，流出了一些东西，像是流掉了，其实还有 ${left} 胎留在腹中、受了伤（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`
-      : `${female}服下${label}后腹痛、少量出血，像是流掉了，其实胎儿还在、受了伤（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`,
+      ? `${female}服下${label}后腹痛出血，流出了一些东西，像是流掉了，其实还有 ${left} 胎留在腹中${embryonic ? '、没受影响' : '、受了伤'}（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`
+      : `${female}服下${label}后腹痛、少量出血，像是流掉了，其实胎儿还在${embryonic ? '、没受影响' : '、受了伤'}（她不知道，多半以为已经流产）；认知照她的理解写：她以为已经流产，直到剧情里有确认手段或身体征兆让她起疑`,
   };
   chatState.characters[female] = next;
   const purgedNote = purged ? `，另冲掉 ${purged} 个沉睡胚胎` : '';
@@ -11080,6 +11143,7 @@ function applySetMenstrualPhases(chatState, args) {
   base.stage = stage;
   base.days = 0;
   if (requestedDormancy) base.seasonCycle = 0;
+  delete base.postpartumMilkScale;
   if (stage === '月经期' && ['产后恢复', '假孕期'].includes(currentStage)) clearPregnancyState(profile);
   profile.base = base;
   if (stage === '卵泡期') {
@@ -11467,7 +11531,17 @@ function applyDebugClearContainers(chatState, args) {
   }
 
   const implantedPregnancy = isPregnancyStage(stage) || clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0) > 0;
+  if (stage === '胚前期') {
+    endEmbryonicPregnancyAsMenses(profile, next.runtime || {});
+    experience.miscarriageExperience = clampNumber(experience.miscarriageExperience, 0, 999, 0) + 1;
+    profile.experience = experience;
+    profile.notify = { ...notify, firstly: `${female}进入了月经期`, secondly: `${female}的胚胎已被调试淨空，并记录一次流产经验` };
+    next.profile = profile;
+    chatState.characters[female] = syncCharacterStageFromProfile(next);
+    return { applied: true, message: `bsDebugClearContainers cleared implanted pregnancy for ${female}.` };
+  }
   const recoveryDays = settlePostpartumRecoveryDays(profile, { miscarriage: true });
+  if (implantedPregnancy) markPregnancyLossLactation(profile);
   clearPregnancyState(profile);
   restorePregnancyPhysiology(profile, next.runtime || {});
   if (implantedPregnancy) {
