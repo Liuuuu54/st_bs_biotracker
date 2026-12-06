@@ -280,12 +280,11 @@ const changedOverTime = (state, ms, seed = 6) => {
   return most;
 };
 
-test('咕噜、漏奶、短裤湿痕、臭烟：需求过门槛才出现', () => {
+test('咕噜、漏奶、臭烟：需求过门槛才出现；尿意爆表不画湿痕', () => {
   const state = { ...base, days: 250 };
   assert.equal(changedOverTime({ ...state, hunger: 60, milk: 60, excretion: 60, odor: 60 }, 60000), 0);
   assert.ok(changedOverTime({ ...state, hunger: 98 }, 90000) >= 6, '咕噜');
   assert.ok(changedOverTime({ ...state, odor: 98 }, 30000) >= 6, '臭烟');
-  assert.ok(changedOverTime({ ...state, excretion: 99 }, 5000) >= 6, '短裤湿痕');
   // 穿着：胸衣湿斑；全裸：奶滴沿皮肤流
   assert.ok(changedOverTime({ ...state, milk: 95 }, 5000) >= 6, '胸衣湿斑');
   const nude = { ...state, showBra: false, showShorts: false, strapless: false };
@@ -293,7 +292,8 @@ test('咕噜、漏奶、短裤湿痕、臭烟：需求过门槛才出现', () =>
   // 不泌乳的阶段、免乳意的类型不漏
   assert.equal(changedOverTime({ ...nude, milk: 99, hormStage: 'cycle' }, 30000), 0);
   assert.equal(changedOverTime({ ...nude, milk: 99, noMilk: true }, 30000), 0);
-  // 全裸没有短裤湿痕
+  // 尿意爆表不画湿痕（外阴图已经表现了）：穿着也不变
+  assert.equal(changedOverTime({ ...state, excretion: 99, uterine: 0 }, 400), 0);
   assert.equal(changedOverTime({ ...nude, excretion: 99, uterine: 0 }, 400), 0);
 });
 

@@ -6764,9 +6764,7 @@ function getBellyNeeds(profile = {}) {
   const exempt = new Set(profile?.base?.derivedType ? getDerivedTypeMetabolismExemptions(profile.base.derivedType) : []);
   const pregnant = profile?.pregnant || {};
   const read = (key) => (exempt.has(key) ? null : (({ value, cap }) => ({ value, cap }))(normalizeMetabolismNeed(key, profile.metabolism, pregnant.blockage, pregnant.acceleration, pregnant.expansion)));
-  // 尿池单独给（1.5.4）：短裤湿痕只看尿意，便意爆表不会湿
-  const urine = exempt.has('excretion') ? null : { value: Number(profile.metabolism?.urine ?? profile.metabolism?.excretion) || 0, cap: 150 };
-  return { hunger: read('hunger'), sleep: read('sleep'), excretion: read('excretion'), urine, milk: read('milk'), odor: read('odor') };
+  return { hunger: read('hunger'), sleep: read('sleep'), excretion: read('excretion'), milk: read('milk'), odor: read('odor') };
 }
 
 // ---- 孕体特写 ----

@@ -5,7 +5,7 @@
 // 条件在就一直循环的：
 //   呼吸（活力、性欲、食意、困意调节奏与深度）、胎动（每胎依份量、活力档、健康自己动）、
 //   产程宫缩与用力（laborPhase 在产程各阶段时照间隔反复来）、产后宫缩痛、
-//   哈欠与打瞌睡（困意）、扭动与短裤湿痕（泄意）、咕噜波纹（食意）、漏奶与胸衣湿斑（乳意）、臭烟（臭意）。
+//   哈欠与打瞌睡（困意）、扭动（泄意）、咕噜波纹（食意）、漏奶与胸衣湿斑（乳意）、臭烟（臭意）。
 // 由事件触发的（trigger）：
 //   kick／big／roll：指定某一胎踢一下、用力一踢、翻身；
 //   sibling：两胎互动（kick 踢、shove 推挤、cuddle 依偎），两胎的位置先后有动静；
@@ -64,7 +64,7 @@ const STILL = Object.freeze({ lift: 0, nippleLift: 0, steady: 0, wob: 0, nippleW
  */
 export function createBellyAnimator(layout, painter, { random = Math.random } = {}) {
   const { width: W, height: H, step: STEP, x0: X0, y0: Y0 } = layout.grid;
-  const { SKIN, BRA, SHORTS } = layout.labels;
+  const { SKIN, BRA } = layout.labels;
   const FRAME = painter.frame;
   const SIZE = FRAME.width * FRAME.height;
   const out = new Uint32Array(SIZE);
@@ -428,7 +428,7 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
       () => { motion.yawns.push({ start: now, dur: 3500 }); motion.bounces.push({ start: now + 0.66 * 3500, size: 0.9 }); });
     every('nextNod', state.sleep / 100 >= NEED_BURST, 1 + 3 * needPast(state.sleep, NEED_BURST),
       () => { motion.nods.push({ start: now, dur: 2800 }); motion.bounces.push({ start: now + 0.9 * 2800, size: 1.6 }); });
-    // overlays: false 时不叠需求类的效果（咕噜、漏奶、湿痕、臭烟），只留身体的动作
+    // overlays: false 时不叠需求类的效果（咕噜、漏奶、臭烟），只留身体的动作
     const effects = state.overlays !== false;
     every('nextGrowl', effects && state.hunger / 100 >= NEED_FULL, 1 + 9 * needPast(state.hunger, NEED_FULL), () => motion.growls.push({ start: now, dur: 1100 + random() * 500 }));
     every('nextSmoke', effects && state.odor / 100 >= NEED_FULL, 12 + 48 * needPast(state.odor, NEED_FULL), () => {
@@ -706,23 +706,8 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
       put(fx, fy, layers.milk[t < 0.2 ? 0 : 1]);
     }
 
-    // 短裤湿痕（泄意过「爆」）：胯下一块深色，越急越大
+    // 尿意爆表不在孕肚特写画湿痕：不分物种都会漏，外阴图已经表现了
     const groin = rest.fig.restGroin;
-    // 湿痕只看尿意（1.5.4 拆池）：便意爆表是扭动与捂肚子，不会湿
-    const urine = state.urine ?? state.excretion;
-    if (effects && state.showShorts !== false && groin && urine / 100 >= NEED_BURST) {
-      const r = 1 + 4 * needPast(urine, NEED_BURST);
-      const tip = groin.points.reduce((a, p) => (p[1] > a[1] ? p : a));
-      const [gx, gy] = rest.fig.warpPoint([(tip[0] - X0) / STEP, (tip[1] - Y0) / STEP]);
-      const [cx, cy] = framed(gx, gy - 1);
-      for (let dy = -Math.ceil(r); dy <= r; dy += 1) for (let dx = -Math.ceil(r * 1.3); dx <= r * 1.3; dx += 1) {
-        const fx = cx + dx;
-        const fy = cy + dy;
-        if (!inView(fx, fy) || material(fy * FRAME.width + fx) !== SHORTS) continue;
-        const d = Math.hypot(dx / 1.3, dy);
-        if (d <= r) out[fy * FRAME.width + fx] = d > r - 1 ? layers.shorts[1] : layers.shorts[0];
-      }
-    }
 
     // 臭烟（臭意过「满」）：从腋下、胯下前方、臀部、肚子下缘冒出，往身体外侧飘、往上升；过「爆」再加波浪状的臭味线
     if (effects && (motion.smokes.length || state.odor / 100 >= NEED_BURST)) {
