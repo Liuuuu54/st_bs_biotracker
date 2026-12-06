@@ -101,7 +101,7 @@ test('内建名录共 129 个物种，新增种族进入正确胚胎分组', () 
   );
   assert.deepEqual(
     [bird.gestationSpeciesSpeed, bird.orgasmOvulationAmount, bird.identicalProbability],
-    [20, 3, 1],
+    [10, 3, 1],
     '怪鸟类应短孕并以多卵表现窝产',
   );
   assert.deepEqual(

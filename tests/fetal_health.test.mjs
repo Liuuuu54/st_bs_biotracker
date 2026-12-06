@@ -627,7 +627,8 @@ test('搶救缓冲：快孕物种见底警告后要过满 1 个日历天，下�
   assert.equal(P(bird).base.stage, '孕中期', '警告后还不到一天，不中断');
   assert.equal(F(bird)[0].healthWarnedAt, warnedAt);
   hold();
-  applyToolCall(bird, { name: 'bsPassedTime', arguments: { hour: 16 } });
+  // 怪鸟类孕速 10（时间推进照种族重算）：一个孕周约 17 小时，警告满一天后的下一次结算在第 18 小时内
+  applyToolCall(bird, { name: 'bsPassedTime', arguments: { hour: 18 } });
   assert.equal(P(bird).base.stage, '产后恢复', '过满一天后仍见底就流产');
 });
 
