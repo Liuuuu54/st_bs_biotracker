@@ -269,7 +269,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // 悬浮球（1.5.0）：大小 small／standard／large；常驻＝一进酒馆就显示，不必先从魔法棒选单打开面板
   sphereSize: 'standard',
   sphereAlways: true,
-  // 只有 iphone 主题会读这三项：其余 12 套是固定美术风格，配色是主题本身的一部分
+  // 背光（1.6.7）：单色液晶主题可换背光颜色，按主题各存一份，例如 { retro: 'blue' }；可选的颜色见 index.js THEME_BACKLIGHTS
+  themeBacklight: {},
+  // 只有 iphone 主题会读这几项：其余是固定美术风格，配色是主题本身的一部分（背光除外）
   iphoneBase: 'light',
   iphoneAccent: '#0a84ff',
   iphoneCase: '#c8c2b8',

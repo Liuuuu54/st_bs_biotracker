@@ -114,14 +114,14 @@
   --bsbt-font-main: 'Silkscreen', 'DotGothic16', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', cursive;
   --bsbt-btn-grad-1: #6b7a3f;
   --bsbt-btn-grad-2: #2d3516;
-  --bsbt-btn-text: #18ff62;
+  --bsbt-btn-text: var(--bsbt-lcd-text);
   --bsbt-off-bg: #000000;
-  --bsbt-off-text: #18ff62;
+  --bsbt-off-text: var(--bsbt-lcd-text);
   --bsbt-case-radius: 5px;
   --bsbt-case-shadow: 0 25px 0 #2d3516;
   --bsbt-case-border: 10px solid #3d4421;
-  --bsbt-home-tile-bg: rgba(24, 255, 98, 0.08);
-  --bsbt-home-tile-glow: rgba(24, 255, 98, 0.26);
+  --bsbt-home-tile-bg: color-mix(in srgb, var(--bsbt-lcd-text) 8%, transparent);
+  --bsbt-home-tile-glow: color-mix(in srgb, var(--bsbt-lcd-text) 26%, transparent);
   --bsbt-home-tile-shadow: rgba(13, 18, 10, 0.55);
 }
 
@@ -7995,7 +7995,7 @@
   border-radius: 0;
   clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 8px);
   background: linear-gradient(180deg, #6b7a3f, #2d3516);
-  color: #18ff62;
+  color: var(--bsbt-lcd-text);
   box-shadow: none;
   filter: drop-shadow(0 3px 0 #1a1f0c);
 }
@@ -8693,19 +8693,20 @@
 
 /* 复古液晶：方块拇指、实心方块勾、细线轨 */
 #bs-biotracker-settings.theme-retro {
-  --bsbt-ctl-surface: #9dbb80;
-  --bsbt-range-track: rgba(33, 37, 38, 0.25);
+  /* 全部从液晶的两个色推出来，换背光时跟着走 */
+  --bsbt-ctl-surface: color-mix(in srgb, var(--bsbt-lcd-bg) 78%, #ffffff);
+  --bsbt-range-track: color-mix(in srgb, var(--bsbt-lcd-text) 25%, transparent);
   --bsbt-range-track-h: 4px;
   --bsbt-range-track-radius: 0;
   --bsbt-range-thumb-radius: 0;
   --bsbt-range-thumb-w: 10px;
-  --bsbt-range-thumb-bg: #212526;
-  --bsbt-range-thumb-border: 2px solid #9dbb80;
-  --bsbt-range-thumb-shadow: 0 0 0 1px #212526;
+  --bsbt-range-thumb-bg: var(--bsbt-lcd-text);
+  --bsbt-range-thumb-border: 2px solid var(--bsbt-ctl-surface);
+  --bsbt-range-thumb-shadow: 0 0 0 1px var(--bsbt-lcd-text);
   --bsbt-check-radius: 0;
-  --bsbt-check-border: 2px solid #212526;
-  --bsbt-option-bg: #9dbb80;
-  --bsbt-option-text: #212526;
+  --bsbt-check-border: 2px solid var(--bsbt-lcd-text);
+  --bsbt-option-bg: var(--bsbt-ctl-surface);
+  --bsbt-option-text: var(--bsbt-lcd-text);
 }
 #bs-biotracker-settings.theme-retro.size-phone { --bsbt-range-thumb-w: 14px; }
 
@@ -8778,29 +8779,29 @@
   clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
 }
 
-/* 废土：锈铁方块拇指、磷光绿叉勾 */
+/* 废土：锈铁方块拇指、磷光叉勾（磷光色跟背光选项） */
 #bs-biotracker-settings.theme-wasteland {
   --bsbt-ctl-surface: #141b0f;
   --bsbt-range-track: #2d3516;
   --bsbt-range-track-border: 1px solid #3d4421;
   --bsbt-range-track-radius: 0;
-  --bsbt-range-fill: #18ff62;
+  --bsbt-range-fill: var(--bsbt-lcd-text);
   --bsbt-range-thumb-radius: 1px;
   --bsbt-range-thumb-w: 12px;
   --bsbt-range-thumb-bg: linear-gradient(180deg, #8a6a3a, #5a3f1e);
-  --bsbt-range-thumb-border: 1px solid #18ff62;
-  --bsbt-range-thumb-shadow: 0 0 5px rgba(24, 255, 98, 0.45);
+  --bsbt-range-thumb-border: 1px solid var(--bsbt-lcd-text);
+  --bsbt-range-thumb-shadow: 0 0 5px color-mix(in srgb, var(--bsbt-lcd-text) 45%, transparent);
   --bsbt-check-radius: 0;
   --bsbt-check-border: 1.5px solid #6b7a3f;
   --bsbt-check-on-bg: #141b0f;
-  --bsbt-check-on-border-color: #18ff62;
+  --bsbt-check-on-border-color: var(--bsbt-lcd-text);
   --bsbt-check-on-image:
-    linear-gradient(45deg, transparent 42%, #18ff62 42% 58%, transparent 58%),
-    linear-gradient(-45deg, transparent 42%, #18ff62 42% 58%, transparent 58%);
-  --bsbt-check-on-inset: 0 0 6px rgba(24, 255, 98, 0.5);
-  --bsbt-select-arrow: #18ff62;
-  --bsbt-option-bg: #0d120a;
-  --bsbt-option-text: #18ff62;
+    linear-gradient(45deg, transparent 42%, var(--bsbt-lcd-text) 42% 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, var(--bsbt-lcd-text) 42% 58%, transparent 58%);
+  --bsbt-check-on-inset: 0 0 6px color-mix(in srgb, var(--bsbt-lcd-text) 50%, transparent);
+  --bsbt-select-arrow: var(--bsbt-lcd-text);
+  --bsbt-option-bg: var(--bsbt-lcd-bg);
+  --bsbt-option-text: var(--bsbt-lcd-text);
 }
 #bs-biotracker-settings.theme-wasteland.size-phone { --bsbt-range-thumb-w: 16px; }
 
@@ -9367,3 +9368,40 @@
 #bs-biotracker-settings.theme-constructivism { --bsbt-need-negative: #6f7d55; }
 /* iPhone 深色：系统蓝亮一阶 */
 :root[data-bsbt-iphone-base="dark"] #bs-biotracker-settings.theme-iphone { --bsbt-need-positive: #0a84ff; --bsbt-need-negative: #bf5af2; }
+
+/* ===== 背光（1.6.7）：单色液晶主题换背光颜色，值在 :root[data-bsbt-backlight]（index.js applyThemeBacklight） =====
+ * 只换液晶的底色与字色；日历、需求格、控件、子宫图都从这两个色推出来，会一起变 */
+:root[data-bsbt-backlight="blue"] #bs-biotracker-settings.theme-retro,
+:root[data-bsbt-backlight="blue"] .bs-bt-floating-sphere.theme-retro,
+:root[data-bsbt-backlight="blue"] .bs-bt-lineage.theme-retro {
+  /* 蓝色电致发光背光：亮青蓝底、深藏青字 */
+  --bsbt-lcd-bg: #2ad4f0;
+  --bsbt-lcd-text: #03262f;
+}
+
+:root[data-bsbt-backlight="amber"] #bs-biotracker-settings.theme-retro,
+:root[data-bsbt-backlight="amber"] .bs-bt-floating-sphere.theme-retro,
+:root[data-bsbt-backlight="amber"] .bs-bt-lineage.theme-retro {
+  /* 琥珀背光：橘黄底、深褐字 */
+  --bsbt-lcd-bg: #f0a83a;
+  --bsbt-lcd-text: #2b1a04;
+}
+
+/* 选项按钮本身是 flex，hidden 属性会被盖掉 */
+#bs-biotracker-settings [data-backlight-option][hidden] {
+  display: none;
+}
+
+/* 废土磷光：绿（默认）、琥珀（P3）、白（P4）；按钮、开关、首页格都从 --bsbt-lcd-text 推出来 */
+:root[data-bsbt-backlight="amber"] #bs-biotracker-settings.theme-wasteland,
+:root[data-bsbt-backlight="amber"] .bs-bt-floating-sphere.theme-wasteland,
+:root[data-bsbt-backlight="amber"] .bs-bt-lineage.theme-wasteland {
+  --bsbt-lcd-bg: #120d05;
+  --bsbt-lcd-text: #ffb000;
+}
+:root[data-bsbt-backlight="white"] #bs-biotracker-settings.theme-wasteland,
+:root[data-bsbt-backlight="white"] .bs-bt-floating-sphere.theme-wasteland,
+:root[data-bsbt-backlight="white"] .bs-bt-lineage.theme-wasteland {
+  --bsbt-lcd-bg: #0b0d0f;
+  --bsbt-lcd-text: #e4eef0;
+}

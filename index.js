@@ -11389,6 +11389,39 @@ function applyIphoneCustomization(settings) {
   root.style.setProperty('--bsbt-user-font', IPHONE_FONT_STACKS[fontKey] || IPHONE_FONT_STACKS.system);
 }
 
+// 背光（1.6.7）：单色液晶主题可换背光颜色，第一个是预设。值写在 documentElement 上，三个挂载点一起继承（同 iphone 的做法）
+const THEME_BACKLIGHTS = Object.freeze({
+  retro: Object.freeze(['green', 'blue', 'amber']),
+  wasteland: Object.freeze(['green', 'amber', 'white']),
+});
+// 废土是发光屏，叫「磷光」；其余叫「背光」
+const THEME_BACKLIGHT_TITLES = Object.freeze({ wasteland: '磷光' });
+
+function getThemeBacklight(settings) {
+  const theme = String(settings?.theme || '');
+  const options = THEME_BACKLIGHTS[theme];
+  if (!options) return '';
+  const value = String(settings?.themeBacklight?.[theme] || '');
+  return options.includes(value) ? value : options[0];
+}
+
+function applyThemeBacklight(settings) {
+  const root = document.documentElement;
+  if (!root) return;
+  const value = getThemeBacklight(settings);
+  if (value) root.dataset.bsbtBacklight = value;
+  else root.removeAttribute('data-bsbt-backlight');
+  const panel = document.getElementById('bs-bt-backlight-panel');
+  if (panel) panel.hidden = !value;
+  const title = document.getElementById('bs-bt-backlight-title');
+  if (title) title.textContent = THEME_BACKLIGHT_TITLES[String(settings?.theme || '')] || '背光';
+  const options = THEME_BACKLIGHTS[String(settings?.theme || '')] || [];
+  document.querySelectorAll('#bs-biotracker-settings [data-backlight-option]').forEach((node) => {
+    node.hidden = !options.includes(node.dataset.backlightOption);
+    node.classList.toggle('is-active', node.dataset.backlightOption === value);
+  });
+}
+
 function syncIphonePanel(settings) {
   const panel = document.getElementById('bs-bt-iphone-panel');
   if (!panel) return;
@@ -11464,6 +11497,7 @@ function applyTheme(settings) {
   });
   applyIphoneCustomization(settings);
   syncIphonePanel(settings);
+  applyThemeBacklight(settings);
   const brand = document.getElementById('bs-bt-brand');
   if (brand) brand.textContent = 'Bastneth';
   updateBatteryIndicator(settings);
@@ -12904,6 +12938,16 @@ async function ensureModal(ctx) {
     }
     applyTheme(settings);
   };
+  document.querySelectorAll('#bs-biotracker-settings [data-backlight-option]').forEach((node) =>
+    node.addEventListener('click', () => {
+      commitIphoneSetting((settings) => {
+        const theme = String(settings.theme || '');
+        if (!THEME_BACKLIGHTS[theme]?.includes(node.dataset.backlightOption)) return;
+        const saved = settings.themeBacklight && typeof settings.themeBacklight === 'object' ? settings.themeBacklight : {};
+        settings.themeBacklight = { ...saved, [theme]: node.dataset.backlightOption };
+      });
+    }),
+  );
   document.querySelectorAll('#bs-biotracker-settings [data-iphone-base-option]').forEach((node) =>
     node.addEventListener('click', () => {
       const next = String(node.dataset.iphoneBaseOption) === 'dark' ? 'dark' : 'light';
