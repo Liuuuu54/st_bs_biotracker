@@ -194,6 +194,7 @@ import {
   deleteApiProfile,
   getApiUrlForFormat,
   GOOGLE_AI_STUDIO_BASE_URL,
+  isDiarySystemEnabled,
   isSkillSystemEnabled,
   isWardrobeSystemEnabled,
   normalizeApiBaseUrl,
@@ -497,9 +498,10 @@ function setRegisterStatus(message, isError = false) {
 }
 
 /** 系统页的扩充系统总开关；关闭时对应页面、分页与追踪区块一律隐藏 */
-const extensionSystems = { wardrobe: true, skill: true };
+const extensionSystems = { diary: true, wardrobe: true, skill: true };
 
 function applyExtensionSystemVisibility(settings) {
+  extensionSystems.diary = isDiarySystemEnabled(settings);
   extensionSystems.wardrobe = isWardrobeSystemEnabled(settings);
   extensionSystems.skill = isSkillSystemEnabled(settings);
   const toggle = (selector, visible) => {
@@ -507,6 +509,7 @@ function applyExtensionSystemVisibility(settings) {
   };
   toggle('#bs-biotracker-settings .bs-bt-home-tile[data-nav-view="wardrobe"]', extensionSystems.wardrobe);
   toggle('#bs-bt-register-tabs [data-register-tab="outfit"]', extensionSystems.wardrobe);
+  toggle('#bs-bt-register-tabs [data-register-tab="diary"]', extensionSystems.diary);
   toggle('#bs-biotracker-settings .bs-bt-home-tile[data-nav-view="skill-catalog"]', extensionSystems.skill);
   toggle('#bs-bt-register-tabs [data-register-tab="skills"]', extensionSystems.skill);
   const registerTabs = document.getElementById('bs-bt-register-tabs');
@@ -515,11 +518,16 @@ function applyExtensionSystemVisibility(settings) {
     registerTabs.style.setProperty('--bsbt-register-tab-columns', String(visibleTabs > 5 ? Math.ceil(visibleTabs / 2) : Math.max(1, visibleTabs)));
   }
   const bundleButton = document.getElementById('bs-bt-register-run-bundle');
+  const hasBundleParts = getRegisterBundleParts().length > 0;
+  if (bundleButton) bundleButton.hidden = !hasBundleParts;
   if (bundleButton && !bundleButton.disabled) bundleButton.textContent = REGISTRY_OP_UI.registerBundle.idleText;
   const bundleNote = document.getElementById('bs-bt-register-bundle-note');
-  if (bundleNote) bundleNote.textContent = describeRegisterBundleScope();
+  if (bundleNote) {
+    bundleNote.hidden = !hasBundleParts;
+    bundleNote.textContent = hasBundleParts ? describeRegisterBundleScope() : '';
+  }
   const activeTab = document.querySelector('#bs-bt-register-tabs [data-register-tab].is-active')?.getAttribute('data-register-tab');
-  if (activeTab === 'outfit' || activeTab === 'skills') setRegisterTab(activeTab);
+  if (activeTab === 'outfit' || activeTab === 'skills' || activeTab === 'diary') setRegisterTab(activeTab);
   const view = document.getElementById(PANEL_ID)?.dataset.view;
   if (view === 'wardrobe' || view === 'skill-catalog') setView(view);
 }
@@ -528,7 +536,7 @@ function applyExtensionSystemVisibility(settings) {
 function getRegisterBundleParts() {
   return [
     extensionSystems.wardrobe ? { label: '着衣', page: '着衣页', field: '「起始着衣细则」' } : null,
-    { label: '日记', page: '日记页', field: '「日记写作规则」与日期' },
+    extensionSystems.diary ? { label: '日记', page: '日记页', field: '「日记写作规则」与日期' } : null,
     extensionSystems.skill ? { label: '技能', page: '技能页', field: '「额外技能／天赋提示」' } : null,
   ].filter(Boolean);
 }
@@ -694,7 +702,7 @@ function syncRegisterPageOnOpen(ctx) {
 
 function setRegisterTab(tab) {
   const requested = String(tab || 'inference');
-  const disabled = (requested === 'outfit' && !extensionSystems.wardrobe) || (requested === 'skills' && !extensionSystems.skill);
+  const disabled = (requested === 'outfit' && !extensionSystems.wardrobe) || (requested === 'skills' && !extensionSystems.skill) || (requested === 'diary' && !extensionSystems.diary);
   const next = disabled ? 'registry' : (['inference', 'registry', 'sire', 'outfit', 'diary', 'skills'].includes(requested) ? requested : 'inference');
   document.querySelectorAll('#bs-bt-register-tabs [data-register-tab]').forEach((node) => {
     node.classList.toggle('is-active', String(node.getAttribute('data-register-tab') || '') === next);
@@ -1308,16 +1316,21 @@ function describeRegistryBundle(ctx, targetName, report) {
     const fetusNote = report.fetusCount > 0 ? `、${report.fetusCount} 个胎儿的天赋` : '';
     parts.push(`已写入 ${character?.profile?.skills?.length || 0} 项技能、${character?.profile?.talents?.length || 0} 项天赋${fetusNote}`);
   }
-  parts.push(report.diary ? `已写入日记「${report.diary.time}」` : `日记没有写入（${report.diaryError || '未知原因'}），可到日记页重新生成`);
+  if (report.diary) parts.push(`已写入日记「${report.diary.time}」`);
+  else if (report.diaryError) parts.push(`日记没有写入（${report.diaryError}），可到日记页重新生成`);
   const skipped = Array.isArray(report.skipped) ? report.skipped : [];
   if (skipped.length > 0) parts.push(`跳过 ${skipped.length} 项对不上的引用：${skipped.join('、')}`);
-  const pages = [report.outfit ? '着衣页' : '', '日记页', report.skillsWritten ? '技能页' : ''].filter(Boolean);
-  return `${parts.join('；')}。${pages.join('、')}的预览可再微调后重新写入。`;
+  const pages = [report.outfit ? '着衣页' : '', report.diary ? '日记页' : '', report.skillsWritten ? '技能页' : ''].filter(Boolean);
+  return [parts.length ? `${parts.join('；')}。` : '', pages.length ? `${pages.join('、')}的预览可再微调后重新写入。` : ''].filter(Boolean).join('');
 }
 
 function applyRegistryDiary(ctx) {
   const values = getRegisterFormValues();
   const settings = getSettings(ctx);
+  if (!isDiarySystemEnabled(settings)) {
+    setDiaryStatus('日记系统已在系统页关闭。', true);
+    return;
+  }
   const chatState = getChatState(ctx, settings);
   const targetName = resolveRegisteredCharacterName(chatState, values.targetName);
   if (!targetName) {
@@ -5705,7 +5718,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       requiredExp: Math.abs(Number(talent?.level)) >= TALENT_MAX_LEVEL ? 0 : requiredExp(Math.max(1, Math.abs(Number(talent?.level) || 0))),
     };
   };
-  const diaryEnabled = Math.max(0, Math.min(20, Math.floor(Number(runtimeSettings?.diaryRecentLimit) || 0))) > 0;
+  const diaryEnabled = isDiarySystemEnabled(runtimeSettings);
   const profile = character?.profile || {};
   // 契合度排行：经历页的契合区块与胎儿卡的衍生遗传共用
   const intimacyRanking = getIntimacyRanking(profile, {
@@ -12457,8 +12470,8 @@ function readSettingsFromForm(ctx) {
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);
   settings.skillSystemEnabled = Boolean(document.getElementById('bs-bt-skill-system-enabled')?.checked);
-  applyExtensionSystemVisibility(settings);
   settings.diaryRecentLimit = Math.max(0, Math.min(20, Math.floor(Number(getValue('bs-bt-diary-recent-limit')) || 0)));
+  applyExtensionSystemVisibility(settings);
   settings.diaryWritingPrompt = String(getValue('bs-bt-diary-writing-prompt')).trim();
   settings.wardrobePrepPrompt = String(getValue('bs-bt-wardrobe-prep-prompt')).trim();
   settings.targetNames = String(getValue('bs-bt-targets')).trim();
@@ -13991,12 +14004,13 @@ async function ensureModal(ctx) {
       // 勾了特殊来历却没产生妊娠时要讲出来：默默当成功，玩家会以为设定生效了
       const missingSpecial = describeMissingSpecialFetus(specialFetusRequest, character);
       const bundleNote = bundle ? describeRegistryBundle(ctx, character.name, bundleReport) : '';
+      const followupPages = getRegisterBundleParts().map((part) => part.page);
       setRegisterStatus([
         bodyOnly ? `身材已更新：${character.name}。`
           : breedingInference
             ? `注册完成：${character.name}（已套用繁育推演）。`
             : `注册完成：${character.name}。`,
-        bundleNote || '可继续设定着衣、写日记或配置技能。',
+        bundleNote || (followupPages.length ? `可到${followupPages.join('、')}继续设定。` : ''),
         missingSpecial,
       ].filter(Boolean).join(' '));
       globalThis.toastr?.success?.(`[BS BioTracker] 已注册 ${character.name}`);
@@ -14316,7 +14330,7 @@ function executeTimeLapse(ctx, args) {
   const result = applyToolCall(chatState, {
     name: 'bsPassedTime',
     arguments: args,
-  });
+  }, { diaryEnabled: isDiarySystemEnabled(settings) });
 
   if (!result?.applied) {
     const msg = result?.message || '[BS BioTracker] 时间流逝执行失败';

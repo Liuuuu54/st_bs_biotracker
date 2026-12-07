@@ -90,6 +90,33 @@ function makeContext() {
   return ctx;
 }
 
+test('diary limit zero blocks writes and reminders while retaining stored entries', () => {
+  const ctx = makeContext();
+  const settings = state.getSettings(ctx);
+  const chatState = state.getChatState(ctx, settings);
+  const write = (content) => ({ name: 'bsWriteDiary', arguments: { female: '艾拉', time: content, content } });
+  const advance = { name: 'bsPassedTime', arguments: { day: 1 } };
+  applyToolCallsResult(ctx, { tool_calls: [advance, write('原有日记')] });
+  assert.match(chatState.characters['艾拉'].profile.notify.thirdly, /bsWriteDiary/);
+
+  settings.diaryRecentLimit = 0;
+  const payload = buildTrackerPayload(ctx, settings);
+  assert.equal(payload.diary_enabled, false);
+  assert.ok(!payload.available_tools.some((tool) => tool.name === 'bsWriteDiary'));
+  assert.doesNotMatch(JSON.stringify(payload.existing_state), /bsWriteDiary|原有日记/);
+
+  const result = applyToolCallsResult(ctx, { tool_calls: [advance, write('关闭后尝试写入')] });
+  assert.deepEqual(result.logs.map(({ applied }) => applied), [true, false]);
+  assert.match(result.logs[1].message, /日记系统已在系统页关闭/);
+  assert.doesNotMatch(JSON.stringify(chatState.characters['艾拉'].profile.notify), /bsWriteDiary/);
+  assert.deepEqual(chatState.characters['艾拉'].profile.diary.map(({ content }) => content), ['原有日记']);
+
+  settings.diaryRecentLimit = 5;
+  applyToolCallsResult(ctx, { tool_calls: [advance, write('重开后的日记')] });
+  assert.match(chatState.characters['艾拉'].profile.notify.thirdly, /bsWriteDiary/);
+  assert.deepEqual(chatState.characters['艾拉'].profile.diary.map(({ content }) => content), ['原有日记', '重开后的日记']);
+});
+
 test('tracker payload sends a slim catalog and detailed current items outside the wear-fit window', () => {
   const ctx = makeContext();
   const settings = state.getSettings(ctx);

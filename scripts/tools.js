@@ -47,6 +47,7 @@ import {
   getVitalityInitByLevel,
   isSkillSystemEnabled,
   normalizeNarrativeDensity,
+  isDiarySystemEnabled,
   isWardrobeSystemEnabled,
   saveSettings,
   setVisualCue,
@@ -9878,6 +9879,14 @@ function buildTimeTick(character, addedMinutes) {
   };
 }
 
+const DIARY_REMINDER = '已跨入新的一天；若角色有值得沉淀的经历、心境、关系或身体变化，可调用 bsWriteDiary 写入主观日记';
+
+export function withoutDiaryReminder(notify) {
+  const text = String(notify?.thirdly || '');
+  if (!text.includes(DIARY_REMINDER)) return notify;
+  return { ...notify, thirdly: text.replaceAll(DIARY_REMINDER, '').split('；').filter(Boolean).join('；') };
+}
+
 function appendNotifyReminder(notify, message) {
   const current = String(notify?.thirdly || '').trim();
   notify.thirdly = current ? `${current}；${message}` : message;
@@ -10232,8 +10241,8 @@ function applyTimeToCharacter(character, tick) {
   finalizeRoutineFetalEvents(profile, tick);
   reconcileFetalDescent(profile);
   updateAdvisoryNotify(profile, next.name);
-  if (tick.passedDays > 0) {
-    appendNotifyReminder(profile.notify || notify, '已跨入新的一天；若角色有值得沉淀的经历、心境、关系或身体变化，可调用 bsWriteDiary 写入主观日记');
+  if (tick.passedDays > 0 && tick.diaryEnabled) {
+    appendNotifyReminder(profile.notify || notify, DIARY_REMINDER);
   }
   delete profile.__runtimeRef;
   // 生殖干预（1.5.3）：到期的效果在这一轮推进结束时拿掉（推进途中仍算生效）
@@ -10334,10 +10343,10 @@ function requestedTimeMinutes(args, nowMinutes = 0) {
   return Math.max(0, target - now) + rest + fraction;
 }
 
-function applyPassedTime(chatState, args) {
+function applyPassedTime(chatState, args, diaryEnabled) {
   const totalMinutes = requestedTimeMinutes(args, Number(chatState.minutesPassed) || 0);
   if (totalMinutes <= 0) return { applied: false, message: 'bsPassedTime skipped: no positive duration.' };
-  return passTimeSplitAtWakes(chatState, totalMinutes);
+  return passTimeSplitAtWakes(chatState, totalMinutes, diaryEnabled);
 }
 
 /** 这段时间里最早一个沉睡胚胎的醒来时刻（不含两端）；没有回 null */
@@ -10357,14 +10366,14 @@ function nextDormantWakeWithin(chatState, fromMinute, toMinute) {
  * 沉睡胚胎（1.6.4）要在自己醒来那一刻、照她当下的阶段决定着床、成为异期胎还是消失；
  * 一次推进好几个月时，在醒来时刻切成前后两段（等于模型把时间拆成两次调用），前一段的通知接到后一段。
  */
-function passTimeSplitAtWakes(chatState, totalMinutes) {
+function passTimeSplitAtWakes(chatState, totalMinutes, diaryEnabled) {
   const start = Math.max(0, Number(chatState.minutesPassed) || 0);
   const wake = nextDormantWakeWithin(chatState, start, start + totalMinutes);
-  if (wake === null) return passTimeMinutes(chatState, totalMinutes);
-  const first = passTimeMinutes(chatState, wake - start);
+  if (wake === null) return passTimeMinutes(chatState, totalMinutes, diaryEnabled);
+  const first = passTimeMinutes(chatState, wake - start, diaryEnabled);
   const carried = Object.fromEntries(Object.entries(chatState.characters || {})
     .map(([name, character]) => [name, { ...(character?.profile?.notify || {}) }]));
-  const second = passTimeSplitAtWakes(chatState, start + totalMinutes - wake);
+  const second = passTimeSplitAtWakes(chatState, start + totalMinutes - wake, diaryEnabled);
   for (const [name, earlier] of Object.entries(carried)) {
     const profile = chatState.characters?.[name]?.profile;
     if (!profile) continue;
@@ -10384,7 +10393,7 @@ function passTimeSplitAtWakes(chatState, totalMinutes) {
   };
 }
 
-function passTimeMinutes(chatState, totalMinutes) {
+function passTimeMinutes(chatState, totalMinutes, diaryEnabled) {
   const dueBodyTransforms = [];
   const pooledEvents = [];
 
@@ -10416,6 +10425,7 @@ function passTimeMinutes(chatState, totalMinutes) {
     // 每角色只完整推进一次；受精内部自行按真实生殖事件积分，不牵动其他系统微步。
     tick.nowMinutes = Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes;
     tick.reproductiveSettings = chatState.reproductiveSettings;
+    tick.diaryEnabled = diaryEnabled;
     tick.parentTalentsOf = (male) => getParentTalents(chatState, male);
     tick.guardingSireOf = (fetus) => getGuardingSire(chatState, fetus);
     tick.pooledEvents = pooledEvents;
@@ -12625,7 +12635,10 @@ function applyProlapseExperience(chatState, args) {
   return { applied: true, message: `bsRecordExperience prolapse ${action} applied to ${female}: ${result.message}${content ? `（${content}）` : ''}。` };
 }
 
-export function applyToolCall(chatState, call) {
+export function applyToolCall(chatState, call, { diaryEnabled = true } = {}) {
+  if (!diaryEnabled && String(call?.name || '').trim() === 'bsWriteDiary') {
+    return { applied: false, message: 'bsWriteDiary skipped: 日记系统已在系统页关闭。' };
+  }
   activeNarrativeDensity = normalizeNarrativeDensity(chatState?.narrativeDensity);
   // 先让每个母体的编号计数器越过现存号码，再执行可能移除胎儿的操作；
   // 否则从未发过号的母体减胎后，会把被移除那胎的号码重发给下一个新胎
@@ -12650,7 +12663,7 @@ export function applyToolCall(chatState, call) {
   const sleepingImplant = call?.name === 'bsImplantEmbryo' && (Number(args?.sleepDays) > 0 || args?.wakeOnTransform === true);
   if (['产后恢复', '假孕期'].includes(target?.profile?.base?.stage) && !sleepingImplant && ['bsImplantEmbryo', 'bsDebugInjectPregnancy', 'bsWombReturn'].includes(call?.name)) return { applied: false, message: '恢复/假孕须先进入月经，不能跳过周期刷新植入妊娠。' };
   const oldStages = Object.fromEntries(Object.entries(chatState.characters || {}).map(([name, character]) => [name, character.profile?.base?.stage])); const oldIntact = Object.fromEntries(Object.entries(chatState.characters || {}).map(([name, character]) => [name, hasIntactPresentingSac(character.profile)]));
-  const result = dispatchToolCall(chatState, call);
+  const result = dispatchToolCall(chatState, call, diaryEnabled);
   for (const [name, character] of Object.entries(chatState.characters || {})) {
     const oldStage = oldStages[name];
     const stage = character.profile?.base?.stage;
@@ -12677,7 +12690,7 @@ export function applyToolCall(chatState, call) {
   return result;
 }
 
-function dispatchToolCall(chatState, call) {
+function dispatchToolCall(chatState, call, diaryEnabled) {
   const name = String(call?.name || '').trim();
   const args = resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments));
   if (!name) return { applied: false, message: 'Empty tool call name.' };
@@ -12691,7 +12704,7 @@ function dispatchToolCall(chatState, call) {
       };
     }
   }
-  if (name === 'bsPassedTime') return applyPassedTime(chatState, args);
+  if (name === 'bsPassedTime') return applyPassedTime(chatState, args, diaryEnabled);
   if (name === 'bsWriteDiary') return applyWriteDiary(chatState, args);
   if (name === 'bsUpdateCharacterStatus') return applyCharacterStatus(chatState, args);
   if (name === 'bsAddWardrobeItem') return applyAddWardrobeItem(chatState, args);
@@ -12836,6 +12849,7 @@ function restoreLostNotify(chatState, lost) {
 export function applyToolCallsResult(ctx, result, sourceId = '') {
   const settings = syncCardSettings(ctx, getSettings(ctx));
   const chatState = getChatState(ctx, settings);
+  const diaryEnabled = isDiarySystemEnabled(settings);
   const toolCalls = Array.isArray(result?.tool_calls) ? result.tool_calls : [];
   const logs = [];
   chatState.reproductiveSettings = normalizeReproductiveSettings(settings.reproductiveSettings);
@@ -12860,7 +12874,7 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
     const disabledMessage = getDisabledSystemToolMessage(settings, normalizedCall.name, normalizedCall.arguments);
     const appliedResult = disabledMessage
       ? { applied: false, message: disabledMessage }
-      : applyToolCall(chatState, normalizedCall);
+      : applyToolCall(chatState, normalizedCall, { diaryEnabled });
     if (appliedResult?.notify?.text) globalThis.toastr?.info?.(appliedResult.notify.text, '[BS BioTracker]');
     if (normalizedCall.name === 'bsPassedTime' && appliedResult?.applied) timePassed = true;
     const notifyCurrent = readNotifyParts(chatState);

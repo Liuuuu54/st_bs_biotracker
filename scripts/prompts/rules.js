@@ -2560,17 +2560,21 @@ export function buildDiaryRuleLines(requestedDate = '') {
 export function buildRegistryBundlePrompt(options = {}) {
   const includeOutfit = options.includeOutfit === true;
   const includeSkills = options.includeSkills !== false;
-  const parts = [includeOutfit ? '起始着衣' : '', '第一篇日记', includeSkills ? '初始技能／天赋' : ''].filter(Boolean);
+  const includeDiary = options.includeDiary !== false;
+  const parts = [includeOutfit ? '起始着衣' : '', includeDiary ? '第一篇日记' : '', includeSkills ? '初始技能／天赋' : ''].filter(Boolean);
+  if (!parts.length) return '';
   return [
     `【附带：${parts.join('、')}】`,
     `这次注册同时要产出这名角色的${parts.join('、')}，放在同一个 JSON 的顶层（与 name、profile 并列），${parts.length > 1 ? '每一项都必须输出' : '必须输出'}：`,
     includeOutfit ? `"currentOutfit": ${STARTING_OUTFIT_SAMPLE}` : '',
-    '"diary": {"time":"日期标题","content":"日记正文"}',
+    includeDiary ? '"diary": {"time":"日期标题","content":"日记正文"}' : '',
     includeSkills ? '"skillSetup": {"skillDefinitions":[{"name":"string","description":"string"}],"initialSkills":[{"skill":"技能精确名称或ID","level":1,"exp":0}],"initialTalents":[{"skill":"技能精确名称或ID","level":0,"exp":0}],"fetusTalents":[{"fetusIndex":0,"talents":[{"skill":"技能精确名称或ID","level":1,"exp":0}]}]}' : '',
     ...(includeOutfit ? ['[起始着衣规则]', ...buildStartingOutfitRuleLines(options.outfitPrompt)] : []),
-    '[日记规则]',
-    ...buildDiaryRuleLines(options.requestedDate),
-    `日记写的是注册当下这名角色的事后回顾，内容必须与你这次输出的 profile 一致（阶段、怀孕与否、${includeOutfit ? '衣着、' : ''}处境）。`,
+    ...(includeDiary ? [
+      '[日记规则]',
+      ...buildDiaryRuleLines(options.requestedDate),
+      `日记写的是注册当下这名角色的事后回顾，内容必须与你这次输出的 profile 一致（阶段、怀孕与否、${includeOutfit ? '衣着、' : ''}处境）。`,
+    ] : []),
     ...(includeSkills ? [
       '[技能／天赋规则]',
       ...buildSkillRuleLines({ ...options, hasFetuses: true, fetusSource: 'output' }),
