@@ -290,6 +290,42 @@ test('with the skill and wardrobe systems off, bundled registration only adds th
   assert.equal(bundleReport.skillsWritten, undefined);
 });
 
+test('registration skips diary requests and writes while the diary system is off', async () => {
+  const ctx = { chatId: 'registry-diary-off', chat: [], extensionSettings: {}, saveSettingsDebounced() {} };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  const settings = state.getSettings(ctx);
+  Object.assign(settings, { apiUrl: 'https://example.test/v1', model: 'test-model', diaryRecentLimit: 0 });
+  const chatState = state.getChatState(ctx, settings);
+  const original = { time: '原有日期', content: '原有内容', storyDayIndex: 0, createdAt: 1 };
+  const ruby = { ...state.createDefaultFemaleState('露比'), initialized: true };
+  ruby.profile.diary = [original];
+  chatState.characters['露比'] = ruby;
+  let requests = 0;
+  globalThis.fetch = async (_url, init) => {
+    requests += 1;
+    const body = JSON.parse(init.body);
+    const prompt = body.messages.find(({ role }) => role === 'system').content;
+    const payload = JSON.parse(body.messages.find(({ role }) => role === 'user').content);
+    assert.doesNotMatch(prompt, /第一篇日记|\[日记规则\]/);
+    assert.equal('diary_writing_prompt' in payload, false);
+    assert.equal('diary' in payload.existing_state.profile, false);
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      name: '露比',
+      profile: { base: { age: 24 }, diary: [{ time: '额外日期', content: '额外内容' }] },
+      diary: { time: '附带日期', content: '附带内容' },
+    }) } }] }), { headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await assert.rejects(registry.runRegistryDiaryInference(ctx, { targetName: '露比' }), /日记系统已在系统页关闭/);
+  assert.equal(requests, 0);
+  const bundleReport = {};
+  const character = await runRegistry(ctx, { targetName: '露比', bundle: {}, bundleReport });
+  assert.equal(requests, 1);
+  assert.deepEqual(character.profile.diary, [original]);
+  assert.equal(bundleReport.diary, undefined);
+  assert.equal(bundleReport.diaryError, undefined);
+});
+
 test('plain registration no longer asks for the outfit and keeps a well-formed JSON sample', () => {
   const prompt = buildRegistrySystemPrompt({}, {});
   assert.doesNotMatch(prompt, /currentOutfit|当前衣着/);

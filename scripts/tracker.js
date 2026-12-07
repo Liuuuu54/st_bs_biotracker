@@ -10,7 +10,7 @@ import { BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCat
 import { describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
-import { describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents } from './tools.js';
+import { describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents, withoutDiaryReminder } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
@@ -37,6 +37,8 @@ import {
   DEFAULT_SYSTEM_PROMPT,
   getCharacterCard,
   getCharacterWorldBookName,
+  isDiarySystemEnabled,
+  normalizeDiaryRecentLimit,
   isSkillSystemEnabled,
   isWardrobeSystemEnabled,
   projectWorldbook,
@@ -888,7 +890,7 @@ function getTendencyAngleText(angle) {
 }
 
 function getDiaryRecentLimit(settings, characterCount) {
-  const singleLimit = Math.max(0, Math.min(20, Math.floor(Number(settings?.diaryRecentLimit) || 0)));
+  const singleLimit = normalizeDiaryRecentLimit(settings?.diaryRecentLimit);
   if (singleLimit <= 0) return 0;
   return characterCount > 1 ? Math.max(1, Math.floor(singleLimit / 2)) : singleLimit;
 }
@@ -942,7 +944,7 @@ function hasAnyFetus(existingState = {}) {
 }
 
 export function getTrackerToolDefinitions(settings, existingState = {}) {
-  const diaryEnabled = Math.max(0, Math.min(20, Math.floor(Number(settings?.diaryRecentLimit) || 0))) > 0;
+  const diaryEnabled = isDiarySystemEnabled(settings);
   const wardrobeEnabled = isWardrobeSystemEnabled(settings);
   const skillEnabled = isSkillSystemEnabled(settings);
   const psychologyEnabled = hasBreedingPsychology(existingState);
@@ -1776,6 +1778,7 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       const view = item?.profile?.base?.isHere === false
         ? buildOffscreenCharacterState(item, diaryLimit, wardrobeOn)
         : buildPromptFacingCharacterState(item, diaryLimit, wardrobeOn, minutesPassed, reproductiveSettings, guardingSireOf);
+      if (!diaryLimit && view?.profile?.notify) view.profile.notify = withoutDiaryReminder(view.profile.notify);
       // 扶她、孕夫自己的剑（1.6.0）：大小与外形，同名精方档案才有
       const sword = item?.profile?.base?.isHere === false ? '' : swordOf(name);
       if (sword && view?.profile?.base) view.profile.base.sword = sword;

@@ -56,6 +56,7 @@ import {
   getGestationEffectiveSpeed,
   getGestationSpeciesSpeed,
   getCharacterWorldBookName,
+  isDiarySystemEnabled,
   isSkillSystemEnabled,
   isWardrobeSystemEnabled,
   projectWorldbook,
@@ -95,7 +96,7 @@ import {
   resolveSkillDefinition,
 } from './skill_config.js';
 import { resolveWardrobeItemRef, sanitizeWearState } from './wardrobe_config.js';
-import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, writeDiaryEntry } from './tools.js';
+import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, withoutDiaryReminder, writeDiaryEntry } from './tools.js';
 import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 export { QUICKENING_RULE, buildBreedingInferenceSystemPrompt, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
 
@@ -575,6 +576,11 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
       }),
     }
     : null;
+  let existingState = chatState.characters[targetName] || null;
+  if (existingState?.profile && !isDiarySystemEnabled(settings)) {
+    const { diary: _diary, notify, ...profile } = existingState.profile;
+    existingState = { ...existingState, profile: { ...profile, notify: withoutDiaryReminder(notify) } };
+  }
   return {
     reason: options.reason || 'manual_registry',
     chat_id: getChatKey(ctx),
@@ -588,7 +594,7 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
     character_additional_worldbook_names: await getCharacterAdditionalWorldBookNames(ctx),
     global_worldbooks: mergeRegistryWorldbookLists(payloadGlobalWorldbooks, payloadAdditionalWorldbooks),
     target_character: targetName,
-    existing_state: chatState.characters[targetName] || null,
+    existing_state: existingState,
     recent_messages: recentMessages,
     custom_notes: customNotes,
     declared_race: declaredRace || null,
@@ -722,6 +728,7 @@ export async function runRegistrySireExtraction(ctx, options = {}) {
 
 export async function runRegistryDiaryInference(ctx, options = {}) {
   const settings = getEffectiveSettings(ctx, getSettings(ctx));
+  if (!isDiarySystemEnabled(settings)) throw new Error('日记系统已在系统页关闭。');
   const chatState = getChatState(ctx, settings);
   const requestedTargetName = String(options.targetName || '').trim();
   if (!requestedTargetName) throw new Error('日记生成需要 targetName');
@@ -744,6 +751,7 @@ export async function runRegistryDiaryInference(ctx, options = {}) {
     '只输出 JSON：{"time":"日期标题","content":"日记正文"}。',
   ].join('\n');
   const result = await callOpenAICompatible(settings, payload, systemPrompt, { flow: 'diary' });
+  if (!isDiarySystemEnabled(getEffectiveSettings(ctx, getSettings(ctx)))) throw new Error('日记系统已在系统页关闭。');
   const time = String(result?.time || requestedDate || '').trim();
   const content = String(result?.content || '').trim();
   if (!time || !content) throw new Error('日记生成结果缺少 time 或 content');
@@ -801,7 +809,8 @@ export async function runRegistryBreedingInference(ctx, options = {}) {
     // 胎动感知看孕周：只给阶段的话，孕中期 14–20 周分不出来
     ...(Number(subject.pregnant?.effectivePregnantDays) > 0 ? { pregnant: { gestationalWeeks: Math.floor(Number(subject.pregnant.effectivePregnantDays) / 7) } } : {}),
     cognitionRecords: subject.cognitionRecords || [],
-    diary: subject.diary || [], experience: subject.experience || {},
+    ...(isDiarySystemEnabled(settings) ? { diary: subject.diary || [] } : {}),
+    experience: subject.experience || {},
     children: (subject.children || []).map(({ name, selectedFather, age }) => ({ name, selectedFather, age })),
     psychology: initialSide ? { [initialSide]: subject.psychology?.[initialSide] || {} } : undefined,
     descriptions: { normalDescription: descriptionListToObject(subject.descriptions?.normalDescription) },
@@ -1597,7 +1606,7 @@ function resolveRegistryBodyFields(sanitizedBase = {}, currentBase = {}, isFirst
   return next;
 }
 
-export function applyRegistryResult(chatState, result, { allowBreedingPsychology = true, useGestationModifier = true, gestationModifierMultiplier = null, initialCognitionRecords = undefined, bodySizeParents = [], random = Math.random } = {}) {
+export function applyRegistryResult(chatState, result, { allowBreedingPsychology = true, allowDiary = true, useGestationModifier = true, gestationModifierMultiplier = null, initialCognitionRecords = undefined, bodySizeParents = [], random = Math.random } = {}) {
   const name = String(result?.name || '').trim();
   if (!name) throw new Error('注册结果缺少角色名称');
   const current = chatState.characters[name];
@@ -1700,7 +1709,7 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
         ...(sanitizedProfile.experience || {}),
       },
       cognitionRecords: seededRecords ?? base.profile.cognitionRecords ?? [],
-      diary: sanitizedProfile.diary ?? base.profile.diary,
+      diary: (allowDiary ? sanitizedProfile.diary : undefined) ?? base.profile.diary,
       skills: normalizeSkillList(base.profile.skills),
       talents: normalizeTalentList(base.profile.talents),
       psychology: nextPsychology,
@@ -2247,12 +2256,12 @@ function applyRegistryBundle(chatState, targetName, bundleOutput, workingSkills,
     report.skipped.push(...(skillReport.skipped || []));
     report.skillsWritten = true;
   }
-  const diary = bundleOutput.diary;
+  const diary = bundleOutput.includeDiary ? bundleOutput.diary : null;
   if (diary && String(diary.time || '').trim() && String(diary.content || '').trim()) {
     const written = writeDiaryEntry(chatState, targetName, diary, { replaceSameDay: true });
     if (written.applied) report.diary = { time: String(diary.time).trim(), content: String(diary.content).trim() };
     else report.diaryError = written.message;
-  } else {
+  } else if (bundleOutput.includeDiary) {
     report.diaryError = '模型没有给出日记';
   }
   return chatState.characters[targetName];
@@ -2285,6 +2294,7 @@ export async function runRegistry(ctx, options = {}) {
   if (includeBreedingPsychology) payload.breeding_inference = options.breedingInference;
   // 一次注册：日记与技能的规则、图鉴随同这次请求送出
   const bundle = options.bundle && typeof options.bundle === 'object' ? options.bundle : null;
+  const diaryEnabled = isDiarySystemEnabled(settings);
   const bundleSkills = Boolean(bundle) && isSkillSystemEnabled(settings);
   const bundleOutfit = Boolean(bundle) && isWardrobeSystemEnabled(settings);
   if (bundleOutfit) payload.outfit_prompt = String(bundle.outfitPrompt || '').trim();
@@ -2293,7 +2303,7 @@ export async function runRegistry(ctx, options = {}) {
     payload.skill_catalog = normalizeSkillCatalog(chatState.skillCatalog);
     payload.initial_skill_prompt = String(bundle.skillPrompt || '').trim();
   }
-  if (bundle) {
+  if (bundle && diaryEnabled) {
     payload.diary_writing_prompt = String(bundle.diaryWritingPrompt || settings.diaryWritingPrompt || DEFAULT_DIARY_WRITING_PROMPT).trim();
     payload.requested_diary_date = String(bundle.requestedDate || '').trim() || calendarDiaryDate(chatState) || null;
   }
@@ -2325,8 +2335,9 @@ export async function runRegistry(ctx, options = {}) {
 [对话历法]
 - ${payload.calendar_note}
 - base.age 写这个世界的岁（整数，照角色卡）。角色卡或世界书写明生日时，base.birthday 给 { "month": 月份序号（从 1 起，照上面的历法）, "day": 日 }；没写就不要给。` : '');
-  const systemPrompt = bundle
+  const systemPrompt = bundle && (diaryEnabled || bundleSkills || bundleOutfit)
     ? `${basePrompt}\n\n${buildRegistryBundlePrompt({
+      includeDiary: diaryEnabled,
       includeSkills: bundleSkills,
       includeOutfit: bundleOutfit,
       outfitPrompt: payload.outfit_prompt || '',
@@ -2388,9 +2399,13 @@ export async function runRegistry(ctx, options = {}) {
     // payload 里同时有角色卡与 target_character，模型常把角色卡名当成 name 回传，
     // 于是角色被注册成卡片名而不是输入的名字（重新注册一次又「好了」，其实只是这次没抽到）。
     result.name = targetName;
+    const allowDiary = diaryEnabled && isDiarySystemEnabled(getEffectiveSettings(ctx, getSettings(ctx)));
     const bundleOutput = bundle ? takeRegistryBundle(result) : null;
     if (bundleOutput && !bundleSkills) bundleOutput.skillSetup = null;
-    if (bundleOutput) bundleOutput.includeOutfit = bundleOutfit;
+    if (bundleOutput) {
+      bundleOutput.includeOutfit = bundleOutfit;
+      bundleOutput.includeDiary = allowDiary;
+    }
     const bundleReport = options.bundleReport && typeof options.bundleReport === 'object' ? options.bundleReport : {};
     // 胎儿天赋要趁胎儿还是这次输出的顺序时挂上去：注册的正规化与特殊来历可能调整胎儿阵列
     const workingSkills = bundleOutput ? prepareBundleSkills(chatState, result, bundleOutput.skillSetup, bundleReport) : null;
@@ -2452,6 +2467,7 @@ export async function runRegistry(ctx, options = {}) {
     }
     let character = applyRegistryResult(chatState, result, {
       allowBreedingPsychology: includeBreedingPsychology,
+      allowDiary,
       useGestationModifier: options.useGestationModifier === true,
       gestationModifierMultiplier: options.gestationModifierMultiplier ?? null,
       initialCognitionRecords: options.initialCognitionRecords,

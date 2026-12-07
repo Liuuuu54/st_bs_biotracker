@@ -1239,6 +1239,15 @@ export function isSkillSystemEnabled(settings) {
   return settings?.skillSystemEnabled !== false;
 }
 
+export function normalizeDiaryRecentLimit(value) {
+  const limit = Number(value);
+  return Math.max(0, Math.min(20, Math.floor(Number.isFinite(limit) ? limit : DEFAULT_SETTINGS.diaryRecentLimit)));
+}
+
+export function isDiarySystemEnabled(settings) {
+  return normalizeDiaryRecentLimit(settings?.diaryRecentLimit) > 0;
+}
+
 /**
  * 世界书模式只有主流（宿主触发的条目，可排除）与参考（只送手动勾选的条目）。
  * 1.1.6 起拿掉的「正常模式」（送全部启用条目再排除）并入主流模式，排除名单照旧沿用。
@@ -1334,8 +1343,7 @@ export function getSettings(ctx) {
     settings.diaryWritingPrompt = DEFAULT_DIARY_WRITING_PROMPT;
     shouldSave = true;
   }
-  const rawDiaryRecentLimit = Number(settings.diaryRecentLimit);
-  const diaryRecentLimit = Math.max(0, Math.min(20, Math.floor(Number.isFinite(rawDiaryRecentLimit) ? rawDiaryRecentLimit : DEFAULT_SETTINGS.diaryRecentLimit)));
+  const diaryRecentLimit = normalizeDiaryRecentLimit(settings.diaryRecentLimit);
   if (settings.diaryRecentLimit !== diaryRecentLimit) {
     settings.diaryRecentLimit = diaryRecentLimit;
     shouldSave = true;
