@@ -169,15 +169,17 @@ test('原生聊天消息：不带 response_format、不带 tools，DeepSeek 也�
 test('工具调用：有工具的流程带 tools；没有工具的流程与退回的文本请求都按原生聊天消息发', async () => {
   const tracker = installDirectFetch([
     jsonResponse({ choices: [{ message: { content: '没什么要更新的。' } }] }),
+    jsonResponse({ choices: [{ message: { content: '确实没什么要更新的。' } }] }),
     jsonResponse(textJsonResponse({ tool_calls: [] })),
   ]);
   await callOpenAICompatible({ ...SETTINGS, replyFormat: 'tools', model: 'deepseek-chat' }, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
-  assert.equal(tracker.length, 2);
+  assert.equal(tracker.length, 3);
   assert.ok(tracker[0].body.tools);
   assert.equal(tracker[0].body.response_format, undefined);
-  assert.equal(tracker[1].body.tools, undefined);
-  assert.equal(tracker[1].body.response_format, undefined, '退回的文本请求不带 response_format');
-  assert.equal(tracker[1].body.messages[0].content, 'SYSTEM', '也不注入格式化输出的结构指令');
+  assert.ok(tracker[1].body.tools, '首次纯文本先提醒模型继续用工具');
+  assert.equal(tracker[2].body.tools, undefined);
+  assert.equal(tracker[2].body.response_format, undefined, '退回的文本请求不带 response_format');
+  assert.equal(tracker[2].body.messages[0].content, 'SYSTEM', '也不注入格式化输出的结构指令');
 
   const registry = installDirectFetch([jsonResponse(textJsonResponse({ name: '艾拉' }))]);
   await callOpenAICompatible({ ...SETTINGS, replyFormat: 'tools' }, { target_character: '艾拉' }, 'SYSTEM', { flow: 'registry' });
@@ -192,14 +194,16 @@ test('工具调用退回格式化输出：带工具的请求不带 response_form
 
   const tracker = installDirectFetch([
     jsonResponse({ choices: [{ message: { content: '没什么要更新的。' } }] }),
+    jsonResponse({ choices: [{ message: { content: '确实没有变化。' } }] }),
     jsonResponse(textJsonResponse({ tool_calls: [] })),
   ]);
   await callOpenAICompatible(settings, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
-  assert.equal(tracker.length, 2);
+  assert.equal(tracker.length, 3);
   assert.ok(tracker[0].body.tools);
   assert.equal(tracker[0].body.response_format, undefined, '带工具的请求不加 response_format');
-  assert.equal(tracker[1].body.tools, undefined);
-  assert.deepEqual(tracker[1].body.response_format, { type: 'json_object' });
+  assert.ok(tracker[1].body.tools);
+  assert.equal(tracker[2].body.tools, undefined);
+  assert.deepEqual(tracker[2].body.response_format, { type: 'json_object' });
 
   const registry = installDirectFetch([jsonResponse(textJsonResponse({ name: '艾拉' }))]);
   await callOpenAICompatible(settings, { target_character: '艾拉' }, 'SYSTEM', { flow: 'registry' });

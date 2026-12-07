@@ -1,7 +1,16 @@
 import { API_FORMATS, DEFAULT_SYSTEM_PROMPT, GOOGLE_AI_STUDIO_BASE_URL, appendUrlQuery, getApiUrlForFormat, isFollowHostFormat, isGeminiApiFormat, isHostFallbackEnabled, normalizeApiBaseUrl, normalizeApiFormat, normalizeReplyFormat, normalizeWorldbookMode, normalizeReasoningEffort, normalizeTemperatureMode, redactApiUrl, REPLY_FORMATS, resolveUserTemperature, splitGeminiEndpointBase, usesNativeToolCalls } from './state.js';
 import { resolveHostWorldInfo } from './worldinfo_resolve.js';
 import { markOwnRequest } from './own_requests.js';
-import { isNativeToolRejection, resolveNativeToolPlan } from './native_tools.js';
+import {
+  attachNativeToolSession,
+  buildNativeToolTurnNudge,
+  CHARACTER_CHECKS_TOOL_NAME,
+  collectNativeToolCalls,
+  isNativeToolRejection,
+  MAX_NATIVE_TOOL_TURNS,
+  processTrackerToolTurn,
+  resolveNativeToolPlan,
+} from './native_tools.js';
 import { finishApiLogCall, noteApiLogCall, recordApiExchange, startApiLogCall, tagErrorWithApiLog } from './api_log.js';
 import {
   getHostChatCompletionSettings,
@@ -1215,15 +1224,61 @@ function toOpenAiToolCall(id, name, args) {
   return { id: String(id || ''), type: 'function', function: { name: String(name || ''), arguments: args ?? {} } };
 }
 
+function parseJsonObjectOrWrap(raw, wrapKey = 'raw') {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      return { [wrapKey]: parsed };
+    } catch {
+      return { [wrapKey]: raw };
+    }
+  }
+  return {};
+}
+
+function recordToolCallNames(nameMap, toolCalls) {
+  for (const call of Array.isArray(toolCalls) ? toolCalls : []) {
+    const id = String(call?.id || '').trim();
+    const name = String(call?.function?.name || call?.name || '').trim();
+    if (id && name) nameMap.set(id, name);
+  }
+}
+
 function buildResponsesInput(messages) {
-  return (Array.isArray(messages) ? messages : []).map((m) => {
+  const items = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
     const role = String(m?.role || 'user').toLowerCase();
-    const content = String(m?.content ?? '');
-    if (role === 'system') return { role: 'developer', content };
-    if (role === 'developer') return { role: 'developer', content };
-    if (role === 'assistant') return { role: 'assistant', content };
-    return { role: 'user', content };
-  });
+    const content = m?.content === null || m?.content === undefined ? '' : String(m.content);
+    if (role === 'system' || role === 'developer') {
+      items.push({ role: 'developer', content });
+    } else if (role === 'tool') {
+      items.push({
+        type: 'function_call_output',
+        call_id: String(m?.tool_call_id || ''),
+        output: content,
+      });
+    } else if (role === 'assistant') {
+      if (content) items.push({ role: 'assistant', content });
+      if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+        for (const call of m.tool_calls) {
+          const fn = call?.function && typeof call.function === 'object' ? call.function : call;
+          items.push({
+            type: 'function_call',
+            call_id: String(call?.id || ''),
+            name: String(fn?.name || ''),
+            arguments: typeof fn?.arguments === 'string' ? fn.arguments : JSON.stringify(fn?.arguments ?? {}),
+          });
+        }
+      } else if (!content) {
+        items.push({ role: 'assistant', content: '' });
+      }
+    } else {
+      items.push({ role: 'user', content });
+    }
+  }
+  return items;
 }
 
 function extractResponsesText(data) {
@@ -1244,19 +1299,59 @@ function extractResponsesText(data) {
   return '';
 }
 
+function appendClaudeMessage(claudeMessages, role, content) {
+  const last = claudeMessages[claudeMessages.length - 1];
+  if (last && last.role === role) {
+    const prevBlocks = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content ?? '') }];
+    const nextBlocks = Array.isArray(content) ? content : [{ type: 'text', text: String(content ?? '') }];
+    last.content = [...prevBlocks, ...nextBlocks];
+    return;
+  }
+  claudeMessages.push({ role, content });
+}
+
 function buildClaudeMessagesBody(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   let system = '';
   const claudeMessages = [];
   for (const m of messages) {
     const role = String(m?.role || '').toLowerCase();
-    const content = String(m?.content ?? '');
+    const content = m?.content === null || m?.content === undefined ? '' : String(m.content);
     if (role === 'system') {
       system = system ? `${system}\n\n${content}` : content;
+    } else if (role === 'tool') {
+      appendClaudeMessage(claudeMessages, 'user', [{
+        type: 'tool_result',
+        tool_use_id: String(m?.tool_call_id || ''),
+        content,
+      }]);
     } else if (role === 'assistant') {
-      claudeMessages.push({ role: 'assistant', content });
+      if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+        const nativeBlocks = m._nativeProviderState?.format === API_FORMATS.CLAUDE_MESSAGES
+          && Array.isArray(m._nativeProviderState.content) && m._nativeProviderState.content.length
+          ? m._nativeProviderState.content
+          : null;
+        if (nativeBlocks) {
+          appendClaudeMessage(claudeMessages, 'assistant', nativeBlocks);
+        } else {
+          const blocks = [];
+          if (content) blocks.push({ type: 'text', text: content });
+          for (const call of m.tool_calls) {
+            const fn = call?.function && typeof call.function === 'object' ? call.function : call;
+            blocks.push({
+              type: 'tool_use',
+              id: String(call?.id || ''),
+              name: String(fn?.name || ''),
+              input: parseJsonObjectOrWrap(fn?.arguments, 'raw'),
+            });
+          }
+          appendClaudeMessage(claudeMessages, 'assistant', blocks);
+        }
+      } else {
+        appendClaudeMessage(claudeMessages, 'assistant', content);
+      }
     } else {
-      claudeMessages.push({ role: 'user', content });
+      appendClaudeMessage(claudeMessages, 'user', content);
     }
   }
   const out = {
@@ -1286,10 +1381,16 @@ function extractClaudeText(data) {
   return '';
 }
 
-/** 组回 OpenAI 结构；有工具调用才带 tool_calls */
-function buildNormalizedChoice(content, toolCalls) {
+/** 组回 OpenAI 结构；有工具调用才带 tool_calls，必要时附不可列举的原始提供商状态供多轮原样回传 */
+function buildNormalizedChoice(content, toolCalls, providerState = null) {
   const message = { content };
   if (toolCalls.length) message.tool_calls = toolCalls;
+  if (providerState) {
+    Object.defineProperty(message, '_nativeProviderState', {
+      value: providerState,
+      enumerable: false,
+    });
+  }
   return { choices: [{ message }] };
 }
 
@@ -1304,15 +1405,19 @@ function normalizeResponsesData(data) {
 
 function normalizeClaudeData(data) {
   if (Array.isArray(data?.choices)) return data;
-  const toolCalls = (Array.isArray(data?.content) ? data.content : [])
+  const rawContent = Array.isArray(data?.content) ? data.content : [];
+  const toolCalls = rawContent
     .filter((block) => block?.type === 'tool_use' && block.name)
     .map((block) => toOpenAiToolCall(block.id, block.name, block.input));
-  return buildNormalizedChoice(extractClaudeText(data), toolCalls);
+  const providerState = toolCalls.length
+    ? { format: API_FORMATS.CLAUDE_MESSAGES, content: rawContent }
+    : null;
+  return buildNormalizedChoice(extractClaudeText(data), toolCalls, providerState);
 }
 
 /**
  * Gemini Interactions API 请求体（参照 TauriTavern gemini_interactions.rs）：
- * messages → steps（user_input / model_output + text block），system 合并为
+ * messages → steps（user_input / model_output / function_call / function_result），system 合并为
  * system_instruction，采样参数进 generation_config。插件只发纯文本，不涉及媒体 block；
  * 追踪的原生工具调用把 tools 翻成 { type: 'function', name, description, parameters }。
  */
@@ -1320,13 +1425,34 @@ function buildGeminiInteractionsBody(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const systemParts = [];
   const steps = [];
+  const toolCallNames = new Map();
   for (const m of messages) {
     const role = String(m?.role || '').toLowerCase();
-    const text = String(m?.content ?? '');
+    const text = m?.content === null || m?.content === undefined ? '' : String(m.content);
     if (role === 'system' || role === 'developer') {
       if (text.trim()) systemParts.push(text.trim());
+    } else if (role === 'tool') {
+      const callId = String(m?.tool_call_id || '');
+      steps.push({
+        type: 'function_result',
+        call_id: callId,
+        name: toolCallNames.get(callId) || String(m?.name || ''),
+        result: parseJsonObjectOrWrap(text, 'result'),
+      });
     } else if (role === 'assistant') {
       if (text.trim()) steps.push({ type: 'model_output', content: [{ type: 'text', text }] });
+      if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+        recordToolCallNames(toolCallNames, m.tool_calls);
+        for (const call of m.tool_calls) {
+          const fn = call?.function && typeof call.function === 'object' ? call.function : call;
+          steps.push({
+            type: 'function_call',
+            id: String(call?.id || ''),
+            name: String(fn?.name || ''),
+            arguments: parseJsonObjectOrWrap(fn?.arguments, 'raw'),
+          });
+        }
+      }
     } else {
       steps.push({ type: 'user_input', content: [{ type: 'text', text }] });
     }
@@ -1453,6 +1579,13 @@ function sanitizeGeminiSchema(schema) {
   return Object.keys(out).length ? out : undefined;
 }
 
+function appendGeminiContentParts(contents, geminiRole, parts) {
+  if (!parts.length) return;
+  const last = contents[contents.length - 1];
+  if (last && last.role === geminiRole) last.parts.push(...parts);
+  else contents.push({ role: geminiRole, parts: [...parts] });
+}
+
 /**
  * Google AI Studio 原生 generateContent 请求体（形状照 SillyTavern sendMakerSuiteRequest）：
  * messages → contents（system 抽成 systemInstruction），采样参数进 generationConfig，
@@ -1462,20 +1595,58 @@ function buildGeminiGenerateContentBody(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const systemParts = [];
   const contents = [];
+  const toolCallNames = new Map();
   for (const m of messages) {
     const role = String(m?.role || '').toLowerCase();
-    const text = String(m?.content ?? '');
+    const text = m?.content === null || m?.content === undefined ? '' : String(m.content);
     if (role === 'system' || role === 'developer') {
       if (text.trim()) systemParts.push(text.trim());
       continue;
     }
+    if (role === 'tool') {
+      const callId = String(m?.tool_call_id || '');
+      const fnName = toolCallNames.get(callId) || String(m?.name || '');
+      appendGeminiContentParts(contents, 'user', [{
+        functionResponse: {
+          name: fnName,
+          response: parseJsonObjectOrWrap(text, 'result'),
+        },
+      }]);
+      continue;
+    }
+    if (role === 'assistant') {
+      if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+        recordToolCallNames(toolCallNames, m.tool_calls);
+        const nativeParts = m._nativeProviderState?.format === API_FORMATS.GEMINI_GENERATE_CONTENT
+          && Array.isArray(m._nativeProviderState.parts) && m._nativeProviderState.parts.length
+          ? m._nativeProviderState.parts
+          : null;
+        if (nativeParts) {
+          appendGeminiContentParts(contents, 'model', nativeParts);
+        } else {
+          const parts = [];
+          if (text) parts.push({ text });
+          for (const call of m.tool_calls) {
+            const fn = call?.function && typeof call.function === 'object' ? call.function : call;
+            parts.push({
+              functionCall: {
+                name: String(fn?.name || ''),
+                args: parseJsonObjectOrWrap(fn?.arguments, 'raw'),
+              },
+            });
+          }
+          appendGeminiContentParts(contents, 'model', parts);
+        }
+        continue;
+      }
+      if (!text) continue;
+      appendGeminiContentParts(contents, 'model', [{ text }]);
+      continue;
+    }
     // 空正文（模型回了空消息、纠错重送的 assistant 回合）在 Gemini 里没有对应形状，直接不放
     if (!text) continue;
-    const geminiRole = role === 'assistant' ? 'model' : 'user';
     // Gemini 要求 user/model 轮流；连续同角色（预设里的多段系统消息、纠错重送）合并成一则，免得服务端直接拒
-    const last = contents[contents.length - 1];
-    if (last && last.role === geminiRole) last.parts.push({ text });
-    else contents.push({ role: geminiRole, parts: [{ text }] });
+    appendGeminiContentParts(contents, 'user', [{ text }]);
   }
   const request = {
     contents,
@@ -1563,9 +1734,12 @@ function extractGeminiGenerateContentText(data, model = '') {
   return text;
 }
 
+let geminiCallSeq = 0;
+
 /**
  * 原生 generateContent 回覆 → OpenAI {choices:[{message:{content, tool_calls}}]}。
  * 工具调用在 parts[].functionCall：Gemini 不给调用 ID，自己编号；args 是对象，交给 native_tools.js 直接读。
+ * 多轮时保留原始 parts（含 thoughtSignature），原样回传给模型。
  */
 export function normalizeGeminiGenerateContentData(data, model = '') {
   if (Array.isArray(data?.choices)) return data;
@@ -1574,9 +1748,18 @@ export function normalizeGeminiGenerateContentData(data, model = '') {
   const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
   const toolCalls = parts
     .filter((part) => part?.functionCall?.name)
-    .map((part, index) => toOpenAiToolCall(`gemini-call-${index + 1}`, part.functionCall.name, part.functionCall.args ?? {}));
+    .map((part) => {
+      const id = String(part.functionCall.id || '').trim() || `gemini-call-${++geminiCallSeq}`;
+      return toOpenAiToolCall(id, part.functionCall.name, part.functionCall.args ?? {});
+    });
   // 只发工具调用时通常没有文字，这时不能按「没有可消费的文本」报错
-  if (toolCalls.length) return buildNormalizedChoice(readGeminiPartsText(parts), toolCalls);
+  if (toolCalls.length) {
+    return buildNormalizedChoice(
+      readGeminiPartsText(parts),
+      toolCalls,
+      { format: API_FORMATS.GEMINI_GENERATE_CONTENT, parts },
+    );
+  }
   return buildNormalizedChoice(extractGeminiGenerateContentText(data, model), []);
 }
 
@@ -1665,7 +1848,10 @@ export function assembleGeminiSse(text) {
         if (sameKind) last.text += chunk.text;
         else parts.push({ ...(chunk.thought ? { thought: true } : {}), text: chunk.text });
       } else if (chunk?.functionCall) {
-        parts.push({ functionCall: chunk.functionCall });
+        parts.push({
+          functionCall: chunk.functionCall,
+          ...(chunk.thoughtSignature ? { thoughtSignature: chunk.thoughtSignature } : {}),
+        });
       }
     }
   }
@@ -2635,6 +2821,34 @@ export async function callOpenAICompatible(settings, payload, systemPrompt = DEF
   }
 }
 
+function buildAssistantToolMessage(data, calls) {
+  const rawMsg = data?.choices?.[0]?.message || {};
+  const content = readReplyText(data);
+  const message = {
+    role: 'assistant',
+    content: content || null,
+    tool_calls: calls.map((call) => ({
+      id: call.id,
+      type: 'function',
+      function: {
+        name: call.name,
+        arguments: call.rawArguments,
+      },
+    })),
+  };
+  // 思考模型（DeepSeek / Kimi 等）在同一多轮工具调用内要求把 reasoning_content 原样带回
+  if (typeof rawMsg.reasoning_content === 'string' && rawMsg.reasoning_content) {
+    message.reasoning_content = rawMsg.reasoning_content;
+  }
+  if (rawMsg._nativeProviderState) {
+    Object.defineProperty(message, '_nativeProviderState', {
+      value: rawMsg._nativeProviderState,
+      enumerable: false,
+    });
+  }
+  return message;
+}
+
 async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAULT_SYSTEM_PROMPT, options = {}, log = null) {
   const apiBase = getApiBase(settings);
   const model = String(settings.model || '').trim();
@@ -2769,38 +2983,118 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
     sessionId: buildOpenCodeSessionId(apiBase, safePayload, options?.flow),
   };
 
-  // 这次调用放弃原生工具调用的原因：rejected（带 tools 的请求被 400／422 拒绝）或 incomplete（调用没发完）。
+  // 这次调用放弃原生工具调用的原因：rejected（首轮带 tools 的请求被 400／422 拒绝）或
+  // multiturn_rejected（多轮工具消息被 400／422 拒绝）。
   // 放弃后这次调用不再试 tools；只有改发的文本请求成功了，才把这个模型记到整个会话——文本请求也被拒，
   // 说明 400 另有原因（账号区域限制、参数错误……），不能因此把这个模型永久降成文本模式。
-  // 模型只是没用工具（回了一段话）不记：多半是这一轮没什么可更新，下一轮照样先试 tools。
+  // 单步参数错、连续未调工具或达步数上限只退回本次，不记入整场会话。
   let nativeFallback = '';
   try {
     return await withGlobalApiRetries(async (globalAttempt) => {
       if (nativeBody && !nativeFallback && !isNativeToolsDisabled(sessionKey, flow)) {
-        let nativeData = null;
-        runContext.phase = `原生工具（第 ${globalAttempt + 1} 轮）`;
-        try {
-          nativeData = await requestChatCompletion(apiBase, settings, nativeBody, runContext);
-        } catch (error) {
-          if (!isNativeToolRejection(error)) throw error;
-          nativeFallback = 'rejected';
-          noteApiLogCall(log, `带工具调用的请求被上游拒绝（HTTP ${error?.status}），改用文本 JSON`);
-          console.warn('[BS BioTracker] 带工具调用的请求被上游拒绝，这次改用文本 JSON', error);
-        }
-        if (nativeData) {
-          const native = nativePlan.read(nativeData);
-          if (native?.result) return native.result;
-          if (native?.incomplete) {
-            // 调用没发完（追踪没交检查清单）：不用这份残缺结果，改发文本请求
-            nativeFallback = 'incomplete';
-            noteApiLogCall(log, `模型的工具调用没发完（${native.toolCalls?.length || 0} 个调用，没交检查清单），改用文本 JSON`);
-            console.warn('[BS BioTracker] 模型的工具调用没发完（没交检查清单），这次改用文本 JSON', native.toolCalls);
-          } else if (native?.invalid) {
-            // 有工具参数解析不了：整批不用，改发文本请求。多半是偶发的截断或转义错误，不记住
-            noteApiLogCall(log, `工具参数解析不了（${(native.toolCalls || []).join('、')}），改用文本 JSON`);
-            console.warn('[BS BioTracker] 工具调用的参数解析不了，这次改用文本 JSON', native.toolCalls);
-          } else {
-            // 模型没用工具，但正文里照文本协议写了 JSON：直接采用
+        if (nativePlan.multiTurn) {
+          const maxTurns = Math.max(1, Number(nativePlan.maxTurns) || MAX_NATIVE_TOOL_TURNS);
+          const turnMessages = [...nativeBody.messages];
+          const accumulatedToolCalls = [];
+          const toolSession = nativePlan.createSession?.() || null;
+          let consecutiveNoToolTurns = 0;
+
+          for (let turn = 1; turn <= maxTurns; turn += 1) {
+            if (runContext.signal?.aborted) throw createApiDeadlineError(deadlineMs);
+            runContext.phase = turn === 1
+              ? `原生工具（第 ${globalAttempt + 1} 轮）`
+              : `原生工具（第 ${globalAttempt + 1} 轮·步骤 ${turn}）`;
+            const turnBody = turn === 1 ? nativeBody : { ...nativeBody, messages: turnMessages };
+            let nativeData = null;
+            try {
+              nativeData = await requestChatCompletion(apiBase, settings, turnBody, runContext);
+            } catch (error) {
+              if (!isNativeToolRejection(error)) throw error;
+              nativeFallback = turn === 1 ? 'rejected' : 'multiturn_rejected';
+              noteApiLogCall(
+                log,
+                turn === 1
+                  ? `带工具调用的请求被上游拒绝（HTTP ${error?.status}），改用文本 JSON`
+                  : `多轮工具调用第 ${turn} 步被上游拒绝（HTTP ${error?.status}），改用文本 JSON`,
+              );
+              console.warn(`[BS BioTracker] 原生工具请求第 ${turn} 步被上游拒绝，这次改用文本 JSON`, error);
+              break;
+            }
+
+            const calls = collectNativeToolCalls(nativeData, turn);
+            if (calls) {
+              consecutiveNoToolTurns = 0;
+              const step = processTrackerToolTurn(calls, toolSession, accumulatedToolCalls, {
+                isPenultimateTurn: turn === maxTurns - 1,
+              });
+              if (step.finished) {
+                const finalResult = {
+                  tool_calls: accumulatedToolCalls,
+                  character_checks: step.characterChecks,
+                };
+                if (typeof toolSession?.commit === 'function') {
+                  attachNativeToolSession(finalResult, toolSession);
+                }
+                return finalResult;
+              }
+              if (turn >= maxTurns) {
+                noteApiLogCall(
+                  log,
+                  `多轮工具调用达到上限（${maxTurns} 步）仍未调用 ${CHARACTER_CHECKS_TOOL_NAME} 完成更新，改用文本 JSON`,
+                );
+                console.warn(`[BS BioTracker] 多轮工具调用达到上限（${maxTurns} 步）仍未完成，这次改用文本 JSON`);
+                break;
+              }
+              if (step.hasInvalidArgs) {
+                noteApiLogCall(log, `原生工具第 ${turn} 步有参数解析失败，已将错误回传给模型进入下一步修正`);
+              } else {
+                noteApiLogCall(log, `原生工具第 ${turn} 步执行 ${calls.length} 个调用，继续等待模型完成更新`);
+              }
+              turnMessages.push(buildAssistantToolMessage(nativeData, calls));
+              for (const toolResult of step.toolResults) {
+                turnMessages.push({
+                  role: 'tool',
+                  tool_call_id: toolResult.id,
+                  content: toolResult.content,
+                });
+              }
+              continue;
+            }
+
+            // 模型本步没用工具：还没提交过工具时若正文直接给了合法追踪 JSON，直接采用
+            if (accumulatedToolCalls.length === 0) {
+              const nativeContent = extractReplyJson(nativeData).parsed;
+              if (nativePlan.acceptsContent(nativeContent)) return nativeContent;
+            }
+            consecutiveNoToolTurns += 1;
+            if (turn >= maxTurns || consecutiveNoToolTurns >= 2) {
+              noteApiLogCall(
+                log,
+                turn >= maxTurns
+                  ? `多轮工具调用达到上限（${maxTurns} 步）且未调用完成工具，改用文本 JSON`
+                  : '模型连续未调用工具，正文里也没有可用的 JSON，改用文本 JSON',
+              );
+              break;
+            }
+            const replyText = readReplyText(nativeData);
+            noteApiLogCall(log, `原生工具第 ${turn} 步未调用工具，提醒模型继续调用工具或调用 ${CHARACTER_CHECKS_TOOL_NAME} 完成`);
+            if (replyText) turnMessages.push({ role: 'assistant', content: replyText });
+            turnMessages.push({ role: 'user', content: buildNativeToolTurnNudge() });
+          }
+        } else {
+          let nativeData = null;
+          runContext.phase = `原生工具（第 ${globalAttempt + 1} 轮）`;
+          try {
+            nativeData = await requestChatCompletion(apiBase, settings, nativeBody, runContext);
+          } catch (error) {
+            if (!isNativeToolRejection(error)) throw error;
+            nativeFallback = 'rejected';
+            noteApiLogCall(log, `带工具调用的请求被上游拒绝（HTTP ${error?.status}），改用文本 JSON`);
+            console.warn('[BS BioTracker] 带工具调用的请求被上游拒绝，这次改用文本 JSON', error);
+          }
+          if (nativeData) {
+            const native = nativePlan.read(nativeData);
+            if (native?.result) return native.result;
             const nativeContent = extractReplyJson(nativeData).parsed;
             if (nativePlan.acceptsContent(nativeContent)) return nativeContent;
             noteApiLogCall(log, '模型没用工具，正文里也没有可用的 JSON，改用文本 JSON');
@@ -2812,7 +3106,7 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
       const data = await requestChatCompletion(apiBase, settings, body, runContext);
       if (nativeFallback && !isNativeToolsDisabled(sessionKey, flow)) {
         rememberNativeToolsDisabled(nativeFallback === 'rejected' ? getNativeToolsKey(sessionKey) : getNativeToolsKey(sessionKey, flow));
-        const reason = nativeFallback === 'rejected' ? '上游不接受工具调用参数' : '模型没在一次回复里发完工具调用';
+        const reason = nativeFallback === 'rejected' ? '上游不接受工具调用参数' : '上游不接受多轮工具调用消息';
         console.warn(`[BS BioTracker] ${reason}，本次会话里 ${model} 改用文本 JSON`);
       }
       const first = extractReplyJson(data);

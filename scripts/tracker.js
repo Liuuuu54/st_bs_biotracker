@@ -19,13 +19,14 @@ import { buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemProm
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
+import { getNativeToolSession } from './native_tools.js';
 import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
 import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
 import { describeBellySize, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
-import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
+import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, createTrackerToolSession, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
   buildRecentMessages,
@@ -2306,6 +2307,111 @@ function isAfterAiMessageSettled(ctx, settings, chatState) {
   return true;
 }
 
+function snapshotStagedCharacterMilestones(stagedState) {
+  const summary = {};
+  for (const [name, item] of Object.entries(stagedState?.characters || {})) {
+    const profile = item?.profile || {};
+    const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+    const children = Array.isArray(profile?.children) ? profile.children : [];
+    summary[name] = {
+      stage: String(profile?.base?.stage || ''),
+      fetusesCount: fetuses.filter(isFetusKnownToCharacter).length,
+      childrenCount: children.length,
+    };
+  }
+  return summary;
+}
+
+function projectSingleStagedCharacter(ctx, stagedState, settings, name) {
+  const item = stagedState?.characters?.[name];
+  if (!item) return null;
+  const effectiveSettings = syncCardSettings(ctx, settings);
+  const minutesPassed = Number(stagedState?.minutesPassed) || 0;
+  const rawView = buildTrackerStateView(
+    { [name]: item },
+    effectiveSettings,
+    minutesPassed,
+    stagedState?.reproductiveSettings,
+    (fetus) => getGuardingSire(stagedState, fetus),
+    (charName) => (getSireRecord(stagedState, charName)
+      ? describeSireSword(
+        getSireRecord(stagedState, charName),
+        minutesPassed,
+        stagedState.characters?.[charName]?.profile?.base?.race || '人类',
+        { detail: effectiveSettings?.genitalDetail === true },
+      )
+      : ''),
+  );
+  const localized = localizeStateAges(rawView, getActiveCalendar(), minutesPassed);
+  return localized?.[name] || null;
+}
+
+/**
+ * 为多轮原生工具调用建立暂存态执行会话：
+ * - 每步工具都在克隆的 chatState 上实时执行，回传真实 { applied, message }；
+ * - 离场角色被设为在场时顺带回传她的最新状态投影，免得模型缺这一楼的资料；
+ * - 推进时间引发阶段／胎儿／子女／日期变化时附上精简变化摘要，方便后续步骤衔接。
+ */
+function createTrackerMultiTurnSession(ctx, settings, sourceId) {
+  const session = createTrackerToolSession(ctx, sourceId);
+  return {
+    beginTurn: () => session.beginTurn(),
+    commit: (commitCtx, result) => session.commit(commitCtx, result),
+    executeCall(call) {
+      const name = String(call?.name || '').trim();
+      const args = call?.arguments && typeof call.arguments === 'object' ? call.arguments : {};
+      const female = String(args.female || '').trim();
+      const wasOffscreen = name === 'bsSetCharacterPresence'
+        && Boolean(female)
+        && session.stagedState.characters?.[female]?.profile?.base?.isHere === false;
+      const beforeMilestones = name === 'bsPassedTime'
+        ? snapshotStagedCharacterMilestones(session.stagedState)
+        : null;
+      const activeCalendar = name === 'bsPassedTime' ? getActiveCalendar() : null;
+      const beforeCalendarToday = activeCalendar
+        ? describeCalendarToday(activeCalendar, Number(session.stagedState.minutesPassed) || 0)
+        : '';
+
+      const logEntry = session.executeCall(call);
+      const feedback = {
+        applied: Boolean(logEntry?.applied),
+        message: String(logEntry?.message || ''),
+      };
+
+      if (wasOffscreen && logEntry?.applied && session.stagedState.characters?.[female]?.profile?.base?.isHere !== false) {
+        const projected = projectSingleStagedCharacter(ctx, session.stagedState, settings, female);
+        if (projected) feedback.character_state = projected;
+      }
+
+      if (beforeMilestones && logEntry?.applied) {
+        const afterMilestones = snapshotStagedCharacterMilestones(session.stagedState);
+        const changes = [];
+        for (const [charName, after] of Object.entries(afterMilestones)) {
+          const before = beforeMilestones[charName];
+          if (!before) continue;
+          if (before.stage !== after.stage || before.fetusesCount !== after.fetusesCount || before.childrenCount !== after.childrenCount) {
+            changes.push({
+              female: charName,
+              ...(before.stage !== after.stage ? { beforeStage: before.stage, stage: after.stage } : { stage: after.stage }),
+              ...(before.fetusesCount !== after.fetusesCount ? { fetusesCount: after.fetusesCount } : {}),
+              ...(before.childrenCount !== after.childrenCount ? { childrenCount: after.childrenCount } : {}),
+            });
+          }
+        }
+        if (changes.length) feedback.changes = changes;
+        if (activeCalendar) {
+          const afterCalendarToday = describeCalendarToday(activeCalendar, Number(session.stagedState.minutesPassed) || 0);
+          if (afterCalendarToday && afterCalendarToday !== beforeCalendarToday) {
+            feedback.calendar_today = afterCalendarToday;
+          }
+        }
+      }
+
+      return feedback;
+    },
+  };
+}
+
 async function processTrackerMessage(ctx, settings, chatState, deps, reason, messageIndex, settledBefore = null) {
   const chat = getHostChat(ctx);
   const message = chat[messageIndex];
@@ -2365,8 +2471,12 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
     settings,
     payload,
     systemPrompt,
-    // 回复格式选了工具调用时先试原生工具调用，不行再退回文本 JSON（见 api.js / native_tools.js）
-    { flow: 'tracker', nativeTools: true }
+    // 回复格式选了工具调用时先试多轮原生工具调用（在暂存态实时执行并回传结果），报错或无法完成再退回文本 JSON
+    {
+      flow: 'tracker',
+      nativeTools: true,
+      nativeToolSessionFactory: () => createTrackerMultiTurnSession(ctx, settings, attemptedSignature),
+    },
   );
   recordTrackerResultDebug(rawResult);
 
@@ -2409,7 +2519,9 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
 
   const result = normalizeTrackerResult(rawResult);
   result.character_check_coverage = buildCharacterCheckCoverage(payload.tracked_females, result.character_checks);
-  applyToolCallsResult(ctx, result, attemptedSignature);
+  const stagedSession = getNativeToolSession(rawResult);
+  if (stagedSession) stagedSession.commit(ctx, result);
+  else applyToolCallsResult(ctx, result, attemptedSignature);
   // Persist the event snapshot before awaiting the optional side inference.
   const branchKey = getChatKey(ctx);
   const acceptedSignature = silentReplacementDuringRun ? postCallSignature : attemptedSignature;

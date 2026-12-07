@@ -602,16 +602,16 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
 ]);
 
-// ── 原生工具调用：检查清单 ─────────────────────────────
+// ── 原生工具调用：检查清单（结束标记） ──────────────────
 
-/** 提交逐角色检查清单（原本的 character_checks）的工具；不派发给工具层 */
+/** 提交逐角色检查清单（原本的 character_checks）并结束本轮追踪的工具；不派发给工具层 */
 export const CHARACTER_CHECKS_TOOL_NAME = 'bsReportCharacterChecks';
 
 export const CHARACTER_CHECKS_TOOL = Object.freeze({
   type: 'function',
   function: {
     name: CHARACTER_CHECKS_TOOL_NAME,
-    description: '提交本轮的逐角色检查清单：对 tracked_females 中每名角色恰好写一笔检查结论。只记录结论，不改变任何状态；真正的更新仍要用其他工具。每轮最后调用一次。',
+    description: '完成本轮追踪更新并提交逐角色检查清单：对 tracked_females 中每名角色恰好写一笔检查结论。调用此工具表示本轮全部更新已完成并结束本次追踪（后续不会再进入下一轮）；只记录结论，不改变任何状态，真正的更新请先用其他工具完成。',
     parameters: {
       type: 'object',
       properties: {
@@ -632,15 +632,15 @@ export const CHARACTER_CHECKS_TOOL = Object.freeze({
   },
 });
 
-/** 接在系统提示词末尾：系统提示词可由使用者自订，里面写的仍是文本 JSON 的输出格式，这里说明本轮改用工具调用 */
+/** 接在系统提示词末尾：系统提示词可由使用者自订，里面写的仍是文本 JSON 的输出格式，这里说明本轮改用多轮工具调用 */
 export function buildNativeToolInstruction() {
   return [
     '[本轮输出方式：工具调用]',
     '- 本轮的可用工具已通过请求的 tools 参数提供（即上文所说的 available_tools），请直接用工具调用完成更新，不要在正文里输出 JSON。',
-    '- 这是唯一的一次回复：你不会收到任何工具结果，也没有下一轮。必须在这一次回复里同时发出本轮全部的工具调用，不要只调用一个就停下等结果。',
-    '- 可以同时调用多个工具，同一个工具也可以调用多次；调用的先后顺序就是执行顺序（例如先调用 bsPassedTime）。',
-    `- 在同一次回复的最后调用一次 ${CHARACTER_CHECKS_TOOL_NAME}，提交上文所说的 character_checks；它表示本轮的调用已经全部发出。`,
-    `- 没有任何状态需要更新时，只调用 ${CHARACTER_CHECKS_TOOL_NAME}。`,
+    '- 支持多轮工具调用：你可以一次发出全部工具调用，也可以分多轮逐步调用。每轮工具执行后，系统会把每个工具的真实执行结果（成功、跳过或报错原因，以及关键状态变化）返回给你；若某次调用参数有误或被跳过，你可以根据返回信息在下一轮修正并继续。',
+    '- 可以同时调用多个工具，同一个工具也可以调用多次；调用的先后顺序就是执行顺序（例如先调用 bsPassedTime，或先 insert 再 deposit）。',
+    `- 当且仅当本轮全部状态更新都已完成时，调用一次 ${CHARACTER_CHECKS_TOOL_NAME} 提交逐角色检查清单（上文所说的 character_checks）以完成并结束本轮追踪；也可以放在最后一批更新工具的末尾一起调用。`,
+    `- 没有任何状态需要更新时，直接调用 ${CHARACTER_CHECKS_TOOL_NAME} 完成本轮。`,
   ].join('\n');
 }
 

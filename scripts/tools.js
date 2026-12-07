@@ -12833,6 +12833,106 @@ function restoreLostNotify(chatState, lost) {
   }
 }
 
+function cloneChatStateForStaging(chatState) {
+  const { snapshots: _omit, ...rest } = chatState || {};
+  const staged = cloneValue(rest);
+  staged.characters = Object.assign(Object.create(null), staged.characters || {});
+  return staged;
+}
+
+function commitStagedChatState(liveChatState, stagedState) {
+  for (const key of Object.keys(liveChatState)) {
+    if (key === 'snapshots') continue;
+    if (!(key in stagedState)) delete liveChatState[key];
+  }
+  for (const [key, value] of Object.entries(stagedState)) {
+    if (key === 'snapshots') continue;
+    liveChatState[key] = value;
+  }
+  liveChatState.characters = Object.assign(Object.create(null), liveChatState.characters || {});
+  return liveChatState;
+}
+
+/**
+ * 暂存态工具执行会话（供多轮原生工具调用使用）：
+ * - 在克隆的 chatState 上实时执行每轮工具调用，立刻产生真实的 { applied, message } 回执给模型；
+ * - 期间绝不触碰真实 chatState，也不提前弹出 toastr（分析途中若对话被改／删，或退回文本协议，直接丢弃即可）；
+ * - 全部轮次完成后由调用方在确认楼层未变后调用 commit() 一次性落盘，保证随机结果（受孕、性别、避孕成败等）
+ *   与模型在多轮回执中看到的一致。
+ */
+export function createTrackerToolSession(ctx, sourceId = '') {
+  const settings = syncCardSettings(ctx, getSettings(ctx));
+  const liveChatState = getChatState(ctx, settings);
+  const stagedState = cloneChatStateForStaging(liveChatState);
+  stagedState.reproductiveSettings = normalizeReproductiveSettings(settings.reproductiveSettings);
+  stagedState.genitalDetail = settings.genitalDetail === true;
+  stagedState.narrativeDensity = normalizeNarrativeDensity(settings.narrativeDensity);
+  const pendingBefore = collectPendingRoutineIds(stagedState);
+  markStoryHoldsStale(stagedState);
+  const notifyBaseline = readNotifyParts(stagedState);
+  let notifyPrevious = notifyBaseline;
+  const notifyLost = {};
+  let turnFetusOrder = captureVisibleFetusOrder(stagedState);
+  let timePassed = false;
+  let callIndex = 0;
+  const logs = [];
+  const pendingToasts = [];
+  let committed = false;
+
+  return {
+    stagedState,
+    logs,
+    beginTurn() {
+      turnFetusOrder = captureVisibleFetusOrder(stagedState);
+    },
+    executeCall(call) {
+      const currentIndex = callIndex;
+      callIndex += 1;
+      const normalizedCall = {
+        name: String(call?.name || '').trim(),
+        arguments: resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments)),
+        sourceId: sourceId ? `${sourceId}:${currentIndex}` : String(call?.id || ''),
+      };
+      remapBatchFetusIndex(stagedState, turnFetusOrder, normalizedCall);
+      const disabledMessage = getDisabledSystemToolMessage(settings, normalizedCall.name, normalizedCall.arguments);
+      const appliedResult = disabledMessage
+        ? { applied: false, message: disabledMessage }
+        : applyToolCall(stagedState, normalizedCall);
+      if (appliedResult?.notify?.text) pendingToasts.push(appliedResult.notify.text);
+      if (normalizedCall.name === 'bsPassedTime' && appliedResult?.applied) timePassed = true;
+      const notifyCurrent = readNotifyParts(stagedState);
+      trackNotifyLoss(notifyBaseline, notifyPrevious, notifyCurrent, notifyLost, normalizedCall.name === 'bsPassedTime');
+      notifyPrevious = notifyCurrent;
+      const logEntry = {
+        ...appliedResult,
+        name: normalizedCall.name,
+        arguments: cloneValue(normalizedCall.arguments),
+      };
+      logs.push(logEntry);
+      return logEntry;
+    },
+    commit(commitCtx = ctx, result = {}) {
+      const targetSettings = syncCardSettings(commitCtx, getSettings(commitCtx));
+      const targetChatState = getChatState(commitCtx, targetSettings);
+      if (committed) return { chatState: targetChatState, logs };
+      committed = true;
+      restoreLostNotify(stagedState, notifyLost);
+      settleConditionDiapause(stagedState);
+      ageRoutineFetalEvents(stagedState, pendingBefore);
+      expireStaleStoryHolds(stagedState, timePassed);
+      syncSymptomFlavorIdentity(stagedState);
+      updateNarrativeCues(stagedState, getHostChat(commitCtx).length);
+      if (result?.scene_summary !== undefined) stagedState.sceneSummary = String(result.scene_summary || '');
+      stagedState.lastRawResult = summarizeRawResult(result);
+      stagedState.lastOperationLogs = summarizeOperationLogs(logs);
+      commitStagedChatState(targetChatState, stagedState);
+      for (const text of pendingToasts) globalThis.toastr?.info?.(text, '[BS BioTracker]');
+      saveSettings(commitCtx);
+      return { chatState: targetChatState, logs };
+    },
+  };
+}
+
 export function applyToolCallsResult(ctx, result, sourceId = '') {
   const settings = syncCardSettings(ctx, getSettings(ctx));
   const chatState = getChatState(ctx, settings);

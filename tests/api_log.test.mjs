@@ -71,7 +71,10 @@ function installFetch(responses) {
 }
 
 test('文本请求的正文是空的、答案在 tool_calls 里：照工具调用读回，不再整轮报「没有返回可解析的 JSON」', async () => {
-  const calls = installFetch([jsonResponse(toolCallsOnly(2)), jsonResponse(toolCallsOnly(3))]);
+  const calls = installFetch([
+    jsonResponse({ error: { message: 'tools is not supported' } }, 400),
+    jsonResponse(toolCallsOnly(3)),
+  ]);
   const result = await callOpenAICompatible(SETTINGS, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
 
   assert.deepEqual(result, { tool_calls: [{ name: 'bsPassedTime', arguments: { hour: 3 } }] }, '取文本那一轮读回的调用');
@@ -86,14 +89,18 @@ test('文本请求的正文是空的、答案在 tool_calls 里：照工具调�
   assert.match(log.exchanges[0].phase, /原生工具/);
   assert.match(log.exchanges[1].phase, /文本 JSON/);
   assert.match(log.exchanges[1].responseText, /"finish_reason":"tool_calls"/, '记的是原始回包');
-  assert.ok(log.notes.some((note) => /没发完/.test(note)));
+  assert.ok(log.notes.some((note) => /拒绝/.test(note)));
   assert.ok(log.notes.some((note) => /tool_calls 里/.test(note)));
 });
 
 test('正文有字时不拿 tool_calls 顶替：照旧走纠错重试', async () => {
   const withText = { choices: [{ message: { content: '我先推进时间。', tool_calls: toolCallsOnly().choices[0].message.tool_calls } }] };
   const fixed = { choices: [{ message: { content: JSON.stringify({ tool_calls: [], character_checks: [] }) } }] };
-  const calls = installFetch([jsonResponse({ choices: [{ message: { content: '没有工具' } }] }), jsonResponse(withText), jsonResponse(fixed)]);
+  const calls = installFetch([
+    jsonResponse({ error: { message: 'tools is not supported' } }, 400),
+    jsonResponse(withText),
+    jsonResponse(fixed),
+  ]);
   const result = await callOpenAICompatible(SETTINGS, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
   assert.deepEqual(result, { tool_calls: [], character_checks: [] });
   assert.equal(calls.length, 3);
