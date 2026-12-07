@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as state from '../scripts/state.js';
 import { applyToolCall, ensureNaturalNoticeSample, TOOL_DEFINITIONS } from '../scripts/tools.js';
-import { applyRegistryResult, applyBreedingInferenceResult, inferPendingPsychology, runRegistryBreedingInference, runRegistry, buildRegistrySystemPrompt, buildBreedingInferenceSystemPrompt } from '../scripts/registry.js';
+import { applyRegistryResult, applyBreedingInferenceResult, applyRegistryChildToSire, inferPendingPsychology, runRegistryBreedingInference, runRegistry, buildRegistrySystemPrompt, buildBreedingInferenceSystemPrompt } from '../scripts/registry.js';
+import { buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
+import { buildLineageView } from '../scripts/lineage_view.js';
 import { migrateCharacters } from '../scripts/state_migration.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { buildTrackerPayload, buildMainFlowPrompt } from '../scripts/tracker.js';
@@ -556,4 +558,39 @@ test('retired loss bucket folds once for schema-4 profiles and packed floors wit
   const normalized = normalizeExperience({ miscarriageExperience: 2, unclassifiedLossExperience: 3 });
   assert.deepEqual(normalizeExperience(normalized), normalized);
   assert.deepEqual(experienceSnapshot({ pregnantExperience: 8, miscarriageExperience: 2, unclassifiedLossExperience: 3, abortionExperience: 1 }), { H: 8, M: 5, A: 1, U: 0, complete: true });
+});
+
+test('unnamed newborn guidance appears in tracker prompt, action=child tolerates omitted time/content, and sire registration backfills child.name', () => {
+  const ctx = { chatId: 'unnamed-child-test', chat: [], extensionSettings: {} };
+  const settings = state.getSettings(ctx);
+  const s = setup('产后恢复');
+  s.characters.A.profile.children = [
+    { id: 'c1', name: null, gender: '女', race: '精灵', fathers: '凯', age: 0 },
+    { id: 'c2', name: '已有名', gender: '男', race: '精灵', fathers: '凯', age: 2 },
+  ];
+  settings.chatStates[ctx.chatId] = s;
+
+  const payload1 = buildTrackerPayload(ctx, settings, 'manual');
+  const prompt1 = buildTrackerSystemPrompt(settings.systemPrompt, settings.registryDescriptionGuides, payload1);
+  assert.match(prompt1, /\[待命名孩子\]/);
+  assert.match(prompt1, /A：childIndex=0（女，精灵，0岁）尚无姓名/);
+  assert.doesNotMatch(prompt1, /childIndex=1/);
+
+  // 省略 time、顺手带 content 都能成功改名；selectedFather 与字串下标照旧挡掉
+  assert.equal(call(s, 'bsRecordExperience', { female: 'A', action: 'child', childIndex: 0, name: '星芽', content: '正文里母亲叫她星芽' }).applied, true);
+  assert.equal(s.characters.A.profile.children[0].name, '星芽');
+  assert.equal(call(s, 'bsRecordExperience', { female: 'A', action: 'child', childIndex: 0, name: '星芽', selectedFather: '凯' }).applied, false);
+
+  const payload2 = buildTrackerPayload(ctx, settings, 'manual');
+  const prompt2 = buildTrackerSystemPrompt(settings.systemPrompt, settings.registryDescriptionGuides, payload2);
+  assert.doesNotMatch(prompt2, /\[待命名孩子\]/, '全部命名后不再送待命名提醒');
+
+  // 未命名男婴注册成精方时补上 child.name，且旧存档仅带 registeredAs 时族谱也不显示未命名
+  s.characters.A.profile.children.push({ id: 'c3', name: null, gender: '男', race: '精灵', fathers: '凯', age: 0 });
+  s.sires = { 小岚: { race: '人类', talents: [] } };
+  applyRegistryChildToSire(s, '小岚', { motherName: 'A', childIndex: 2 });
+  assert.equal(s.characters.A.profile.children[2].name, '小岚');
+  s.characters.A.profile.children[2].name = null; // 模拟旧存档
+  const view = buildLineageView(s, 'A');
+  assert.ok(view.nodes.some((n) => n.displayName === '小岚'), '旧存档 registeredAs 在族谱也显示名字');
 });

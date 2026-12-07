@@ -147,9 +147,10 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
   const character = Object.hasOwn(chatState.characters || {}, female) ? chatState.characters[female] : null;
   if (!character) return fail('未知角色。');
   const { action, time } = args;
-  if (!EXPERIENCE_ACTIONS.includes(action) || typeof time !== 'string' || !time.trim()) return fail('action 或 time 无效。');
+  if (!EXPERIENCE_ACTIONS.includes(action)) return fail('action 或 time 无效。');
+  if (action !== 'child' && (typeof time !== 'string' || !time.trim())) return fail('action 或 time 无效。');
   const fields = action === 'cognition' ? ['method', 'content', 'pin', 'prenatalCare', 'psychology']
-    : action === 'child' ? ['childIndex', 'name']
+    : action === 'child' ? ['childIndex', 'name', 'content']
       : action === 'claim' ? ['fetusIndex', 'childIndex', 'content', 'selectedFather'] : ['partner'];
   const allowed = new Set(['female', 'action', 'time', ...fields]);
   if (Object.keys(args).some((x) => !allowed.has(x))) return fail('含不属于该 action 的参数。');

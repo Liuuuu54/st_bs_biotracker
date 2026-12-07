@@ -454,6 +454,30 @@ function buildTrackerMetabolismGuide(payload = null) {
 // 否则「不要新增描述子字段」规则会把空栏位永久锁死。
 const PREGNANT_DESCRIPTION_STAGES = new Set([...PREGNANCY_STAGES, '产兆前驱', ...LABOR_STAGES, '产后恢复', '假孕期']);
 
+function collectUnnamedChildLines(payload = {}) {
+  const lines = [];
+  const existingState = payload?.existing_state;
+  if (!existingState || typeof existingState !== 'object') return lines;
+  for (const [key, item] of Object.entries(existingState)) {
+    const children = Array.isArray(item?.profile?.children) ? item.profile.children : [];
+    if (!children.length) continue;
+    const owner = String(item?.name || key).trim();
+    const unnamed = [];
+    children.forEach((child, index) => {
+      if (!child || typeof child !== 'object') return;
+      if (String(child.name || '').trim() || String(child.registeredAs || '').trim()) return;
+      const meta = [
+        child.gender ? String(child.gender) : '',
+        child.race ? String(child.race) : '',
+        Number.isFinite(Number(child.age)) ? `${Number(child.age)}岁` : '',
+      ].filter(Boolean);
+      unnamed.push(`childIndex=${index}${meta.length ? `（${meta.join('，')}）` : ''}`);
+    });
+    if (unnamed.length > 0) lines.push(`- ${owner}：${unnamed.join('；')}尚无姓名`);
+  }
+  return lines;
+}
+
 function collectPregnantDescriptionInitNames(payload = {}) {
   const names = [];
   const existingState = payload?.existing_state;
@@ -701,6 +725,15 @@ export function buildTrackerSystemPrompt(basePrompt = '', descriptionGuides = nu
       '',
       '【pregnantDescription 规范】',
       pregnantGuide,
+    ].join('\n'));
+  }
+
+  const unnamedChildLines = collectUnnamedChildLines(payload);
+  if (unnamedChildLines.length > 0) {
+    parts.push([
+      '[待命名孩子]',
+      '- 以下角色名下有尚未命名的孩子。只要正文已经提到、称呼或确定了孩子的名字，本轮必须调用 bsRecordExperience（female=持有者，action="child"，time="当前故事时间"，childIndex=对应整数下标，name="孩子姓名"）补上；只改名不要附带 selectedFather。若正文尚未取名则不必调用，不要替角色编造名字。',
+      ...unnamedChildLines,
     ].join('\n'));
   }
 

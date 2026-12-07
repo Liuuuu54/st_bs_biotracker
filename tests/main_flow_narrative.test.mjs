@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
+import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { applyToolCall, updateNarrativeCues } from '../scripts/tools.js';
 import { buildMainFlowPrompt, buildTrackerPayload } from '../scripts/tracker.js';
 
@@ -109,6 +110,7 @@ test('a fertilized egg stays hidden from the narrator until it implants; the tra
     p.base.eggs = 1;
     p.base.days = 0;
     p.base.sperms = [{ male: 'M', race: '人类', bloodline: { 人类: 1 }, bloodlineSource: 'pure', value: 30 }];
+    enablePooledConception(p.base, 0, { seed: 'embryonic-clamp' });
   }]]);
   const profile = () => chatState.characters['甲'].profile;
   // 状态 JSON 注入时把 </ 转义成 <\/，解析前还原
@@ -131,8 +133,8 @@ test('a fertilized egg stays hidden from the narrator until it implants; the tra
   assert.match(tracked.notify.secondly, /受精成功/);
   assert.ok(tracked.pregnant.fetuses.length > 0);
 
-  // 著床失败率照卵子品质（一般约 5%）：同样钉住乱数，0.05 不会判失败
-  Math.random = () => 0.05;
+  // 著床失败率照卵子品质（一般约 5%）：取 0.5 确保不判着床失败
+  Math.random = () => 0.5;
   try {
     for (let day = 0; day < 40 && profile().base.stage !== '孕早期'; day += 1) applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });
   } finally {

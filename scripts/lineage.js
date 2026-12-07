@@ -116,7 +116,7 @@ export function buildLineageGraph(chatState) {
         nodes.set(childNodeId, {
           id: childNodeId,
           kind: 'child',
-          name: child.name ?? null,
+          name: child.name || registeredAs || null,
           race: child.race ?? null,
           ...getBloodlineInfo(child.race, child.bloodline, child.bloodlineSource),
           derivedType: child.derivedType ?? null,

@@ -2143,6 +2143,7 @@ export function applyRegistryChildToSire(chatState, sireName, source = {}) {
   else delete record.paternalTie;
   record.childSource = { motherName: resolved.motherName, childIndex: resolved.childIndex };
   child.registeredAs = name;
+  if (!String(child.name || '').trim()) child.name = name;
   return record;
 }
 
@@ -2168,6 +2169,7 @@ export function applyRegistryChildInheritance(chatState, targetName, source = {}
     inheritedTalents: normalizeTalentList(resolved.child.talents),
   };
   resolved.child.registeredAs = name;
+  if (!String(resolved.child.name || '').trim()) resolved.child.name = name;
   character.updatedAt = Date.now();
   return { character, source: resolved };
 }
