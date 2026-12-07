@@ -159,15 +159,62 @@ function createDefaultTrackerToolSession() {
   };
 }
 
+function readToolActionKey(args) {
+  return args && typeof args === 'object' && typeof args.action === 'string' ? args.action.trim() : '';
+}
+
+function recordPendingFailure(pendingFailures, entry, turn) {
+  if (!Array.isArray(pendingFailures)) return;
+  // 若同工具（及同 action）在前序轮次已有待修记录，且模型本轮重调依然失败，原地刷新该笔待修记录以免重复膨胀；
+  // 同轮出现的多笔失败（turn === item.turn）各自独立登记，不能互相合并。
+  const existingIndex = pendingFailures.findIndex(
+    (item) => item.turn < turn && item.name === entry.name && (!item.action || !entry.action || item.action === entry.action),
+  );
+  if (existingIndex >= 0) {
+    pendingFailures[existingIndex] = { ...entry, turn };
+    return;
+  }
+  pendingFailures.push({ ...entry, turn });
+}
+
+function resolveOnePendingFailure(pendingFailures, name, action) {
+  if (!Array.isArray(pendingFailures) || !pendingFailures.length) return;
+  // 优先匹配同工具且同 action 的待修记录，其次匹配无 action 约束的解析失败记录；每次成功只消掉一笔
+  let matchIndex = pendingFailures.findIndex(
+    (item) => item.name === name && item.action && action && item.action === action,
+  );
+  if (matchIndex < 0) {
+    matchIndex = pendingFailures.findIndex(
+      (item) => item.name === name && (!item.action || item.action === action),
+    );
+  }
+  if (matchIndex >= 0) pendingFailures.splice(matchIndex, 1);
+}
+
+function formatPendingFailures(pendingFailures) {
+  return pendingFailures
+    .map((item) => {
+      const target = item.action ? `${item.name}(${item.action})` : item.name;
+      return `${target}[${item.id}]（${item.kind === 'parse' ? '参数解析失败' : '执行未生效'}）`;
+    })
+    .join('、');
+}
+
 /**
  * 处理多轮追踪中某一轮模型发出的工具调用：
  * - 先执行本轮所有非检查清单动作并产生对应 tool 回执，再统一判定 bsReportCharacterChecks；
- * - 若本轮有参数无法解析为 JSON 对象、或有动作工具返回 applied=false、或前序轮次存在尚未修正的参数解析错误，
- *   均不接受 bsReportCharacterChecks 提前结束，把具体原因返给模型让其在下一步修正；
- * - 只有本轮无解析错误、无失败动作、无未修正的前序解析错误，且 bsReportCharacterChecks 的 checks 为合法数组时，
- *   才标记 finished=true。
+ * - 按个别调用记录尚未修正的失败（pendingFailures）：
+ *   - 参数无法解析为 JSON 对象、或非系统关闭导致的执行失败（applied=false），都会逐笔登记为待修项；
+ *   - 每次同工具（匹配 action）的合法调用成功（applied=true）只消掉一笔对应待修项，避免两笔同名失败被补交一笔全清掉；
+ *   - 只要本轮有新失败或 pendingFailures 尚未清空，均拒绝 bsReportCharacterChecks 提前结束，把待修清单返给模型修正；
+ * - 只有无解析错误、无失败动作、无未修正待修项，且 bsReportCharacterChecks 的 checks 为合法数组时，才标记 finished=true。
  */
-export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { isPenultimateTurn = false, unresolvedInvalidTools = null } = {}) {
+export function processTrackerToolTurn(
+  calls,
+  session,
+  accumulatedToolCalls,
+  { isPenultimateTurn = false, pendingFailures = null, turn = 1 } = {},
+) {
   session?.beginTurn?.();
   const toolResults = new Array(calls.length);
   let hasInvalidArgs = false;
@@ -184,7 +231,13 @@ export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { i
     if (!isJsonObject(call.args)) {
       hasInvalidArgs = true;
       hasValidationError = true;
-      unresolvedInvalidTools?.add(call.name);
+      recordPendingFailure(pendingFailures, {
+        id: call.id,
+        name: call.name,
+        action: '',
+        kind: 'parse',
+        reason: '参数不是合法的 JSON 对象',
+      }, turn);
       toolResults[index] = {
         id: call.id,
         name: call.name,
@@ -196,14 +249,23 @@ export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { i
       continue;
     }
 
-    // 模型已用合法 JSON 参数重新调用了此前解析失败的工具：解除该工具的「未修正解析错误」标记
-    // （若本次执行仍返回 applied=false，本轮仍会被 hasFailedAction 挡下，不会直接结束）
-    unresolvedInvalidTools?.delete(call.name);
+    const callAction = readToolActionKey(call.args);
     const execResult = session
       ? session.executeCall({ name: call.name, arguments: call.args })
       : { applied: true, message: `${call.name} 已记录。` };
     accumulatedToolCalls.push({ name: call.name, arguments: call.args });
-    if (!execResult?.applied) hasFailedAction = true;
+    if (execResult?.applied) {
+      resolveOnePendingFailure(pendingFailures, call.name, callAction);
+    } else if (!execResult?.disabledBySystem) {
+      hasFailedAction = true;
+      recordPendingFailure(pendingFailures, {
+        id: call.id,
+        name: call.name,
+        action: callAction,
+        kind: 'exec',
+        reason: String(execResult?.message || '执行未生效'),
+      }, turn);
+    }
     const payload = {
       applied: Boolean(execResult?.applied),
       message: String(execResult?.message || ''),
@@ -268,18 +330,18 @@ export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { i
       continue;
     }
 
-    if (unresolvedInvalidTools && unresolvedInvalidTools.size > 0) {
+    if (Array.isArray(pendingFailures) && pendingFailures.length > 0) {
       hasValidationError = true;
       finished = false;
       characterChecks = null;
-      const pending = [...unresolvedInvalidTools].join('、');
+      const pending = formatPendingFailures(pendingFailures);
       toolResults[index] = {
         id: call.id,
         name: call.name,
         content: JSON.stringify({
           ok: false,
           finished: false,
-          error: `此前以下工具的参数解析失败且尚未修正补交：${pending}。请先用合法 JSON 参数重新调用对应工具完成更新，再调用 ${CHARACTER_CHECKS_TOOL_NAME} 结束本轮。`,
+          error: `尚有 ${pendingFailures.length} 笔前序失败的工具调用未修正成功：${pending}。请先逐笔修正并成功执行对应调用，再调用 ${CHARACTER_CHECKS_TOOL_NAME} 结束本轮。`,
         }),
       };
       continue;

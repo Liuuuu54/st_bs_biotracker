@@ -2383,6 +2383,7 @@ function createTrackerMultiTurnSession(ctx, settings, sourceId) {
       const logEntry = session.executeCall(call);
       const feedback = {
         applied: Boolean(logEntry?.applied),
+        ...(logEntry?.disabledBySystem ? { disabledBySystem: true } : {}),
         message: String(logEntry?.message || ''),
       };
 
@@ -2533,8 +2534,21 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
   const result = normalizeTrackerResult(rawResult);
   result.character_check_coverage = buildCharacterCheckCoverage(payload.tracked_females, result.character_checks);
   const stagedSession = getNativeToolSession(rawResult);
-  if (stagedSession) stagedSession.commit(ctx, result);
-  else applyToolCallsResult(ctx, result, attemptedSignature);
+  if (stagedSession) {
+    const commitOutcome = stagedSession.commit(ctx, result);
+    if (commitOutcome?.conflict) {
+      chatState.lastRawResult = {
+        message: '多轮追踪期间角色状态发生并发变更，本次暂存结果已作废，未写入任何状态；将由下一轮用最新状态重新分析。',
+        tool_calls: [],
+      };
+      chatState.lastOperationLogs = [];
+      chatState.lastAttemptedSignature = '';
+      saveSettings(ctx);
+      return { discarded: true, reason: 'concurrent_state_change' };
+    }
+  } else {
+    applyToolCallsResult(ctx, result, attemptedSignature);
+  }
   // Persist the event snapshot before awaiting the optional side inference.
   const branchKey = getChatKey(ctx);
   const acceptedSignature = silentReplacementDuringRun ? postCallSignature : attemptedSignature;
@@ -2790,6 +2804,7 @@ export async function runTracker(ctx, deps, reason = 'manual') {
     let processedCount = 0;
     let triggeredCount = 0;
     let discarded = false;
+    let discardReason = 'message_changed_during_run';
     // 已经实际送去分析过的楼层边界：之前的讯息只供上下文，不得重复结算；跳过的使用者楼层不算
     let settledBefore = getLastAnalyzedMessageCount(chatState, nextMessageIndex);
     const end = reason === 'manual' ? chat.length : getAutoTrackEnd(chat, settings);
@@ -2797,9 +2812,10 @@ export async function runTracker(ctx, deps, reason = 'manual') {
       markTrackerRunProgress();
       const outcome = await processTrackerMessage(ctx, settings, chatState, deps, reason, index, settledBefore);
       if (outcome?.triggered) settledBefore = index + 1;
-      // 聊天在分析途中被改动：后面的索引已经不可信，交给下一轮重新对账
+      // 聊天或角色状态在分析途中被改动：后面的索引已经不可信，交给下一轮重新对账
       if (outcome?.discarded) {
         discarded = true;
+        if (outcome.reason) discardReason = outcome.reason;
         break;
       }
       if (outcome?.triggered) triggeredCount += 1;
@@ -2807,7 +2823,7 @@ export async function runTracker(ctx, deps, reason = 'manual') {
     }
     deps.renderStatusPanel(ctx);
     deps.updateMainFlowPrompt?.(ctx);
-    if (discarded) return { skipped: true, reason: 'message_changed_during_run', processedCount };
+    if (discarded) return { skipped: true, reason: discardReason, processedCount };
     if (reason === 'poll' && processedCount === 0) return;
     const toolCalls = Array.isArray(chatState.lastRawResult?.tool_calls) ? chatState.lastRawResult.tool_calls : [];
     emitTrackerUpdateCue({

@@ -1260,24 +1260,43 @@ function buildResponsesInput(messages) {
         output: content,
       });
     } else if (role === 'assistant') {
-      const reasoningItems = m._nativeProviderState?.format === API_FORMATS.OPENAI_RESPONSES
-        && Array.isArray(m._nativeProviderState.reasoningItems)
-        ? m._nativeProviderState.reasoningItems
-        : [];
-      for (const item of reasoningItems) items.push(item);
-      if (content) items.push({ role: 'assistant', content });
-      if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
-        for (const call of m.tool_calls) {
-          const fn = call?.function && typeof call.function === 'object' ? call.function : call;
-          items.push({
-            type: 'function_call',
-            call_id: String(call?.id || ''),
-            name: String(fn?.name || ''),
-            arguments: typeof fn?.arguments === 'string' ? fn.arguments : JSON.stringify(fn?.arguments ?? {}),
-          });
+      const nativeOutput = m._nativeProviderState?.format === API_FORMATS.OPENAI_RESPONSES
+        && Array.isArray(m._nativeProviderState.output) && m._nativeProviderState.output.length
+        ? m._nativeProviderState.output
+        : null;
+      if (nativeOutput) {
+        // 按上游原始顺序完整转送 output（保留 reasoning 与 function_call 的交错顺序），
+        // 同时若某笔 function_call 曾因畸形 JSON 被包成合法 JSON，沿用包后的 arguments
+        const sanitizedArgsById = new Map();
+        for (const call of Array.isArray(m?.tool_calls) ? m.tool_calls : []) {
+          const id = String(call?.id || '').trim();
+          const args = call?.function?.arguments;
+          if (id && typeof args === 'string') sanitizedArgsById.set(id, args);
         }
-      } else if (!content && !reasoningItems.length) {
-        items.push({ role: 'assistant', content: '' });
+        for (const item of nativeOutput) {
+          if (item?.type === 'function_call') {
+            const callId = String(item.call_id || item.id || '').trim();
+            const safeArgs = sanitizedArgsById.get(callId);
+            items.push(safeArgs !== undefined && safeArgs !== item.arguments ? { ...item, arguments: safeArgs } : item);
+          } else {
+            items.push(item);
+          }
+        }
+      } else {
+        if (content) items.push({ role: 'assistant', content });
+        if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+          for (const call of m.tool_calls) {
+            const fn = call?.function && typeof call.function === 'object' ? call.function : call;
+            items.push({
+              type: 'function_call',
+              call_id: String(call?.id || ''),
+              name: String(fn?.name || ''),
+              arguments: typeof fn?.arguments === 'string' ? fn.arguments : JSON.stringify(fn?.arguments ?? {}),
+            });
+          }
+        } else if (!content) {
+          items.push({ role: 'assistant', content: '' });
+        }
       }
     } else {
       items.push({ role: 'user', content });
@@ -1411,12 +1430,9 @@ function normalizeResponsesData(data) {
   const toolCalls = output
     .filter((item) => item?.type === 'function_call' && item.name)
     .map((item) => toOpenAiToolCall(item.call_id || item.id, item.name, item.arguments));
-  // 多轮工具调用时保留上游返回的 reasoning 项（如 summary / encrypted_content / id），原样带回下一轮 input
-  const reasoningItems = toolCalls.length
-    ? output.filter((item) => item?.type === 'reasoning')
-    : [];
-  const providerState = reasoningItems.length
-    ? { format: API_FORMATS.OPENAI_RESPONSES, reasoningItems }
+  // 多轮工具调用时完整保留上游 output（保持 reasoning、message、function_call 原本的交错顺序）
+  const providerState = toolCalls.length && output.length
+    ? { format: API_FORMATS.OPENAI_RESPONSES, output }
     : null;
   return buildNormalizedChoice(extractResponsesText(data), toolCalls, providerState);
 }
@@ -3069,7 +3085,7 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
           const turnMessages = [...nativeBody.messages];
           const accumulatedToolCalls = [];
           const toolSession = nativePlan.createSession?.() || null;
-          const unresolvedInvalidTools = new Set();
+          const pendingFailures = [];
           let consecutiveNoToolTurns = 0;
           let prevTurnHadInvalidArgs = false;
 
@@ -3103,7 +3119,8 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
               consecutiveNoToolTurns = 0;
               const step = processTrackerToolTurn(calls, toolSession, accumulatedToolCalls, {
                 isPenultimateTurn: turn === maxTurns - 1,
-                unresolvedInvalidTools,
+                pendingFailures,
+                turn,
               });
               prevTurnHadInvalidArgs = step.hasInvalidArgs;
               if (step.finished) {

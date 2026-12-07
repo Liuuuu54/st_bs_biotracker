@@ -12761,6 +12761,7 @@ function getDisabledSystemToolMessage(settings, name, args = null) {
     if (tools.reproductiveDrugs === false && effects.some((effect) => !['phase', 'emergency'].includes(effect))) return 'bsReproductiveIntervention skipped: 生殖药物已在特殊妊娠工具里关闭（只剩切换阶段与事后避孕）。';
     if (settings?.realisticWorld === true && effects.some((effect) => !REPRO_EFFECTS[effect]?.realistic)) return 'bsReproductiveIntervention skipped: 写实世界没有这种效果。';
   }
+  if (name === 'bsWriteDiary' && !isDiarySystemEnabled(settings)) return 'bsWriteDiary skipped: 日记系统已在系统页关闭。';
   if (WARDROBE_SYSTEM_TOOLS.has(name) && !isWardrobeSystemEnabled(settings)) return `${name} skipped: 着衣系统已在系统页关闭。`;
   if (SKILL_SYSTEM_TOOLS.has(name) && !isSkillSystemEnabled(settings)) return `${name} skipped: 技能系统已在系统页关闭。`;
   if (name === 'bsPassedTime' && settings?.timeFlowEnabled === false) return 'bsPassedTime skipped: 时间推进已在追踪页冻结。';
@@ -12903,11 +12904,13 @@ function commitStagedChatState(liveChatState, stagedState) {
  *   才通过 refreshCharacterFetusOrder(female) 刷新该角色的下标映射，避免跨轮索引漂移；
  * - commit() 时检查真实 chatState 在分析期间是否被并发修改（面板手动改动、注册新角色等）：
  *   未并发修改则直接落盘（保留随机结果一致，且不覆写 snapshots / saveRevision 等易变键）；
- *   若检测到并发修改，则改在最新真实 chatState 上重放 result，避免静默覆盖用户改动。
+ *   若检测到并发修改，直接返回 { conflict: true } 作废本次暂存结果（不重跑整批工具，免得旧失败调用误改新状态），
+ *   由下一轮追踪基于最新状态重新分析。
  */
 export function createTrackerToolSession(ctx, sourceId = '') {
   const settings = syncCardSettings(ctx, getSettings(ctx));
   const liveChatState = getChatState(ctx, settings);
+  const diaryEnabled = isDiarySystemEnabled(settings);
   const initialFingerprint = fingerprintStagedChatState(liveChatState);
   const stagedState = cloneChatStateForStaging(liveChatState);
   stagedState.reproductiveSettings = normalizeReproductiveSettings(settings.reproductiveSettings);
@@ -12948,8 +12951,8 @@ export function createTrackerToolSession(ctx, sourceId = '') {
       remapBatchFetusIndex(stagedState, batchFetusOrder, normalizedCall);
       const disabledMessage = getDisabledSystemToolMessage(settings, normalizedCall.name, normalizedCall.arguments);
       const appliedResult = disabledMessage
-        ? { applied: false, message: disabledMessage }
-        : applyToolCall(stagedState, normalizedCall);
+        ? { applied: false, disabledBySystem: true, message: disabledMessage }
+        : applyToolCall(stagedState, normalizedCall, { diaryEnabled });
       if (appliedResult?.notify?.text) pendingToasts.push(appliedResult.notify.text);
       if (normalizedCall.name === 'bsPassedTime' && appliedResult?.applied) timePassed = true;
       const notifyCurrent = readNotifyParts(stagedState);
@@ -12966,13 +12969,14 @@ export function createTrackerToolSession(ctx, sourceId = '') {
     commit(commitCtx = ctx, result = {}) {
       const targetSettings = syncCardSettings(commitCtx, getSettings(commitCtx));
       const targetChatState = getChatState(commitCtx, targetSettings);
-      if (committed) return { chatState: targetChatState, logs };
+      if (committed) return { conflict: false, chatState: targetChatState, logs };
       committed = true;
-      // 并发修改防护：若多轮分析期间真实 chatState 已被面板操作／其他流程改写，改在最新状态上重放工具调用，避免静默覆盖
+      // 并发修改防护：若多轮分析期间真实 chatState 已被面板操作／注册等改写，作废本次暂存结果，
+      // 不重跑整批旧工具（避免首轮因角色不存在而失败的调用误改新注册的角色），交由下一轮用最新状态重新分析
       const currentFingerprint = fingerprintStagedChatState(targetChatState);
       if (initialFingerprint && currentFingerprint && currentFingerprint !== initialFingerprint) {
-        console.warn('[BS BioTracker] 多轮追踪期间聊天状态发生并发变更，改为在最新状态上重放本轮工具调用以保留用户改动');
-        return applyToolCallsResult(commitCtx, result, sourceId);
+        console.warn('[BS BioTracker] 多轮追踪期间聊天状态发生并发变更，本次暂存结果已作废，待下一轮用最新状态重新分析');
+        return { conflict: true, chatState: targetChatState, logs: [] };
       }
       restoreLostNotify(stagedState, notifyLost);
       settleConditionDiapause(stagedState);
@@ -12986,7 +12990,7 @@ export function createTrackerToolSession(ctx, sourceId = '') {
       commitStagedChatState(targetChatState, stagedState);
       for (const text of pendingToasts) globalThis.toastr?.info?.(text, '[BS BioTracker]');
       saveSettings(commitCtx);
-      return { chatState: targetChatState, logs };
+      return { conflict: false, chatState: targetChatState, logs };
     },
   };
 }

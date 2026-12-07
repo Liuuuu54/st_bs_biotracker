@@ -1130,11 +1130,13 @@ test('跨轮 fetusIndex 锚定初始快照：第 1 步移除第 0 胎后，第 2
   assert.ok(remaining[0].affinity > 0, '第 2 步传入的 fetusIndex=1 应准确重映射到幸存的原第 1 胎（embryoId=102）');
 });
 
-test('多轮并发修改保护与原型安全：中途面板修改其他角色或推进 saveRevision 时不覆盖用户改动，且保留 sires null 原型', async () => {
+test('多轮并发修改保护与原型安全：中途手动改活力或注册新角色时直接作废暂存结果、不重跑旧工具，且保留 sires null 原型', async () => {
   const state = await import('../scripts/state.js');
   const { runTracker } = await import('../scripts/tracker.js');
-  const ctx = {
-    chatId: 'native-tools-concurrent-edit',
+
+  // 场景 1：第二轮前用户手动把艾拉活力从 65 改成 52，且新注册了贝拉 -> 检测到冲突后直接作废，绝不覆写也不重跑
+  const ctx1 = {
+    chatId: 'native-tools-concurrent-edit-1',
     chat: [
       { is_user: true, name: 'User', mes: '休息一小时。' },
       { is_user: false, name: 'Alice', mes: '两人休息了一小时。', swipe_id: 0 },
@@ -1142,26 +1144,25 @@ test('多轮并发修改保护与原型安全：中途面板修改其他角色�
     extensionSettings: {},
     saveSettingsDebounced() {},
   };
-  globalThis.SillyTavern = { getContext: () => ctx };
-  const settings = state.getSettings(ctx);
-  Object.assign(settings, { enabled: true, apiUrl: 'https://api.example.test/v1', apiKey: 'k', model: 'tool-model', replyFormat: 'tools' });
-  const ella = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
-  Object.assign(ella.profile.base, { stage: '卵泡期', days: 0, vitality: 65 });
-  const chatState = state.getChatState(ctx, settings);
-  chatState.characters['艾拉'] = ella;
-  chatState.sires['雷恩'] = { name: '雷恩', race: '人类', age: 25 };
-  chatState.saveRevision = 10;
+  globalThis.SillyTavern = { getContext: () => ctx1 };
+  const settings1 = state.getSettings(ctx1);
+  Object.assign(settings1, { enabled: true, apiUrl: 'https://api.example.test/v1', apiKey: 'k', model: 'tool-model', replyFormat: 'tools' });
+  const ella1 = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  Object.assign(ella1.profile.base, { stage: '卵泡期', days: 0, vitality: 65 });
+  const chatState1 = state.getChatState(ctx1, settings1);
+  chatState1.characters['艾拉'] = ella1;
+  chatState1.sires['雷恩'] = { name: '雷恩', race: '人类', age: 25 };
+  chatState1.saveRevision = 10;
 
-  let callNum = 0;
+  let callNum1 = 0;
   globalThis.fetch = async () => {
-    callNum += 1;
-    if (callNum === 1) {
+    callNum1 += 1;
+    if (callNum1 === 1) {
       return jsonResponse({ choices: [{ message: { tool_calls: [
         { id: 'c1', type: 'function', function: { name: 'bsPassedTime', arguments: '{"hour":1}' } },
       ] } }] });
     }
-    // 模拟多轮期间用户在面板手动把艾拉活力从 65 改成 52、新增了角色贝拉并推进了 saveRevision
-    const live = state.getChatState(ctx, state.getSettings(ctx));
+    const live = state.getChatState(ctx1, state.getSettings(ctx1));
     live.characters['艾拉'].profile.base.vitality = 52;
     live.characters['贝拉'] = { ...state.createDefaultFemaleState('贝拉'), initialized: true };
     live.saveRevision = 15;
@@ -1170,13 +1171,116 @@ test('多轮并发修改保护与原型安全：中途面板修改其他角色�
     ] } }] });
   };
 
+  const outcome1 = await runTracker(ctx1, { renderStatusPanel() {}, updateMainFlowPrompt() {} }, 'manual');
+  const finalState1 = state.getChatState(ctx1, state.getSettings(ctx1));
+  assert.equal(outcome1.skipped, true);
+  assert.equal(outcome1.reason, 'concurrent_state_change');
+  assert.equal(finalState1.minutesPassed, 0, '并发冲突作废本次暂存，不写入旧时间推进');
+  assert.equal(finalState1.characters['艾拉'].profile.base.vitality, 52, '手动修改的活力 52 完整保留');
+  assert.ok(finalState1.characters['贝拉'], '并发新增的角色保留');
+  assert.ok(finalState1.saveRevision >= 15, 'saveRevision 不会被回退');
+  assert.equal(finalState1.lastProcessedSignature || '', '', '未标成已追踪，待下次用最新状态重新分析');
+  assert.equal(Object.getPrototypeOf(finalState1.sires), null, 'sires 维持 null 原型');
+
+  // 场景 2：首轮对尚未注册的角色贝拉扣活力失败；第 2 轮前用户注册了贝拉（活力 80），第 2 轮模型改对艾拉更新并完成
+  // 若并发时重跑整批旧工具，首轮对贝拉的扣活力会被错误套用到刚注册的贝拉身上；作废后贝拉保持原样
+  const ctx2 = {
+    chatId: 'native-tools-concurrent-edit-2',
+    chat: [
+      { is_user: true, name: 'User', mes: '两人有些疲惫。' },
+      { is_user: false, name: 'Alice', mes: '艾拉显得有些累了。', swipe_id: 0 },
+    ],
+    extensionSettings: {},
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx2 };
+  const settings2 = state.getSettings(ctx2);
+  Object.assign(settings2, { enabled: true, apiUrl: 'https://api.example.test/v1', apiKey: 'k', model: 'tool-model', replyFormat: 'tools' });
+  const ella2 = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  Object.assign(ella2.profile.base, { stage: '卵泡期', days: 0, vitality: 80 });
+  state.getChatState(ctx2, settings2).characters['艾拉'] = ella2;
+
+  let callNum2 = 0;
+  globalThis.fetch = async () => {
+    callNum2 += 1;
+    if (callNum2 === 1) {
+      return jsonResponse({ choices: [{ message: { tool_calls: [
+        { id: 'd1', type: 'function', function: { name: 'bsUpdateCharacterStatus', arguments: '{"female":"贝拉","options":{"vitality":-20}}' } },
+      ] } }] });
+    }
+    const live = state.getChatState(ctx2, state.getSettings(ctx2));
+    const bella = { ...state.createDefaultFemaleState('贝拉'), initialized: true };
+    bella.profile.base.vitality = 80;
+    live.characters['贝拉'] = bella;
+    return jsonResponse({ choices: [{ message: { tool_calls: [
+      { id: 'd2', type: 'function', function: { name: 'bsUpdateCharacterStatus', arguments: '{"female":"艾拉","options":{"vitality":-10}}' } },
+      { id: 'd3', type: 'function', function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: '{"checks":[{"female":"艾拉","status":"updated"}]}' } },
+    ] } }] });
+  };
+
+  const outcome2 = await runTracker(ctx2, { renderStatusPanel() {}, updateMainFlowPrompt() {} }, 'manual');
+  const finalState2 = state.getChatState(ctx2, state.getSettings(ctx2));
+  assert.equal(outcome2.skipped, true);
+  assert.equal(outcome2.reason, 'concurrent_state_change');
+  assert.equal(finalState2.characters['贝拉'].profile.base.vitality, 80, '新注册的贝拉绝不被旧暂存批次里的失败调用误改');
+});
+
+test('日记开关设为 0 时（原生多轮工具流程）：拒绝 bsWriteDiary 写入，bsPassedTime 跨日也不产生写日记提醒', async () => {
+  const state = await import('../scripts/state.js');
+  const { runTracker } = await import('../scripts/tracker.js');
+  const ctx = {
+    chatId: 'native-tools-diary-disabled',
+    chat: [
+      { is_user: true, name: 'User', mes: '过了一整天。' },
+      { is_user: false, name: 'Alice', mes: '一天过去，艾拉睡了一觉。', swipe_id: 0 },
+    ],
+    extensionSettings: {},
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  const settings = state.getSettings(ctx);
+  Object.assign(settings, {
+    enabled: true,
+    apiUrl: 'https://api.example.test/v1',
+    apiKey: 'k',
+    model: 'tool-model',
+    replyFormat: 'tools',
+    diaryRecentLimit: 0,
+  });
+  const ella = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  Object.assign(ella.profile.base, { stage: '卵泡期', days: 0 });
+  state.getChatState(ctx, settings).characters['艾拉'] = ella;
+
+  const bodies = [];
+  const replies = [
+    { choices: [{ message: { tool_calls: [
+      { id: 'dr1', type: 'function', function: { name: 'bsWriteDiary', arguments: '{"female":"艾拉","time":"第1天","content":"今天过得很平静。"}' } },
+      { id: 'dr2', type: 'function', function: { name: 'bsPassedTime', arguments: '{"day":1}' } },
+    ] } }] },
+    { choices: [{ message: { tool_calls: [
+      { id: 'dr3', type: 'function', function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: '{"checks":[{"female":"艾拉","status":"updated"}]}' } },
+    ] } }] },
+  ];
+  globalThis.fetch = async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return jsonResponse(replies[Math.min(bodies.length - 1, replies.length - 1)]);
+  };
+
   await runTracker(ctx, { renderStatusPanel() {}, updateMainFlowPrompt() {} }, 'manual');
+  assert.equal(bodies.length, 2);
+  const step2Tools = bodies[1].messages.filter((m) => m.role === 'tool');
+  const diaryFeedback = JSON.parse(step2Tools[0].content);
+  assert.equal(diaryFeedback.applied, false);
+  assert.match(diaryFeedback.message, /日记系统已在系统页关闭/);
+
   const finalState = state.getChatState(ctx, state.getSettings(ctx));
-  assert.equal(finalState.minutesPassed, 60, '追踪的时间推进已通过重放生效');
-  assert.ok(finalState.characters['艾拉'].profile.base.vitality < 60, '艾拉手动改成的活力 52 不被旧暂存副本的 65 盖回');
-  assert.ok(finalState.characters['贝拉'], '多轮期间面板并发新增的角色未被暂存态覆盖');
-  assert.ok(finalState.saveRevision >= 15, 'saveRevision 不会被回退');
-  assert.equal(Object.getPrototypeOf(finalState.sires), null, 'sires 维持 null 原型');
+  assert.equal(finalState.minutesPassed, 1440);
+  assert.equal(finalState.characters['艾拉'].profile.diary.length, 0, '日记设为 0 时绝不写入日记');
+  assert.equal(
+    String(finalState.characters['艾拉'].profile.notify?.thirdly || '').includes('bsWriteDiary'),
+    false,
+    '日记设为 0 时跨日也不发出写日记提醒',
+  );
 });
 
 test('工具更新失败与未修正解析错误不被完成清单盖过：同批失败挡下结束、首轮解析失败次轮仅交清单同样挡下', async () => {
@@ -1264,6 +1368,79 @@ test('工具更新失败与未修正解析错误不被完成清单盖过：同�
   assert.deepEqual(resC, textFallback);
   assert.equal(callsC.length, MAX_NATIVE_TOOL_TURNS + 1);
   assert.equal(callsC.at(-1).body.tools, undefined, '未修正解析错误一直只交清单时最终退回文本 JSON');
+
+  // 场景 D：首轮执行失败（applied=false，且首轮未带完成清单），次轮只交完成清单 -> 同样挡下，直到真正补做成功才结束
+  const ctxD = {
+    chatId: 'native-tools-cross-turn-exec-failure',
+    chat: [
+      { is_user: true, name: 'User', mes: '亲密互动。' },
+      { is_user: false, name: 'Alice', mes: '雷恩在艾拉体内留下了痕迹。', swipe_id: 0 },
+    ],
+    extensionSettings: {},
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctxD };
+  const settingsD = state.getSettings(ctxD);
+  Object.assign(settingsD, { enabled: true, apiUrl: 'https://api.example.test/v1', apiKey: 'k', model: 'tool-model', replyFormat: 'tools' });
+  const ellaD = { ...state.createDefaultFemaleState('艾拉'), initialized: true };
+  Object.assign(ellaD.profile.base, { stage: '卵泡期', days: 0 });
+  state.getChatState(ctxD, settingsD).characters['艾拉'] = ellaD;
+
+  const bodiesD = [];
+  const repliesD = [
+    // 第 1 步：只调用失败的 deposit（不带完成清单）
+    { choices: [{ message: { tool_calls: [
+      { id: 'd1', type: 'function', function: { name: 'bsAddSperm', arguments: JSON.stringify({ female: '艾拉', male: '雷恩', race: '人类', action: 'deposit', amount: 20 }) } },
+    ] } }] },
+    // 第 2 步：不修正失败，直接只交完成清单 -> 应被挡下
+    { choices: [{ message: { tool_calls: [
+      { id: 'd2', type: 'function', function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: JSON.stringify({ checks: [{ female: '艾拉', status: 'updated' }] }) } },
+    ] } }] },
+    // 第 3 步：先补 insert + deposit，再交完成清单 -> 成功结束
+    { choices: [{ message: { tool_calls: [
+      { id: 'd3', type: 'function', function: { name: 'bsAddSperm', arguments: JSON.stringify({ female: '艾拉', male: '雷恩', race: '人类', action: 'insert', amount: 0 }) } },
+      { id: 'd4', type: 'function', function: { name: 'bsAddSperm', arguments: JSON.stringify({ female: '艾拉', male: '雷恩', race: '人类', action: 'deposit', amount: 20 }) } },
+      { id: 'd5', type: 'function', function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: JSON.stringify({ checks: [{ female: '艾拉', status: 'updated' }] }) } },
+    ] } }] },
+  ];
+  globalThis.fetch = async (_url, options) => {
+    bodiesD.push(JSON.parse(options.body));
+    return jsonResponse(repliesD[Math.min(bodiesD.length - 1, repliesD.length - 1)]);
+  };
+
+  await runTracker(ctxD, { renderStatusPanel() {}, updateMainFlowPrompt() {} }, 'manual');
+  assert.equal(bodiesD.length, 3, '首轮执行失败后次轮仅交完成清单必须挡下');
+  const blockedExecFeedback = JSON.parse(bodiesD[2].messages.at(-1).content);
+  assert.equal(blockedExecFeedback.finished, false);
+  assert.match(blockedExecFeedback.error, /bsAddSperm\(deposit\)/);
+  assert.equal(state.getChatState(ctxD, state.getSettings(ctxD)).characters['艾拉'].profile.base.sperms[0].value, 20);
+
+  // 场景 E：两笔同名呼叫的参数都坏掉时，只补交一笔不能把两笔待修记录都清掉；补齐两笔才允许结束
+  const callsE = installDirectFetch([
+    jsonResponse({ choices: [{ message: { tool_calls: [
+      { id: 'e1', type: 'function', function: { name: 'bsUpdateCharacterStatus', arguments: '{"female":"艾拉",' } },
+      { id: 'e2', type: 'function', function: { name: 'bsUpdateCharacterStatus', arguments: '{"female":"贝拉",' } },
+    ] } }] }),
+    // 第 2 步：只补交 1 笔 + 完成清单 -> 仍剩 1 笔待修，不能结束
+    jsonResponse({ choices: [{ message: { tool_calls: [
+      { id: 'e3', type: 'function', function: { name: 'bsUpdateCharacterStatus', arguments: '{"female":"艾拉","options":{"libido":5}}' } },
+      { id: 'e4', type: 'function', function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: '{"checks":[{"female":"艾拉","status":"updated"}]}' } },
+    ] } }] }),
+    // 第 3 步：补交第 2 笔 + 完成清单 -> 2 笔待修全部清零，允许结束
+    jsonResponse({ choices: [{ message: { tool_calls: [
+      { id: 'e5', type: 'function', function: { name: 'bsUpdateCharacterStatus', arguments: '{"female":"贝拉","options":{"vitality":-5}}' } },
+      { id: 'e6', type: 'function', function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: '{"checks":[{"female":"艾拉","status":"updated"}]}' } },
+    ] } }] }),
+  ]);
+  const resE = await callOpenAICompatible(SETTINGS, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
+  assert.equal(callsE.length, 3, '两笔同名损坏只补一笔时不能提前结束');
+  const blockedDuplicateFeedback = JSON.parse(callsE[2].body.messages.at(-1).content);
+  assert.equal(blockedDuplicateFeedback.finished, false);
+  assert.match(blockedDuplicateFeedback.error, /e2/);
+  assert.deepEqual(resE.tool_calls, [
+    { name: 'bsUpdateCharacterStatus', arguments: { female: '艾拉', options: { libido: 5 } } },
+    { name: 'bsUpdateCharacterStatus', arguments: { female: '贝拉', options: { vitality: -5 } } },
+  ]);
 });
 
 test('别名重返在场与 bsPassedTime 回执：传 {{user}} 别名照样回传 character_state，推进时间只汇报在场角色的阶段变化', async () => {
@@ -1340,30 +1517,28 @@ test('协议边界：OpenAI 兼容保留扩展字段；Responses 原样带回 re
   assert.deepEqual(echoedCompat.reasoning_details, [{ type: 'reasoning.text', text: 'thought' }]);
   assert.deepEqual(echoedCompat.tool_calls[0].extra_content, { google: { thought_signature: 'gsig-1' } });
 
-  // 2) OpenAI Responses：原样带回 reasoning 项（summary / id / encrypted_content 均保留）
+  // 2) OpenAI Responses：按上游原始顺序完整转送 output（交错的 reasoning 与 function_call 顺序不被重排）
+  const interleavedOutput = [
+    { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: '先推进一小时' }], encrypted_content: 'enc-blob-1' },
+    { type: 'function_call', id: 'fc_1', call_id: 'rc_1', name: 'bsPassedTime', arguments: '{"hour":1}' },
+    { type: 'reasoning', id: 'rs_2', summary: [{ type: 'summary_text', text: '再调性欲' }], encrypted_content: 'enc-blob-2' },
+    { type: 'function_call', id: 'fc_2', call_id: 'rc_2', name: 'bsUpdateCharacterStatus', arguments: '{"female":"艾拉","options":{"libido":3}}' },
+  ];
   const respCalls = installDirectFetch([
+    jsonResponse({ status: 'completed', output: interleavedOutput }),
     jsonResponse({
       status: 'completed',
-      output: [
-        { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: '先推进一小时' }], encrypted_content: 'enc-blob-123' },
-        { type: 'function_call', call_id: 'rc_1', name: 'bsPassedTime', arguments: '{"hour":1}' },
-      ],
-    }),
-    jsonResponse({
-      status: 'completed',
-      output: [{ type: 'function_call', call_id: 'rc_2', name: CHARACTER_CHECKS_TOOL_NAME, arguments: '{"checks":[]}' }],
+      output: [{ type: 'function_call', call_id: 'rc_3', name: CHARACTER_CHECKS_TOOL_NAME, arguments: '{"checks":[]}' }],
     }),
   ]);
   await callOpenAICompatible({ ...SETTINGS, apiFormat: 'openai_responses' }, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
   const respInput = respCalls[1].body.input;
-  const echoedReasoning = respInput.filter((item) => item.type === 'reasoning');
-  assert.equal(echoedReasoning.length, 1);
-  assert.deepEqual(echoedReasoning[0], {
-    type: 'reasoning',
-    id: 'rs_1',
-    summary: [{ type: 'summary_text', text: '先推进一小时' }],
-    encrypted_content: 'enc-blob-123',
-  });
+  // 末尾 6 项应为：原序 4 项 output + 对应 2 项 function_call_output
+  assert.deepEqual(respInput.slice(-6, -2), interleavedOutput, 'Responses 第二轮应按原顺序完整转送交错的 reasoning 与 function_call');
+  assert.equal(respInput.at(-2).type, 'function_call_output');
+  assert.equal(respInput.at(-2).call_id, 'rc_1');
+  assert.equal(respInput.at(-1).type, 'function_call_output');
+  assert.equal(respInput.at(-1).call_id, 'rc_2');
 
   // 3) Gemini Interactions：原样带回 thought 区块与签章，以及 function_call / function_result
   const interThoughtSteps = [
