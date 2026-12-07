@@ -2311,6 +2311,8 @@ function snapshotStagedCharacterMilestones(stagedState) {
   const summary = {};
   for (const [name, item] of Object.entries(stagedState?.characters || {})) {
     const profile = item?.profile || {};
+    // 离场角色本轮不展开也不应诱导模型更新，跳过其阶段变动摘要
+    if (profile?.base?.isHere === false) continue;
     const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
     const children = Array.isArray(profile?.children) ? profile.children : [];
     summary[name] = {
@@ -2359,11 +2361,14 @@ function createTrackerMultiTurnSession(ctx, settings, sourceId) {
     commit: (commitCtx, result) => session.commit(commitCtx, result),
     executeCall(call) {
       const name = String(call?.name || '').trim();
-      const args = call?.arguments && typeof call.arguments === 'object' ? call.arguments : {};
-      const female = String(args.female || '').trim();
-      const wasOffscreen = name === 'bsSetCharacterPresence'
-        && Boolean(female)
-        && session.stagedState.characters?.[female]?.profile?.base?.isHere === false;
+      // 在参数归一化（别名／替代键解析）之前先记录当前离场角色集合，避免传别名或 character/target 键时漏判
+      const offscreenBefore = name === 'bsSetCharacterPresence'
+        ? new Set(
+          Object.entries(session.stagedState.characters || {})
+            .filter(([, item]) => item?.profile?.base?.isHere === false)
+            .map(([charName]) => charName),
+        )
+        : null;
       const beforeMilestones = name === 'bsPassedTime'
         ? snapshotStagedCharacterMilestones(session.stagedState)
         : null;
@@ -2378,9 +2383,14 @@ function createTrackerMultiTurnSession(ctx, settings, sourceId) {
         message: String(logEntry?.message || ''),
       };
 
-      if (wasOffscreen && logEntry?.applied && session.stagedState.characters?.[female]?.profile?.base?.isHere !== false) {
-        const projected = projectSingleStagedCharacter(ctx, session.stagedState, settings, female);
-        if (projected) feedback.character_state = projected;
+      const resolvedFemale = String(logEntry?.arguments?.female || '').trim();
+      if (offscreenBefore && logEntry?.applied && resolvedFemale && offscreenBefore.has(resolvedFemale)
+        && session.stagedState.characters?.[resolvedFemale]?.profile?.base?.isHere !== false) {
+        const projected = projectSingleStagedCharacter(ctx, session.stagedState, settings, resolvedFemale);
+        if (projected) {
+          session.refreshCharacterFetusOrder(resolvedFemale);
+          feedback.character_state = projected;
+        }
       }
 
       if (beforeMilestones && logEntry?.applied) {

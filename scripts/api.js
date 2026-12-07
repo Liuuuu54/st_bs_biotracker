@@ -1260,6 +1260,11 @@ function buildResponsesInput(messages) {
         output: content,
       });
     } else if (role === 'assistant') {
+      const reasoningItems = m._nativeProviderState?.format === API_FORMATS.OPENAI_RESPONSES
+        && Array.isArray(m._nativeProviderState.reasoningItems)
+        ? m._nativeProviderState.reasoningItems
+        : [];
+      for (const item of reasoningItems) items.push(item);
       if (content) items.push({ role: 'assistant', content });
       if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
         for (const call of m.tool_calls) {
@@ -1271,7 +1276,7 @@ function buildResponsesInput(messages) {
             arguments: typeof fn?.arguments === 'string' ? fn.arguments : JSON.stringify(fn?.arguments ?? {}),
           });
         }
-      } else if (!content) {
+      } else if (!content && !reasoningItems.length) {
         items.push({ role: 'assistant', content: '' });
       }
     } else {
@@ -1299,12 +1304,17 @@ function extractResponsesText(data) {
   return '';
 }
 
+function toClaudeContentBlocks(content) {
+  if (Array.isArray(content)) return content;
+  const text = String(content ?? '');
+  return text ? [{ type: 'text', text }] : [];
+}
+
 function appendClaudeMessage(claudeMessages, role, content) {
   const last = claudeMessages[claudeMessages.length - 1];
   if (last && last.role === role) {
-    const prevBlocks = Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content ?? '') }];
-    const nextBlocks = Array.isArray(content) ? content : [{ type: 'text', text: String(content ?? '') }];
-    last.content = [...prevBlocks, ...nextBlocks];
+    const merged = [...toClaudeContentBlocks(last.content), ...toClaudeContentBlocks(content)];
+    if (merged.length) last.content = merged;
     return;
   }
   claudeMessages.push({ role, content });
@@ -1397,10 +1407,18 @@ function buildNormalizedChoice(content, toolCalls, providerState = null) {
 function normalizeResponsesData(data) {
   // TauriTavern 的格式感知代理回来的已经是 OpenAI 结构（含 tool_calls），原样用
   if (Array.isArray(data?.choices)) return data;
-  const toolCalls = (Array.isArray(data?.output) ? data.output : [])
+  const output = Array.isArray(data?.output) ? data.output : [];
+  const toolCalls = output
     .filter((item) => item?.type === 'function_call' && item.name)
     .map((item) => toOpenAiToolCall(item.call_id || item.id, item.name, item.arguments));
-  return buildNormalizedChoice(extractResponsesText(data), toolCalls);
+  // 多轮工具调用时保留上游返回的 reasoning 项（如 summary / encrypted_content / id），原样带回下一轮 input
+  const reasoningItems = toolCalls.length
+    ? output.filter((item) => item?.type === 'reasoning')
+    : [];
+  const providerState = reasoningItems.length
+    ? { format: API_FORMATS.OPENAI_RESPONSES, reasoningItems }
+    : null;
+  return buildNormalizedChoice(extractResponsesText(data), toolCalls, providerState);
 }
 
 function normalizeClaudeData(data) {
@@ -1440,17 +1458,28 @@ function buildGeminiInteractionsBody(body) {
         result: parseJsonObjectOrWrap(text, 'result'),
       });
     } else if (role === 'assistant') {
-      if (text.trim()) steps.push({ type: 'model_output', content: [{ type: 'text', text }] });
+      const nativeSteps = m._nativeProviderState?.format === API_FORMATS.GEMINI_INTERACTIONS
+        && Array.isArray(m._nativeProviderState.steps) && m._nativeProviderState.steps.length
+        ? m._nativeProviderState.steps
+        : null;
       if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
         recordToolCallNames(toolCallNames, m.tool_calls);
-        for (const call of m.tool_calls) {
-          const fn = call?.function && typeof call.function === 'object' ? call.function : call;
-          steps.push({
-            type: 'function_call',
-            id: String(call?.id || ''),
-            name: String(fn?.name || ''),
-            arguments: parseJsonObjectOrWrap(fn?.arguments, 'raw'),
-          });
+      }
+      if (nativeSteps) {
+        // 原样保留上游回传的步骤（含 thought 区块、signature 与 function_call），保证多轮思考连续性
+        for (const step of nativeSteps) steps.push(step);
+      } else {
+        if (text.trim()) steps.push({ type: 'model_output', content: [{ type: 'text', text }] });
+        if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
+          for (const call of m.tool_calls) {
+            const fn = call?.function && typeof call.function === 'object' ? call.function : call;
+            steps.push({
+              type: 'function_call',
+              id: String(call?.id || ''),
+              name: String(fn?.name || ''),
+              arguments: parseJsonObjectOrWrap(fn?.arguments, 'raw'),
+            });
+          }
         }
       }
     } else {
@@ -1512,7 +1541,8 @@ function extractGeminiInteractionsText(data) {
 
 function normalizeGeminiInteractionsData(data) {
   if (Array.isArray(data?.choices)) return data;
-  const toolCalls = (Array.isArray(data?.steps) ? data.steps : [])
+  const rawSteps = Array.isArray(data?.steps) ? data.steps : [];
+  const toolCalls = rawSteps
     .filter((step) => step?.type === 'function_call' && step.name)
     .map((step) => toOpenAiToolCall(step.id, step.name, step.arguments));
   if (!toolCalls.length) return buildNormalizedChoice(extractGeminiInteractionsText(data), toolCalls);
@@ -1520,7 +1550,16 @@ function normalizeGeminiInteractionsData(data) {
   if (String(data?.status || '') === 'failed') {
     throw new Error(`Gemini Interactions 回传失败：${String(data?.error?.message || 'unknown error')}`);
   }
-  return buildNormalizedChoice('', toolCalls);
+  const text = rawSteps
+    .filter((step) => step?.type === 'model_output')
+    .flatMap((step) => (Array.isArray(step.content) ? step.content : []))
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('');
+  return buildNormalizedChoice(text, toolCalls, {
+    format: API_FORMATS.GEMINI_INTERACTIONS,
+    steps: rawSteps,
+  });
 }
 
 /**
@@ -1595,7 +1634,7 @@ function buildGeminiGenerateContentBody(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const systemParts = [];
   const contents = [];
-  const toolCallNames = new Map();
+  const toolCallMeta = new Map();
   for (const m of messages) {
     const role = String(m?.role || '').toLowerCase();
     const text = m?.content === null || m?.content === undefined ? '' : String(m.content);
@@ -1605,9 +1644,11 @@ function buildGeminiGenerateContentBody(body) {
     }
     if (role === 'tool') {
       const callId = String(m?.tool_call_id || '');
-      const fnName = toolCallNames.get(callId) || String(m?.name || '');
+      const meta = toolCallMeta.get(callId);
+      const fnName = meta?.name || String(m?.name || '');
       appendGeminiContentParts(contents, 'user', [{
         functionResponse: {
+          ...(meta?.explicitId ? { id: meta.explicitId } : {}),
           name: fnName,
           response: parseJsonObjectOrWrap(text, 'result'),
         },
@@ -1616,11 +1657,20 @@ function buildGeminiGenerateContentBody(body) {
     }
     if (role === 'assistant') {
       if (Array.isArray(m?.tool_calls) && m.tool_calls.length) {
-        recordToolCallNames(toolCallNames, m.tool_calls);
         const nativeParts = m._nativeProviderState?.format === API_FORMATS.GEMINI_GENERATE_CONTENT
           && Array.isArray(m._nativeProviderState.parts) && m._nativeProviderState.parts.length
           ? m._nativeProviderState.parts
           : null;
+        const explicitIds = new Set(
+          (nativeParts || [])
+            .map((part) => String(part?.functionCall?.id || '').trim())
+            .filter(Boolean),
+        );
+        for (const call of m.tool_calls) {
+          const id = String(call?.id || '').trim();
+          const name = String(call?.function?.name || call?.name || '').trim();
+          if (id && name) toolCallMeta.set(id, { name, explicitId: explicitIds.has(id) ? id : '' });
+        }
         if (nativeParts) {
           appendGeminiContentParts(contents, 'model', nativeParts);
         } else {
@@ -1844,13 +1894,28 @@ export function assembleGeminiSse(text) {
     for (const chunk of chunks) {
       if (typeof chunk?.text === 'string') {
         const last = parts[parts.length - 1];
-        const sameKind = last && typeof last.text === 'string' && Boolean(last.thought) === Boolean(chunk.thought);
-        if (sameKind) last.text += chunk.text;
-        else parts.push({ ...(chunk.thought ? { thought: true } : {}), text: chunk.text });
+        const sameKind = last && typeof last.text === 'string'
+          && Boolean(last.thought) === Boolean(chunk.thought)
+          && !last.thoughtSignature;
+        if (sameKind) {
+          last.text += chunk.text;
+          if (chunk.thoughtSignature) last.thoughtSignature = chunk.thoughtSignature;
+        } else {
+          parts.push({
+            ...(chunk.thought ? { thought: true } : {}),
+            text: chunk.text,
+            ...(chunk.thoughtSignature ? { thoughtSignature: chunk.thoughtSignature } : {}),
+          });
+        }
       } else if (chunk?.functionCall) {
         parts.push({
           functionCall: chunk.functionCall,
           ...(chunk.thoughtSignature ? { thoughtSignature: chunk.thoughtSignature } : {}),
+        });
+      } else if (chunk?.thoughtSignature) {
+        parts.push({
+          ...(chunk.thought ? { thought: true } : {}),
+          thoughtSignature: chunk.thoughtSignature,
         });
       }
     }
@@ -2834,11 +2899,16 @@ function buildAssistantToolMessage(data, calls) {
         name: call.name,
         arguments: call.rawArguments,
       },
+      // 保留扩展字段（例如 Gemini OpenAI 兼容端点的 extra_content.google.thought_signature）
+      ...(call.extra_content ? { extra_content: call.extra_content } : {}),
     })),
   };
-  // 思考模型（DeepSeek / Kimi 等）在同一多轮工具调用内要求把 reasoning_content 原样带回
+  // 思考模型（DeepSeek / Kimi / OpenRouter 等）在同一多轮工具调用内要求把思考字段原样带回
   if (typeof rawMsg.reasoning_content === 'string' && rawMsg.reasoning_content) {
     message.reasoning_content = rawMsg.reasoning_content;
+  }
+  if (Array.isArray(rawMsg.reasoning_details) && rawMsg.reasoning_details.length) {
+    message.reasoning_details = rawMsg.reasoning_details;
   }
   if (rawMsg._nativeProviderState) {
     Object.defineProperty(message, '_nativeProviderState', {
@@ -2987,17 +3057,21 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
   // multiturn_rejected（多轮工具消息被 400／422 拒绝）。
   // 放弃后这次调用不再试 tools；只有改发的文本请求成功了，才把这个模型记到整个会话——文本请求也被拒，
   // 说明 400 另有原因（账号区域限制、参数错误……），不能因此把这个模型永久降成文本模式。
-  // 单步参数错、连续未调工具或达步数上限只退回本次，不记入整场会话。
+  // 单步参数错、连续未调工具或达步数上限只退回本次（nativeExhaustedThisCall），不记入整场会话，
+  // 也避免全局重试时把 8 步多轮循环整套重跑。
   let nativeFallback = '';
+  let nativeExhaustedThisCall = false;
   try {
     return await withGlobalApiRetries(async (globalAttempt) => {
-      if (nativeBody && !nativeFallback && !isNativeToolsDisabled(sessionKey, flow)) {
+      if (nativeBody && !nativeFallback && !nativeExhaustedThisCall && !isNativeToolsDisabled(sessionKey, flow)) {
         if (nativePlan.multiTurn) {
           const maxTurns = Math.max(1, Number(nativePlan.maxTurns) || MAX_NATIVE_TOOL_TURNS);
           const turnMessages = [...nativeBody.messages];
           const accumulatedToolCalls = [];
           const toolSession = nativePlan.createSession?.() || null;
+          const unresolvedInvalidTools = new Set();
           let consecutiveNoToolTurns = 0;
+          let prevTurnHadInvalidArgs = false;
 
           for (let turn = 1; turn <= maxTurns; turn += 1) {
             if (runContext.signal?.aborted) throw createApiDeadlineError(deadlineMs);
@@ -3010,7 +3084,10 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
               nativeData = await requestChatCompletion(apiBase, settings, turnBody, runContext);
             } catch (error) {
               if (!isNativeToolRejection(error)) throw error;
-              nativeFallback = turn === 1 ? 'rejected' : 'multiturn_rejected';
+              // 上一步若出现过参数解析失败，紧接着的 400 可能是网关对畸形工具调用的严格校验，只退回本次、不整场停用
+              if (turn === 1) nativeFallback = 'rejected';
+              else if (!prevTurnHadInvalidArgs) nativeFallback = 'multiturn_rejected';
+              else nativeExhaustedThisCall = true;
               noteApiLogCall(
                 log,
                 turn === 1
@@ -3026,7 +3103,9 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
               consecutiveNoToolTurns = 0;
               const step = processTrackerToolTurn(calls, toolSession, accumulatedToolCalls, {
                 isPenultimateTurn: turn === maxTurns - 1,
+                unresolvedInvalidTools,
               });
+              prevTurnHadInvalidArgs = step.hasInvalidArgs;
               if (step.finished) {
                 const finalResult = {
                   tool_calls: accumulatedToolCalls,
@@ -3038,6 +3117,7 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
                 return finalResult;
               }
               if (turn >= maxTurns) {
+                nativeExhaustedThisCall = true;
                 noteApiLogCall(
                   log,
                   `多轮工具调用达到上限（${maxTurns} 步）仍未调用 ${CHARACTER_CHECKS_TOOL_NAME} 完成更新，改用文本 JSON`,
@@ -3047,6 +3127,10 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
               }
               if (step.hasInvalidArgs) {
                 noteApiLogCall(log, `原生工具第 ${turn} 步有参数解析失败，已将错误回传给模型进入下一步修正`);
+              } else if (step.hasFailedAction) {
+                noteApiLogCall(log, `原生工具第 ${turn} 步有工具执行未生效，已将回执返给模型进入下一步确认或修正`);
+              } else if (step.hasValidationError) {
+                noteApiLogCall(log, `原生工具第 ${turn} 步完成条件未满足，已提示模型修正后继续`);
               } else {
                 noteApiLogCall(log, `原生工具第 ${turn} 步执行 ${calls.length} 个调用，继续等待模型完成更新`);
               }
@@ -3068,6 +3152,7 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
             }
             consecutiveNoToolTurns += 1;
             if (turn >= maxTurns || consecutiveNoToolTurns >= 2) {
+              nativeExhaustedThisCall = true;
               noteApiLogCall(
                 log,
                 turn >= maxTurns

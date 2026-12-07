@@ -12833,23 +12833,52 @@ function restoreLostNotify(chatState, lost) {
   }
 }
 
+const STAGED_SKIP_KEYS = new Set([
+  'snapshots',
+  'saveRevision',
+  'pendingAssistantSignature',
+  'pendingAssistantUpdatedAt',
+]);
+
+function pickStagedChatStateFields(chatState) {
+  const out = {};
+  for (const [key, value] of Object.entries(chatState || {})) {
+    if (STAGED_SKIP_KEYS.has(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function fingerprintStagedChatState(chatState) {
+  try {
+    return JSON.stringify(pickStagedChatStateFields(chatState));
+  } catch {
+    return '';
+  }
+}
+
 function cloneChatStateForStaging(chatState) {
-  const { snapshots: _omit, ...rest } = chatState || {};
-  const staged = cloneValue(rest);
+  const staged = cloneValue(pickStagedChatStateFields(chatState));
   staged.characters = Object.assign(Object.create(null), staged.characters || {});
+  if (staged.sires && typeof staged.sires === 'object') {
+    staged.sires = Object.assign(Object.create(null), staged.sires);
+  }
   return staged;
 }
 
 function commitStagedChatState(liveChatState, stagedState) {
   for (const key of Object.keys(liveChatState)) {
-    if (key === 'snapshots') continue;
+    if (STAGED_SKIP_KEYS.has(key)) continue;
     if (!(key in stagedState)) delete liveChatState[key];
   }
   for (const [key, value] of Object.entries(stagedState)) {
-    if (key === 'snapshots') continue;
+    if (STAGED_SKIP_KEYS.has(key)) continue;
     liveChatState[key] = value;
   }
   liveChatState.characters = Object.assign(Object.create(null), liveChatState.characters || {});
+  if (liveChatState.sires && typeof liveChatState.sires === 'object') {
+    liveChatState.sires = Object.assign(Object.create(null), liveChatState.sires);
+  }
   return liveChatState;
 }
 
@@ -12857,12 +12886,16 @@ function commitStagedChatState(liveChatState, stagedState) {
  * 暂存态工具执行会话（供多轮原生工具调用使用）：
  * - 在克隆的 chatState 上实时执行每轮工具调用，立刻产生真实的 { applied, message } 回执给模型；
  * - 期间绝不触碰真实 chatState，也不提前弹出 toastr（分析途中若对话被改／删，或退回文本协议，直接丢弃即可）；
- * - 全部轮次完成后由调用方在确认楼层未变后调用 commit() 一次性落盘，保证随机结果（受孕、性别、避孕成败等）
- *   与模型在多轮回执中看到的一致。
+ * - fetusIndex 映射锚定在会话初始快照（即模型首轮看到的顺序），仅在向模型下发了该角色新的状态投影后
+ *   才通过 refreshCharacterFetusOrder(female) 刷新该角色的下标映射，避免跨轮索引漂移；
+ * - commit() 时检查真实 chatState 在分析期间是否被并发修改（面板手动改动、注册新角色等）：
+ *   未并发修改则直接落盘（保留随机结果一致，且不覆写 snapshots / saveRevision 等易变键）；
+ *   若检测到并发修改，则改在最新真实 chatState 上重放 result，避免静默覆盖用户改动。
  */
 export function createTrackerToolSession(ctx, sourceId = '') {
   const settings = syncCardSettings(ctx, getSettings(ctx));
   const liveChatState = getChatState(ctx, settings);
+  const initialFingerprint = fingerprintStagedChatState(liveChatState);
   const stagedState = cloneChatStateForStaging(liveChatState);
   stagedState.reproductiveSettings = normalizeReproductiveSettings(settings.reproductiveSettings);
   stagedState.genitalDetail = settings.genitalDetail === true;
@@ -12872,7 +12905,7 @@ export function createTrackerToolSession(ctx, sourceId = '') {
   const notifyBaseline = readNotifyParts(stagedState);
   let notifyPrevious = notifyBaseline;
   const notifyLost = {};
-  let turnFetusOrder = captureVisibleFetusOrder(stagedState);
+  const batchFetusOrder = captureVisibleFetusOrder(stagedState);
   let timePassed = false;
   let callIndex = 0;
   const logs = [];
@@ -12882,8 +12915,14 @@ export function createTrackerToolSession(ctx, sourceId = '') {
   return {
     stagedState,
     logs,
-    beginTurn() {
-      turnFetusOrder = captureVisibleFetusOrder(stagedState);
+    beginTurn() {},
+    refreshCharacterFetusOrder(female) {
+      const name = String(female || '').trim();
+      if (!name) return;
+      const fetuses = Array.isArray(stagedState?.characters?.[name]?.profile?.pregnant?.fetuses)
+        ? stagedState.characters[name].profile.pregnant.fetuses
+        : [];
+      batchFetusOrder[name] = fetuses.filter(isFetusKnownToCharacter).map((fetus) => fetus?.embryoId);
     },
     executeCall(call) {
       const currentIndex = callIndex;
@@ -12893,7 +12932,7 @@ export function createTrackerToolSession(ctx, sourceId = '') {
         arguments: resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments)),
         sourceId: sourceId ? `${sourceId}:${currentIndex}` : String(call?.id || ''),
       };
-      remapBatchFetusIndex(stagedState, turnFetusOrder, normalizedCall);
+      remapBatchFetusIndex(stagedState, batchFetusOrder, normalizedCall);
       const disabledMessage = getDisabledSystemToolMessage(settings, normalizedCall.name, normalizedCall.arguments);
       const appliedResult = disabledMessage
         ? { applied: false, message: disabledMessage }
@@ -12916,6 +12955,12 @@ export function createTrackerToolSession(ctx, sourceId = '') {
       const targetChatState = getChatState(commitCtx, targetSettings);
       if (committed) return { chatState: targetChatState, logs };
       committed = true;
+      // 并发修改防护：若多轮分析期间真实 chatState 已被面板操作／其他流程改写，改在最新状态上重放工具调用，避免静默覆盖
+      const currentFingerprint = fingerprintStagedChatState(targetChatState);
+      if (initialFingerprint && currentFingerprint && currentFingerprint !== initialFingerprint) {
+        console.warn('[BS BioTracker] 多轮追踪期间聊天状态发生并发变更，改为在最新状态上重放本轮工具调用以保留用户改动');
+        return applyToolCallsResult(commitCtx, result, sourceId);
+      }
       restoreLostNotify(stagedState, notifyLost);
       settleConditionDiapause(stagedState);
       ageRoutineFetalEvents(stagedState, pendingBefore);

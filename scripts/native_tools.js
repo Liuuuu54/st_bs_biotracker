@@ -87,13 +87,17 @@ export function collectNativeToolCalls(data, turnIndex = 1) {
     const rawArgs = fn?.arguments;
     const args = parseToolArguments(rawArgs);
     const id = String(call?.id || '').trim() || `call_t${turnIndex}_${index + 1}`;
-    const entry = { id, name, args, rawArguments: serializeRawArguments(rawArgs, args) };
-    if (call?._geminiThoughtSignature) {
-      Object.defineProperty(entry, '_geminiThoughtSignature', {
-        value: call._geminiThoughtSignature,
-        enumerable: false,
-      });
-    }
+    const validArgs = isJsonObject(args);
+    const entry = {
+      id,
+      name,
+      args,
+      // 畸形参数（无法解析为 JSON 对象）回传给上游时包成合法 JSON，避免严格校验的网关直接回 400
+      rawArguments: validArgs
+        ? serializeRawArguments(rawArgs, args)
+        : JSON.stringify({ _invalid_raw_arguments: String(rawArgs ?? '') }),
+      ...(call?.extra_content && typeof call.extra_content === 'object' ? { extra_content: call.extra_content } : {}),
+    };
     calls.push(entry);
   }
   return calls.length ? calls : null;
@@ -157,71 +161,49 @@ function createDefaultTrackerToolSession() {
 
 /**
  * 处理多轮追踪中某一轮模型发出的工具调用：
- * - 逐一校验参数并通过 session 实时执行，产生对应的 tool 回执；
- * - 若有参数无法解析为 JSON 对象，不执行该项且即使同轮调用了 bsReportCharacterChecks 也不结束，
- *   把错误返给模型让它在下一轮修正；
- * - 调用了合法的 bsReportCharacterChecks（且同轮没有参数解析错误）时标记 finished=true。
+ * - 先执行本轮所有非检查清单动作并产生对应 tool 回执，再统一判定 bsReportCharacterChecks；
+ * - 若本轮有参数无法解析为 JSON 对象、或有动作工具返回 applied=false、或前序轮次存在尚未修正的参数解析错误，
+ *   均不接受 bsReportCharacterChecks 提前结束，把具体原因返给模型让其在下一步修正；
+ * - 只有本轮无解析错误、无失败动作、无未修正的前序解析错误，且 bsReportCharacterChecks 的 checks 为合法数组时，
+ *   才标记 finished=true。
  */
-export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { isPenultimateTurn = false } = {}) {
+export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { isPenultimateTurn = false, unresolvedInvalidTools = null } = {}) {
   session?.beginTurn?.();
-  const hasInvalidArgs = calls.some((call) => !isJsonObject(call.args));
+  const toolResults = new Array(calls.length);
+  let hasInvalidArgs = false;
+  let hasFailedAction = false;
+  let hasValidationError = false;
   let finished = false;
   let characterChecks = null;
-  const toolResults = [];
 
-  for (const call of calls) {
+  // 第一遍：先处理全部动作工具（确保即使模型把检查清单排在失败工具前面也能挡住结束）
+  for (let index = 0; index < calls.length; index += 1) {
+    const call = calls[index];
+    if (call.name === CHARACTER_CHECKS_TOOL_NAME) continue;
+
     if (!isJsonObject(call.args)) {
-      toolResults.push({
+      hasInvalidArgs = true;
+      hasValidationError = true;
+      unresolvedInvalidTools?.add(call.name);
+      toolResults[index] = {
         id: call.id,
         name: call.name,
         content: JSON.stringify({
           ok: false,
           error: '工具参数不是合法的 JSON 对象，无法解析。请修正参数格式后重新调用该工具。',
         }),
-      });
+      };
       continue;
     }
 
-    if (call.name === CHARACTER_CHECKS_TOOL_NAME) {
-      const list = call.args.checks ?? call.args.character_checks;
-      if (hasInvalidArgs) {
-        toolResults.push({
-          id: call.id,
-          name: call.name,
-          content: JSON.stringify({
-            ok: false,
-            finished: false,
-            error: `本轮有其他工具调用的参数解析失败，尚未完成追踪。请先修正失败的工具调用，再重新调用 ${CHARACTER_CHECKS_TOOL_NAME} 结束本轮。`,
-          }),
-        });
-        continue;
-      }
-      if (!Array.isArray(list)) {
-        toolResults.push({
-          id: call.id,
-          name: call.name,
-          content: JSON.stringify({
-            ok: false,
-            finished: false,
-            error: `checks 必须是数组，每项包含 female 与 status（no_change/updated/present/offscreen）。请按格式重新调用 ${CHARACTER_CHECKS_TOOL_NAME}。`,
-          }),
-        });
-        continue;
-      }
-      finished = true;
-      characterChecks = list;
-      toolResults.push({
-        id: call.id,
-        name: call.name,
-        content: JSON.stringify({ ok: true, finished: true, message: '逐角色检查清单已记录，本轮追踪完成。' }),
-      });
-      continue;
-    }
-
+    // 模型已用合法 JSON 参数重新调用了此前解析失败的工具：解除该工具的「未修正解析错误」标记
+    // （若本次执行仍返回 applied=false，本轮仍会被 hasFailedAction 挡下，不会直接结束）
+    unresolvedInvalidTools?.delete(call.name);
     const execResult = session
       ? session.executeCall({ name: call.name, arguments: call.args })
       : { applied: true, message: `${call.name} 已记录。` };
     accumulatedToolCalls.push({ name: call.name, arguments: call.args });
+    if (!execResult?.applied) hasFailedAction = true;
     const payload = {
       applied: Boolean(execResult?.applied),
       message: String(execResult?.message || ''),
@@ -229,7 +211,106 @@ export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { i
       ...(execResult?.changes ? { changes: execResult.changes } : {}),
       ...(execResult?.calendar_today ? { calendar_today: execResult.calendar_today } : {}),
     };
-    toolResults.push({ id: call.id, name: call.name, content: JSON.stringify(payload) });
+    toolResults[index] = { id: call.id, name: call.name, content: JSON.stringify(payload) };
+  }
+
+  // 第二遍：处理 bsReportCharacterChecks（保持与 calls 一一对应的原顺序）
+  for (let index = 0; index < calls.length; index += 1) {
+    const call = calls[index];
+    if (call.name !== CHARACTER_CHECKS_TOOL_NAME) continue;
+
+    if (!isJsonObject(call.args)) {
+      hasInvalidArgs = true;
+      hasValidationError = true;
+      finished = false;
+      characterChecks = null;
+      toolResults[index] = {
+        id: call.id,
+        name: call.name,
+        content: JSON.stringify({
+          ok: false,
+          finished: false,
+          error: `工具参数不是合法的 JSON 对象，无法解析。请修正参数格式后重新调用 ${CHARACTER_CHECKS_TOOL_NAME}。`,
+        }),
+      };
+      continue;
+    }
+
+    if (hasInvalidArgs) {
+      hasValidationError = true;
+      finished = false;
+      characterChecks = null;
+      toolResults[index] = {
+        id: call.id,
+        name: call.name,
+        content: JSON.stringify({
+          ok: false,
+          finished: false,
+          error: `本轮有其他工具调用的参数解析失败，尚未完成追踪。请先修正失败的工具调用，再重新调用 ${CHARACTER_CHECKS_TOOL_NAME} 结束本轮。`,
+        }),
+      };
+      continue;
+    }
+
+    if (hasFailedAction) {
+      hasValidationError = true;
+      finished = false;
+      characterChecks = null;
+      toolResults[index] = {
+        id: call.id,
+        name: call.name,
+        content: JSON.stringify({
+          ok: false,
+          finished: false,
+          error: `本轮有工具调用执行未生效（applied=false），尚未结束追踪。请先根据上方失败原因修正或补做对应调用，再重新调用 ${CHARACTER_CHECKS_TOOL_NAME} 结束本轮。`,
+        }),
+      };
+      continue;
+    }
+
+    if (unresolvedInvalidTools && unresolvedInvalidTools.size > 0) {
+      hasValidationError = true;
+      finished = false;
+      characterChecks = null;
+      const pending = [...unresolvedInvalidTools].join('、');
+      toolResults[index] = {
+        id: call.id,
+        name: call.name,
+        content: JSON.stringify({
+          ok: false,
+          finished: false,
+          error: `此前以下工具的参数解析失败且尚未修正补交：${pending}。请先用合法 JSON 参数重新调用对应工具完成更新，再调用 ${CHARACTER_CHECKS_TOOL_NAME} 结束本轮。`,
+        }),
+      };
+      continue;
+    }
+
+    const list = call.args.checks ?? call.args.character_checks;
+    if (!Array.isArray(list)) {
+      hasValidationError = true;
+      finished = false;
+      characterChecks = null;
+      toolResults[index] = {
+        id: call.id,
+        name: call.name,
+        content: JSON.stringify({
+          ok: false,
+          finished: false,
+          error: `checks 必须是数组，每项包含 female 与 status（no_change/updated/present/offscreen）。请按格式重新调用 ${CHARACTER_CHECKS_TOOL_NAME}。`,
+        }),
+      };
+      continue;
+    }
+
+    if (!hasValidationError) {
+      finished = true;
+      characterChecks = list;
+    }
+    toolResults[index] = {
+      id: call.id,
+      name: call.name,
+      content: JSON.stringify({ ok: true, finished: true, message: '逐角色检查清单已记录，本轮追踪完成。' }),
+    };
   }
 
   if (!finished && isPenultimateTurn && toolResults.length > 0) {
@@ -241,7 +322,7 @@ export function processTrackerToolTurn(calls, session, accumulatedToolCalls, { i
     } catch {}
   }
 
-  return { finished, characterChecks, hasInvalidArgs, toolResults };
+  return { finished, characterChecks, hasInvalidArgs, hasFailedAction, hasValidationError, toolResults };
 }
 
 /**
