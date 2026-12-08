@@ -1430,8 +1430,9 @@ function normalizeResponsesData(data) {
   const toolCalls = output
     .filter((item) => item?.type === 'function_call' && item.name)
     .map((item) => toOpenAiToolCall(item.call_id || item.id, item.name, item.arguments));
-  // 多轮工具调用时完整保留上游 output（保持 reasoning、message、function_call 原本的交错顺序）
-  const providerState = toolCalls.length && output.length
+  // 多轮工具调用时完整保留上游 output（保持 reasoning、message、function_call 原本的交错顺序；
+  // 即使中途只回文字未调工具、后续需要送出提醒时，也一并原样带回该轮的 reasoning 等 output 项）
+  const providerState = output.length
     ? { format: API_FORMATS.OPENAI_RESPONSES, output }
     : null;
   return buildNormalizedChoice(extractResponsesText(data), toolCalls, providerState);
@@ -2902,6 +2903,27 @@ export async function callOpenAICompatible(settings, payload, systemPrompt = DEF
   }
 }
 
+function buildAssistantTextMessage(data, replyText) {
+  const rawMsg = data?.choices?.[0]?.message || {};
+  const hasProviderState = Boolean(rawMsg._nativeProviderState);
+  const hasReasoningContent = typeof rawMsg.reasoning_content === 'string' && Boolean(rawMsg.reasoning_content);
+  const hasReasoningDetails = Array.isArray(rawMsg.reasoning_details) && rawMsg.reasoning_details.length > 0;
+  if (!replyText && !hasProviderState && !hasReasoningContent && !hasReasoningDetails) return null;
+  const message = {
+    role: 'assistant',
+    content: replyText || '',
+  };
+  if (hasReasoningContent) message.reasoning_content = rawMsg.reasoning_content;
+  if (hasReasoningDetails) message.reasoning_details = rawMsg.reasoning_details;
+  if (hasProviderState) {
+    Object.defineProperty(message, '_nativeProviderState', {
+      value: rawMsg._nativeProviderState,
+      enumerable: false,
+    });
+  }
+  return message;
+}
+
 function buildAssistantToolMessage(data, calls) {
   const rawMsg = data?.choices?.[0]?.message || {};
   const content = readReplyText(data);
@@ -3180,7 +3202,8 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
             }
             const replyText = readReplyText(nativeData);
             noteApiLogCall(log, `原生工具第 ${turn} 步未调用工具，提醒模型继续调用工具或调用 ${CHARACTER_CHECKS_TOOL_NAME} 完成`);
-            if (replyText) turnMessages.push({ role: 'assistant', content: replyText });
+            const assistantMsg = buildAssistantTextMessage(nativeData, replyText);
+            if (assistantMsg) turnMessages.push(assistantMsg);
             turnMessages.push({ role: 'user', content: buildNativeToolTurnNudge() });
           }
         } else {

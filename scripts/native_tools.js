@@ -163,12 +163,91 @@ function readToolActionKey(args) {
   return args && typeof args === 'object' && typeof args.action === 'string' ? args.action.trim() : '';
 }
 
+function readToolTargetKey(args) {
+  if (!args || typeof args !== 'object') return '';
+  for (const key of ['female', 'character', 'target', 'male']) {
+    if (typeof args[key] === 'string' && args[key].trim()) return args[key].trim();
+  }
+  return '';
+}
+
+function extractRawTargetHint(rawArgs) {
+  if (typeof rawArgs !== 'string' || !rawArgs) return '';
+  const match = rawArgs.match(/"(?:female|character|target|male)"\s*:\s*"([^"]+)"/);
+  return match ? match[1].trim() : '';
+}
+
+function buildNonTargetPayloadSignature(args) {
+  if (!args || typeof args !== 'object') return '';
+  const rest = {};
+  for (const key of Object.keys(args).sort()) {
+    if (key === 'female' || key === 'character' || key === 'target' || key === 'male') continue;
+    rest[key] = args[key];
+  }
+  try {
+    return JSON.stringify(rest);
+  } catch {
+    return '';
+  }
+}
+
+function levenshteinDistance(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  let curr = new Array(n + 1);
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[n];
+}
+
+function computeTypoScore(badTarget, goodTarget) {
+  const a = String(badTarget || '').trim().toLowerCase();
+  const b = String(goodTarget || '').trim().toLowerCase();
+  if (!a || !b) return Infinity;
+  if (a === b) return 0;
+  const dist = levenshteinDistance(a, b);
+  const maxLen = Math.max(a.length, b.length);
+  if (a.includes(b) || b.includes(a)) return dist * 0.5;
+  if (dist >= maxLen) return Infinity;
+  if (dist > Math.max(1, Math.floor(maxLen / 2))) return Infinity;
+  const charsA = new Set(a);
+  const hasShared = [...b].some((ch) => charsA.has(ch));
+  return hasShared ? dist : Infinity;
+}
+
+function isPlausibleTypoFix(badTarget, goodTarget, knownTargets, badPayloadSig, goodPayloadSig) {
+  const score = computeTypoScore(badTarget, goodTarget);
+  if (!Number.isFinite(score)) return false;
+  const candidates = Array.isArray(knownTargets) ? knownTargets : [];
+  let hasTie = false;
+  for (const other of candidates) {
+    if (!other || other === goodTarget) continue;
+    const otherScore = computeTypoScore(badTarget, other);
+    if (otherScore < score) return false;
+    if (otherScore === score) hasTie = true;
+  }
+  if (hasTie && (!badPayloadSig || !goodPayloadSig || badPayloadSig !== goodPayloadSig)) return false;
+  return true;
+}
+
 function recordPendingFailure(pendingFailures, entry, turn) {
   if (!Array.isArray(pendingFailures)) return;
-  // 若同工具（及同 action）在前序轮次已有待修记录，且模型本轮重调依然失败，原地刷新该笔待修记录以免重复膨胀；
-  // 同轮出现的多笔失败（turn === item.turn）各自独立登记，不能互相合并。
+  // 若同工具（且同 action、同目标）在前序轮次已有待修记录，且模型本轮重调依然失败，原地刷新该笔待修记录以免重复膨胀；
+  // 同轮出现的多笔失败（turn === item.turn）或不同目标角色的失败各自独立登记，不能互相合并。
   const existingIndex = pendingFailures.findIndex(
-    (item) => item.turn < turn && item.name === entry.name && (!item.action || !entry.action || item.action === entry.action),
+    (item) => item.turn < turn
+      && item.name === entry.name
+      && (!item.action || !entry.action || item.action === entry.action)
+      && (item.target || '') === (entry.target || ''),
   );
   if (existingIndex >= 0) {
     pendingFailures[existingIndex] = { ...entry, turn };
@@ -177,15 +256,32 @@ function recordPendingFailure(pendingFailures, entry, turn) {
   pendingFailures.push({ ...entry, turn });
 }
 
-function resolveOnePendingFailure(pendingFailures, name, action) {
+function resolveOnePendingFailure(pendingFailures, callInfo, knownTargets = []) {
   if (!Array.isArray(pendingFailures) || !pendingFailures.length) return;
-  // 优先匹配同工具且同 action 的待修记录，其次匹配无 action 约束的解析失败记录；每次成功只消掉一笔
+  const { name, action, target, payloadSignature } = callInfo;
+  // 1) 优先精确匹配同工具、同 action 且同目标角色的待修记录
   let matchIndex = pendingFailures.findIndex(
-    (item) => item.name === name && item.action && action && item.action === action,
+    (item) => item.name === name
+      && (!item.action || item.action === action)
+      && item.target && target && item.target === target,
   );
+  // 2) 其次匹配无目标角色约束的待修记录（如 bsPassedTime 或未抽出目标字段的参数解析失败）
   if (matchIndex < 0) {
     matchIndex = pendingFailures.findIndex(
-      (item) => item.name === name && (!item.action || item.action === action),
+      (item) => item.name === name
+        && (!item.action || item.action === action)
+        && !item.target,
+    );
+  }
+  // 3) 若前序失败是因为角色名拼写错误（unknown character），仅当本次成功的目标角色是该错名的合理修正时才消掉，
+  //    避免更新另一个无关角色（如首轮错写艾拉、次轮只更新贝拉）把先前待修记录误清掉
+  if (matchIndex < 0 && target) {
+    matchIndex = pendingFailures.findIndex(
+      (item) => item.unknownTarget === true
+        && item.name === name
+        && (!item.action || item.action === action)
+        && item.target
+        && isPlausibleTypoFix(item.target, target, knownTargets, item.payloadSignature, payloadSignature),
     );
   }
   if (matchIndex >= 0) pendingFailures.splice(matchIndex, 1);
@@ -194,8 +290,9 @@ function resolveOnePendingFailure(pendingFailures, name, action) {
 function formatPendingFailures(pendingFailures) {
   return pendingFailures
     .map((item) => {
-      const target = item.action ? `${item.name}(${item.action})` : item.name;
-      return `${target}[${item.id}]（${item.kind === 'parse' ? '参数解析失败' : '执行未生效'}）`;
+      const actionPart = item.action ? `(${item.action})` : '';
+      const targetPart = item.target ? `/${item.target}` : '';
+      return `${item.name}${actionPart}${targetPart}[${item.id}]（${item.kind === 'parse' ? '参数解析失败' : '执行未生效'}）`;
     })
     .join('、');
 }
@@ -235,6 +332,9 @@ export function processTrackerToolTurn(
         id: call.id,
         name: call.name,
         action: '',
+        target: extractRawTargetHint(typeof call.args === 'string' ? call.args : call.rawArguments),
+        unknownTarget: false,
+        payloadSignature: '',
         kind: 'parse',
         reason: '参数不是合法的 JSON 对象',
       }, turn);
@@ -253,17 +353,28 @@ export function processTrackerToolTurn(
     const execResult = session
       ? session.executeCall({ name: call.name, arguments: call.args })
       : { applied: true, message: `${call.name} 已记录。` };
+    const callTarget = String(execResult?.resolvedTarget || readToolTargetKey(call.args) || '').trim();
+    const payloadSignature = buildNonTargetPayloadSignature(call.args);
+    const knownTargets = typeof session?.getKnownTargets === 'function' ? session.getKnownTargets() : [];
     accumulatedToolCalls.push({ name: call.name, arguments: call.args });
     if (execResult?.applied) {
-      resolveOnePendingFailure(pendingFailures, call.name, callAction);
+      resolveOnePendingFailure(
+        pendingFailures,
+        { name: call.name, action: callAction, target: callTarget, payloadSignature },
+        knownTargets,
+      );
     } else if (!execResult?.disabledBySystem) {
       hasFailedAction = true;
+      const reason = String(execResult?.message || '执行未生效');
       recordPendingFailure(pendingFailures, {
         id: call.id,
         name: call.name,
         action: callAction,
+        target: callTarget,
+        unknownTarget: /unknown character/i.test(reason),
+        payloadSignature,
         kind: 'exec',
-        reason: String(execResult?.message || '执行未生效'),
+        reason,
       }, turn);
     }
     const payload = {

@@ -12971,11 +12971,15 @@ export function createTrackerToolSession(ctx, sourceId = '') {
       const targetChatState = getChatState(commitCtx, targetSettings);
       if (committed) return { conflict: false, chatState: targetChatState, logs };
       committed = true;
-      // 并发修改防护：若多轮分析期间真实 chatState 已被面板操作／注册等改写，作废本次暂存结果，
-      // 不重跑整批旧工具（避免首轮因角色不存在而失败的调用误改新注册的角色），交由下一轮用最新状态重新分析
+      // 并发修改防护：若多轮分析期间真实 chatState 已被面板操作／注册等改写，或日记开关等关键设置发生变更，
+      // 作废本次暂存结果，不重跑整批旧工具（避免旧暂存内容或失败调用误改最新状态），交由下一轮用最新状态与设置重新分析
       const currentFingerprint = fingerprintStagedChatState(targetChatState);
-      if (initialFingerprint && currentFingerprint && currentFingerprint !== initialFingerprint) {
-        console.warn('[BS BioTracker] 多轮追踪期间聊天状态发生并发变更，本次暂存结果已作废，待下一轮用最新状态重新分析');
+      const currentDiaryEnabled = isDiarySystemEnabled(targetSettings);
+      if (
+        (initialFingerprint && currentFingerprint && currentFingerprint !== initialFingerprint)
+        || currentDiaryEnabled !== diaryEnabled
+      ) {
+        console.warn('[BS BioTracker] 多轮追踪期间聊天状态或日记开关发生并发变更，本次暂存结果已作废，待下一轮用最新状态重新分析');
         return { conflict: true, chatState: targetChatState, logs: [] };
       }
       restoreLostNotify(stagedState, notifyLost);

@@ -2362,6 +2362,12 @@ function createTrackerMultiTurnSession(ctx, settings, sourceId) {
   return {
     beginTurn: () => session.beginTurn(),
     commit: (commitCtx, result) => session.commit(commitCtx, result),
+    getKnownTargets: () => [
+      ...new Set([
+        ...Object.keys(session.stagedState.characters || {}),
+        ...Object.keys(session.stagedState.sires || {}),
+      ]),
+    ],
     executeCall(call) {
       const name = String(call?.name || '').trim();
       // 在参数归一化（别名／替代键解析）之前先记录当前离场角色集合，避免传别名或 character/target 键时漏判
@@ -2381,9 +2387,11 @@ function createTrackerMultiTurnSession(ctx, settings, sourceId) {
         : '';
 
       const logEntry = session.executeCall(call);
+      const resolvedTarget = String(logEntry?.arguments?.female || logEntry?.arguments?.male || '').trim();
       const feedback = {
         applied: Boolean(logEntry?.applied),
         ...(logEntry?.disabledBySystem ? { disabledBySystem: true } : {}),
+        ...(resolvedTarget ? { resolvedTarget } : {}),
         message: String(logEntry?.message || ''),
       };
 
