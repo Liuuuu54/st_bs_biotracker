@@ -1395,6 +1395,22 @@ function getFetusMaternalSources(fetus, carrierName) {
   return uniqueNonEmptyStrings([provider || carrierName]);
 }
 
+function getFetusGenderSources(fetus) {
+  return Array.isArray(fetus?.chimera?.genderSources) && fetus.chimera.genderSources.length > 0
+    ? fetus.chimera.genderSources.map((value) => String(value || '未知'))
+    : [String(fetus?.gender || '未知')];
+}
+
+/** 嵌合胎由几颗受精卵组成；一般胚胎是 1 */
+function getChimeraSourceCount(fetus) {
+  return Math.max(1, Math.floor(Number(fetus?.chimera?.sourceCount)) || 1);
+}
+
+/** 一个嵌合胎最多由几颗受精卵组成：与同卵分裂上限对称 */
+const MAX_CHIMERA_SOURCES = MAX_IDENTICAL_SPLIT;
+/** 每一步融合最多九成：多胎种族配上促嵌合也不会必定融合 */
+const MAX_CHIMERA_STEP_CHANCE = 0.9;
+
 function combineRaceDescriptors(...values) {
   return uniqueNonEmptyStrings(values.flatMap((value) => getRaceDescriptorComponents(value))).join('x') || '人类';
 }
@@ -1437,12 +1453,13 @@ function createChimeraFetus(profile, carrierName, fetusA, fetusB, embryoId, rand
     ...getFetusMaternalSources(fetusA, carrierName),
     ...getFetusMaternalSources(fetusB, carrierName),
   ]);
-  const genderSources = [String(fetusA?.gender || '未知'), String(fetusB?.gender || '未知')];
+  // 再嵌合时沿用各自原本的性别来源（不是融合后的「待定」），一路摊平
+  const genderSources = [...getFetusGenderSources(fetusA), ...getFetusGenderSources(fetusB)];
   const hasMale = genderSources.includes('男');
   const hasFemale = genderSources.includes('女');
   const gender = hasMale && hasFemale
     ? '待定'
-    : (genderSources[0] === genderSources[1] ? genderSources[0] : (genderSources.includes('双') ? '双' : genderSources[0]));
+    : (genderSources.every((value) => value === genderSources[0]) ? genderSources[0] : (genderSources.includes('双') ? '双' : genderSources[0]));
   const fatherDerivedType = fetusA?.fatherDerivedType || fetusB?.fatherDerivedType || null;
   const race = combineRaceDescriptors(fetusA?.race, fetusB?.race);
   const embryoType = deriveFetusEmbryoType(race);
@@ -1487,7 +1504,7 @@ function createChimeraFetus(profile, carrierName, fetusA, fetusB, embryoId, rand
     affinity: derivedSeed.affinity,
     maternalDerivedTypeProgress: derivedSeed.progress,
     chimera: {
-      sourceCount: (Number(fetusA?.chimera?.sourceCount) || 1) + (Number(fetusB?.chimera?.sourceCount) || 1),
+      sourceCount: getChimeraSourceCount(fetusA) + getChimeraSourceCount(fetusB),
       fatherSources: fathers,
       maternalSources,
       genderSources,
@@ -1510,48 +1527,57 @@ export function mergePaternityClaims(fetusA, fetusB) {
   };
 }
 
-function applyChimeraFusion(profile, carrierName, random = Math.random, atFirstDayBoundary = false) {
+export function applyChimeraFusion(profile, carrierName, random = Math.random, atFirstDayBoundary = false) {
   const pregnant = profile.pregnant || {};
   const fetuses = ensureEmbryoMetadata(pregnant);
   const waited = clampNumber(profile?.base?.fertilizationDays, 0, 9999, 0);
   if ((atFirstDayBoundary ? waited < 1 : waited <= 1) || fetuses.length < 2) return;
 
+  // 可以一再嵌合（与同卵分裂对称）：融合出来的嵌合胎有新编号，下一轮再跟其余胚胎各掷一次，
+  // 最多 MAX_CHIMERA_SOURCES 颗受精卵；合成 n 颗要过 q^(n-1)（q 是这一对的融合机率），越合越难，每步最多九成。
   // 待著床的异期胚胎不与已著床的胎儿配对：三个月大的胎儿与新受精卵融合说不通
-  const candidates = fetuses.filter((fetus) => !fetus?.chimera && !fetus?.pendingImplantation);
-  const pairs = [];
-  for (let left = 0; left < candidates.length; left += 1) {
-    for (let right = left + 1; right < candidates.length; right += 1) {
-      const fetusA = candidates[left];
-      const fetusB = candidates[right];
-      if (!fetusA.fusionCheckedWith.includes(fetusB.embryoId)
-        && !fetusB.fusionCheckedWith.includes(fetusA.embryoId)) {
-        pairs.push([fetusA, fetusB]);
+  let anyFused = false;
+  for (let round = 0; round < MAX_CHIMERA_SOURCES; round += 1) {
+    const current = pregnant.fetuses;
+    const candidates = current.filter((fetus) => !fetus?.pendingImplantation && getChimeraSourceCount(fetus) < MAX_CHIMERA_SOURCES);
+    const pairs = [];
+    for (let left = 0; left < candidates.length; left += 1) {
+      for (let right = left + 1; right < candidates.length; right += 1) {
+        const fetusA = candidates[left];
+        const fetusB = candidates[right];
+        if (getChimeraSourceCount(fetusA) + getChimeraSourceCount(fetusB) > MAX_CHIMERA_SOURCES) continue;
+        if (!fetusA.fusionCheckedWith.includes(fetusB.embryoId)
+          && !fetusB.fusionCheckedWith.includes(fetusA.embryoId)) {
+          pairs.push([fetusA, fetusB]);
+        }
       }
     }
-  }
-  shuffleInPlace(pairs, random);
-  const consumed = new Set();
-  const fused = [];
-  const remap = new Map();
-  for (const [fetusA, fetusB] of pairs) {
-    fetusA.fusionCheckedWith.push(fetusB.embryoId);
-    fetusB.fusionCheckedWith.push(fetusA.embryoId);
-    if (consumed.has(fetusA.embryoId) || consumed.has(fetusB.embryoId)) continue;
-    const probability = Math.min(100, calculateChimeraFusionProbability(fetusA, fetusB) * chanceMultiplier(profile, 'chimera'));
-    if (probability > 0 && random() < probability / 100) {
-      consumed.add(fetusA.embryoId);
-      consumed.add(fetusB.embryoId);
-      const chimera = createChimeraFetus(profile, carrierName, fetusA, fetusB, allocateEmbryoId(pregnant), random);
-      remap.set(fetusA.embryoId, chimera.embryoId);
-      remap.set(fetusB.embryoId, chimera.embryoId);
-      fused.push(chimera);
+    if (pairs.length === 0) break;
+    shuffleInPlace(pairs, random);
+    const consumed = new Set();
+    const fused = [];
+    const remap = new Map();
+    for (const [fetusA, fetusB] of pairs) {
+      fetusA.fusionCheckedWith.push(fetusB.embryoId);
+      fetusB.fusionCheckedWith.push(fetusA.embryoId);
+      if (consumed.has(fetusA.embryoId) || consumed.has(fetusB.embryoId)) continue;
+      const q = Math.min(100, calculateChimeraFusionProbability(fetusA, fetusB) * chanceMultiplier(profile, 'chimera')) / 100;
+      const chance = Math.min(MAX_CHIMERA_STEP_CHANCE, q ** (getChimeraSourceCount(fetusA) + getChimeraSourceCount(fetusB) - 1));
+      if (chance > 0 && random() < chance) {
+        consumed.add(fetusA.embryoId);
+        consumed.add(fetusB.embryoId);
+        const chimera = createChimeraFetus(profile, carrierName, fetusA, fetusB, allocateEmbryoId(pregnant), random);
+        remap.set(fetusA.embryoId, chimera.embryoId);
+        remap.set(fetusB.embryoId, chimera.embryoId);
+        fused.push(chimera);
+      }
     }
-  }
-  if (fused.length > 0) {
-    pregnant.fetuses = [...fetuses.filter((fetus) => !consumed.has(fetus.embryoId)), ...fused];
+    if (fused.length === 0) break;
+    anyFused = true;
+    pregnant.fetuses = [...current.filter((fetus) => !consumed.has(fetus.embryoId)), ...fused];
     remapEmbryoReferences(pregnant, remap);
-    setVisualCue(profile, 'chimera');
   }
+  if (anyFused) setVisualCue(profile, 'chimera');
   pregnant.fetusesCount = pregnant.fetuses.length;
 }
 
