@@ -1,9 +1,9 @@
 // 子宫像素图的绘制层：把 computeUterusLayout 的结果画到 96×120 的画布上。
 // 画法沿用 Sol 6 试作。只画、不算版面；动画以每 180 毫秒一帧推进，
 // 只在画面可见时跑，系统设定减少动态效果或关闭动画时只画静态图。
-import { buildFetusGrid, hasFluidSac, membraneLevel } from './fetus_sprite.js';
+import { buildFetusGrid, hasFluidSac, isFetalForm, membraneLevel } from './fetus_sprite.js';
 import { getUterusGaugeColumns, quantizeAngle, UTERUS_CANVAS, wombRadius } from './uterus_layout.js';
-import { createOrganHooks } from './uterus_organs.js';
+import { createOrganHooks, getSharedEggGeom } from './uterus_organs.js';
 
 const BASE_PALETTE = Object.freeze({
   bg: '#1c1726', void: '#140f1b', frame: '#47283d', wallDark: '#803b58', wall: '#c85f78', wallLight: '#ee9290',
@@ -1317,7 +1317,25 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     const fetusPositions = new Map();
     for (const fetus of layout.fetuses) {
       const y = fetus.y + (breaths.get(fetus.embryoId) || 0) - (jolted === fetus.embryoId ? 2 : 0);
-      fetusPositions.set(fetus.embryoId, { x: fetus.x, y, fetus });
+      const sprite = spriteOf.fetus(fetusSpec(fetus.size, fetus.sprite, fetus.angle, fetus.squeeze, null, 100, fetus.inner.length > 0));
+      const rx0 = Math.round(fetus.x);
+      const ry0 = Math.round(y);
+      const pixelMask = new Set();
+      for (const [dx, dy] of sprite.points) {
+        pixelMask.add((((rx0 + dx) & 0x3ff) << 10) | ((ry0 + dy) & 0x3ff));
+      }
+      fetusPositions.set(fetus.embryoId, { x: fetus.x, y, fetus, spritePoints: sprite.points, pixelMask });
+    }
+    // 同殼多黃／同殼同黃巨蛋：讓羊膜囊直接貼合巨蛋實際中心與半徑，避免下方殘留空羊膜月牙
+    const sharedEggByEmbryo = new Map();
+    for (const organ of layout.organs || []) {
+      if (!organ || organ.state === 'delivered' || organ.kind !== 'yolk') continue;
+      if (organ.shared !== 'outer' && organ.shared !== 'all') continue;
+      const members = (organ.embryoIds || []).map((id) => fetusPositions.get(id)).filter(Boolean);
+      if (members.length < 2) continue;
+      if (isFetalForm(members[0].fetus.sprite.type, members[0].fetus.sprite.stage)) continue;
+      const eggGeom = getSharedEggGeom(organ, members, layout);
+      for (const m of members) sharedEggByEmbryo.set(m.fetus.embryoId, eggGeom);
     }
     for (let i = layout.fetuses.length - 1; i >= 0; i -= 1) {
       const sac = sacOf.get(layout.fetuses[i].embryoId);
@@ -1326,7 +1344,10 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       // 胎转卵生孕晚的羊膜已硬化、贴在卵上（画在卵里），没有羊水囊可画
       const fluid = members.some((item) => hasFluidSac(item.sprite.type, item.sprite.stage));
       if (fluid) {
-        const geom = bubbleGeometry(members, breaths);
+        const eggGeom = members.length >= 2 ? sharedEggByEmbryo.get(members[0].embryoId) : null;
+        const geom = eggGeom
+          ? { cx: eggGeom.cx, cy: eggGeom.cy, rx: eggGeom.rx + 2, ry: Math.max(eggGeom.ryTop, eggGeom.ryBot) + 2 }
+          : bubbleGeometry(members, breaths);
         sacGeoms.set(sac, geom);
         drawnSacs.set(sac, drawBubble(geom, sac.durability, { fill: true, membrane: false }));
       } else {
@@ -1335,7 +1356,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     }
     const skipFetusIds = new Set();
     const hooks = organHooks();
-    const hookCtx = { ctx, pen, P, layout, tick: wantsAnimation ? tick : 0, breaths, fetusPositions, skipFetusIds, mixColor };
+    const hookCtx = { ctx, pen, P, layout, tick: wantsMotion() ? tick : 0, breaths, fetusPositions, skipFetusIds, mixColor };
     hooks?.beforeFetuses(hookCtx);
     for (const [sac, geom] of sacGeoms.entries()) drawBubble(geom, sac.durability, { fill: false, membrane: true });
     for (let i = layout.fetuses.length - 1; i >= 0; i -= 1) {

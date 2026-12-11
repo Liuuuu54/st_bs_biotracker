@@ -37,21 +37,99 @@ function compressionAxis(fromX, fromY, compressor) {
   return { nx: dx / len, ny: dy / len };
 }
 
-/** 沿真實 2D 接觸弧面畫 3 道受壓警示短線（支援雙色黃紅或純黃外框） */
-function drawAxisStressTicks(pen, cx, cy, rx, ry, nx, ny, P, { dualColor = true, spacing = 3, outward = 0 } = {}) {
-  const ax = cx + nx * (rx + outward);
-  const ay = cy + ny * (ry + outward);
-  const tx = -ny;
-  const ty = nx;
-  for (let k = -1; k <= 1; k += 1) {
-    const px = Math.round(ax + tx * k * spacing);
-    const py = Math.round(ay + ty * k * spacing);
-    pen.px(px, py, 1, 1, P.signal);
-    pen.px(Math.round(px + nx), Math.round(py + ny), 1, 1, P.signal);
-    if (dualColor) {
-      pen.px(Math.round(px - nx), Math.round(py - ny), 1, 1, P.wallTense);
+/** 像素座標打包鍵（供快速查詢胎兒像素遮罩） */
+function pxKey(x, y) {
+  return ((x & 0x3ff) << 10) | (y & 0x3ff);
+}
+
+/**
+ * 壓迫物（compressor）與被壓迫器官（organInside）之間的邊緣閃爍動畫：
+ * 1. 若施壓胎像素輪廓與被壓器官直接相鄰／重疊，沿施壓胎外緣緊貼被壓器官的交界弧面畫 1px 閃爍亮邊（完全不蓋在胎兒臉上）。
+ * 2. 若兩者之間有空隙（如相鄰兩顆蛋、卵黃囊或貼壁胎盤），沿被壓器官朝向施壓胎那一側的外輪廓弧面畫 1px 閃爍亮邊。
+ * 動畫開啟（tick > 0）：每 ~320ms 在亮黃 → 黃紅交替 → 暗閃之間循環；靜態（tick === 0）畫清晰黃紅交替亮弧。
+ */
+function drawContactBlink(pen, P, tick, compressor, organInside, box, fallbackCenter = null) {
+  const rim = [];
+  const seen = new Set();
+  const pushRim = (x, y) => {
+    const k = pxKey(x, y);
+    if (seen.has(k)) return;
+    seen.add(k);
+    rim.push([x, y]);
+  };
+
+  // 路徑 1：優先抓施壓胎外輪廓 1px 緊貼被壓器官的交界像素弧（最精準、貼合胎體曲線）
+  if (compressor?.pixelMask?.size && Array.isArray(compressor.spritePoints) && organInside) {
+    const cx0 = Math.round(compressor.x);
+    const cy0 = Math.round(compressor.y);
+    const mask = compressor.pixelMask;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const [dx, dy] of compressor.spritePoints) {
+      const px = cx0 + dx;
+      const py = cy0 + dy;
+      for (const [ox, oy] of dirs) {
+        const nx = px + ox;
+        const ny = py + oy;
+        if (mask.has(pxKey(nx, ny))) continue;
+        if (organInside(nx, ny)) {
+          pushRim(nx, ny);
+        }
+      }
     }
   }
+
+  // 路徑 2：兩者之間未直接像素接觸時，改取被壓器官朝向施壓胎一側的外緣接觸弧
+  if (rim.length === 0 && organInside && box) {
+    const ocx = fallbackCenter ? fallbackCenter.x : (box.x0 + box.x1) * 0.5;
+    const ocy = fallbackCenter ? fallbackCenter.y : (box.y0 + box.y1) * 0.5;
+    const axis = compressionAxis(ocx, ocy, compressor);
+    const rx = Math.max(1, (box.x1 - box.x0) * 0.5);
+    const ry = Math.max(1, (box.y1 - box.y0) * 0.5);
+    for (let y = box.y0 - 1; y <= box.y1 + 1; y += 1) {
+      for (let x = box.x0 - 1; x <= box.x1 + 1; x += 1) {
+        if (organInside(x, y)) continue;
+        const adj = organInside(x - 1, y) || organInside(x + 1, y) || organInside(x, y - 1) || organInside(x, y + 1);
+        if (!adj) continue;
+        const vx = (x - ocx) / rx;
+        const vy = (y - ocy) / ry;
+        const len = Math.hypot(vx, vy) || 1;
+        const dot = (vx / len) * axis.nx + (vy / len) * axis.ny;
+        if (dot >= 0.42) pushRim(x, y);
+      }
+    }
+  }
+
+  if (rim.length === 0) return;
+
+  // 閃爍節奏：對齊 uterus_render.js 的 360ms 閃爍拍，在亮黃（P.signal）↔ 警示紅（P.wallTense）之間脈動閃爍；靜態模式顯示黃紅交替亮弧
+  const phase = tick > 0 ? Math.floor(tick / 360) % 2 : -1;
+  for (let i = 0; i < rim.length; i += 1) {
+    const [x, y] = rim[i];
+    if (phase === 0) {
+      pen.px(x, y, 1, 1, P.signal);
+    } else if (phase === 1) {
+      pen.px(x, y, 1, 1, (x + y) % 2 === 0 ? P.wallTense : P.signal);
+    } else {
+      pen.px(x, y, 1, 1, i % 3 === 0 ? P.wallTense : P.signal);
+    }
+  }
+}
+
+/** 判斷像素是否落在「非本胎兒」的其他胎兒精靈圖遮罩內（避免後壁臍帶劈過別胎頭臉） */
+function makeOtherFetusSkipper(fetusPositions, ownerEmbryoId) {
+  const masks = [];
+  for (const [id, pos] of fetusPositions.entries()) {
+    if (id === ownerEmbryoId || !pos?.pixelMask?.size) continue;
+    masks.push(pos.pixelMask);
+  }
+  if (masks.length === 0) return null;
+  return (x, y) => {
+    const k = pxKey(x, y);
+    for (let i = 0; i < masks.length; i += 1) {
+      if (masks[i].has(k)) return true;
+    }
+    return false;
+  };
 }
 
 /** 低完整度（integrity < 0.78）時在蛋殼表面畫連續 1px 折線暗裂紋；< 0.45 追加分岔裂痕 */
@@ -232,7 +310,7 @@ function getFetusBelly(pos) {
   return { x: Math.round(x + dx), y: Math.round(y + dy), frontDir: fetus.sprite?.mirror ? -1 : 1 };
 }
 
-/** 整數像素二次貝茲曲線（不抗鋸齒，可指定粗細、螺旋花紋與虛線） */
+/** 整數像素二次貝茲曲線（不抗鋸齒，可指定粗細、螺旋花紋、虛線與遮擋過濾 skipPixel） */
 function drawPixelCurve(pen, x0, y0, cx, cy, x1, y1, {
   color,
   altColor = null,
@@ -240,6 +318,7 @@ function drawPixelCurve(pen, x0, y0, cx, cy, x1, y1, {
   dashed = false,
   alpha = 1,
   ctx = null,
+  skipPixel = null,
 } = {}) {
   const dist = Math.hypot(x1 - x0, y1 - y0) + Math.hypot(cx - x0, cy - y0) + Math.hypot(x1 - cx, y1 - cy);
   const steps = Math.max(6, Math.ceil(dist * 1.45));
@@ -261,13 +340,15 @@ function drawPixelCurve(pen, x0, y0, cx, cy, x1, y1, {
     stepIndex += 1;
     if (dashed && stepIndex % 3 === 0) continue;
     const c = altColor && stepIndex % 3 === 0 ? altColor : color;
-    pen.px(px, py, 1, 1, c);
+    if (!skipPixel?.(px, py)) pen.px(px, py, 1, 1, c);
     if (thick >= 2) {
       const tx = 2 * mt * (cx - x0) + 2 * t * (x1 - cx);
       const ty = 2 * mt * (cy - y0) + 2 * t * (y1 - cy);
       const nx = Math.abs(ty) >= Math.abs(tx) ? 1 : 0;
       const ny = nx ? 0 : 1;
-      pen.px(px + nx, py + ny, 1, 1, altColor && (stepIndex + 1) % 3 === 0 ? color : (altColor || color));
+      if (!skipPixel?.(px + nx, py + ny)) {
+        pen.px(px + nx, py + ny, 1, 1, altColor && (stepIndex + 1) % 3 === 0 ? color : (altColor || color));
+      }
     }
   }
   if (ctx && alpha < 1) ctx.restore();
@@ -317,9 +398,10 @@ function computePlacentaGeom(organ, layout, fetusPositions) {
     ry = Math.max(4, Math.round(ry * 0.78));
     cy = m.cavityBottom - Math.max(2, Math.round(ry * 0.38));
   } else if (previa === 'marginal') {
-    rx = Math.max(4, Math.round(rx * 0.84));
-    ry = Math.max(4, Math.round(ry * 0.76));
-    cy = m.cavityBottom - Math.max(2, Math.round(ry * 0.56));
+    rx = Math.max(5, Math.round(rx * 0.92));
+    ry = Math.max(6, Math.round(ry * 1.15));
+    // 沿宮頸漏斗下斜壁略往上延伸成彎弧墊，既擦過宮頸口外側、在足月大胎入盆時也看得到露出來的胎盤緣
+    cy = m.cavityBottom - Math.max(5, Math.round(ry * 0.95));
   } else if (height === -1) {
     cy = m.descentY(-1) + Math.max(1, Math.round(m.innerRy * 0.04));
     cy = Math.min(cy, m.cavityBottom - ry - Math.max(4, Math.round(m.innerRy * 0.2)));
@@ -337,9 +419,11 @@ function computePlacentaGeom(organ, layout, fetusPositions) {
     const dir = Math.sign(side);
     cx = m.cx + dir * Math.max(2, Math.round(rx * 0.44));
   } else if (previa === 'marginal') {
-    // 貼在宮頸漏斗側緣，內緣剛好切到宮頸口外側，不越過中線
+    // 貼在宮頸漏斗內側斜壁、內緣擦過宮頸口外側且夾進 localHalfW 確保胎盤清楚露出
     const dir = Math.sign(side);
-    cx = m.cx + dir * Math.max(5, Math.round(rx * 0.82) + m.osHalfW - 1);
+    const desired = Math.max(5, Math.round(rx * 0.65) + m.osHalfW - 1);
+    const maxOffset = Math.max(m.osHalfW + 1, localHalfW - Math.max(2, Math.round(rx * 0.3)));
+    cx = m.cx + dir * Math.min(desired, maxOffset);
   } else if (wallFlank) {
     const dir = Math.sign(side);
     cx = m.cx + dir * localHalfW;
@@ -543,6 +627,10 @@ function drawPlacentaBody(hookCtx, organ, geom, C) {
       if (nearRim && wave > 0.92 - abruption * 0.32) return false;
       return true;
     };
+
+  // 將實際輪廓函式與外接框掛回 geom，供交界閃爍動畫使用
+  geom.inside = inside;
+  geom.box = { x0, x1, y0, y1 };
 
   const bodyColor = compressed ? C.compressed : lowEff ? C.placentaDull : C.placenta;
   const edgeColor = compressed ? C.compressedDeep : lowEff ? C.placentaDullEdge : C.placentaDeep;
@@ -759,43 +847,31 @@ function drawPlacentaCords(hookCtx, organ, geom, C) {
       alpha = 1;
     }
 
-    drawPixelCurve(pen, ix, iy, ctrlX, ctrlY, belly.x, belly.y, { color, altColor, thick, dashed: false, alpha, ctx });
+    // 後壁胎盤的活動臍帶遇到「其他胎兒」的頭臉／身體遮罩時自然繞到背後，絕不劈過別胎臉正中
+    const skipPixel = geom.face === 'posterior' ? makeOtherFetusSkipper(fetusPositions, pos.fetus.embryoId) : null;
+    drawPixelCurve(pen, ix, iy, ctrlX, ctrlY, belly.x, belly.y, { color, altColor, thick, dashed: false, alpha, ctx, skipPixel });
   });
 }
 
-/** 擠佔警示覆蓋層：沿真實 2D 接觸方向貼齊被壓胎盤／組織邊緣與接點（絕不亂壓在胎兒腿上或身體正中） */
+/** 擠佔警示覆蓋層：在壓迫物（compressor）與被壓迫器官之間的真實交界弧面畫閃爍亮邊（無雜亂短線或浮空十字） */
 function drawCompressionOverlay(hookCtx, organ, geom) {
-  const { pen, P } = hookCtx;
+  const { pen, P, tick = 0 } = hookCtx;
   if (!isEffectivelyCompressed(organ)) return;
   const compressStyle = organ.compressStyle || 'merged';
   if (compressStyle !== 'merged' && compressStyle !== 'stress') return;
 
-  const axis = compressionAxis(geom.cx, geom.cy, geom.compressor);
-
-  // 1. 被壓器官朝向施壓胎的 2D 接觸弧面上畫 3 道黃紅受壓線
-  if (geom.wallFlank) {
-    const inwardX = geom.insertX - Math.sign(geom.side);
-    drawAxisStressTicks(pen, inwardX, geom.cy, 0, 0, axis.nx, axis.ny, P, { dualColor: true, spacing: 3, outward: 0 });
-  } else {
-    drawAxisStressTicks(
-      pen,
-      geom.cx,
-      geom.cy,
-      Math.max(2, Math.round(geom.rx * 0.72)),
-      Math.max(2, Math.round(geom.ry * 0.72)),
-      axis.nx,
-      axis.ny,
-      P,
-      { dualColor: true, spacing: 3, outward: 0 },
-    );
-  }
-
-  // 2. 臍帶／供養絲接點處的束緊標記（緊貼在器官插入點）
-  const px = geom.insertX;
-  const py = geom.insertY;
-  pen.px(px - 1, py, 3, 1, P.signal);
-  pen.px(px, py - 1, 1, 3, P.signal);
-  pen.px(px, py, 1, 1, P.wallTense);
+  const insideFn = geom.inside || ((x, y) => {
+    const nx = (x - geom.cx) / Math.max(1, geom.rx);
+    const ny = (y - geom.cy) / Math.max(1, geom.ry);
+    return nx * nx + ny * ny <= 1;
+  });
+  const box = geom.box || {
+    x0: Math.floor(geom.cx - geom.rx - 1),
+    x1: Math.ceil(geom.cx + geom.rx + 1),
+    y0: Math.floor(geom.cy - geom.ry - 1),
+    y1: Math.ceil(geom.cy + geom.ry + 1),
+  };
+  drawContactBlink(pen, P, tick, geom.compressor, insideFn, box, { x: geom.cx, y: geom.cy });
 }
 
 // ============================================================================
@@ -903,6 +979,8 @@ function drawCrystalYolkCore(pen, cx, cy, r, C, { density = 'normal', squish = f
 function drawYolkSac(pen, cx, cy, r, stalkX, stalkY, C, {
   P = null,
   compressed = false,
+  compressor = null,
+  tick = 0,
   nx = -1,
   ny = 0,
   integrity = 1,
@@ -976,22 +1054,64 @@ function drawYolkSac(pen, cx, cy, r, stalkX, stalkY, C, {
 
   pen.px(cx - Math.max(1, Math.floor(rx * 0.35)), cy - Math.max(0, Math.floor(ryTop * 0.15)), 1, 1, compressed ? C.compressedVessel : T.light);
 
-  // 受壓時沿真實 2D 接觸弧面畫 3 道黃紅受壓線＋柄口束緊記號
+  // 受壓時在壓迫物與卵黃囊交界弧面畫閃爍亮邊
   if (compressed && P) {
-    drawAxisStressTicks(pen, cx, cy, rx, Math.round((ryTop + ryBot) * 0.5), nx, ny, P, { dualColor: true, spacing: 2, outward: 1 });
-    pen.px(cx - 1, neckY, 3, 1, P.signal);
-    pen.px(cx, neckY - 1, 1, 3, P.signal);
-    pen.px(cx, neckY, 1, 1, P.wallTense);
+    drawContactBlink(pen, P, tick, compressor, insidePear, {
+      x0: cx - rx - 1, x1: cx + rx + 1, y0: cy - ryTop - 1, y1: cy + ryBot + 1,
+    }, { x: cx, y: cy });
   }
+}
+
+/** 計算同殼多黃／同殼同黃巨蛋的安全幾何（隨同窩他蛋收斂並夾緊在宮腔內，絕不被宮壁切平；供羊膜囊與巨蛋共用對齊） */
+export function getSharedEggGeom(organ, members, layout) {
+  const count = members.length;
+  const m = getCavityMetrics(layout);
+  let cx = Math.round(members.reduce((s, item) => s + item.x, 0) / count);
+  let cy = Math.round(members.reduce((s, item) => s + item.y, 0) / count);
+  const avgSize = members.reduce((s, item) => s + item.fetus.size, 0) / count;
+  const hasOtherSiblings = (layout?.fetuses?.length || count) > count;
+  const crowdMult = hasOtherSiblings ? 0.72 : 1;
+
+  const isDual = count === 2 && organ.shared === 'outer';
+  const rawMaxRx = Math.max(6, Math.round(m.innerRx * (hasOtherSiblings ? 0.56 : 0.88)));
+  const rawMaxRy = Math.max(7, Math.round(m.innerRy * (hasOtherSiblings ? 0.44 : 0.8)));
+
+  let rx = isDual
+    ? clamp(Math.round((avgSize * 1.15 + 3) * crowdMult), 7, rawMaxRx)
+    : clamp(Math.round((avgSize * (count >= 4 ? 1.55 : count === 3 ? 1.38 : 1.18) + 2) * crowdMult), 8, rawMaxRx);
+  let ryTop = isDual
+    ? clamp(Math.round((avgSize * 0.92 + 2) * crowdMult), 6, rawMaxRy)
+    : clamp(Math.round(rx * 1.08), 8, rawMaxRy);
+  let ryBot = isDual
+    ? clamp(Math.round((avgSize * 0.88 + 2) * crowdMult), 6, rawMaxRy)
+    : clamp(Math.round(rx * 0.96), 7, rawMaxRy);
+
+  // 先上下夾進宮腔，再依該高度的局部宮腔內寬夾左右（必要時等比縮小），絕不撞出宮壁被切平
+  cy = clamp(cy, Math.ceil(m.cavityTop + ryTop + 2), Math.floor(m.cavityBottom - ryBot - 2));
+  const localHalfW = Math.min(
+    m.innerHalfW(cy),
+    m.innerHalfW(Math.max(m.cavityTop + 1, cy - Math.round(ryTop * 0.65))),
+    m.innerHalfW(Math.min(m.cavityBottom - 1, cy + Math.round(ryBot * 0.65))),
+  );
+  if (rx > localHalfW - 2) {
+    const shrink = Math.max(0.55, (localHalfW - 2) / Math.max(1, rx));
+    rx = Math.max(6, Math.floor(rx * shrink));
+    ryTop = Math.max(6, Math.floor(ryTop * shrink));
+    ryBot = Math.max(6, Math.floor(ryBot * shrink));
+  }
+  const maxOffsetX = Math.max(0, localHalfW - rx - 2);
+  cx = clamp(cx, Math.round(m.cx - maxOffsetX), Math.round(m.cx + maxOffsetX));
+
+  return { cx, cy, rx, ryTop, ryBot, avgRy: Math.round((ryTop + ryBot) * 0.5), isDual };
 }
 
 /**
  * 畫同殼多黃（outer）或同殼同黃（all）的巨卵，支援 2～5 胎、份額不均（shares）、殼裂（integrity）與 2D 受壓（compressedBy）：
  * - outer：無分隔線多黃巨蛋；份額不均改以濃橙金／稀淡黃色階區分，不與 reserve 大小相衝
- * - all：單巨黃（胎轉卵生為菱形琥珀晶核）＋強弱大小／明暗各異的外緣胚點
+ * - all：單巨黃（胎轉卵生為菱形琥珀晶核）＋柔和濃稀過渡＋強弱大小／明暗各異的外緣胚點
  */
 function drawSharedShellEgg(hookCtx, organ, members, C) {
-  const { pen, P, layout, fetusPositions } = hookCtx;
+  const { pen, P, layout, fetusPositions, tick = 0 } = hookCtx;
   const count = members.length;
   const first = members[0].fetus;
   const isLattice = first.sprite.type === '胎转卵生';
@@ -1000,25 +1120,8 @@ function drawSharedShellEgg(hookCtx, organ, members, C) {
   const integrity = clamp(Number(organ.integrity ?? 1), 0, 1);
   const shares = organ.shares || null;
 
-  const m = getCavityMetrics(layout);
-  const cx = Math.round(members.reduce((s, item) => s + item.x, 0) / count);
-  const cy = Math.round(members.reduce((s, item) => s + item.y, 0) / count);
+  const { cx, cy, rx, ryTop, ryBot, avgRy, isDual } = getSharedEggGeom(organ, members, layout);
   const axis = compressionAxis(cx, cy, compressor);
-  const avgSize = members.reduce((s, item) => s + item.fetus.size, 0) / count;
-  const maxRx = Math.max(7, m.innerHalfW(cy) - 2);
-  const maxRy = Math.max(8, Math.round(m.innerRy * 0.84));
-
-  const isDual = count === 2 && organ.shared === 'outer';
-  const rx = isDual
-    ? clamp(Math.round(avgSize * 1.15 + 3), 8, maxRx)
-    : clamp(Math.round(avgSize * (count >= 4 ? 1.55 : count === 3 ? 1.38 : 1.18) + 2), 9, maxRx);
-  const ryTop = isDual
-    ? clamp(Math.round(avgSize * 0.92 + 2), 7, maxRy)
-    : clamp(Math.round(rx * 1.08), 9, maxRy);
-  const ryBot = isDual
-    ? clamp(Math.round(avgSize * 0.88 + 2), 7, maxRy)
-    : clamp(Math.round(rx * 0.96), 8, maxRy);
-  const avgRy = Math.round((ryTop + ryBot) * 0.5);
 
   const insideEgg = (x, y) => {
     let dx = x - cx;
@@ -1097,14 +1200,18 @@ function drawSharedShellEgg(hookCtx, organ, members, C) {
     }
     drawCore(cx + shiftX, cy + 1 + biasY + shiftY, yr, { density: shares ? 'rich' : 'normal', squish: compressed, nx: axis.nx, ny: axis.ny });
     if (shares && !isLattice) {
-      // 弱勢那半邊疊出稀淡色帶，視覺表現單巨黃被不均勻抽濃／變稀
+      // 弱勢那半邊以弧形柔和漸層淡化（濃橘金 → 常態金 → 稀淡黃，不用生硬棋盤格）
       const paleDir = biasY <= 0 ? 1 : -1;
-      for (let dy = 0; dy <= yr; dy += 1) {
-        const y = cy + 1 + biasY + shiftY + paleDir * dy;
+      for (let dy = -yr; dy <= yr; dy += 1) {
         for (let dx = -yr; dx <= yr; dx += 1) {
-          if (Math.hypot(dx, dy) > yr - 0.3) continue;
-          if (dy >= Math.max(1, Math.round(yr * 0.35))) {
-            pen.px(cx + shiftX + dx, y, 1, 1, (dx + dy) % 2 === 0 ? C.yolkPale : C.yolkPaleGlow);
+          const dist = Math.hypot(dx, dy);
+          if (dist > yr - 0.35) continue;
+          const curve = (dx * dx) / Math.max(4, yr * yr * 2.6);
+          const rel = (dy * paleDir) / Math.max(1, yr) - curve;
+          if (rel > 0.42) {
+            pen.px(cx + shiftX + dx, cy + 1 + biasY + shiftY + dy, 1, 1, dist > yr * 0.78 ? C.yolkPaleDark : C.yolkPale);
+          } else if (rel > 0.14) {
+            pen.px(cx + shiftX + dx, cy + 1 + biasY + shiftY + dy, 1, 1, C.yolk);
           }
         }
       }
@@ -1137,9 +1244,11 @@ function drawSharedShellEgg(hookCtx, organ, members, C) {
   // 低完整度（integrity < 0.78）：蛋殼表面鋸齒暗裂紋
   drawEggCrack(pen, cx, cy, rx, avgRy, integrity, C);
 
-  // 受壓警示線沿真實 2D 接觸弧面畫在蛋殼外側（不在白殼上塗黑紫髒塊）
+  // 受壓警示：在壓迫物與巨蛋交界弧面畫閃爍亮邊
   if (compressed) {
-    drawAxisStressTicks(pen, cx, cy, rx, avgRy, axis.nx, axis.ny, P, { dualColor: false, spacing: 3, outward: 1 });
+    drawContactBlink(pen, P, tick, compressor, insideEgg, {
+      x0: cx - rx - 1, x1: cx + rx + 1, y0: cy - ryTop - 1, y1: cy + ryBot + 1,
+    }, { x: cx, y: cy });
   }
 }
 
@@ -1173,9 +1282,14 @@ function drawYolkOrgan(hookCtx, organ, C, pass) {
       const axis = compressionAxis(pos.x, pos.y, compressor);
       const eggRx = Math.max(3, Math.round(pos.fetus.size * 0.52));
       const eggRy = Math.max(4, Math.round(pos.fetus.size * 0.64));
-      // 單顆蛋受壓：沿真實 2D 接觸弧面在蛋殼外側加細微受壓線（不在白殼塗髒暗塊）
+      // 單顆蛋受壓：在壓迫物與蛋殼交界弧面畫閃爍亮邊（不在白殼塗髒暗塊）
       if (compressed) {
-        drawAxisStressTicks(pen, Math.round(pos.x), Math.round(pos.y), eggRx, eggRy, axis.nx, axis.ny, P, { dualColor: false, spacing: 3, outward: 1 });
+        const ex = Math.round(pos.x);
+        const ey = Math.round(pos.y);
+        const insideSingleEgg = (x, y) => ((x - ex) / Math.max(1, eggRx)) ** 2 + ((y - ey) / Math.max(1, eggRy)) ** 2 <= 1;
+        drawContactBlink(pen, P, tick, compressor, insideSingleEgg, {
+          x0: ex - eggRx - 1, x1: ex + eggRx + 1, y0: ey - eggRy - 1, y1: ey + eggRy + 1,
+        }, { x: ex, y: ey });
       }
       if (reserve > 0.02) {
         const maxR = Math.max(2, Math.round(pos.fetus.size * (isLattice ? 0.38 : 0.44)));
@@ -1231,7 +1345,7 @@ function drawYolkOrgan(hookCtx, organ, C, pass) {
         ctx,
       });
     }
-    drawYolkSac(pen, cx, cy, r, cx, neckY, C, { P, compressed, nx: axis.nx, ny: axis.ny, integrity, stalkThick: 1, ctx });
+    drawYolkSac(pen, cx, cy, r, cx, neckY, C, { P, compressed, compressor, tick, nx: axis.nx, ny: axis.ny, integrity, stalkThick: 1, ctx });
     return;
   }
 
@@ -1261,6 +1375,8 @@ function drawYolkOrgan(hookCtx, organ, C, pass) {
     drawYolkSac(pen, yx, yy, r, belly.x, belly.y, C, {
       P,
       compressed,
+      compressor,
+      tick,
       nx: axis.nx,
       ny: axis.ny,
       integrity,
@@ -1579,6 +1695,8 @@ function drawAmorphousOrgan(hookCtx, organ, geom, C) {
       const wave = 0.68 + 0.34 * Math.cos(ang * armCount + 0.4) + 0.12 * Math.sin(ang * 3 - 0.6);
       return r <= baseR * wave;
     };
+    geom.inside = insideStar;
+    geom.box = { x0: cx - pad, x1: cx + pad, y0: cy - pad, y1: cy + pad };
     for (let y = cy - pad; y <= cy + pad; y += 1) {
       for (let x = cx - pad; x <= cx + pad; x += 1) {
         if (!insideStar(x, y)) continue;
@@ -1636,6 +1754,8 @@ function drawAmorphousOrgan(hookCtx, organ, geom, C) {
       const ny = dy / Math.max(1, matRy * wobble);
       return nx * nx + ny * ny <= 1;
     };
+    geom.inside = insideMat;
+    geom.box = { x0: cx - padX, x1: cx + padX, y0: cy - padY, y1: cy + padY };
 
     const rootCount = previa === 'complete' ? 8 : 6;
     for (let k = 0; k < rootCount; k += 1) {
@@ -1691,9 +1811,11 @@ export function createOrganHooks(getOrgans) {
     const list = typeof getOrgans === 'function' ? getOrgans() : getOrgans;
     return Array.isArray(list) ? list : [];
   };
+  let frameGeoms = new Map();
 
   return {
     beforeFetuses(hookCtx) {
+      frameGeoms = new Map();
       const organs = resolveList();
       if (organs.length === 0) return;
       const C = organColors(hookCtx.P, hookCtx.mixColor);
@@ -1708,12 +1830,16 @@ export function createOrganHooks(getOrgans) {
           }
           const geom = computePlacentaGeom(organ, hookCtx.layout, hookCtx.fetusPositions);
           if (!geom) continue;
+          frameGeoms.set(organ, geom);
           if (geom.face === 'posterior') {
             drawPlacentaBody(hookCtx, organ, geom, C);
           }
         } else if (organ.kind === 'amorphous') {
           const geom = computeAmorphousGeom(organ, hookCtx.layout, hookCtx.fetusPositions, hookCtx.tick);
-          if (geom && geom.face === 'posterior') drawAmorphousOrgan(hookCtx, organ, geom, C);
+          if (geom) {
+            frameGeoms.set(organ, geom);
+            if (geom.face === 'posterior') drawAmorphousOrgan(hookCtx, organ, geom, C);
+          }
         }
       }
 
@@ -1721,8 +1847,11 @@ export function createOrganHooks(getOrgans) {
       for (const organ of organs) {
         if (!organ || organ.state === 'delivered') continue;
         if (organ.kind === 'amorphous') {
-          const geom = computeAmorphousGeom(organ, hookCtx.layout, hookCtx.fetusPositions, hookCtx.tick);
-          if (geom && geom.face === 'cavity') drawAmorphousOrgan(hookCtx, organ, geom, C);
+          const geom = frameGeoms.get(organ) || computeAmorphousGeom(organ, hookCtx.layout, hookCtx.fetusPositions, hookCtx.tick);
+          if (geom) {
+            frameGeoms.set(organ, geom);
+            if (geom.face === 'cavity') drawAmorphousOrgan(hookCtx, organ, geom, C);
+          }
         } else if (organ.kind === 'yolk') {
           drawYolkOrgan(hookCtx, organ, C, 'before');
         }
@@ -1735,8 +1864,8 @@ export function createOrganHooks(getOrgans) {
       const C = organColors(hookCtx.P, hookCtx.mixColor);
 
       // Layer 4.5～5：
-      // 先畫全部胎盤的活動臍帶與不定型組織的活動供養絲（確保孕晚期大胎兒與受壓狀態都不會遮沒連線），
-      // 再疊前壁（anterior）半透明胎盤／沾黏不定型本體、卵生蛋內卵黃，最後畫擠佔警示標記
+      // 先畫全部胎盤的活動臍帶與不定型組織的活動供養絲（後壁臍帶遇非本胎兒自動繞後不劈臉），
+      // 再疊前壁（anterior）半透明胎盤／沾黏不定型本體、卵生蛋內卵黃，最後畫壓迫交界閃爍亮邊
       const placentas = [];
       const amorphousList = [];
       for (const organ of organs) {
@@ -1746,14 +1875,14 @@ export function createOrganHooks(getOrgans) {
             drawConvertingOrgan(hookCtx, organ, C, 'front');
             continue;
           }
-          const geom = computePlacentaGeom(organ, hookCtx.layout, hookCtx.fetusPositions);
+          const geom = frameGeoms.get(organ) || computePlacentaGeom(organ, hookCtx.layout, hookCtx.fetusPositions);
           if (!geom) continue;
           drawPlacentaCords(hookCtx, organ, geom, C);
           placentas.push({ organ, geom });
         } else if (organ.kind === 'yolk') {
           drawYolkOrgan(hookCtx, organ, C, 'after');
         } else if (organ.kind === 'amorphous') {
-          const geom = computeAmorphousGeom(organ, hookCtx.layout, hookCtx.fetusPositions, hookCtx.tick);
+          const geom = frameGeoms.get(organ) || computeAmorphousGeom(organ, hookCtx.layout, hookCtx.fetusPositions, hookCtx.tick);
           if (!geom) continue;
           drawAmorphousStrands(hookCtx, organ, geom, C);
           amorphousList.push({ organ, geom });
