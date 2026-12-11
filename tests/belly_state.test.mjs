@@ -120,7 +120,7 @@ test('高潮与两胎互动的画面事件对应到特写的动作', () => {
   assert.equal(resolveBellyCuePair({ type: 'siblingKick' }, list), null);
 });
 
-test('第 6 胎起排在前面 5 胎的背后；孕中孕的内胎记下宿主、自己没有位置', () => {
+test('第 6 胎起像金字塔堆在前排 5 胎后面；孕中孕的内胎记下宿主、自己没有位置', () => {
   const ids = [1, 2, 3, 4, 5, 6, 7, 8];
   const fetuses = ids.map((embryoId) => ({ embryoId, ownAge: 200, weight: 1, bulkRatio: 1, healthRatio: 0.5, canMove: true }));
   // 第 8 个是第 1 胎体内的内胎
@@ -128,11 +128,13 @@ test('第 6 胎起排在前面 5 胎的背后；孕中孕的内胎记下宿主�
   const spots = [1, 2, 3, 4, 5].map((embryoId, k) => ({ embryoId, x: 30 + k * 9, y: 25 + k * 11 }));
   const build = () => buildBellyCloseupState(input({ fetuses, womb: { womb: { cx: 48, top: 20, bottom: 80, rx: 20 }, fetuses: spots } })).fetuses;
   const list = build();
-  // 第 6、7 胎照第 1、2 胎（k mod 5）的高低，往背侧退
-  for (const [back, ahead] of [[5, 0], [6, 1]]) {
+  // 第 6、7 胎落在前排第 1／2 栏、第 2／3 栏的缝隙后面（没有层次资料时高低取两栏平均），往背侧退一排
+  const near = (x, y) => Math.abs(x - y) < 1e-9;
+  for (const [back, left] of [[5, 0], [6, 1]]) {
+    const [a, b] = [list[left].zone, list[left + 1].zone];
     assert.equal(list[back].behind, true);
-    assert.ok(Math.abs(list[back].zone.v - list[ahead].zone.v) <= 0.08 + 1e-9, `${back} ${JSON.stringify(list[back].zone)}`);
-    assert.ok(list[back].zone.w >= list[ahead].zone.w + 0.25 - 1e-9);
+    assert.ok(near(list[back].zone.v, (a.v + b.v) / 2), `${back} ${JSON.stringify(list[back].zone)}`);
+    assert.ok(near(list[back].zone.w, (a.w + b.w) / 2 + 0.12));
   }
   assert.deepEqual(build()[5].zone, list[5].zone, '重绘不跳');
   assert.equal(list[7].host, 0);
@@ -166,4 +168,16 @@ test('前壁供养器官换成孕肚上的垫子位置：后壁、卵黄、已�
   assert.equal(cushions.length, 2);
   assert.ok(cushions[0].v < cushions[1].v, '宫顶的比低位的高');
   assert.ok(cushions[0].w < cushions[1].w, '左右换成前后，与胎儿同一套换算');
+});
+
+test('金字塔再往后一排落在三栏中间、更往背侧；有层次资料时高低照自己的层次', () => {
+  const fetuses = Array.from({ length: 10 }, (_, i) => ({ embryoId: i + 1, ownAge: 230, weight: 1, bulkRatio: 1, healthRatio: 0.5, canMove: true, descentStage: i === 9 ? -1 : -3 }));
+  const spots = [1, 2, 3, 4, 5].map((embryoId, k) => ({ embryoId, x: 30 + k * 9, y: 40 }));
+  const womb = { womb: { cx: 48, cy: 50, rx: 24, ry: 30, top: 20, bottom: 80 }, wallInset: 7, fetuses: spots };
+  const list = buildBellyCloseupState(input({ fetuses, womb })).fetuses;
+  const fronts = list.slice(0, 5).map((fetus) => fetus.zone.w);
+  // 第 10 胎（金字塔第 2 排第 1 格）：盖住前排第 1～3 栏，往背侧退两排
+  assert.ok(Math.abs(list[9].zone.w - ((fronts[0] + fronts[1] + fronts[2]) / 3 + 0.24)) < 1e-9);
+  assert.ok(list[9].zone.w > list[5].zone.w, '后一排比前一排更靠背侧');
+  assert.ok(list[9].zone.v > list[5].zone.v, '第 10 胎在低位、第 6 胎在宫顶：高低照自己的层次');
 });

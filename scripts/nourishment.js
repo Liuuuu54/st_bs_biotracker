@@ -742,11 +742,34 @@ export function getOrganPosition(organ, pregnant) {
     const n = visible.length;
     const index = Math.max(0, visible.indexOf(member));
     const columns = n <= 1 ? [0] : n === 2 ? [-1, 1] : n === 3 ? [-1, 0, 1] : n === 4 ? [-2, -1, 1, 2] : [-2, -1, 0, 1, 2];
-    return { side: columns[index % columns.length], height: Math.round(clamp(member.descentStage, -3, 0, -2)), face: 'cavity' };
+    const height = Math.round(clamp(member.descentStage, -3, 0, -2));
+    if (index < columns.length) return { side: columns[index], height, face: 'cavity' };
+    // 第 6 胎起堆在前排后面（金字塔）：左右取盖住的前排栏位中间（可能是半格），row 是往后第几排
+    const slot = getBehindPyramidSlot(index - columns.length, columns.length);
+    const side = slot.columns.reduce((sum, column) => sum + columns[column], 0) / slot.columns.length;
+    return { side, height, face: 'cavity', row: slot.row };
   }
   const position = normalizeOrganPosition(organ.position, organ.kind);
   if (organ.kind === 'placenta') return { ...position, height: getPlacentaHeight(organ, pregnant?.effectivePregnantDays) };
   return position;
+}
+
+/**
+ * 子宫图只画得下前排 front 胎（5）。第 front+1 胎起像金字塔堆在前排后面：
+ * 第 1 排后面 front−1 格落在前排两两之间的缝隙、再后面 front−2 格……直到 1 格；一座金字塔堆满后再往背侧叠下一座。
+ * behindIndex 是排在后面的第几胎（0 起）。回传 { row: 往后第几排（1 起）, columns: 盖住的前排栏位 }，
+ * 位置取这几栏的平均（第 1 排在两栏中间、第 2 排在三栏中间……）。
+ */
+export function getBehindPyramidSlot(behindIndex, front = 5) {
+  const columns = Math.max(1, Math.floor(front));
+  const perPyramid = (columns * (columns - 1)) / 2;
+  if (perPyramid === 0) return { row: 1 + Math.max(0, Math.floor(behindIndex)), columns: [0] };
+  let rest = Math.max(0, Math.floor(behindIndex));
+  const layer = Math.floor(rest / perPyramid);
+  rest %= perPyramid;
+  let row = 1;
+  while (rest >= columns - row) { rest -= columns - row; row += 1; }
+  return { row: row + layer * (columns - 1), columns: Array.from({ length: row + 1 }, (_, k) => rest + k) };
 }
 
 /** 前壁胎盘像垫子隔在胎儿与肚皮之间：胎动感知门槛的倍率（约晚一到两周才感觉得到） */

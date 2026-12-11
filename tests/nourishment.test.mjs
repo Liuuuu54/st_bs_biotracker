@@ -509,3 +509,19 @@ test('等着床时吃过的药：逐项记下最强一档；药效过了才着�
   };
   assert.ok(heightWith({ implant: 'strong' }) >= heightWith(undefined));
 });
+
+test('第 6 胎起的卵黄左右像金字塔堆在前排 5 胎后面，不再取 mod 5', async () => {
+  const { getBehindPyramidSlot, getOrganPosition } = await import('../scripts/nourishment.js');
+  assert.deepEqual(getBehindPyramidSlot(0), { row: 1, columns: [0, 1] });
+  assert.deepEqual(getBehindPyramidSlot(3), { row: 1, columns: [3, 4] });
+  assert.deepEqual(getBehindPyramidSlot(4), { row: 2, columns: [0, 1, 2] });
+  assert.deepEqual(getBehindPyramidSlot(9), { row: 4, columns: [0, 1, 2, 3, 4] });
+  assert.deepEqual(getBehindPyramidSlot(10), { row: 5, columns: [0, 1] }, '一座堆满（前排 5＋后面 10）再往背侧叠下一座');
+  const fetuses = Array.from({ length: 10 }, (_, i) => ({ embryoId: i + 1, descentStage: -2 }));
+  const pregnant = { fetuses };
+  const sideOf = (id) => getOrganPosition({ kind: 'yolk', embryoIds: [id] }, pregnant);
+  assert.deepEqual([1, 2, 3, 4, 5].map((id) => sideOf(id).side), [-2, -1, 0, 1, 2]);
+  assert.equal(sideOf(1).row, undefined, '前排没有 row');
+  assert.deepEqual([6, 7, 8, 9].map((id) => sideOf(id).side), [-1.5, -0.5, 0.5, 1.5]);
+  assert.deepEqual([sideOf(10).side, sideOf(10).row], [-1, 2]);
+});

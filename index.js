@@ -5918,6 +5918,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
             healthRatio: getFetalHealthRatio(fetus),
             // 入盆的胎儿不再自由活动
             canMove: !(Number(fetus.descentStage) >= 0),
+            // 子宫图画不下的第 6 胎起，特写照它自己的层次定高低
+            descentStage: Number.isFinite(Number(fetus.descentStage)) ? Number(fetus.descentStage) : null,
             // 孕中孕：还包在宿主体内的内胎，动静算在宿主身上
             nestedInEmbryoId: fetus.nestedInEmbryoId ?? null,
             nestedReleased: Boolean(fetus.nestedReleased),

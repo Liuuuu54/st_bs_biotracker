@@ -3,8 +3,11 @@
 
 import { DUE_DATE_DAYS, LABOR_STAGES, PREGNANCY_STAGES } from './stage_config.js';
 import { getCavityMetrics } from './uterus_organs.js';
+import { getBehindPyramidSlot } from './nourishment.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+/** 排在前排后面的胎儿，每往后一排在孕肚上往背侧退多少（w 是由前缘往背侧 0–1） */
+const BEHIND_ROW_DEPTH = 0.12;
 const percent = (item) => {
   const cap = Number(item?.cap) || 0;
   return cap > 0 ? clamp((Number(item?.value) || 0) / cap * 100, 0, 100) : 0;
@@ -54,7 +57,7 @@ export function isBellyNude(outfit) {
  *   stats: { vitality, libido, stress, uterine }（各 { value, cap }）,
  *   needs: { hunger, sleep, excretion, milk, odor }（各 { value, cap }；免除或代谢免疫的给 null）,
  *   outfit（buildOutfitView 的结果）,
- *   fetuses: [{ embryoId, ownAge, growth（生长型份量，足月 1）, weight, bulkRatio, healthRatio（0–1）, canMove, nestedInEmbryoId, nestedReleased }]（角色已知、已着床的）,
+ *   fetuses: [{ embryoId, ownAge, growth（生长型份量，足月 1）, weight, bulkRatio, healthRatio（0–1）, canMove, nestedInEmbryoId, nestedReleased, descentStage }]（角色已知、已着床的）,
  *   womb: computeUterusLayout 的结果（取每胎在子宫里的位置，以及前壁供养器官的位置）,
  * }
  * @returns 特写的状态；不能画时回传 null
@@ -81,15 +84,17 @@ export function buildBellyCloseupState(input) {
   });
   // 前壁胎盘（与沾粘前壁的不定型组织）像垫子隔在胎儿与肚皮之间：记下它在孕肚上的位置，那一区的胎动鼓包减弱
   const cushions = [];
-  if (womb?.womb && Array.isArray(womb.organs)) {
-    const metrics = getCavityMetrics(womb);
+  // 子宫图的宫腔量尺（真正的 computeUterusLayout 结果才有；用来把高低层次换成孕肚上的高低）
+  const metrics = womb?.womb && Number.isFinite(Number(womb.wallInset)) && Number.isFinite(Number(womb.womb.ry)) ? getCavityMetrics(womb) : null;
+  if (metrics && Array.isArray(womb.organs)) {
     for (const organ of womb.organs) {
       if (organ?.kind === 'yolk' || organ?.position?.face !== 'anterior' || organ.state === 'detached' || organ.state === 'depleted') continue;
       const y = metrics.descentY(organ.position.height);
       cushions.push(zoneOfSpot({ x: metrics.sideX(organ.position.side, y), y }));
     }
   }
-  const front = womb?.womb ? (womb.fetuses || []).filter((spot) => list.some((fetus) => fetus.embryoId === spot.embryoId)).map(zoneOfSpot) : [];
+  // 前排：子宫图画出来的几胎，照左右（换成孕肚上的前后）排好，后面的金字塔照这几栏对齐
+  const front = womb?.womb ? (womb.fetuses || []).filter((spot) => list.some((fetus) => fetus.embryoId === spot.embryoId)).map(zoneOfSpot).sort((a, b) => a.w - b.w) : [];
   let behindCount = 0;
   const fetuses = list.map((fetus) => {
     const spot = placed.get(fetus.embryoId);
@@ -98,12 +103,17 @@ export function buildBellyCloseupState(input) {
     let behind = false;
     if (spot && womb?.womb) zone = zoneOfSpot(spot);
     else if (host < 0 && front.length > 0) {
-      // 子宫图只画得下 5 胎：第 6 胎起排在前面 5 胎的背后（第 k 个照 k mod 5 那一胎的高低，再往背侧退一段；偏移由 embryoId 固定，重绘不跳）
-      const ahead = front[behindCount % front.length];
+      // 子宫图只画得下 5 胎：第 6 胎起像金字塔堆在前排后面（第 1 排落在前排两两之间、再后一排落在三栏中间……），
+      // 每往后一排再往背侧退一段；高低照这一胎自己的层次，没有层次资料时取盖住的前排平均
+      const slot = getBehindPyramidSlot(behindCount, front.length);
       behindCount += 1;
-      const seed = Number(fetus.embryoId) || behindCount;
-      const jitter = (k) => { const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
-      zone = { v: clamp(ahead.v + (jitter(1) - 0.5) * 0.16, 0.05, 0.95), w: clamp(ahead.w + 0.25 + 0.1 * jitter(2), 0.1, 0.95) };
+      const covered = slot.columns.map((column) => front[column]);
+      const mean = (key) => covered.reduce((sum, item) => sum + item[key], 0) / covered.length;
+      const level = Number(fetus.descentStage);
+      const v = metrics && Number.isFinite(level)
+        ? zoneOfSpot({ x: womb.womb.cx, y: metrics.descentY(clamp(Math.round(level), -3, 0)) }).v
+        : mean('v');
+      zone = { v, w: clamp(mean('w') + BEHIND_ROW_DEPTH * slot.row, 0.1, 0.95) };
       behind = true;
     }
     return {
