@@ -47,7 +47,7 @@ const sibling = (chatState, interaction, extra = {}) => applyToolCall(chatState,
 
 test('crowded twins: a big turn can be blocked by the neighbor and then nothing changes', () => {
   // 足月双胎胎量 2 → 拥挤度 0.6，挡住机率 0.6 × 1/(1+1) = 0.3
-  const chatState = setup([fetus(1, { tendencyAngle: 180 }), fetus(2, { tendencyAngle: 0 })]);
+  const chatState = setup([fetus(1, { tendencyAngle: 180 }), fetus(2, { tendencyAngle: 0, descentStage: -1 })]); // 孕晚双胎一高一低
   const snapshot = () => JSON.stringify({ fetuses: F(chatState), vitality: P(chatState).base.vitality, notify: P(chatState).notify });
   const before = snapshot();
   rolls(0.29);
@@ -134,7 +134,7 @@ test('sibling shoving can swap sides; snuggling changes nothing but the notice',
   assert.deepEqual(F(chatState).map((f) => f.embryoId), [1, 2], '已入盆就挤不动');
   assert.match(P(chatState).notify.secondly, /位置没变/);
 
-  chatState = setup([fetus(1, { tendencyAngle: 30 }), fetus(2, { tendencyAngle: 200 })]);
+  chatState = setup([fetus(1, { tendencyAngle: 30 }), fetus(2, { tendencyAngle: 200, descentStage: -1 })]);
   const before = JSON.stringify(F(chatState));
   assert.equal(sibling(chatState, 'cuddle').applied, true);
   assert.equal(JSON.stringify(F(chatState)), before);

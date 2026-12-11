@@ -70,7 +70,8 @@ test('孕中孕内胎破囊＝被宿主在宫内生出来：解绑但保留血�
   assert.equal(inner.amnionDurability, 0);
   assert.equal(inner.nestedReleased, true);
   assert.equal(inner.nestedInEmbryoId, 1, '血缘保留给族谱');
-  assert.equal(inner.descentStage, -1, '保留解绑当下与宿主相同的位置');
+  // 解绑后成了独立的一胎：低位已有宿主，孕晚起各层有容量，被挤到相邻的宫中
+  assert.equal(inner.descentStage, -2, '从宿主的位置就近安顿');
   assert.equal(P(chatState).base.stage, '产兆前驱', '内胎破囊不会发动产程');
 });
 
@@ -112,7 +113,8 @@ test('孕期高宫压只随机磨一个胎囊，按该胎自己的负担扣且�
 
 test('第一产程每个胎囊都承受全部胎儿的总负担；同卵组只算一个胎囊', () => {
   Math.random = () => 0.99; // 避开宫缩微弱的停滞
-  const chatState = setup('第一产程', [fetus(1), fetus(2, { identicalGroup: 2 }), fetus(3, { identicalGroup: 2 })], {
+  // 单胎较大，两个同卵胎合起来不到总胎量一半，宫中容得下两胎
+  const chatState = setup('第一产程', [fetus(1, { weight: 3 }), fetus(2, { identicalGroup: 2 }), fetus(3, { identicalGroup: 2 })], {
     pressure: 120, pregnant: { laborPhase: '潜伏期' },
   });
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 2 } });

@@ -284,17 +284,19 @@ export function canFeelFetalMovement(profile) {
  * 肚子多大只看装了多少；除下去会让高耐受的龙娘足月像七个月、低耐受的一胎就撑爆
  */
 export function getFetalBulk(profile) {
-  const pregnant = profile?.pregnant || {};
-  const effectivePregnantDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
-  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
-  return fetuses.reduce((sum, fetus) => {
-    const ownAge = Math.max(0, effectivePregnantDays - clampNumber(fetus?.conceivedAtDays, 0, 9999, 0));
-    const weight = clampNumber(fetus?.weight, 0.33, 3.0, 1.0);
-    const eggs = Math.max(0, Math.floor(Number(fetus?.companionEggCount) || 0));
-    // 伴生卵只影响孕肚大小，不进代谢负担；单颗份量依胎儿族的典型卵群缩小
-    const eggBulk = eggs > 0 ? eggs * getCompanionEggBulk(fetus?.race, fetus?.bloodline, fetus) : 0;
-    return sum + getFetalGrowth(ownAge, getFetusGrowthShape(profile, fetus)) * (weight * getFetalBulkRatioByRace(fetus?.race, fetus?.bloodline) + eggBulk);
-  }, 0);
+  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+  return fetuses.reduce((sum, fetus) => sum + getFetusOccupiedBulk(profile, fetus), 0);
+}
+
+/** 一胎连同它的伴生卵占的胎量：孕肚大小与子宫内各层的空间都照它算 */
+function getFetusOccupiedBulk(profile, fetus) {
+  const effectivePregnantDays = clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0);
+  const ownAge = Math.max(0, effectivePregnantDays - clampNumber(fetus?.conceivedAtDays, 0, 9999, 0));
+  const weight = clampNumber(fetus?.weight, 0.33, 3.0, 1.0);
+  const eggs = Math.max(0, Math.floor(Number(fetus?.companionEggCount) || 0));
+  // 伴生卵只影响孕肚大小，不进代谢负担；单颗份量依胎儿族的典型卵群缩小
+  const eggBulk = eggs > 0 ? eggs * getCompanionEggBulk(fetus?.race, fetus?.bloodline, fetus) : 0;
+  return getFetalGrowth(ownAge, getFetusGrowthShape(profile, fetus)) * (weight * getFetalBulkRatioByRace(fetus?.race, fetus?.bloodline) + eggBulk);
 }
 
 /**
@@ -2134,6 +2136,8 @@ function stepFetalActivity(profile, stage, gestationSpeed) {
     } else if (intent.type === 'vertical') {
       const before = getDescentStage(fetus);
       const after = Math.max(DESCENT_TOP, Math.min(cap, before + intent.step));
+      // 那一层挤不下就不动（孕晚起）
+      if (after !== before && !canEnterLevel(profile, fetus, after)) continue;
       fetus.descentStage = after;
       if (after !== before && (after === DESCENT_TOP || after === DESCENT_LOW)) events.push({ fetus, descentStage: after });
     } else {
@@ -2260,6 +2264,7 @@ function stepLaborFetalActivity(profile, stage) {
       }
       const before = getDescentStage(fetus);
       const after = Math.max(DESCENT_TOP, Math.min(DESCENT_LOW, before + intent.step));
+      if (after !== before && !canEnterLevel(profile, fetus, after)) continue;
       fetus.descentStage = after;
       if (after !== before && (after === DESCENT_TOP || after === DESCENT_LOW)) events.push({ fetus, descentStage: after });
     } else {
@@ -6265,6 +6270,96 @@ const DESCENT_INLET = 0;
 const DESCENT_CROWNED_OUT = 3;
 
 /**
+ * 子宫内各层的空间：宫顶窄、宫中最宽、低位次之，挤满时每层最多装全部胎量的这个比例；
+ * 每层至少容得下一个单位（一胎，或同一颗蛋整组）。入口以下（>=0）由先露规则管。
+ * 不看孕期阶段，看总胎量：一个足月胎（胎量 1）以内羊水空间够、不设限，
+ * 之后逐渐收紧，到足月双胎（胎量 2）收到底。所以双胎约孕 28 周起一高一低、三胎孕晚初各占一层、
+ * 五胎孕中就开始摊开，最后 2／2／1；逾期胎量再大也停在收到底的比例。
+ */
+const LEVEL_CAPACITY_SHARE = Object.freeze({ [-3]: 0.4, [-2]: 0.5, [-1]: 0.4 });
+const LEVEL_CAPACITY_FREE_BULK = 1;
+const LEVEL_CAPACITY_TIGHT_BULK = 2;
+const CAPACITY_EPSILON = 1e-9;
+
+/** 这一层此刻能装全部胎量的多少：没挤到时 1（不设限），挤满时降到 LEVEL_CAPACITY_SHARE */
+function getLevelCapacity(level, totalBulk) {
+  const tightness = clampNumber((totalBulk - LEVEL_CAPACITY_FREE_BULK) / (LEVEL_CAPACITY_TIGHT_BULK - LEVEL_CAPACITY_FREE_BULK), 0, 1, 0);
+  return 1 - (1 - LEVEL_CAPACITY_SHARE[level]) * tightness;
+}
+
+/** 占空间的单位（同一颗蛋整组算一个）：成员、占全部胎量的比例、所在层（取最深的成员） */
+function getSpaceUnits(profile, active) {
+  const bulks = new Map(active.map((fetus) => [fetus, getFetusOccupiedBulk(profile, fetus)]));
+  const total = [...bulks.values()].reduce((sum, value) => sum + value, 0);
+  const units = [];
+  for (const fetus of active) {
+    const members = getDeliveryUnit(active, fetus);
+    if (members[0] !== fetus) continue;
+    const bulk = members.reduce((sum, member) => sum + (bulks.get(member) || 0), 0);
+    units.push({
+      members,
+      share: total > 0 ? bulk / total : members.length / active.length,
+      level: Math.max(...members.map((member) => getDescentStage(member))),
+      order: Math.max(...members.map((member) => Number(member.embryoId) || 0)),
+    });
+  }
+  units.totalBulk = total;
+  return units;
+}
+
+/** unit 放进 level 后这一层装不装得下（这一层只有它自己时一律装得下） */
+function levelFits(units, unit, level, totalBulk) {
+  const others = units.filter((other) => other !== unit && other.level === level);
+  if (others.length === 0) return true;
+  const load = others.reduce((sum, other) => sum + other.share, 0) + unit.share;
+  return load <= getLevelCapacity(level, totalBulk) + CAPACITY_EPSILON;
+}
+
+/** 胎动往上或往下移一层前先问：那一层还有没有空间 */
+function canEnterLevel(profile, fetus, level) {
+  if (!(level in LEVEL_CAPACITY_SHARE)) return true;
+  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+  const active = fetuses.filter((other) => !other?.pendingImplantation && !getEnclosingHost(other, fetuses));
+  const all = getSpaceUnits(profile, active);
+  const units = all.filter((unit) => unit.level <= DESCENT_LOW || unit.members.includes(fetus));
+  const unit = units.find((item) => item.members.includes(fetus));
+  return !unit || levelFits(units, unit, level, all.totalBulk);
+}
+
+/**
+ * 超出容量的层把多的挤到相邻还有空间的层：挑最小、最晚来的先挪；宫顶往下挤、低位往上挤、宫中先往下。
+ * 先露胎与产兆前驱的领头胎不挪（它们的位置由产程决定），但照样占空间。
+ */
+function settleLevelCapacity(profile, active, fixed) {
+  const all = getSpaceUnits(profile, active);
+  const totalBulk = all.totalBulk;
+  if (totalBulk <= LEVEL_CAPACITY_FREE_BULK) return;
+  const units = all.filter((unit) => unit.level <= DESCENT_LOW);
+  if (units.length < 2) return;
+  const loadOf = (level) => units.filter((unit) => unit.level === level).reduce((sum, unit) => sum + unit.share, 0);
+  const routes = { [-3]: [-2, -1], [-2]: [-1, -3], [-1]: [-2, -3] };
+  for (let guard = 0; guard < units.length * 4; guard += 1) {
+    const over = [-3, -2, -1].find((level) => units.filter((unit) => unit.level === level).length > 1
+      && loadOf(level) > getLevelCapacity(level, totalBulk) + CAPACITY_EPSILON);
+    if (over === undefined) break;
+    const movable = units.filter((unit) => unit.level === over && !unit.members.some((member) => fixed.has(member)))
+      .sort((a, b) => a.share - b.share || b.order - a.order);
+    let moved = false;
+    for (const unit of movable) {
+      const target = routes[over].find((level) => levelFits(units, unit, level, totalBulk));
+      if (target === undefined) continue;
+      unit.level = target;
+      moved = true;
+      break;
+    }
+    if (!moved) break;
+  }
+  for (const unit of units) {
+    for (const member of unit.members) member.descentStage = unit.level;
+  }
+}
+
+/**
  * 母体阶段决定一般胎儿最多能降到哪里（上限，不是固定值）。
  * 孕期各阶段都只到子宫低位，产兆前驱起才能入盆，第二产程才进产道。
  * 异期胎的「自身孕龄上限」在孕期同样是 -1，与母体上限一致，因此不另算。
@@ -6673,6 +6768,10 @@ function reconcileFetalDescent(profile) {
     if (pregnant.laborPhase === '胎体下降' && !inletBlocked) presenting.descentStage = Math.max(presenting.descentStage, 1);
     if (pregnant.laborPhase === '胎体娩出') presenting.descentStage = Math.max(presenting.descentStage, 2);
   }
+
+  // 孕晚起各层有容量：多胎不会全挤在宫顶
+  const fixed = new Set([presenting, active.find((fetus) => fetus.embryoId === pregnant.prodromalLeadEmbryoId)].filter(Boolean));
+  settleLevelCapacity(profile, active, fixed);
 
   // 同一颗蛋（带壳出生、同 sacId）是一个物理单位：整组跟着领头的位置（先露在组里就照先露，否则照最深的）
   for (const fetus of active) {
