@@ -8,6 +8,7 @@
 // 共用拆成两个正交维度：共营养看 nutrients[].embryoIds（胎儿的 nutrientId），共空间看胎儿的 sacId。
 
 import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+import { getActiveReproEffect } from './repro_effects.js';
 
 export const ORGAN_KINDS = Object.freeze(['placenta', 'yolk', 'amorphous']);
 export const ORGAN_STATES = Object.freeze(['active', 'converting', 'depleted', 'detached']);
@@ -26,6 +27,22 @@ const HEIGHT_ROLL = Object.freeze([[-3, 0.36], [-2, 0.52], [-1, 0.09], [0, 0.03]
  * 足月仍完全前置 ≈ 0.03（宫颈口）× 1/5（居中）× 0.8（留下来）≈ 千分之五。
  */
 const PLACENTA_MIGRATION_CHANCE = Object.freeze({ low: 0.9, os: [0.2, 0.55, 0.75] });
+/**
+ * 促分裂、促嵌合各带一个副作用（药效期间建的器官，照强度分三档）：
+ * 促分裂＝同卵分裂偏晚，共胎盘、共羊膜囊的机率提高（DRUG_SPLIT_WEIGHTS）；
+ * 促嵌合＝胎盘与不定型组织着床偏低，低置、前置变多（DRUG_HEIGHT_ROLL）。
+ */
+const DRUG_SPLIT_WEIGHTS = Object.freeze({
+  light: Object.freeze({ early: 0.2, mid: 0.7, late: 0.1 }),
+  normal: Object.freeze({ early: 0.12, mid: 0.7, late: 0.18 }),
+  strong: Object.freeze({ early: 0.05, mid: 0.65, late: 0.3 }),
+});
+const DRUG_HEIGHT_ROLL = Object.freeze({
+  light: Object.freeze([[-3, 0.3], [-2, 0.5], [-1, 0.14], [0, 0.06]]),
+  normal: Object.freeze([[-3, 0.24], [-2, 0.48], [-1, 0.18], [0, 0.1]]),
+  strong: Object.freeze([[-3, 0.18], [-2, 0.44], [-1, 0.24], [0, 0.14]]),
+});
+const DRUG_STRENGTH_RANK = Object.freeze({ light: 0, normal: 1, strong: 2 });
 const MIGRATION_START_DAYS = 140;
 const MIGRATION_END_DAYS = 224;
 
@@ -112,7 +129,7 @@ export function getPreviaGrade(position) {
 }
 
 /** 著床时掷位置。occupied 是已有器官的位置：各自一块的多胎错开，不挤在同一处 */
-export function rollOrganPosition(kind, random = Math.random, occupied = []) {
+export function rollOrganPosition(kind, random = Math.random, occupied = [], heightRoll = HEIGHT_ROLL) {
   if (kind === 'yolk') return null;
   const rollOnce = () => {
     let face;
@@ -126,7 +143,7 @@ export function rollOrganPosition(kind, random = Math.random, occupied = []) {
     const h = random();
     let acc = 0;
     let height = -2;
-    for (const [value, weight] of HEIGHT_ROLL) {
+    for (const [value, weight] of heightRoll) {
       acc += weight;
       if (h < acc) {
         height = value;
@@ -258,13 +275,40 @@ export function normalizeIdenticalSplit(value) {
   return IDENTICAL_SPLIT_ALIASES[String(value ?? '').trim().toLowerCase()] || null;
 }
 
-function rollSplitPhase(parentPhase, random) {
+/**
+ * 药效期间建器官时的偏移：回传 { split, implant }（促分裂、促嵌合各自的强度，没吃的那项省略）；都没吃回传 null。
+ * 不看时钟：过期的药效在每次推进时间时已经清掉（tools.js），这里看得到的就是还在生效的。
+ */
+export function getOrganDrugBias(profile) {
+  return mergeDrugBias({
+    split: getActiveReproEffect(profile, 'twinning')?.strength,
+    implant: getActiveReproEffect(profile, 'chimera')?.strength,
+  });
+}
+
+const strongerOf = (...strengths) => strengths.filter((value) => value in DRUG_STRENGTH_RANK)
+  .sort((a, b) => DRUG_STRENGTH_RANK[b] - DRUG_STRENGTH_RANK[a])[0];
+
+/** 几份偏移逐项取较强的一档；都没有回传 null */
+function mergeDrugBias(...biases) {
+  const split = strongerOf(...biases.map((bias) => bias?.split));
+  const implant = strongerOf(...biases.map((bias) => bias?.implant));
+  if (!split && !implant) return null;
+  return { ...(split ? { split } : {}), ...(implant ? { implant } : {}) };
+}
+
+/** 偏移换成建器官用的表；没有的那项回传 undefined（照平常） */
+function resolveDrugBias(bias) {
+  return { splitWeights: DRUG_SPLIT_WEIGHTS[bias?.split], heightRoll: DRUG_HEIGHT_ROLL[bias?.implant] };
+}
+
+function rollSplitPhase(parentPhase, random, weights = SPLIT_PHASE_WEIGHTS) {
   const start = parentPhase ? SPLIT_PHASE_ORDER.indexOf(parentPhase) : 0;
   const allowed = SPLIT_PHASE_ORDER.slice(Math.max(0, start));
-  const total = allowed.reduce((sum, phase) => sum + SPLIT_PHASE_WEIGHTS[phase], 0);
+  const total = allowed.reduce((sum, phase) => sum + weights[phase], 0);
   let r = random() * total;
   for (const phase of allowed) {
-    r -= SPLIT_PHASE_WEIGHTS[phase];
+    r -= weights[phase];
     if (r < 0) return phase;
   }
   return allowed[allowed.length - 1];
@@ -275,7 +319,7 @@ function rollSplitPhase(parentPhase, random) {
  * unit（胎生系的胎盘／卵生系的蛋壳）与 inner（胎生系的羊膜囊／卵生系的卵黃）分组编号。
  * 早期：两支各自新 unit 与新 inner；中期：同 unit、各自 inner；晚期：同 unit 同 inner。
  */
-export function buildSplitTree(count, random = Math.random, forcedPhase = null) {
+export function buildSplitTree(count, random = Math.random, forcedPhase = null, weights = SPLIT_PHASE_WEIGHTS) {
   const n = Math.max(1, Math.floor(Number(count) || 1));
   const units = new Array(n).fill(0);
   const inners = new Array(n).fill(0);
@@ -289,7 +333,7 @@ export function buildSplitTree(count, random = Math.random, forcedPhase = null) 
       return;
     }
     // 指定了怎么分时每次分裂都照它（不再掷），其余照机率且只往后不倒退
-    const phase = SPLIT_PHASE_ORDER.includes(forcedPhase) ? forcedPhase : rollSplitPhase(parentPhase, random);
+    const phase = SPLIT_PHASE_ORDER.includes(forcedPhase) ? forcedPhase : rollSplitPhase(parentPhase, random, weights);
     phases.push(phase);
     const cut = 1 + Math.floor(random() * (leaves.length - 1));
     const branches = [leaves.slice(0, cut), leaves.slice(cut)];
@@ -327,7 +371,7 @@ function occupiedPositions(organs) {
   return organs.filter((organ) => organ.position).map((organ) => organ.position);
 }
 
-function buildOrgan(organs, kind, members, random) {
+function buildOrgan(organs, kind, members, random, bias = null) {
   const quality = members.reduce((sum, fetus) => sum + getOrganQuality(fetus), 0) / Math.max(1, members.length);
   const organ = {
     id: nextOrganId(organs),
@@ -339,7 +383,7 @@ function buildOrgan(organs, kind, members, random) {
   if (kind === 'yolk') {
     organ.reserve = qualityToReserve(quality);
   } else {
-    organ.position = rollOrganPosition(kind, random, occupiedPositions(organs));
+    organ.position = rollOrganPosition(kind, random, occupiedPositions(organs), bias?.heightRoll || HEIGHT_ROLL);
     organ.efficiency = qualityToEfficiency(quality);
   }
   organs.push(organ);
@@ -351,8 +395,8 @@ function buildOrgan(organs, kind, members, random) {
  * 同卵组：照分裂树建器官与 sacId；回传建了几个器官。
  * 组内已经有人带着共用的 sacId（调试工具或手动编辑明确指定的胎囊）时，胎囊照旧、只用分裂树分器官。
  */
-function buildIdenticalGroupOrgans(organs, kind, members, random, forcedPhase = null) {
-  const tree = buildSplitTree(members.length, random, forcedPhase);
+function buildIdenticalGroupOrgans(organs, kind, members, random, forcedPhase = null, bias = null) {
+  const tree = buildSplitTree(members.length, random, forcedPhase, bias?.splitWeights || SPLIT_PHASE_WEIGHTS);
   const organKeys = isEggFamily(kind) ? tree.inners : tree.units;
   const sacKeys = isEggFamily(kind) ? tree.units : tree.inners;
   const byOrgan = new Map();
@@ -361,7 +405,7 @@ function buildIdenticalGroupOrgans(organs, kind, members, random, forcedPhase = 
     if (!byOrgan.has(key)) byOrgan.set(key, []);
     byOrgan.get(key).push(fetus);
   });
-  for (const group of byOrgan.values()) buildOrgan(organs, kind, group, random);
+  for (const group of byOrgan.values()) buildOrgan(organs, kind, group, random, bias);
   if (members.some((fetus) => getSacId(fetus) > 0)) return byOrgan.size;
   const bySac = new Map();
   members.forEach((fetus, i) => {
@@ -509,6 +553,15 @@ export function reconcileNourishment(profile, options = {}) {
     return false;
   }
 
+  // 药效在受孕、嵌合时就该算数，但器官到着床才建（促嵌合只有 3 天，常常撑不到）：
+  // 还在等着床的胚胎遇到药效就逐项记下最强的一档（drugBias），着床建器官时照它，建完清掉
+  const currentBias = options.drugBias === undefined ? getOrganDrugBias(profile) : options.drugBias;
+  if (currentBias) {
+    for (const fetus of fetuses) {
+      if (fetus?.pendingImplantation) fetus.drugBias = mergeDrugBias(fetus.drugBias, currentBias);
+    }
+  }
+
   const gestating = ORGAN_STAGES.has(stage);
   const eligible = gestating ? fetuses.filter((fetus) => isOrganEligible(fetus, fetuses)) : [];
   const eligibleIds = new Set(eligible.map((fetus) => fetus.embryoId));
@@ -528,7 +581,8 @@ export function reconcileNourishment(profile, options = {}) {
     if (organ) fetus.nutrientId = organ.id;
   }
 
-  // 没接器官的胎儿：同卵组（组内全员都还没接）照分裂树，其余各自一套
+  // 没接器官的胎儿：同卵组（组内全员都还没接）照分裂树，其余各自一套；吃着促分裂／促嵌合时偏共用、偏低
+  const biasFor = (members) => resolveDrugBias(mergeDrugBias(currentBias, ...members.map((fetus) => fetus.drugBias)));
   const orphans = eligible.filter((fetus) => !claimed.has(fetus.embryoId));
   const groups = new Map();
   const singles = [];
@@ -550,16 +604,18 @@ export function reconcileNourishment(profile, options = {}) {
     }
     const random = options.random || createSeededRandom(`split:${members.map(fetusSeed).join('/')}`);
     const forced = members.map((fetus) => normalizeIdenticalSplit(fetus.identicalSplit)).find(Boolean) || null;
-    buildIdenticalGroupOrgans(organs, kind, members, random, forced);
+    buildIdenticalGroupOrgans(organs, kind, members, random, forced, biasFor(members));
   }
   for (const fetus of singles) {
     const random = options.random || createSeededRandom(`organ:${fetusSeed(fetus)}`);
-    buildOrgan(organs, getOrganKindForEmbryoType(fetus.embryoType), [fetus], random);
+    buildOrgan(organs, getOrganKindForEmbryoType(fetus.embryoType), [fetus], random, biasFor([fetus]));
   }
 
   // 怎么分只在建器官那一刻用：接上器官后就清掉
   for (const fetus of eligible) {
-    if (fetus.nutrientId) delete fetus.identicalSplit;
+    if (!fetus.nutrientId) continue;
+    delete fetus.identicalSplit;
+    delete fetus.drugBias;
   }
 
   applyLateTrimesterTransitions(organs, eligible, pregnant);

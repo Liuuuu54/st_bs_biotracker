@@ -154,7 +154,7 @@ export function resolveEffectValue(effect, strength, world = {}) {
   return null;
 }
 
-/** 促分裂、促嵌合：机率倍率（没有时 1） */
+/** 促分裂、促嵌合：机率倍率（没有时 1）。各自的副作用（促分裂偏共胎盘共羊膜囊、促嵌合着床偏低）在 nourishment.js 的 getOrganDrugBias */
 export function chanceMultiplier(profile, effect, nowMinutes = null) {
   const active = getActiveReproEffect(profile, effect, nowMinutes);
   return active ? Math.max(1, Number(active.value) || 1) : 1;

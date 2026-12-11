@@ -441,3 +441,71 @@ test('调试注入：同卵怎么分照选单', () => {
   assert.notEqual(separate[0].nutrientId, separate[1].nutrientId);
   assert.equal(separate[0].sacId, undefined);
 });
+
+// ── 促分裂／促嵌合各自的副作用 ─────────────────────────────
+import { getOrganDrugBias } from '../scripts/nourishment.js';
+
+const effectsOf = (...effects) => effects.map(([effect, strength]) => ({ effect, strength, fromMinutes: 0, untilMinutes: 1e9 }));
+
+test('药效偏移：促分裂管分裂、促嵌合管着床，各取自己的强度；都没吃回 null', () => {
+  assert.equal(getOrganDrugBias({ base: {} }), null);
+  assert.equal(getOrganDrugBias({ base: { reproEffects: effectsOf(['fertility', 'strong']) } }), null);
+  assert.deepEqual(getOrganDrugBias({ base: { reproEffects: effectsOf(['twinning', 'light']) } }), { split: 'light' });
+  assert.deepEqual(getOrganDrugBias({ base: { reproEffects: effectsOf(['twinning', 'light'], ['chimera', 'strong']) } }), { split: 'light', implant: 'strong' });
+});
+
+function organStats(effects) {
+  let sharedPlacenta = 0;
+  let sharedSac = 0;
+  let low = 0;
+  const trials = 3000;
+  for (let i = 0; i < trials; i += 1) {
+    const p = profileOf('孕早期', [fetus(1, { identicalGroup: 1, race: `r${i}` }), fetus(2, { identicalGroup: 1, race: `r${i}` })]);
+    p.base.reproEffects = effectsOf(...effects);
+    reconcileNourishment(p);
+    const [a, b] = p.pregnant.fetuses;
+    if (a.nutrientId === b.nutrientId) sharedPlacenta += 1;
+    if (a.sacId && a.sacId === b.sacId) sharedSac += 1;
+    if (p.pregnant.nutrients.some((o) => o.position.height >= -1)) low += 1;
+  }
+  return { sharedPlacenta: sharedPlacenta / trials, sharedSac: sharedSac / trials, low: low / trials };
+}
+
+test('促分裂：同卵共用胎盘、羊膜囊变多，着床高度不变', () => {
+  const none = organStats([]);
+  const twinning = organStats([['twinning', 'strong']]);
+  assert.ok(Math.abs(none.sharedPlacenta - 0.7) < 0.03, JSON.stringify(none));
+  assert.ok(Math.abs(twinning.sharedPlacenta - 0.95) < 0.02, JSON.stringify(twinning));
+  assert.ok(Math.abs(twinning.sharedSac - 0.3) < 0.03, JSON.stringify(twinning));
+  // 共用多了、胎盘块数少了，有低位胎盘的组数只会持平或略降
+  assert.ok(twinning.low <= none.low + 0.02, `${twinning.low} vs ${none.low}`);
+});
+
+test('促嵌合：胎盘着床偏低，共用比例不变', () => {
+  const none = organStats([]);
+  const chimera = organStats([['chimera', 'strong']]);
+  assert.ok(Math.abs(chimera.sharedPlacenta - none.sharedPlacenta) < 0.03, `${chimera.sharedPlacenta} vs ${none.sharedPlacenta}`);
+  assert.ok(chimera.low > none.low * 2, `${chimera.low} vs ${none.low}`);
+});
+
+test('等着床时吃过的药：逐项记下最强一档；药效过了才着床照样算数，建完清掉', () => {
+  const p = profileOf('胚前期', [fetus(1, { pendingImplantation: true }), fetus(2, { pendingImplantation: true })]);
+  p.base.reproEffects = effectsOf(['chimera', 'normal']);
+  reconcileNourishment(p);
+  assert.deepEqual(p.pregnant.fetuses.map((f) => f.drugBias), [{ implant: 'normal' }, { implant: 'normal' }]);
+  assert.equal(p.pregnant.nutrients, undefined, '还没着床不建器官');
+  p.base.reproEffects = effectsOf(['twinning', 'light'], ['chimera', 'light']);
+  reconcileNourishment(p);
+  assert.deepEqual(p.pregnant.fetuses[0].drugBias, { split: 'light', implant: 'normal' });
+  p.base.reproEffects = [];
+  for (const f of p.pregnant.fetuses) delete f.pendingImplantation;
+  reconcileNourishment(p);
+  assert.ok(p.pregnant.fetuses.every((f) => f.nutrientId > 0 && f.drugBias === undefined));
+  // 同一串乱数：带着促嵌合的记号，着床只会一样高或更低
+  const heightWith = (drugBias) => {
+    const q = profileOf('胚前期', [fetus(1, { drugBias })]);
+    reconcileNourishment(q, { random: createSeededRandom('same'), drugBias: null });
+    return q.pregnant.nutrients[0].position.height;
+  };
+  assert.ok(heightWith({ implant: 'strong' }) >= heightWith(undefined));
+});
