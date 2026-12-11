@@ -292,3 +292,22 @@ test('插入的契合画面：分段、方向与剑宽都从 penetrationFit 读'
   assert.equal(layout.penetrationFit.tier, 2);
   assert.equal(computeUterusLayout(profile('卵泡期', [], { days: 0 })).penetrationFit, null);
 });
+
+test('宫顶、宫中、低位画出来的高低一定分得开：同层错开与推挤都不越过到相邻层的中线', () => {
+  const f = (id, d) => ({ embryoId: id, race: '人类', fatherRace: '人类', embryoType: '胎生', weight: 1, descentStage: d, tags: [], amnionDurability: 100 });
+  let checked = 0;
+  for (const days of [150, 230, 280]) for (let n = 2; n <= 5; n += 1) {
+    const combos = [];
+    const rec = (arr) => { if (arr.length === n) { combos.push(arr); return; } for (const d of [-3, -2, -1]) rec([...arr, d]); };
+    rec([]);
+    for (const levels of combos) {
+      const profile = { base: { stage: '孕晚期', race: '人类' }, bio: {}, experience: {}, pregnant: { pregnantDays: days, effectivePregnantDays: days, fetuses: levels.map((d, i) => f(i + 1, d)) } };
+      const spots = computeUterusLayout(profile, {}).fetuses;
+      for (const a of spots) for (const b of spots) {
+        if (levels[a.embryoId - 1] < levels[b.embryoId - 1]) assert.ok(a.y < b.y, `${days} 天 ${JSON.stringify(levels)}：${spots.map((s) => s.y)}`);
+      }
+      checked += 1;
+    }
+  }
+  assert.equal(checked, 3 * (9 + 27 + 81 + 243));
+});

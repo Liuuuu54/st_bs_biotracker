@@ -143,3 +143,19 @@ test('胎动感知看胎量：人类型约孕 18–19 周，经产妇早一点�
   const profile = mother(140);
   assert.ok(Math.abs(getFetusBulk(profile, profile.pregnant.fetuses[0]) - 0.2) < 1e-9, '胎量 ＝ 份量 × 胎重 × 份量倍率');
 });
+
+test('前壁胎盘隔着：那一胎的胎动感知门槛 ×1.3，约晚一到两周；后壁不受影响', async () => {
+  const { canFeelFetalMovement } = await import('../scripts/tools.js');
+  const mother = (days, face, extra = {}) => ({
+    base: { stage: days < 196 ? '孕中期' : '孕晚期', race: '人类' },
+    experience: {},
+    pregnant: {
+      effectivePregnantDays: days, fetuses: [{ embryoId: 1, race: '人类', weight: 1, nutrientId: 1 }],
+      nutrients: [{ id: 1, kind: 'placenta', state: 'active', embryoIds: [1], position: { side: 0, height: -3, face }, ...extra }],
+    },
+  });
+  assert.equal(canFeelFetalMovement(mother(7 * 19, 'posterior')), true);
+  assert.equal(canFeelFetalMovement(mother(7 * 19, 'anterior')), false, '19 周还隔着胎盘感觉不到');
+  assert.equal(canFeelFetalMovement(mother(7 * 21, 'anterior')), true, '21 周就感觉得到');
+  assert.equal(canFeelFetalMovement(mother(7 * 19, 'anterior', { state: 'detached' })), true, '已脱落的不再隔着');
+});

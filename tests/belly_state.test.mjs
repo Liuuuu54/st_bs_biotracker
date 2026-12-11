@@ -153,3 +153,17 @@ test('1.4.1：特写的胎量照生长型（份量 × 胎重 × 份量倍率）�
   const [legacy] = buildBellyCloseupState(input({ fetuses: [{ ...fetuses[0], growth: undefined, weight: 1, bulkRatio: 1 }], womb: null })).fetuses;
   assert.ok(Math.abs(legacy.size - 0.5) < 1e-9);
 });
+
+test('前壁供养器官换成孕肚上的垫子位置：后壁、卵黄、已脱落的不算', () => {
+  const womb = { womb: { cx: 48, cy: 50, rx: 24, ry: 30, top: 20, bottom: 80 }, wallInset: 7, fetuses: [{ embryoId: 'a', x: 40, y: 35 }, { embryoId: 'b', x: 58, y: 70 }] };
+  const organ = (position, over = {}) => ({ kind: 'placenta', state: 'active', position, ...over });
+  const withOrgans = (organs) => buildBellyCloseupState(input({ womb: { ...womb, organs } }));
+  assert.equal(withOrgans([]).cushions, undefined);
+  assert.equal(withOrgans([organ({ side: 0, height: -3, face: 'posterior' })]).cushions, undefined);
+  assert.equal(withOrgans([organ({ side: 0, height: -2, face: 'cavity' }, { kind: 'yolk' })]).cushions, undefined);
+  assert.equal(withOrgans([organ({ side: 1, height: -2, face: 'anterior' }, { kind: 'amorphous', state: 'detached' })]).cushions, undefined);
+  const { cushions } = withOrgans([organ({ side: -2, height: -3, face: 'anterior' }), organ({ side: 2, height: -1, face: 'anterior' }, { kind: 'amorphous' })]);
+  assert.equal(cushions.length, 2);
+  assert.ok(cushions[0].v < cushions[1].v, '宫顶的比低位的高');
+  assert.ok(cushions[0].w < cushions[1].w, '左右换成前后，与胎儿同一套换算');
+});

@@ -432,3 +432,18 @@ test('孕前虚影：孕期叠一圈孕前的外轮廓，孕前孕后一样时�
   a.setState({ ...pregnant, ghost: { cup: 40, build: 50, hip: 50 } });
   assert.equal(a.stats.scenes, 2);
 });
+
+test('前壁胎盘那一区的胎动鼓包减弱，离得远的不受影响', () => {
+  const twins = { ...base, count: 2, fetuses: [{ size: 1, zone: { v: 0.2, w: 0.5 } }, { size: 1, zone: { v: 0.8, w: 0.5 } }] };
+  const ampOf = (state, fetus) => {
+    const a = animator(5);
+    a.setState(state);
+    a.tick(0);
+    assert.equal(a.trigger('kick', { fetus, now: 1000 }), true);
+    return a.tick(1000 + 225).motion.bumps.find((bump) => bump.fetus === fetus).amp;
+  };
+  const cushioned = { ...twins, cushions: [{ v: 0.2, w: 0.5 }] };
+  const ratio = ampOf(cushioned, 0) / ampOf(twins, 0);
+  assert.ok(ratio > 0.4 && ratio < 0.65, `胎盘正上方剩约一半：${ratio}`);
+  assert.ok(Math.abs(ampOf(cushioned, 1) / ampOf(twins, 1) - 1) < 0.01, '另一胎离胎盘远，几乎不受影响');
+});

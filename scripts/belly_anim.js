@@ -29,6 +29,8 @@ const MID_PRESSURE = 0.5 + 0.5 ** 1.35 * 5 + getFetalGrowth(140, 'human') * 1.5;
 export const BELLY_FETAL_VIGOR = Object.freeze([
   { often: 0.4, hard: 0.7, big: 0 }, { often: 1, hard: 1, big: 0 }, { often: 1.8, hard: 1.25, big: 0 }, { often: 2.5, hard: 1.45, big: 0.35 },
 ]);
+/** 前壁胎盘正上方的胎动鼓包剩几成（隔着一层垫子）；离胎盘越远越不受影响 */
+export const BELLY_ANTERIOR_CUSHION = Object.freeze({ keep: 0.45, spreadV: 0.16, spreadW: 0.22 });
 /** 孕中孕的内胎动起来时，宿主在孕肚上那一缩的力道（照宿主自己的胎动打折） */
 export const BELLY_NESTED_SCALE = 0.4;
 /** 宫缩的节奏（画面时间，秒）：间隔、长度、强度；calm 不影响呼吸，push 可用力 */
@@ -213,6 +215,17 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     const zone = fetusList()[index]?.zone;
     return { v: zone?.v ?? (index + 0.5) / total, w: zone?.w ?? null };
   }
+  /** 鼓包落在前壁胎盘那一区时打折：取最近的一块，高斯衰减（没有前后位置时只看高低） */
+  function cushionFactor(v, w) {
+    const cushions = Array.isArray(state.cushions) ? state.cushions : [];
+    let cover = 0;
+    for (const cushion of cushions) {
+      const dv = (v - cushion.v) / BELLY_ANTERIOR_CUSHION.spreadV;
+      const dw = w === null || !Number.isFinite(cushion.w) ? 0 : (w - cushion.w) / BELLY_ANTERIOR_CUSHION.spreadW;
+      cover = Math.max(cover, Math.exp(-(dv * dv + dw * dw) / 2));
+    }
+    return 1 - (1 - BELLY_ANTERIOR_CUSHION.keep) * cover;
+  }
   /** 孕中孕的内胎还在宿主体内时回传宿主的顺位，否则 -1 */
   const hostIndex = (index) => {
     const host = fetusList()[index]?.host;
@@ -235,7 +248,7 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     const side = away ? -1 : 1;
     const drift = still ? 0 : other === null ? (random() < 0.5 ? -1 : 1) * 0.25 / list.length : (other.v - zone.v) * 0.6 * side;
     const lean = still ? 0 : other === null ? null : ((other.w ?? 0.5) - (zone.w ?? 0.5)) * 0.6 * side;
-    const amp = pace.amp * scale;
+    const amp = pace.amp * scale * cushionFactor(v, zone.w);
     if (kind === 'big') {
       motion.bumps.push({ start: now, dur: 380, v, w: around(random() < 0.4 ? 0 : 0.2 + random() * 0.5), drift: 0, driftW: 0, sigma: 2.3, amp: amp * 1.7, crease: true, fetus: index });
       motion.jiggles.push({ start: now + 120, size: Math.min(1.6, 0.5 + amp * 0.45) });

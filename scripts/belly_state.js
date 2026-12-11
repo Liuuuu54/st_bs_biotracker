@@ -2,6 +2,7 @@
 // 纯计算：数值都由呼叫端（index.js 的追踪页 view model）用既有的函式算好传进来，这里只做换算与对应，不重算身体量。
 
 import { DUE_DATE_DAYS, LABOR_STAGES, PREGNANCY_STAGES } from './stage_config.js';
+import { getCavityMetrics } from './uterus_organs.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const percent = (item) => {
@@ -54,7 +55,7 @@ export function isBellyNude(outfit) {
  *   needs: { hunger, sleep, excretion, milk, odor }（各 { value, cap }；免除或代谢免疫的给 null）,
  *   outfit（buildOutfitView 的结果）,
  *   fetuses: [{ embryoId, ownAge, growth（生长型份量，足月 1）, weight, bulkRatio, healthRatio（0–1）, canMove, nestedInEmbryoId, nestedReleased }]（角色已知、已着床的）,
- *   womb: computeUterusLayout 的结果（取每胎在子宫里的位置）,
+ *   womb: computeUterusLayout 的结果（取每胎在子宫里的位置，以及前壁供养器官的位置）,
  * }
  * @returns 特写的状态；不能画时回传 null
  */
@@ -78,6 +79,16 @@ export function buildBellyCloseupState(input) {
     v: clamp((spot.y - womb.womb.top) / Math.max(1, womb.womb.bottom - womb.womb.top), 0.05, 0.95),
     w: clamp(0.5 + (spot.x - womb.womb.cx) / Math.max(1, 2 * womb.womb.rx), 0.1, 0.9),
   });
+  // 前壁胎盘（与沾粘前壁的不定型组织）像垫子隔在胎儿与肚皮之间：记下它在孕肚上的位置，那一区的胎动鼓包减弱
+  const cushions = [];
+  if (womb?.womb && Array.isArray(womb.organs)) {
+    const metrics = getCavityMetrics(womb);
+    for (const organ of womb.organs) {
+      if (organ?.kind === 'yolk' || organ?.position?.face !== 'anterior' || organ.state === 'detached' || organ.state === 'depleted') continue;
+      const y = metrics.descentY(organ.position.height);
+      cushions.push(zoneOfSpot({ x: metrics.sideX(organ.position.side, y), y }));
+    }
+  }
   const front = womb?.womb ? (womb.fetuses || []).filter((spot) => list.some((fetus) => fetus.embryoId === spot.embryoId)).map(zoneOfSpot) : [];
   let behindCount = 0;
   const fetuses = list.map((fetus) => {
@@ -161,6 +172,7 @@ export function buildBellyCloseupState(input) {
     // 免除乳意的类型（不死等）与代谢免疫：不变色、不涨、不漏
     noMilk: !needs.milk,
     fetuses,
+    ...(cushions.length > 0 ? { cushions } : {}),
   };
 }
 

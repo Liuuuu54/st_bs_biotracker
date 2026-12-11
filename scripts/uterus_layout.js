@@ -328,17 +328,35 @@ export function computeUterusLayout(profile, options = {}) {
   const gap = n <= 1 ? 0 : Math.min(18, (room * 1.65) / (n - 1));
   const freeY = womb.cy + 4;
   const topStep = Math.max(5, Math.round(innerRy * 0.6));
+  const lowStep = Math.max(2, Math.round(innerRy * 0.25));
+  const levelOf = (fetus) => clamp(Math.round(finite(fetus.descentStage, -2)), -3, 3);
+  // 同一层的几胎上下错开一点；只在同层里交替，幅度小于到相邻层距离的一半，宫中与低位才不会错开到同一个高度
+  const staggerOf = (fetus) => {
+    const level = levelOf(fetus);
+    if (level >= 0) return 0;
+    const peers = drawn.filter((other) => levelOf(other) === level);
+    if (peers.length < 2) return 0;
+    const reach = level === -3 ? topStep : lowStep;
+    const amount = Math.min(n >= 3 ? 7 : 3, Math.floor(reach * 0.4));
+    return peers.indexOf(fetus) % 2 ? amount : -amount;
+  };
+  // 各层的上下界（到相邻层的中线为止）：推挤与错开都不越界，画出来宫顶、宫中、低位的高低一定分得开
+  const topMid = freeY - topStep / 2;
+  const lowMid = freeY + lowStep / 2;
+  const levelBand = (level) => (level === -3 ? [-Infinity, topMid - 0.5]
+    : level === -2 ? [topMid + 0.5, lowMid - 0.5]
+      : level === -1 ? [lowMid + 0.5, Infinity] : [-Infinity, Infinity]);
   const items = drawn.map((fetus, i) => {
     const ownAge = Math.max(0, effectiveDays - Math.max(0, finite(fetus.conceivedAtDays)));
     // 图块大小照生长型份量（足月为 1；画布有限，逾期不再放大）
     const grown = clamp(getFetalGrowth(ownAge, getFetusGrowthShape(profile, fetus)), 0, 1);
     const weight = clamp(finite(fetus.weight, 1), 0.33, 3);
     const size = Math.max(2, Math.round((1.5 + 20.5 * grown) * Math.sqrt(weight)));
-    const descent = clamp(Math.round(finite(fetus.descentStage, -2)), -3, 3);
-    const stagger = n === 1 ? 0 : n >= 3 ? (i % 2 ? 7 : -7) : i % 2 ? 3 : -3;
+    const descent = levelOf(fetus);
+    const stagger = staggerOf(fetus);
     const y = descent === -3 ? freeY - topStep + stagger
       : descent === -2 ? freeY + stagger
-        : descent === -1 ? freeY + Math.max(2, Math.round(innerRy * 0.25)) + stagger
+        : descent === -1 ? freeY + lowStep + stagger
           : descent === 0 ? freeY + Math.max(3, Math.round(innerRy * 0.55))
             : womb.bottom - 6 + descent * 8;
     return {
@@ -376,8 +394,10 @@ export function computeUterusLayout(profile, options = {}) {
           const push = Math.min(0.7, (limit - Math.abs(dx)) * 0.13);
           a.x -= push;
           b.x += push;
-          a.y -= 0.16;
-          b.y += 0.16;
+          // 上下照层次推开：层次高的往上（同层照当下谁高），推挤不会把宫中挤到低位之下
+          const up = a.descent !== b.descent ? Math.sign(b.descent - a.descent) : (b.y >= a.y ? 1 : -1);
+          a.y -= 0.16 * up;
+          b.y += 0.16 * up;
         }
       }
     }
@@ -386,6 +406,8 @@ export function computeUterusLayout(profile, options = {}) {
         item.x = womb.cx;
         continue;
       }
+      const [bandTop, bandBottom] = levelBand(item.descent);
+      item.y = clamp(item.y, bandTop, bandBottom);
       item.y = clamp(item.y, womb.top + wallInset - 2 + item.size * 0.6, womb.bottom - wallInset - item.size * 0.6);
       const edge = wombRadius(womb, item.y);
       const maxX = Math.max(0, edge - wallInset + 1 - item.size * item.squeeze * 0.54);

@@ -749,6 +749,18 @@ export function getOrganPosition(organ, pregnant) {
   return position;
 }
 
+/** 前壁胎盘像垫子隔在胎儿与肚皮之间：胎动感知门槛的倍率（约晚一到两周才感觉得到） */
+export const ANTERIOR_CUSHION_FEEL_FACTOR = 1.3;
+
+/**
+ * 这块器官是不是垫在前壁：胎盘、或沾粘在前壁的不定型组织（剥离成腔内游离就不算）；
+ * 卵黄永远在腔内，已脱落、已耗尽的也不算
+ */
+export function isAnteriorCushion(organ, pregnant) {
+  if (!organ || organ.kind === 'yolk' || organ.state === 'detached' || organ.state === 'depleted') return false;
+  return getOrganPosition(organ, pregnant)?.face === 'anterior';
+}
+
 const SIDE_TEXT = Object.freeze({ '-2': '左缘', '-1': '偏左', 0: '居中', 1: '偏右', 2: '右缘' });
 const FACE_TEXT = Object.freeze({ anterior: '前壁', posterior: '后壁', cavity: '腔内' });
 const PREVIA_TEXT = Object.freeze({ complete: '完全前置，不能顺产', partial: '部分前置', marginal: '边缘前置' });

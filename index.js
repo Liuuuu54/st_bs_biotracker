@@ -6962,7 +6962,9 @@ function mountBellyView(ctx, content, viewModel) {
   if (!host) return;
   const settings = getSettings(ctx);
   bellyAnimated = settings.wombAnimation !== false;
-  bellyState = buildBellyCloseupState(viewModel.pregnancy?.closeup);
+  // 特写的胎位与前壁胎盘照子宫图的位置（同一份 computeUterusLayout）
+  const closeup = viewModel.pregnancy?.closeup;
+  bellyState = buildBellyCloseupState(closeup ? { ...closeup, womb: viewModel.pregnancy?.womb || null } : null);
   bellyFit = viewModel.pregnancy?.womb?.penetrationFit || null;
   if (!bellyState) return;
   if (!bellyCanvas) {

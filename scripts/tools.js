@@ -155,7 +155,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { MAX_IDENTICAL_SPLIT, clearNourishment, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganOfFetus, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -265,7 +265,7 @@ export const FETAL_MOVEMENT_PAROUS_FACTOR = 0.75;
 /** 假宫缩的胎量门槛（整窝合计）：人类型单胎约孕 20 周 */
 export const FALSE_CONTRACTION_MIN_BULK = 0.2;
 
-/** 她现在感觉得到胎动吗：有一胎（能自由动、不在宿主体内）胎量过门槛 */
+/** 她现在感觉得到胎动吗：有一胎（能自由动、不在宿主体内）胎量过门槛；前壁胎盘隔着的那一胎门槛 ×1.3 */
 export function canFeelFetalMovement(profile) {
   const stage = String(profile?.base?.stage || '');
   if (!PREGNANCY_STAGES.includes(stage) && stage !== '产兆前驱' && !LABOR_STAGES.includes(stage)) return false;
@@ -273,7 +273,8 @@ export function canFeelFetalMovement(profile) {
   const births = clampNumber(profile?.experience?.naturalBirthExperience, 0, 999, 0) + clampNumber(profile?.experience?.surgicalBirthExperience, 0, 999, 0);
   const threshold = FETAL_MOVEMENT_PERCEIVE_BULK * (births > 0 ? FETAL_MOVEMENT_PAROUS_FACTOR : 1);
   return fetuses.some((fetus) => fetus && !fetus.pendingImplantation && !getEnclosingHost(fetus, fetuses)
-    && getFetusBulk(profile, fetus) >= threshold);
+    && getFetusBulk(profile, fetus) >= threshold
+      * (isAnteriorCushion(getOrganOfFetus(profile.pregnant, fetus), profile.pregnant) ? ANTERIOR_CUSHION_FEEL_FACTOR : 1));
 }
 
 /**
