@@ -240,6 +240,24 @@ function qualityToReserve(quality) {
 
 // ── 遞迴分裂樹（模型 2）─────────────────────────────
 
+/**
+ * 同卵怎么分（注册与调试注入可指定，省略照机率）：
+ * separate＝各自一块胎盘、各自羊膜囊（卵生系各自一颗蛋）＝早期分裂；
+ * placenta＝共用胎盘、各自羊膜囊（卵生系同一颗蛋、各自一颗卵黄）＝中期分裂；
+ * sac＝共用胎盘也同一个羊膜囊（卵生系同一颗蛋、共吃一颗卵黄）＝晚期分裂。
+ */
+const IDENTICAL_SPLIT_ALIASES = Object.freeze({
+  early: 'early', separate: 'early', 各自: 'early', 各自胎盘: 'early',
+  mid: 'mid', placenta: 'mid', 共胎盘: 'mid', 共用胎盘: 'mid',
+  late: 'late', sac: 'late', 同羊膜囊: 'late', 同囊: 'late',
+});
+export const IDENTICAL_SPLIT_MODES = Object.freeze(['separate', 'placenta', 'sac']);
+
+/** 回传分裂时机 early／mid／late；认不得回传 null（照机率） */
+export function normalizeIdenticalSplit(value) {
+  return IDENTICAL_SPLIT_ALIASES[String(value ?? '').trim().toLowerCase()] || null;
+}
+
 function rollSplitPhase(parentPhase, random) {
   const start = parentPhase ? SPLIT_PHASE_ORDER.indexOf(parentPhase) : 0;
   const allowed = SPLIT_PHASE_ORDER.slice(Math.max(0, start));
@@ -257,7 +275,7 @@ function rollSplitPhase(parentPhase, random) {
  * unit（胎生系的胎盘／卵生系的蛋壳）与 inner（胎生系的羊膜囊／卵生系的卵黃）分组编号。
  * 早期：两支各自新 unit 与新 inner；中期：同 unit、各自 inner；晚期：同 unit 同 inner。
  */
-export function buildSplitTree(count, random = Math.random) {
+export function buildSplitTree(count, random = Math.random, forcedPhase = null) {
   const n = Math.max(1, Math.floor(Number(count) || 1));
   const units = new Array(n).fill(0);
   const inners = new Array(n).fill(0);
@@ -270,7 +288,8 @@ export function buildSplitTree(count, random = Math.random) {
       inners[leaves[0]] = inner;
       return;
     }
-    const phase = rollSplitPhase(parentPhase, random);
+    // 指定了怎么分时每次分裂都照它（不再掷），其余照机率且只往后不倒退
+    const phase = SPLIT_PHASE_ORDER.includes(forcedPhase) ? forcedPhase : rollSplitPhase(parentPhase, random);
     phases.push(phase);
     const cut = 1 + Math.floor(random() * (leaves.length - 1));
     const branches = [leaves.slice(0, cut), leaves.slice(cut)];
@@ -332,8 +351,8 @@ function buildOrgan(organs, kind, members, random) {
  * 同卵组：照分裂树建器官与 sacId；回传建了几个器官。
  * 组内已经有人带着共用的 sacId（调试工具或手动编辑明确指定的胎囊）时，胎囊照旧、只用分裂树分器官。
  */
-function buildIdenticalGroupOrgans(organs, kind, members, random) {
-  const tree = buildSplitTree(members.length, random);
+function buildIdenticalGroupOrgans(organs, kind, members, random, forcedPhase = null) {
+  const tree = buildSplitTree(members.length, random, forcedPhase);
   const organKeys = isEggFamily(kind) ? tree.inners : tree.units;
   const sacKeys = isEggFamily(kind) ? tree.units : tree.inners;
   const byOrgan = new Map();
@@ -530,11 +549,17 @@ export function reconcileNourishment(profile, options = {}) {
       continue;
     }
     const random = options.random || createSeededRandom(`split:${members.map(fetusSeed).join('/')}`);
-    buildIdenticalGroupOrgans(organs, kind, members, random);
+    const forced = members.map((fetus) => normalizeIdenticalSplit(fetus.identicalSplit)).find(Boolean) || null;
+    buildIdenticalGroupOrgans(organs, kind, members, random, forced);
   }
   for (const fetus of singles) {
     const random = options.random || createSeededRandom(`organ:${fetusSeed(fetus)}`);
     buildOrgan(organs, getOrganKindForEmbryoType(fetus.embryoType), [fetus], random);
+  }
+
+  // 怎么分只在建器官那一刻用：接上器官后就清掉
+  for (const fetus of eligible) {
+    if (fetus.nutrientId) delete fetus.identicalSplit;
   }
 
   applyLateTrimesterTransitions(organs, eligible, pregnant);

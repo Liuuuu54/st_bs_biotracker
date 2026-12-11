@@ -1348,7 +1348,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           // 产程经过只送文字（labor），时数不外露
           laborRecord: _laborRecord,
           // 供养器官（1.7.0）：编号、份额与胎重基准不外露，只送 placenta 白话
-          nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception,
+          nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception, identicalSplit: _identicalSplit,
           ...visibleFetus
         } = fetus;
         const placenta = describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1);

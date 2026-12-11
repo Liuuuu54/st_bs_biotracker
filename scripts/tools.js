@@ -155,7 +155,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { MAX_IDENTICAL_SPLIT, clearNourishment, gatherSacMembers, getDeliveryUnit, getSacId, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { MAX_IDENTICAL_SPLIT, clearNourishment, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -1650,7 +1650,7 @@ function applyIdenticalSplit(profile, batch = null, random = Math.random) {
  * 调试工具的确定性同卵分裂。sizes 依序给每颗指定胚胎分成几胎（1–5，1 为不分裂）；
  * 没给到的沿用最后一个值，完全没给时每颗固定分成双胎。
  */
-function forceIdenticalTwinSplit(profile, batch = null, sizes = []) {
+function forceIdenticalTwinSplit(profile, batch = null, sizes = [], split = null) {
   const pregnant = profile.pregnant || {};
   const fetuses = ensureEmbryoMetadata(pregnant);
   if (fetuses.length === 0) return;
@@ -1665,11 +1665,13 @@ function forceIdenticalTwinSplit(profile, batch = null, sizes = []) {
     if (size < 2) continue;
     fetus.identicalGroup = fetus.embryoId;
     fetus.tags = sanitizeFetusTagList([...(fetus.tags || []), 'identical']);
+    if (split) fetus.identicalSplit = split;
     const group = [fetus];
     for (let count = 1; count < size; count += 1) {
       const twin = cloneIdenticalFetus(fetus);
       twin.embryoId = allocateEmbryoId(pregnant);
       twin.identicalGroup = fetus.identicalGroup;
+      if (split) twin.identicalSplit = split;
       group.push(twin);
       result.push(twin);
     }
@@ -12099,8 +12101,10 @@ function applyDebugInjectPregnancy(chatState, args) {
   // 胎内回归的正式机制没有同卵分裂；兼容旧 UI 残留值，但不执行。
   const forceIdentical = mode !== 'womb_return' && args?.forceIdentical === true;
   // 强制同卵时每颗胚胎分成几胎，逗号逐颗填，例如「4,3」；一颗受精卵最多 5 胎（1.7.0）
-  const identicalSizes = String(args?.identicalSizes ?? '').split(/[,，、s]+/)
+  const identicalSizes = String(args?.identicalSizes ?? '').split(/[,，、\s]+/)
     .filter(Boolean).map((value) => Math.floor(clampNumber(value, 1, MAX_IDENTICAL_SPLIT, 2)));
+  // 同卵怎么分（1.7.0）：separate／placenta／sac，省略照机率；每组强制同卵都照它
+  const identicalSplit = normalizeIdenticalSplit(args?.identicalSplit);
   const forceChimera = args?.forceChimera === true;
   const character = chatState.characters?.[female];
   if (!female || !character) return { applied: false, message: `bsDebugInjectPregnancy skipped: unknown character ${female || '(empty)'}.` };
@@ -12304,7 +12308,7 @@ function applyDebugInjectPregnancy(chatState, args) {
   pregnant.fetuses = isAdditionalConception ? [...existingFetuses, ...fetuses] : fetuses;
   ensureEmbryoMetadata(pregnant);
   const injectedBatch = forceChimera ? forceChimeraFusion(profile, female, fetuses) : fetuses;
-  if (forceIdentical) forceIdenticalTwinSplit(profile, injectedBatch, identicalSizes);
+  if (forceIdentical) forceIdenticalTwinSplit(profile, injectedBatch, identicalSizes, identicalSplit);
   pregnant.fetusesCount = pregnant.fetuses.length;
   // 异期、孕中孕与孕期追加的代孕都是隐藏胎，不发事件
   if (!isAdditionalConception) {

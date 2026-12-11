@@ -350,3 +350,94 @@ test('孕晚：胎转卵生整块胎盘统一转壳；同羊膜囊并成一颗�
   reconcileNourishment(profile);
   assert.equal(JSON.stringify(profile), snapshot);
 });
+
+// ── 指定同卵怎么分（identicalSplit）─────────────────────
+import { applyRegistryResult } from '../scripts/registry.js';
+import { normalizeIdenticalSplit } from '../scripts/nourishment.js';
+
+test('identicalSplit 认得英文、中文与分裂时机三种写法；认不得的回 null', () => {
+  assert.equal(normalizeIdenticalSplit('sac'), 'late');
+  assert.equal(normalizeIdenticalSplit('同羊膜囊'), 'late');
+  assert.equal(normalizeIdenticalSplit('placenta'), 'mid');
+  assert.equal(normalizeIdenticalSplit('SEPARATE'), 'early');
+  assert.equal(normalizeIdenticalSplit('乱写'), null);
+  assert.equal(normalizeIdenticalSplit(undefined), null);
+  const tree = buildSplitTree(4, createSeededRandom('f'), 'mid');
+  assert.deepEqual(tree.phases, ['mid', 'mid', 'mid']);
+  assert.equal(new Set(tree.units).size, 1);
+  assert.equal(new Set(tree.inners).size, 4);
+});
+
+test('注册：一对同羊膜囊（MCMA）双男胎＋一个单女胎', () => {
+  const chatState = state.createEmptyChatState();
+  const F = (over) => ({ fathers: '甲', race: '人类', embryoType: '胎生', ...over });
+  applyRegistryResult(chatState, {
+    name: 'A',
+    profile: {
+      base: { race: '人类', age: 24 },
+      pregnant: {
+        pregnantDays: 150, fetusesCount: 3,
+        fetuses: [F({ gender: '男', tags: ['identical'], identicalSplit: 'sac' }), F({ gender: '男', tags: ['identical'] }), F({ gender: '女' })],
+      },
+    },
+  });
+  const { fetuses, nutrients } = chatState.characters.A.profile.pregnant;
+  const boys = fetuses.filter((f) => f.gender === '男');
+  const girl = fetuses.find((f) => f.gender === '女');
+  assert.equal(boys.length, 2);
+  assert.equal(boys[0].nutrientId, boys[1].nutrientId, '同一块胎盘');
+  assert.ok(boys[0].sacId > 0 && boys[0].sacId === boys[1].sacId, '同一个羊膜囊');
+  assert.notEqual(girl.nutrientId, boys[0].nutrientId);
+  assert.equal(girl.sacId, undefined);
+  assert.equal(nutrients.length, 2);
+  assert.ok(fetuses.every((f) => f.identicalSplit === undefined), '建完器官就清掉');
+});
+
+test('注册：没标同卵的 identicalSplit 会被撤掉；只给一胎的整组照用', () => {
+  const chatState = state.createEmptyChatState();
+  applyRegistryResult(chatState, {
+    name: 'A',
+    profile: {
+      base: { race: '人类', age: 24 },
+      pregnant: {
+        pregnantDays: 150, fetusesCount: 3,
+        fetuses: [
+          { fathers: '甲', race: '人类', gender: '女', embryoType: '卵生', tags: ['identical'] },
+          { fathers: '甲', race: '人类', gender: '女', embryoType: '卵生', tags: ['identical'], identicalSplit: 'placenta' },
+          { fathers: '乙', race: '人类', gender: '男', embryoType: '胎生', identicalSplit: 'sac' },
+        ],
+      },
+    },
+  });
+  const { fetuses } = chatState.characters.A.profile.pregnant;
+  const eggs = fetuses.filter((f) => f.embryoType === '卵生');
+  assert.ok(eggs[0].sacId > 0 && eggs[0].sacId === eggs[1].sacId, '卵生 placenta＝同一颗蛋');
+  assert.notEqual(eggs[0].nutrientId, eggs[1].nutrientId, '各自一颗卵黄');
+  assert.equal(fetuses.find((f) => f.embryoType === '胎生').sacId, undefined);
+});
+
+test('调试注入：同卵怎么分照选单', () => {
+  const run = (identicalSplit) => {
+    const chatState = state.createEmptyChatState();
+    chatState.characters.A = { name: 'A', initialized: true, profile: {
+      base: { stage: '卵泡期', days: 0, isHere: true, age: 24, race: '人类', vitality: 100, libido: 20, uterinePressure: 10, psyStress: 30, vitalityLevel: 4, psyStressLevel: 4, eggs: 0, sperms: [], fertilizationDays: 0, latestSexDays: -1 },
+      bio: { gestationSpeciesSpeed: 1, gestationEffectiveSpeed: 1, birthDifficulty: 1, breedTolerance: 1 },
+      pregnant: { pregnantDays: 0, effectivePregnantDays: 0, fetuses: [], fetusesCount: 0 },
+      experience: {}, immune: {}, metabolism: {}, skills: [], talents: [], children: [], notify: {} } };
+    const result = applyToolCall(chatState, { name: 'bsDebugInjectPregnancy', arguments: {
+      female: 'A', father: '父', race: '人类', mode: 'normal', equivalentDays: 60, fetusCount: 2, genders: '男,女',
+      forceIdentical: true, identicalSizes: '2,1', identicalSplit,
+    } });
+    assert.equal(result.applied, true, result.message);
+    return profile(chatState).pregnant;
+  };
+  const sac = run('sac');
+  const boys = sac.fetuses.filter((f) => f.gender === '男');
+  assert.equal(boys.length, 2);
+  assert.equal(boys[0].nutrientId, boys[1].nutrientId);
+  assert.ok(boys[0].sacId > 0 && boys[0].sacId === boys[1].sacId);
+  assert.equal(sac.fetuses.length, 3);
+  const separate = run('separate').fetuses.filter((f) => f.gender === '男');
+  assert.notEqual(separate[0].nutrientId, separate[1].nutrientId);
+  assert.equal(separate[0].sacId, undefined);
+});

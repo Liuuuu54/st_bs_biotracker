@@ -82,7 +82,7 @@ import {
   normalizeWorldbookMode,
 } from './state.js';
 import { sanitizeFetusTagList } from './fetus_tags.js';
-import { MAX_IDENTICAL_SPLIT, reconcileNourishment } from './nourishment.js';
+import { MAX_IDENTICAL_SPLIT, normalizeIdenticalSplit, reconcileNourishment } from './nourishment.js';
 import { canLoadHostWorldInfo, getHostChat, getHostWorldBook, loadHostWorldInfo } from './host.js';
 import {
   SKILL_BODY_LABELS,
@@ -1032,6 +1032,7 @@ function sanitizePregnant(value) {
           tags: sanitizeFetusTagList(item.tags),
           conceivedAtDays: Number.isFinite(Number(item.conceivedAtDays)) ? Number(item.conceivedAtDays) : undefined,
           identicalGroup: Number.isFinite(Number(item.identicalGroup)) ? Math.floor(Number(item.identicalGroup)) : undefined,
+          identicalSplit: normalizeIdenticalSplit(item.identicalSplit) || undefined,
           nestedInIndex: Number.isFinite(Number(item.nestedInIndex)) ? Math.floor(Number(item.nestedInIndex)) : undefined,
           revealed: item.revealed === undefined ? undefined : Boolean(item.revealed),
           talents: normalizeTalentList(item.talents),
@@ -1116,7 +1117,7 @@ export function applyRequestedSpecialFetus(result, request) {
  * 指不到宿主的孕中孕会被撤掉标签、异期复孕的受精点会被夹进合法范围。
  * 宁可少一个标签，也不要留一个指向虚空的关系。
  */
-// 一颗受精卵自然分裂最多 4 胎（见 tools.js 的著床分裂）
+// 一颗受精卵自然分裂最多 5 胎（1.7.0，见 tools.js 的著床分裂）
 const MAX_IDENTICAL_GROUP_SIZE = MAX_IDENTICAL_SPLIT;
 // 同卵是同一颗受精卵：这些遗传栏位整组必须一致
 const IDENTICAL_SHARED_KEYS = ['fathers', 'provider', 'race', 'bloodline', 'bloodlineSource', 'fatherRace', 'fatherBloodline', 'fatherBloodlineSource', 'fatherDerivedType', 'gender', 'embryoType'];
@@ -1190,7 +1191,17 @@ function normalizeRegisteredIdenticalGroups(fetuses) {
         fetus.identicalGroup = leader.embryoId;
         fetus.tags = sanitizeFetusTagList([...fetus.tags, 'identical']);
       }
+      // 怎么分（identicalSplit）是整组的事：取组内第一个给了的，全组一致
+      const split = chunk.map((fetus) => fetus.identicalSplit).find(Boolean);
+      for (const fetus of chunk) {
+        if (split) fetus.identicalSplit = split;
+        else delete fetus.identicalSplit;
+      }
     }
+  }
+  // 落单（不成组）的胎儿没有怎么分可言
+  for (const fetus of fetuses) {
+    if (!fetus.tags.includes('identical')) delete fetus.identicalSplit;
   }
 }
 

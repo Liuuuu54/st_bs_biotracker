@@ -125,7 +125,7 @@ import {
 } from './scripts/tools.js';
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
-import { describeOrganForTracker } from './scripts/nourishment.js';
+import { describeOrganForTracker, reconcileNourishment } from './scripts/nourishment.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
@@ -360,6 +360,7 @@ let debugInjectDraft = {
   hostFetusIndex: '',
   forceIdentical: false,
   identicalSizes: '',
+  identicalSplit: '',
   forceChimera: false,
 };
 let debugGestationModifierDraft = {
@@ -8250,8 +8251,15 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
         </label>
         ${conceptionMode === 'womb_return' ? '' : `
         <label class="bs-bt-track-debug-field">
-          <span class="bs-bt-track-debug-label">同卵每组胎数（2–4，逗号逐颗；留空为双胎，1 为该颗不分裂）</span>
+          <span class="bs-bt-track-debug-label">同卵每组胎数（2–5，逗号逐颗；留空为双胎，1 为该颗不分裂）</span>
           <input id="bs-bt-debug-identical-sizes" class="text_pole" type="text" value="${escapeHtml(debugInjectDraft.identicalSizes || '')}" placeholder="例如 4,3：第一颗分 4 胎、第二颗分 3 胎" />
+        </label>
+        <label class="bs-bt-track-debug-field">
+          <span class="bs-bt-track-debug-label">同卵怎么分（每组都照这个；卵生系的胎盘换成蛋、羊膜囊换成卵黄）</span>
+          <select id="bs-bt-debug-identical-split" class="text_pole">
+            ${[['', '照机率（早 30%／中 66%／晚 4%）'], ['separate', '各自一块胎盘、各自羊膜囊'], ['placenta', '共用胎盘、各自羊膜囊'], ['sac', '共用胎盘、同一个羊膜囊']]
+              .map(([value, label]) => `<option value="${value}"${(debugInjectDraft.identicalSplit || '') === value ? ' selected' : ''}>${label}</option>`).join('')}
+          </select>
         </label>`}
         <button type="button" class="menu_button" data-debug-action="inject-pregnancy">执行${escapeHtml(selectedMode.label)}注入</button>
       </fieldset>
@@ -8802,6 +8810,7 @@ function injectSelectedTrackPregnancy(ctx) {
     hostFetusIndex: String(document.getElementById('bs-bt-debug-host-fetus')?.value ?? debugInjectDraft.hostFetusIndex ?? ''),
     forceIdentical: Boolean(document.getElementById('bs-bt-debug-force-identical')?.checked),
     identicalSizes: String(document.getElementById('bs-bt-debug-identical-sizes')?.value ?? debugInjectDraft.identicalSizes ?? '').trim(),
+    identicalSplit: String(document.getElementById('bs-bt-debug-identical-split')?.value ?? debugInjectDraft.identicalSplit ?? ''),
     forceChimera: Boolean(document.getElementById('bs-bt-debug-force-chimera')?.checked),
   };
   if (debugInjectDraft.mode === 'womb_return') debugInjectDraft.forceIdentical = false;
@@ -8824,6 +8833,7 @@ function injectSelectedTrackPregnancy(ctx) {
       hostFetusIndex: Number(debugInjectDraft.hostFetusIndex),
       forceIdentical: debugInjectDraft.forceIdentical,
       identicalSizes: debugInjectDraft.identicalSizes,
+      identicalSplit: debugInjectDraft.identicalSplit,
       forceChimera: debugInjectDraft.forceChimera,
     },
   });
@@ -8863,6 +8873,9 @@ function bindDebugPregnancyDraftControls(root, refresh) {
   bindText('#bs-bt-debug-identical-sizes', 'identicalSizes');
   root.querySelector('#bs-bt-debug-host-fetus')?.addEventListener('change', (event) => {
     debugInjectDraft.hostFetusIndex = String(event.target?.value || '');
+  });
+  root.querySelector('#bs-bt-debug-identical-split')?.addEventListener('change', (event) => {
+    debugInjectDraft.identicalSplit = String(event.target?.value || '');
   });
   root.querySelector('#bs-bt-debug-force-identical')?.addEventListener('change', (event) => {
     debugInjectDraft.forceIdentical = Boolean(event.target?.checked);
@@ -10764,6 +10777,8 @@ function validateManualCharacterState(next, currentName) {
   if (Array.isArray(normalized.profile?.pregnant?.fetuses)) {
     normalized.profile.pregnant.fetusesCount = normalized.profile.pregnant.fetuses.length;
   }
+  // 手改的供养器官马上对齐（1.7.0）：坏栏位清掉、器官只留现存胎儿、缺的补上，子宫图才不会读到半套资料
+  if (normalized.profile?.pregnant) reconcileNourishment(normalized.profile);
   return { ok: true, value: normalized };
 }
 
