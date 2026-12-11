@@ -44,6 +44,13 @@ const desc = (pairs) => pairs.map(([name, value]) => ({ name, value, updatedAt: 
 const kid = (fields) => ({ talents: [], age: 0, ...fields });
 
 /**
+ * 供养器官（1.7.0）：写明的才固定；没写的胎儿由同步（reconcileNourishment）照胚型与决定性种子补上。
+ * 胎盘的 height 是著床值，偏低的会照孕龄往上移；这里挑的编号与位置都不会移（前置、低置一直看得到）。
+ */
+const organ = (id, kind, embryoIds, fields = {}) => ({ id, kind, embryoIds, state: 'active', integrity: 1, ...fields });
+const at = (face, side, height) => ({ face, side, height });
+
+/**
  * 对话历法（1.5.2）：真机「从角色卡拟定」的结果（Seraphina／Eldoria 世界书，deepseek-flash，2026-11-22），
  * 一年 12 个月各 30 天、七曜、四季，60 个有乏情期的物种各自的繁殖季开始日。故事开始＝新历 9年 一月5日 20:00。
  */
@@ -85,16 +92,17 @@ export const ROSTER_NOTES = {
   小茉: '黄体期｜人类x兽耳族-兔，族谱第三代，刚受精特写',
   银月: '孕早期｜转化中（被卡蜜拉初拥，进度条）；饥饿咕噜；衣着余裕',
   诺艾尔: '孕中期｜兽化；纪录堆、孕期心理、虚弱胎、未揭露的异期复孕；泄意扭动；特制孕妇装',
-  汐: '孕中期｜海马族 序列-ABO 的 Omega 男性，胎父是使用者（在场庇护）；借穿的临时衣物',
-  珂赛特: '孕晚期｜六胎标签大全、衍生遗传、血脉排斥进行中；衣着不足',
-  黛安娜: '临产期｜神祇；孕体特写外观全套（深肤色、大乳晕、外凸大肚脐、妊娠纹）、全裸放松胸型、假宫缩；外星胎父',
-  赫拉: '产兆前驱｜半人马（兽躯孕肚）、变异、臀位、胎动激烈；特制托带',
-  薇拉丝: '第一产程｜卓尔 魔导，双胎互锁、同型遗传；产袍撩起',
+  汐: '孕中期｜海马族 序列-ABO 的 Omega 男性，胎父是使用者（在场庇护）；卵胎生异卵同壳、各自一颗卵黄囊；借穿的临时衣物',
+  望舒: '孕中期｜月兔，同卵五胎（1.7.0）：后壁一块胎盘喂三胎（分得多／差不多／分得少，其中两胎同羊膜囊）、前壁宫顶一块喂两胎（各自羊膜囊，胎动较闷）',
+  珂赛特: '孕晚期｜六胎标签大全、衍生遗传、血脉排斥进行中；五种供养器官齐（胎转卵生已转结晶蛋、卵胎生卵黄囊、不定型前壁沾粘活性偏低）；衣着不足',
+  黛安娜: '临产期｜神祇；孕体特写外观全套（深肤色、大乳晕、外凸大肚脐、妊娠纹）、全裸放松胸型、假宫缩；外星胎父；前壁胎盘（胎动较闷）',
+  赫拉: '产兆前驱｜半人马（兽躯孕肚）、变异、臀位、胎动激烈；后壁右缘胎盘边缘前置；特制托带',
+  薇拉丝: '第一产程｜卓尔 魔导，双胎互锁、同型遗传；第 2 胎的胎盘被第 1 胎压住；产袍撩起',
   布丽姬: '第二产程｜矮人 机械，肩难产；臭烟；工作服撕开',
-  雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；打瞌睡；衣着不足',
+  雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；胎盘钙化／部分剥离、供养偏弱；打瞌睡；衣着不足',
   玛格丽特: '产后恢复｜七种经历工具样本、产后妊娠纹、漏奶、产后宫缩；孕妇裙余裕',
   噗露: '回归期｜史莱姆 器灵，胎内回归、撑满之痛；只有饰品',
-  萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵；衣着未记录',
+  萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵，其中三颗同卵挤在同一颗巨蛋里共吃一颗卵黄（生的时候整颗一起出来）；衣着未记录',
 };
 
 export function buildRoster() {
@@ -280,8 +288,25 @@ export function buildRoster() {
       descriptions: { normalDescription: desc([['外貌', '清瘦的少年，颈后有 Omega 的腺体，下身是银蓝的海马尾'], ['神态', '护着肚子，耳根发红']]) },
       pregnant: {
         fetuses: [
-          fetus({ fathers: USER_NAME, fatherRace: '人类', race: '人类x海马族', embryoType: '卵胎生', gender: '男', affinity: 25, health: 70, weight: 0.8 }),
-          fetus({ fathers: USER_NAME, fatherRace: '人类', race: '人类x海马族', embryoType: '卵胎生', gender: '无', affinity: 8, health: 55, weight: 0.7, tendencyAngle: 270 }),
+          // 异卵同壳（1.7.0）：共用 sacId、各自一颗卵黄囊；孕晚卵黄耗尽破壳后解绑
+          fetus({ embryoId: 401, sacId: 401, fathers: USER_NAME, fatherRace: '人类', race: '人类x海马族', embryoType: '卵胎生', gender: '男', affinity: 25, health: 70, weight: 0.8 }),
+          fetus({ embryoId: 402, sacId: 401, fathers: USER_NAME, fatherRace: '人类', race: '人类x海马族', embryoType: '卵胎生', gender: '无', affinity: 8, health: 55, weight: 0.7, tendencyAngle: 270 }),
+        ],
+      },
+    })),
+    // 同卵五胎（1.7.0 分裂上限 5）：中期分裂出两块胎盘，后壁那块再分出同羊膜囊的一对
+    望舒: female('望舒', merge(pregnancy('孕中期', 60), {
+      base: { age: 23, race: '月兔', build: 38, bust: 46, hip: 52 },
+      descriptions: { pregnantDescription: desc([['孕态', '五胎挤得肚子圆滚，走路要扶着腰']]) },
+      pregnant: {
+        fetuses: [601, 602, 603, 604, 605].map((embryoId, index) => fetus({
+          embryoId, identicalGroup: 601, tags: ['identical'], fathers: '凯', race: '人类x月兔', gender: '女', weight: [1.05, 0.95, 0.75, 0.9, 0.9][index],
+          tendencyAngle: [0, 45, 180, 315, 0][index], affinity: [12, 8, -6, 20, 15][index], health: [75, 68, 48, 70, 72][index], descentStage: [-2, -2, -1, -3, -3][index],
+          supplyShare: [0.45, 0.33, 0.22, 0.5, 0.5][index], ...(index < 2 ? { sacId: 601 } : {}),
+        })),
+        nutrients: [
+          organ(1, 'placenta', [601, 602, 603], { position: at('posterior', -1, -2), efficiency: 1 }),
+          organ(2, 'placenta', [604, 605], { position: at('anterior', 1, -3), efficiency: 1 }),
         ],
       },
     })),
@@ -312,6 +337,8 @@ export function buildRoster() {
           // 1.5.2：卵生宿主里的孕中孕（封在蛋里，随宿主一起产出）
           fetus({ embryoId: 107, fathers: '翼', fatherRace: '鸟族', race: '鸟族', embryoType: '卵生', gender: '女', weight: 0.5, affinity: 5, nestedInEmbryoId: 101, conceivedAtDays: 70, tags: ['superfetation', 'nested'], revealed: true, health: 60 }),
         ],
+        // 只固定不定型组织（前壁沾粘宫顶、活性偏低）；其余照胚型自动补：103 已过孕晚转成结晶蛋、104 卵胎生卵黄囊
+        nutrients: [organ(9, 'amorphous', [105], { position: at('anterior', -2, -3), efficiency: 0.5 })],
       },
     })),
     // 孕体特写外观全套；外星胎父，轴偏父；开启代谢免疫但仍显示独立症状区块的纯体感 somatic
@@ -323,7 +350,9 @@ export function buildRoster() {
       pregnant: {
         prenatalCare: 'devoted',
         somatic: { slot: 0, key: 'breathless' },
-        fetuses: [fetus({ fathers: '泽塔', fatherRace: '灰人', fatherDerivedType: '星际', maternalDerivedTypeProgress: -40, race: '人类x灰人', gender: '女', weight: 1.3, health: 95, descentStage: -1, affinity: 30 })],
+        fetuses: [fetus({ embryoId: 701, fathers: '泽塔', fatherRace: '灰人', fatherDerivedType: '星际', maternalDerivedTypeProgress: -40, race: '人类x灰人', gender: '女', weight: 1.3, health: 95, descentStage: -1, affinity: 30 })],
+        // 单胎前壁：提示只在这种例外才送胎盘
+        nutrients: [organ(1, 'placenta', [701], { position: at('anterior', 1, -2), efficiency: 1.1 })],
       },
       somaticBandPool: [
         { title: '神辉发滞', desc: '周身神光被腹中异星胎牵扯得忽明忽暗，走两步便胸口发闷', icon: 'glow' },
@@ -336,7 +365,9 @@ export function buildRoster() {
       base: { stage: '产兆前驱', days: 0, eggs: 0, age: 31, race: '半人马', derivedType: '变异', bodySize: 5, vitalityLevel: 6, build: 70, bust: 60, hip: 75 },
       pregnant: {
         effectivePregnantDays: 275, pregnantDays: 261, prodromalOriginStage: '临产期', prodromalRemainingHours: 20,
-        fetuses: [fetus({ race: '半人马x人类', gender: '男', weight: 1.4, tendencyAngle: 180, health: 90, descentStage: -1, affinity: 12 })],
+        fetuses: [fetus({ embryoId: 801, race: '半人马x人类', gender: '男', weight: 1.4, tendencyAngle: 180, health: 90, descentStage: -1, affinity: 12 })],
+        // 边缘前置（1.7.0 只显示，不挡产程）；编号 1 的这个位置不会上移
+        nutrients: [organ(1, 'placenta', [801], { position: at('posterior', 2, 0), efficiency: 1 })],
       },
     }),
     // 双胎互锁（原妮拉）
@@ -349,6 +380,11 @@ export function buildRoster() {
         fetuses: [
           fetus({ embryoId: 201, race: '卓尔x人类', weight: 0.95, tendencyAngle: 180, affinity: 5, amnionDurability: 40, descentStage: 0, maternalDerivedTypeProgress: 40, health: 70 }),
           fetus({ embryoId: 202, race: '卓尔x人类', fatherDerivedType: '魔导', weight: 0.95, tendencyAngle: 0, affinity: -30, maternalDerivedTypeProgress: 80, amnionDurability: 60, descentStage: 0, inletIntruder: true, health: 65 }),
+        ],
+        // 各自一块胎盘；第 2 胎的被第 1 胎压住（受压只显示，1.7.0 不扣供给）
+        nutrients: [
+          organ(1, 'placenta', [201], { position: at('posterior', -1, -2), efficiency: 1 }),
+          organ(2, 'placenta', [202], { position: at('posterior', 1, -2), efficiency: 1, compressedBy: 201 }),
         ],
       },
     }),
@@ -374,7 +410,9 @@ export function buildRoster() {
         effectivePregnantDays: 400, pregnantDays: 386, extensionCount: 3, extensionUntilDays: 420,
         blockage: { key: 'sleep', severity: 0.4 },
         somatic: { slot: 0, key: 'pelvicOverload' },
-        fetuses: [fetus({ race: '雪族', fatherRace: '雪族', fathers: '冬之狩人', weight: 1.1, tendencyAngle: 90, affinity: 12, descentStage: -1, health: 8 })],
+        fetuses: [fetus({ embryoId: 901, race: '雪族', fatherRace: '雪族', fathers: '冬之狩人', weight: 1.1, tendencyAngle: 90, affinity: 12, descentStage: -1, health: 8 })],
+        // 过期老化的胎盘：钙化、部分剥离、供养偏弱（1.7.0 只显示）
+        nutrients: [organ(1, 'placenta', [901], { position: at('posterior', 0, -3), efficiency: 0.6, integrity: 0.35 })],
       },
       symptomFlavors: {
         'blockage:sleep': '灵台困倦却合不上眼，腹中寒沉压得翻身即醒',
@@ -402,9 +440,13 @@ export function buildRoster() {
       base: { age: 80, race: '触手怪', derivedType: '咒缚' },
       pregnant: {
         fetuses: Array.from({ length: 8 }, (_, index) => fetus({
-          fathers: '深渊之触', fatherRace: '触手怪', race: '触手怪', embryoType: '卵生', gender: ['女', '男', '无', '双'][index % 4],
+          embryoId: 501 + index,
+          fathers: '深渊之触', fatherRace: '触手怪', race: '触手怪', embryoType: '卵生', gender: index < 3 ? '女' : ['女', '男', '无', '双'][index % 4],
           weight: 0.35, tendencyAngle: (index * 45) % 360, affinity: [-20, 0, 10, 30][index % 4], health: [90, 60, 40, 75][index % 4], descentStage: -3,
+          // 前三颗同卵、晚期分裂：同一个壳（sacId）、共吃一颗卵黄，浓淡表示分得多少
+          ...(index < 3 ? { identicalGroup: 501, tags: ['identical'], sacId: 501, supplyShare: [0.45, 0.35, 0.2][index] } : {}),
         })),
+        nutrients: [organ(1, 'yolk', [501, 502, 503], { reserve: 0.9 })],
       },
     })),
   };

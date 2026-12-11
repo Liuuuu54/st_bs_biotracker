@@ -40,7 +40,7 @@ export function stageProgressFixtures() {
   add('第二下降','第二产程',{pregnant:{laborPhase:'胎体下降',effectiveLaborHours:0.6,laborBirthNumber:1}},'0.6 / 1.2 小时',50);
   add('第二娩出','第二产程',{pregnant:{laborPhase:'胎体娩出',effectiveLaborHours:0.4,laborBirthNumber:1}},'0.4 / 0.8 小时',50);
   add('第二间歇','第二产程',{pregnant:{laborPhase:'间歇期',effectiveLaborHours:0.25,laborBirthNumber:1}},'0.25 / 0.5 小时',50);
-  add('第三器官','第三产程',{pregnant:{laborPhase:'供养器官娩出',effectiveLaborHours:0.25,fetuses:[]}},'0.25 / 2.5 小时',10);
+  add('第三器官','第三产程',{pregnant:{laborPhase:'供养器官娩出',effectiveLaborHours:0.25,fetuses:[],nutrients:[{id:1,kind:'placenta',embryoIds:[],state:'active',integrity:1,efficiency:1,position:{face:'posterior',side:0,height:-3}}]}},'0.25 / 2.5 小时',10);
   add('第三观察','第三产程',{pregnant:{laborPhase:'产后观察',effectiveLaborHours:1,fetuses:[]}},'1.5 / 2.5 小时',60);
   add('产后','产后恢复',{days:10},'10 / 56 天',100*10/56);
   add('无经期','无经期',{},'本阶段无计时进度',null,false);
