@@ -258,26 +258,36 @@ function latticeEggModel(level = 'full', nestedHost = false) {
 }
 
 /**
- * 不定型当史莱姆：圆顶平底的一团，左上一道光泽、中间一块半透明的亮核、两只眼。
- * 孕早一滴小史莱姆，孕中旁边分出一小滴，孕晚更大、底下垂两条黏液、旁边留一小滴
+ * 不定型当史莱姆：圆顶软绵的一团，左上一道光泽、中间一块半透明的亮核、两只眼。
+ * 孕早一小滴圆润麻糬，孕中略长大并分出旁侧独立小水珠，孕晚长出一对兔子短耳、底部摊成软趴三瓣波浪果冻裙摆
  */
 function amorphousModel(stage, nestedHost = false) {
-  const blob = [egg(0.46, 0.66, nestedHost ? 0.46 : 0.4, nestedHost ? 0.59 : 0.56, 0.3)];
-  // 孕晚长出一对兔子短耳
-  if (stage === 2) blob.push(capsule(0.34, 0.2, 0.26, 0.02, 0.07), capsule(0.58, 0.2, 0.66, 0.02, 0.07));
-  if (stage >= 1) blob.push(egg(0.9, 0.84, 0.1, 0.13, 0.08));
-  if (stage === 2) blob.push(capsule(0.3, 0.9, 0.28, 1, 0.055), circle(0.28, 1, 0.07), capsule(0.58, 0.92, 0.6, 0.98, 0.045), circle(0.6, 0.99, 0.055));
+  const rx = nestedHost ? 0.43 : 0.37;
+  const ryTop = stage === 0 ? 0.38 : stage === 1 ? 0.4 : 0.41;
+  const bodyY = stage === 0 ? 0.62 : stage === 1 ? 0.61 : 0.59;
+  const blob = [egg(0.5, bodyY, rx, nestedHost ? ryTop + 0.04 : ryTop, 0.23)];
+  // 孕中旁侧分出一颗与本体留缝的独立小水珠；孕晚收成三瓣软趴波浪果冻裙摆底＋一对兔子短耳
+  if (stage === 1) blob.push(circle(0.95, 0.76, 0.055));
+  if (stage === 2) {
+    blob.push(
+      capsule(0.37, 0.25, 0.29, 0.05, 0.065),
+      capsule(0.63, 0.25, 0.71, 0.05, 0.065),
+      ellipse(0.27, 0.8, 0.16, 0.105, 0),
+      ellipse(0.5, 0.83, 0.18, 0.11, 0),
+      ellipse(0.73, 0.8, 0.16, 0.105, 0),
+    );
+  }
   return {
     w: 1,
     h: 1,
     parts: [
       ['blob', blob],
-      ['core', [ellipse(0.5, 0.62, 0.2, 0.16, 0)]],
-      ['shine', [capsule(0.2, 0.46, 0.26, 0.3, 0.035), circle(0.32, 0.22, 0.03)]],
+      ['core', [ellipse(0.5, 0.6, 0.19, 0.145, 0)]],
+      ['shine', [capsule(0.26, 0.47, 0.31, 0.33, 0.032), circle(0.36, 0.26, 0.028)]],
     ],
-    head: [0.46, 0.6, 0.3],
-    eyeSide: [[0.38, 0.6], [0.54, 0.6]],
-    eyesFront: [[0.38, 0.6], [0.54, 0.6]],
+    head: [0.5, 0.58, 0.3],
+    eyeSide: [[0.42, 0.59], [0.58, 0.59]],
+    eyesFront: [[0.42, 0.59], [0.58, 0.59]],
     mouth: null,
   };
 }
