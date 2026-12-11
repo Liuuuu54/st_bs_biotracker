@@ -757,6 +757,7 @@ export function getOrganPosition(organ, pregnant) {
 /**
  * 子宫图只画得下前排 front 胎（5）。第 front+1 胎起像金字塔堆在前排后面：
  * 第 1 排后面 front−1 格落在前排两两之间的缝隙、再后面 front−2 格……直到 1 格；一座金字塔堆满后再往背侧叠下一座。
+ * 每一排都从中间往两边堆（先左后右交替），不会先塞到最左边。
  * behindIndex 是排在后面的第几胎（0 起）。回传 { row: 往后第几排（1 起）, columns: 盖住的前排栏位 }，
  * 位置取这几栏的平均（第 1 排在两栏中间、第 2 排在三栏中间……）。
  */
@@ -769,7 +770,12 @@ export function getBehindPyramidSlot(behindIndex, front = 5) {
   rest %= perPyramid;
   let row = 1;
   while (rest >= columns - row) { rest -= columns - row; row += 1; }
-  return { row: row + layer * (columns - 1), columns: Array.from({ length: row + 1 }, (_, k) => rest + k) };
+  // 这一排的格子照离中线的远近排：中间的先、同距离先左后右
+  const count = columns - row;
+  const middle = (count - 1) / 2;
+  const order = Array.from({ length: count }, (_, k) => k).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b);
+  const start = order[rest];
+  return { row: row + layer * (columns - 1), columns: Array.from({ length: row + 1 }, (_, k) => start + k) };
 }
 
 /** 前壁胎盘像垫子隔在胎儿与肚皮之间：胎动感知门槛的倍率（约晚一到两周才感觉得到） */

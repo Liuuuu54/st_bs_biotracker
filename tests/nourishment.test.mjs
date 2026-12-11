@@ -510,18 +510,20 @@ test('等着床时吃过的药：逐项记下最强一档；药效过了才着�
   assert.ok(heightWith({ implant: 'strong' }) >= heightWith(undefined));
 });
 
-test('第 6 胎起的卵黄左右像金字塔堆在前排 5 胎后面，不再取 mod 5', async () => {
+test('第 6 胎起的卵黄左右像金字塔堆在前排 5 胎后面，每排从中间往两边堆，不再取 mod 5', async () => {
   const { getBehindPyramidSlot, getOrganPosition } = await import('../scripts/nourishment.js');
-  assert.deepEqual(getBehindPyramidSlot(0), { row: 1, columns: [0, 1] });
-  assert.deepEqual(getBehindPyramidSlot(3), { row: 1, columns: [3, 4] });
-  assert.deepEqual(getBehindPyramidSlot(4), { row: 2, columns: [0, 1, 2] });
-  assert.deepEqual(getBehindPyramidSlot(9), { row: 4, columns: [0, 1, 2, 3, 4] });
-  assert.deepEqual(getBehindPyramidSlot(10), { row: 5, columns: [0, 1] }, '一座堆满（前排 5＋后面 10）再往背侧叠下一座');
+  const starts = (from, to) => Array.from({ length: to - from }, (_, k) => getBehindPyramidSlot(from + k)).map((slot) => [slot.row, slot.columns[0]]);
+  assert.deepEqual(starts(0, 4), [[1, 1], [1, 2], [1, 0], [1, 3]], '第 1 排：中间两缝先，再外侧');
+  assert.deepEqual(starts(4, 7), [[2, 1], [2, 0], [2, 2]], '第 2 排：正中先，再左右');
+  assert.deepEqual(starts(7, 10), [[3, 0], [3, 1], [4, 0]]);
+  assert.deepEqual(getBehindPyramidSlot(0).columns, [1, 2]);
+  assert.deepEqual(getBehindPyramidSlot(9).columns, [0, 1, 2, 3, 4]);
+  assert.deepEqual(getBehindPyramidSlot(10), { row: 5, columns: [1, 2] }, '一座堆满（前排 5＋后面 10）再往背侧叠下一座，同样从中间开始');
   const fetuses = Array.from({ length: 10 }, (_, i) => ({ embryoId: i + 1, descentStage: -2 }));
   const pregnant = { fetuses };
   const sideOf = (id) => getOrganPosition({ kind: 'yolk', embryoIds: [id] }, pregnant);
   assert.deepEqual([1, 2, 3, 4, 5].map((id) => sideOf(id).side), [-2, -1, 0, 1, 2]);
   assert.equal(sideOf(1).row, undefined, '前排没有 row');
-  assert.deepEqual([6, 7, 8, 9].map((id) => sideOf(id).side), [-1.5, -0.5, 0.5, 1.5]);
-  assert.deepEqual([sideOf(10).side, sideOf(10).row], [-1, 2]);
+  assert.deepEqual([6, 7, 8, 9].map((id) => sideOf(id).side), [-0.5, 0.5, -1.5, 1.5]);
+  assert.deepEqual([sideOf(10).side, sideOf(10).row], [0, 2], '第 10 胎落在第 2 排正中');
 });
