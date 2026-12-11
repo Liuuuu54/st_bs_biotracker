@@ -71,6 +71,7 @@ import { describeOutletLook, describePouch } from './outlet_look.js';
 import { describeSpermStore } from './sperm_store.js';
 import { getPouchView } from './belly_pouch.js';
 import { LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGES } from './stage_config.js';
+import { describeFetusPlacenta } from './nourishment.js';
 import { DESCRIPTION_FIELDS, descriptionListToObject, getStaleDescriptionFields } from './descriptions.js';
 import { canLoadHostWorldInfo, getHostAgentRunBarrier, getHostChat, getHostExtensionSettings, getHostKind, loadHostWorldInfo, refreshHostChatView } from './host.js';
 
@@ -1345,10 +1346,15 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           descentStage: _descentStage, nestedReleased: _nestedReleased, backSide: _backSide,
           inletIntruder: _inletIntruder, shoulderDystocia: _shoulderDystocia, shoulderRelieved: _shoulderRelieved,
           // 产程经过只送文字（labor），时数不外露
-          laborRecord: _laborRecord, ...visibleFetus
+          laborRecord: _laborRecord,
+          // 供养器官（1.7.0）：编号、份额与胎重基准不外露，只送 placenta 白话
+          nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception,
+          ...visibleFetus
         } = fetus;
+        const placenta = describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1);
         return {
           ...visibleFetus,
+          ...(placenta ? { placenta } : {}),
           ...(LABOR_STAGES.includes(String(base.stage || '')) && fetus.embryoId === pregnant.presentingEmbryoId ? { presenting: true } : {}),
           positionText: describeFetalPosition(pregnant, fetus),
           ...(fetus.pendingImplantation ? {} : { health: getFetalHealthTier(fetus).label }),

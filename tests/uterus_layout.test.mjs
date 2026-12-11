@@ -62,8 +62,8 @@ test('超过 5 胎只画 5 个，其余以 hiddenCount 回传；先露胎一定�
   assert.deepEqual([...ids].sort((a, b) => a - b), ids, '维持原本的左右顺序');
 });
 
-test('同一胎囊合成一个膜，范围涵盖全部成员', () => {
-  const twin = { identicalGroup: 1, tags: ['identical'] };
+test('同一胎囊（同 sacId）合成一个膜，范围涵盖全部成员', () => {
+  const twin = { identicalGroup: 1, sacId: 1, tags: ['identical'] };
   const layout = computeUterusLayout(profile('孕晚期', [fetus(1, twin), fetus(2, twin), fetus(3)], { days: 220 }));
   assert.equal(layout.sacs.length, 2);
   const shared = layout.sacs.find((sac) => sac.embryoIds.length === 2);

@@ -6,6 +6,8 @@ import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './
 import { describeFetalPosition, getFetusGrowthShape, getLaborObstruction, getPregnancyPressureRisk, isFetusKnownToCharacter, isSpermStoreOpen } from './tools.js';
 import { getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './sperm_store.js';
 import { getFetalGrowth } from './fetal_growth.js';
+import { isFetalForm } from './fetus_sprite.js';
+import { deriveOrganShared, getNutrients, getOrganPosition, getSacId, getSupplyShare } from './nourishment.js';
 import {
   EMPTY_STAGES,
   FULL_TERM_DAYS,
@@ -122,9 +124,83 @@ export function quantizeAngle(angle) {
   return (Math.round(normalized / 45) * 45) % 360;
 }
 
+/** 胎囊分组改读 sacId（1.7.0）：同卵只共胎盘、各自羊膜囊的各画各的囊 */
 function getSharedSacKey(fetus) {
-  const group = Number(fetus?.identicalGroup);
-  return Number.isInteger(group) && group > 0 ? `g${group}` : `e${fetus?.embryoId}`;
+  const sac = getSacId(fetus);
+  return sac > 0 ? `s${sac}` : `e${fetus?.embryoId}`;
+}
+
+const ORGAN_RETAINING_STAGES = new Set(['第二产程', '第三产程']);
+
+/**
+ * 供养器官的画面资料（1.7.0）：只画至少一胎有画出来的器官，以及胎儿生完、还留在宫壁上的胎盘。
+ * 共用层级、份额（换算成两胎为 0.5 的相对值，三胎以上也用同一组阈值）与目前位置在这里推好；
+ * 同一颗蛋壳里各自一颗卵黄的几笔卵黄并成一颗多黄巨蛋；胎转卵生孕晚已结壳，胎盘画成结晶蛋里的琥珀晶核。
+ */
+function buildOrganViews(pregnant, items, stage) {
+  const organs = getNutrients(pregnant);
+  if (organs.length === 0) return [];
+  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+  const itemById = new Map(items.map((item) => [item.embryoId, item]));
+  const views = [];
+  const shells = new Map();
+  for (const organ of organs) {
+    const base = {
+      id: organ.id,
+      state: organ.state,
+      integrity: organ.integrity,
+      compressedBy: organ.compressedBy || null,
+    };
+    if (organ.embryoIds.length === 0) {
+      if (organ.kind !== 'yolk' && ORGAN_RETAINING_STAGES.has(stage)) {
+        views.push({ ...base, kind: organ.kind, embryoIds: [], shared: 'none', shares: null, position: getOrganPosition(organ, pregnant), efficiency: organ.efficiency });
+      }
+      continue;
+    }
+    const drawn = organ.embryoIds.map((id) => itemById.get(id)).filter(Boolean);
+    if (drawn.length === 0) continue;
+    const n = organ.embryoIds.length;
+    let shares = null;
+    if (n >= 2) {
+      const relative = Object.fromEntries(organ.embryoIds.map((id) => [id, 0.5 * n * getSupplyShare(fetuses.find((fetus) => fetus.embryoId === id), organ)]));
+      if (Object.values(relative).some((value) => Math.abs(value - 0.5) >= 0.02)) shares = relative;
+    }
+    const shelled = organ.kind === 'placenta' && drawn.every((item) => item.sprite.type === '胎转卵生' && !isFetalForm(item.sprite.type, item.sprite.stage));
+    if (shelled) {
+      const reserve = Math.max(0.2, Math.min(1, (Number(organ.efficiency) || 1) * (Number(organ.integrity) || 1) * 0.8));
+      views.push({ ...base, kind: 'yolk', embryoIds: [...organ.embryoIds], shared: deriveOrganShared({ ...organ, kind: 'yolk' }, fetuses), shares, reserve });
+      continue;
+    }
+    if (organ.kind === 'yolk') {
+      const sac = getSacId(fetuses.find((fetus) => fetus.embryoId === organ.embryoIds[0]));
+      const view = { ...base, kind: 'yolk', embryoIds: [...organ.embryoIds], shared: deriveOrganShared(organ, fetuses), shares, reserve: organ.reserve };
+      if (sac > 0) {
+        if (!shells.has(sac)) shells.set(sac, []);
+        shells.get(sac).push(view);
+      } else {
+        views.push(view);
+      }
+      continue;
+    }
+    views.push({ ...base, kind: organ.kind, embryoIds: [...organ.embryoIds], shared: deriveOrganShared(organ, fetuses), shares, position: getOrganPosition(organ, pregnant), efficiency: organ.efficiency });
+  }
+  for (const group of shells.values()) {
+    if (group.length === 1) {
+      views.push(group[0]);
+      continue;
+    }
+    // 同壳多黄：各自的卵黄并成一颗巨蛋（大小看平均存量，不画分隔线）
+    views.push({
+      ...group[0],
+      embryoIds: group.flatMap((view) => view.embryoIds),
+      shared: 'outer',
+      shares: null,
+      reserve: group.reduce((sum, view) => sum + (Number(view.reserve) || 0), 0) / group.length,
+      integrity: Math.min(...group.map((view) => Number(view.integrity) || 0)),
+      compressedBy: group.find((view) => view.compressedBy)?.compressedBy || null,
+    });
+  }
+  return views;
 }
 
 /**
@@ -245,6 +321,8 @@ export function computeUterusLayout(profile, options = {}) {
   const blocked = new Set(obstruction?.embryoIds || []);
 
   const n = drawn.length;
+  // 接着供养器官的胎儿：图块里固定的脐带擦掉，改由器官层画活动连线
+  const fedFetuses = new Set(getNutrients(pregnant).flatMap((organ) => organ.embryoIds));
   const squeeze = n < 3 ? 1 : n === 3 ? 0.82 : n === 4 ? 0.7 : 0.61;
   const room = womb.rx - 8;
   const gap = n <= 1 ? 0 : Math.min(18, (room * 1.65) / (n - 1));
@@ -273,7 +351,7 @@ export function computeUterusLayout(profile, options = {}) {
       descent,
       ownAge,
       angle: quantizeAngle(fetus.tendencyAngle),
-      sprite: getFetusSpriteSpec(fetus, ownAge),
+      sprite: { ...getFetusSpriteSpec(fetus, ownAge), ...(fedFetuses.has(fetus.embryoId) ? { stripCord: true } : {}) },
       sacKey: getSharedSacKey(fetus),
       amnion: clamp(finite(fetus.amnionDurability, 100), -100, 100),
       presenting: fetus === presenting,
@@ -392,6 +470,8 @@ export function computeUterusLayout(profile, options = {}) {
     atony: clamp(Math.floor(finite(base.uterineAtony)), 0, 9),
     fetuses: items,
     sacs,
+    // 供养器官（1.7.0）：画在宫壁、羊水腔与胎儿前后的那一层；没有 nutrients[] 就是空的，不乱掷位置
+    organs: gestating ? buildOrganViews(pregnant, items, stage) : [],
     hiddenCount: Math.max(0, occupants.length - drawn.length),
     obstruction: obstruction ? { type: obstruction.type, embryoIds: [...blocked], message: String(obstruction.message || '') } : null,
     pressureRisk: getPregnancyPressureRisk(profile),

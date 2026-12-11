@@ -22,6 +22,7 @@ import { CROSS_RACE_DIFFICULTY_MULTIPLIER, EMBRYO_TYPE_MISMATCH_MULTIPLIER, calc
 import { isRealisticWorld } from '../world_mode.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from '../diapause.js';
 import { getBaseRaceName } from '../race_config.js';
+import { getMainlinePlacentaNote } from '../nourishment.js';
 import { getActiveCalendar } from '../calendar.js';
 
 // ═══ 一、追踪模型 ════════════════════════════════════════════════
@@ -237,7 +238,8 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- pregnant.movementCue: 每一胎今天的动静（感觉得到胎动时才有）；写到胎动时照它（哪一胎好动、往哪侧踢），不写数字；只是参考，不要求每轮都写（需要正文带一笔时，本楼生理提示会另外说）。角色还不知道怀孕或拒绝承认时，照认知规则写成胀气、肠胃蠕动。',
   '- fetuses[*].tendencyAngle: 胎位角度，0/360=头位，180=臀位，90或270=横位，禁止反写；影响第二产程的难度。若 notify 发出难产警示，应优先考虑 bsChildbirth 手术产。',
   '- fetuses[*].tendencyAngleText: 系统额外附带的胎位文字说明，如 头位(头朝下)/臀位(臀部朝下)/横位/斜位。',
-  '- fetuses[*].positionText: 这一胎在子宫里的深度，由系统的胎动与产程自动结算：顶到宫顶／宫内自由／子宫低位／入盆／进入产道／着冠／先露部已出；卡住时会写明（如 与另一胎在入口互锁、肩部卡住、在宿主胎儿体内）。描写胎儿位置、腹部下沉、入盆时须与它一致，不要自行改写。',
+  '- fetuses[*].positionText: 这一胎在子宫里的深度，由系统的胎动与产程自动结算：顶到宫顶／宫中／子宫低位／入盆／进入产道／着冠／先露部已出；卡住时会写明（如 与另一胎在入口互锁、肩部卡住、在宿主胎儿体内）。描写胎儿位置、腹部下沉、入盆时须与它一致，不要自行改写。',
+  '- fetuses[*].placenta: 这一胎的胎盘（或不定型组织）长在哪、跟谁共用、分得多少、有没有被别的胎儿压住，由系统结算；「同羊膜囊」是几胎挤在同一个囊里。多胎时 placenta 写出各胎的胎盘位置与分配，可用来写胎儿之间争抢、挤占；单胎只在值得写进剧情时出现（前壁胎动较闷、低置、前置）。写「完全前置，不能顺产」时不能让她顺产，要生须用 bsChildbirth 手术产。',
   '- fetuses[*].backSideText: 胎背朝母体哪一侧（左前／右前／左后／右后；横位时写成朝上或朝下、偏前或偏后）。与胎位角度互相独立，由系统的胎动与产程结算；胎背朝后（枕后位）时胎儿的脸朝母体腹侧，真实分娩模式下产程较慢、较痛。描写胎动方向、胎背贴着哪一侧肚皮时须与它一致。卵生、胎转卵生出生时是蛋，没有这一项，也没有枕后位。',
   '- fetuses 的排列顺序是子宫里由左至右的相对位置，不代表出生顺序；正在下降或娩出的那一胎带 presenting=true。',
   '- fetuses[*].affinity: 母胎之間的親密度（-50～50），由 bsFetalEvent 的 bonding（亲近）、estrangement（疏离）改变，也会参与 derivedType 进展。',
@@ -786,7 +788,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
     lines.push(
       '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小（平坦、微隆、明显隆起、浑圆、足月大小、硕大、巨大；产后会慢慢缩回）；allocation 这胎养分偏给谁；pain（在角色层）生殖疼痛与来源，标了痛即为爽时她把这些痛感受为快感（不因此加性欲）；fetalMovementFelt 她现在感觉不感觉得到胎动（看胎量，不看孕龄），false 时不写她感到胎动；laborPhase 产程内部阶段；laborPain 分娩疼痛 0-10，描写不得明显超过；amnionDurability 或胎儿上的 amnion 表示羊膜（完好、变薄、很薄、已破），已破即破水。',
       '- pregnant.laborEffort / pushFatigue（产程中）：push 表示产妇正在用力、rest 表示停下来喘口气；第一产程用力是白费力气；pushFatigue 用力疲劳（还有余力、疲惫、力竭），力竭时越推越没效果，描写可体现喘息与脱力。',
-      '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（偏小、适中、偏大）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致。',
+      '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（偏小、适中、偏大）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致；placenta 是胎盘带来的后果（胎动较闷、前置不能顺产、某胎供养分得少），有才出现。',
     );
   }
   if (profiles.some((profile) => profile.base?.stage === '胚前期')) {
@@ -929,7 +931,13 @@ export function projectNarrativeState(existingState = {}, recentResults = []) {
       // 胚前期（5 周内）性腺还没分化，旁白拿不到性别；进孕早期才给
       const embryonic = profile.base?.stage === '胚前期';
       profile.pregnant = { ...profile.pregnant, fetuses: profile.pregnant.fetuses.map((fetus) => {
-        const stripped = stripNarrativeHiddenTags(fetus);
+        let stripped = stripNarrativeHiddenTags(fetus);
+        // 胎盘位置细节给追踪模型；主线只收会影响描写的后果（胎动较闷、前置不能顺产、分得少）
+        if (stripped && typeof stripped === 'object' && stripped.placenta !== undefined) {
+          const { placenta, ...rest } = stripped;
+          const note = getMainlinePlacentaNote(placenta);
+          stripped = note ? { ...rest, placenta: note } : rest;
+        }
         if (!embryonic || !stripped || typeof stripped !== 'object') return stripped;
         const { gender: _gender, ...rest } = stripped;
         return rest;
@@ -2448,7 +2456,7 @@ function stripBreedingPsychologySections(prompt) {
  */
 export const SPECIAL_FETUS_HINTS = {
   chimera: '这次妊娠里要有一颗嵌合体胎儿：两颗以上的受精卵在著床前融合成一个个体。请给它 chimera = { sourceCount, fatherSources, maternalSources, genderSources }，来源名字要取自角色卡里真实存在的人，父方与母方名字合计至少两个。',
-  identical: '这次妊娠里至少要有一组同卵：同一颗受精卵分裂成 2–4 胎，组内每胎都标上 tags: ["identical"]，fathers、race 与 gender 必须一致。角色补充设定写了几组、每组几胎就照写；有两组以上时用 identicalGroup 的不同数字区分各颗受精卵。',
+  identical: '这次妊娠里至少要有一组同卵：同一颗受精卵分裂成 2–5 胎，组内每胎都标上 tags: ["identical"]，fathers、race 与 gender 必须一致。角色补充设定写了几组、每组几胎就照写；有两组以上时用 identicalGroup 的不同数字区分各颗受精卵。',
   superfetation: '这次妊娠里要有一颗异期复孕的胎儿：它在母体已经怀孕之后才受精或植入。给它 tags: ["superfetation"] 与 conceivedAtDays（受精或植入当下母体已怀的有效孕日，必须小于目前孕龄），它比同腹其他胎儿发育落后。',
   nested: '这次妊娠里要有一颗孕中孕的胎儿：它长在另一颗胎儿体内。给它 tags: ["nested"]、conceivedAtDays，以及 nestedInIndex＝宿主在 fetuses 阵列里的下标。宿主本身必须是一颗正常胎儿。',
 };

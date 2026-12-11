@@ -17,12 +17,13 @@ import {
 import { MENSTRUAL_STAGE_DAYS } from './stage_config.js';
 import { eggQualityFromVitalityLevel, normalizeEggQuality } from './egg_quality.js';
 import { enablePooledConception } from './pooled_reproduction.js';
+import { reconcileNourishment } from './nourishment.js';
 
 /**
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 21;
+export const CHAT_STATE_SCHEMA_VERSION = 22;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -398,6 +399,18 @@ function migrateCharacterV20ToV21(character) {
   if (!['diligent', 'normal', 'lax', 'enduring'].includes(base.selfCareLevel)) base.selfCareLevel = 'normal';
 }
 
+/**
+ * v21 → v22（1.7.0 供养器官层）：怀孕中的角色照胚型补 pregnant.nutrients[]，胎儿补 nutrientId；
+ * 同卵组一律照分裂树补一次器官与 sacId（不再整组共用一个胎囊）；共用器官的 supplyShare 平分，
+ * 单胎省略；linkEfficiency 省略（＝1）；weightAtConception 用目前胎重。胎盘位置照每胎的决定性种子掷，
+ * 楼层快照各自迁移也得到同一个位置。正在第二、三产程的已生胎儿无从得知，等它照新规则补不回来，不补。
+ */
+function migrateCharacterV21ToV22(character) {
+  const profile = character?.profile;
+  if (!profile?.pregnant || typeof profile.pregnant !== 'object') return;
+  reconcileNourishment(profile);
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -426,6 +439,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   18: migrateCharacterV18ToV19,
   19: migrateCharacterV19ToV20,
   20: migrateCharacterV20ToV21,
+  21: migrateCharacterV21ToV22,
 });
 
 export function getChatStateSchemaVersion(chatState) {

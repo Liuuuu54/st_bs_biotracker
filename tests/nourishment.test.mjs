@@ -1,0 +1,352 @@
+// 1.7.0 供养器官：分裂树、同步（reconcile）的不变量、存档迁移、娩出与第三产程照器官实体数。
+import assert from 'node:assert/strict';
+import test, { afterEach } from 'node:test';
+
+import * as state from '../scripts/state.js';
+import { applyToolCall } from '../scripts/tools.js';
+import { migrateCharacters } from '../scripts/state_migration.js';
+import {
+  MAX_IDENTICAL_SPLIT, buildSplitTree, createSeededRandom, describeFetusPlacenta, getMainlinePlacentaNote,
+  getOrganOfFetus, getPlacentaHeight, getPreviaGrade, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses,
+} from '../scripts/nourishment.js';
+
+const REAL_RANDOM = Math.random;
+afterEach(() => { Math.random = REAL_RANDOM; });
+
+const fetus = (embryoId, over = {}) => ({
+  embryoId, fusionCheckedWith: [], tags: [], fathers: `父${embryoId}`, race: '人类', fatherRace: '人类',
+  gender: '女', embryoType: '胎生', weight: 1, tendencyAngle: 0, affinity: 0, amnionDurability: 100, ...over,
+});
+const profileOf = (stage, fetuses, pregnant = {}) => ({
+  base: { stage },
+  pregnant: { pregnantDays: 150, effectivePregnantDays: 150, fetuses, ...pregnant },
+});
+const PHASES = ['early', 'mid', 'late'];
+
+test('分裂树：每胎都有 unit／inner；子分裂不早于母分裂；早期各自、中期共 unit、晚期全共', () => {
+  for (let seed = 0; seed < 400; seed += 1) {
+    const count = 2 + (seed % (MAX_IDENTICAL_SPLIT - 1));
+    const { units, inners, phases } = buildSplitTree(count, createSeededRandom(`t${seed}`));
+    assert.equal(units.length, count);
+    assert.equal(phases.length, count - 1, '二元分裂：n 胎恰好分 n-1 次');
+    assert.ok(units.every((u) => u > 0) && inners.every((i) => i > 0));
+    // 同 inner 必同 unit（囊／卵黄不会跨器官／壳）
+    for (let a = 0; a < count; a += 1) {
+      for (let b = 0; b < count; b += 1) {
+        if (inners[a] === inners[b]) assert.equal(units[a], units[b]);
+      }
+    }
+  }
+  assert.deepEqual(buildSplitTree(1).units, [1]);
+  // 固定骰值：0 → 早期，各自一套
+  const early = buildSplitTree(3, () => 0);
+  assert.equal(new Set(early.units).size, 3);
+  assert.ok(early.phases.every((p) => p === 'early'));
+  // 0.99 → 只剩晚期可选，全共
+  const late = buildSplitTree(3, () => 0.99);
+  assert.equal(new Set(late.units).size, 1);
+  assert.equal(new Set(late.inners).size, 1);
+  assert.ok(late.phases.every((p) => p === 'late'));
+});
+
+test('分裂时机比例约为早 30%／中 66%／晚 4%', () => {
+  const random = createSeededRandom('ratio');
+  const counts = { early: 0, mid: 0, late: 0 };
+  for (let i = 0; i < 6000; i += 1) counts[buildSplitTree(2, random).phases[0]] += 1;
+  assert.ok(Math.abs(counts.early / 6000 - 0.3) < 0.03, JSON.stringify(counts));
+  assert.ok(Math.abs(counts.mid / 6000 - 0.66) < 0.03, JSON.stringify(counts));
+  assert.ok(Math.abs(counts.late / 6000 - 0.04) < 0.015, JSON.stringify(counts));
+  // 子分裂只往后：mid 之后不会再出现 early
+  for (let seed = 0; seed < 300; seed += 1) {
+    const { phases } = buildSplitTree(5, createSeededRandom(`m${seed}`));
+    assert.ok(phases.every((p) => PHASES.includes(p)));
+  }
+});
+
+test('同步：照胚型建器官，可重复呼叫不变；胚前期之前不建，回归期不建', () => {
+  const profile = profileOf('孕中期', [
+    fetus(1), fetus(2, { embryoType: '卵生' }), fetus(3, { embryoType: '不定型' }), fetus(4, { embryoType: '卵胎生' }),
+    fetus(5, { pendingImplantation: true }),
+  ]);
+  reconcileNourishment(profile);
+  const kinds = profile.pregnant.fetuses.map((f) => getOrganOfFetus(profile.pregnant, f)?.kind ?? null);
+  assert.deepEqual(kinds, ['placenta', 'yolk', 'amorphous', 'yolk', null]);
+  assert.equal(profile.pregnant.nutrients.length, 4);
+  assert.ok(profile.pregnant.fetuses.every((f) => f.weightAtConception === 1));
+  const snapshot = JSON.stringify(profile);
+  reconcileNourishment(profile);
+  assert.equal(JSON.stringify(profile), snapshot, '第二次同步不改任何东西');
+
+  const placenta = getOrganOfFetus(profile.pregnant, profile.pregnant.fetuses[0]);
+  assert.ok(['anterior', 'posterior'].includes(placenta.position.face), '胎盘只贴前后壁');
+  const yolk = getOrganOfFetus(profile.pregnant, profile.pregnant.fetuses[1]);
+  assert.equal(yolk.position, undefined, '卵黄不存位置');
+
+  const returning = profileOf('回归期', [fetus(1)]);
+  reconcileNourishment(returning);
+  assert.equal(returning.pregnant.nutrients, undefined);
+});
+
+test('同步是决定性的：同一胎在不同楼层快照各自同步，得到同一个器官', () => {
+  const make = () => profileOf('孕早期', [fetus(7, { fathers: '甲', race: '精灵' })]);
+  const a = make();
+  const b = make();
+  reconcileNourishment(a);
+  reconcileNourishment(b);
+  assert.deepEqual(a.pregnant.nutrients, b.pregnant.nutrients);
+});
+
+test('同卵组照分裂树建器官与 sacId；共用器官的份额归一，单胎不存份额；同囊成员相邻', () => {
+  const profile = profileOf('孕中期', [
+    fetus(1, { identicalGroup: 1 }), fetus(9), fetus(2, { identicalGroup: 1 }), fetus(3, { identicalGroup: 1 }),
+  ]);
+  reconcileNourishment(profile, { random: () => 0.99 }); // 全晚期：一块胎盘、一个羊膜囊
+  const { fetuses, nutrients } = profile.pregnant;
+  const group = fetuses.filter((f) => f.identicalGroup === 1);
+  assert.equal(new Set(group.map((f) => f.nutrientId)).size, 1);
+  assert.deepEqual(group.map((f) => f.sacId), [1, 1, 1]);
+  const sum = group.reduce((s, f) => s + f.supplyShare, 0);
+  assert.ok(Math.abs(sum - 1) < 0.01, String(sum));
+  const single = fetuses.find((f) => f.embryoId === 9);
+  assert.equal(single.supplyShare, undefined);
+  assert.equal(single.sacId, undefined);
+  assert.deepEqual(fetuses.map((f) => f.embryoId), [1, 2, 3, 9], '异卵不插在同囊成员中间');
+  assert.equal(nutrients.length, 2);
+
+  // 卵生系：unit 是蛋壳（sacId），inner 是卵黄；全早期 → 各自一壳一黄、没有 sacId
+  const eggs = profileOf('孕中期', [1, 2].map((id) => fetus(id, { identicalGroup: 4, embryoType: '卵生' })));
+  reconcileNourishment(eggs, { random: () => 0 });
+  assert.equal(eggs.pregnant.nutrients.length, 2);
+  assert.ok(eggs.pregnant.fetuses.every((f) => f.sacId === undefined));
+  // 中期 → 同壳（sacId）、各自卵黄
+  const shell = profileOf('孕中期', [1, 2].map((id) => fetus(id, { identicalGroup: 4, embryoType: '卵生' })));
+  let calls = 0;
+  reconcileNourishment(shell, { random: () => (calls++ === 0 ? 0.5 : 0) });
+  assert.equal(shell.pregnant.nutrients.length, 2);
+  assert.deepEqual(shell.pregnant.fetuses.map((f) => f.sacId), [1, 1]);
+});
+
+test('已明确指定的 sacId 不被分裂树覆写；只剩一胎的 sacId 会被拿掉', () => {
+  const profile = profileOf('孕中期', [fetus(1, { identicalGroup: 2, sacId: 5 }), fetus(2, { identicalGroup: 2, sacId: 5 })]);
+  reconcileNourishment(profile, { random: () => 0 });
+  assert.deepEqual(profile.pregnant.fetuses.map((f) => f.sacId), [5, 5]);
+  profile.pregnant.fetuses.pop();
+  reconcileNourishment(profile);
+  assert.equal(profile.pregnant.fetuses[0].sacId, undefined);
+});
+
+test('存档迁移 v21→v22：补器官栏位；旧的无怀孕角色不受影响', () => {
+  const characters = {
+    A: { profile: profileOf('孕晚期', [fetus(1, { identicalGroup: 1 }), fetus(2, { identicalGroup: 1 }), fetus(3)]) },
+    B: { profile: { base: { stage: '卵泡期' } } },
+  };
+  migrateCharacters(characters, 21);
+  const { fetuses, nutrients } = characters.A.profile.pregnant;
+  assert.ok(fetuses.every((f) => f.nutrientId > 0 && f.weightAtConception > 0));
+  assert.ok(nutrients.length >= 2 && nutrients.length <= 3);
+  assert.equal(characters.B.profile.pregnant, undefined);
+});
+
+test('胎盘上移：低位著床大多在孕中晚期往上移；足月完全前置约千分之五', () => {
+  const organ = (id, height, side = 0) => ({ id, kind: 'placenta', position: { side, height, face: 'posterior' } });
+  let moved = 0;
+  let complete = 0;
+  const trials = 20000;
+  const random = createSeededRandom('previa');
+  for (let id = 1; id <= trials; id += 1) {
+    const low = organ(id, -1);
+    assert.equal(getPlacentaHeight(low, 100), -1, '上移前不动');
+    if (getPlacentaHeight(low, 280) < -1) moved += 1;
+    // 照实际分布：0.03 掷到宫颈口，side 均匀 -2..2
+    if (random() < 0.03) {
+      const os = organ(id, 0, Math.floor(random() * 5) - 2);
+      const height = getPlacentaHeight(os, 280);
+      if (getPreviaGrade({ ...os.position, height }) === 'complete') complete += 1;
+    }
+  }
+  assert.ok(Math.abs(moved / trials - 0.9) < 0.02, String(moved / trials));
+  assert.ok(complete / trials > 0.002 && complete / trials < 0.009, String(complete / trials));
+});
+
+test('娩出：卵黄与带壳出生的器官跟着走；胎盘留到第三产程', () => {
+  const profile = profileOf('第二产程', [fetus(1), fetus(2, { embryoType: '卵生' }), fetus(3, { embryoType: '胎转卵生' })]);
+  reconcileNourishment(profile);
+  const [placentaBaby, eggBaby, crystalBaby] = profile.pregnant.fetuses;
+  const take = (baby) => {
+    profile.pregnant.fetuses = profile.pregnant.fetuses.filter((f) => f !== baby);
+    releaseDeliveredFetuses(profile.pregnant, [baby]);
+  };
+  take(eggBaby);
+  take(crystalBaby);
+  assert.equal(profile.pregnant.nutrients.length, 1);
+  assert.equal(getThirdStageOrgans(profile.pregnant).length, 0, '胎盘还连着第 1 胎');
+  take(placentaBaby);
+  reconcileNourishment(profile);
+  const left = getThirdStageOrgans(profile.pregnant);
+  assert.equal(left.length, 1);
+  assert.equal(left[0].kind, 'placenta');
+  assert.equal(placentaBaby.nutrientId, undefined);
+});
+
+// ── 第三产程照器官实体数 ─────────────────────────────
+function laboring(embryoType, fetuses = [fetus(1, { embryoType, descentStage: 1 })]) {
+  const chatState = state.createEmptyChatState();
+  chatState.characters.A = {
+    name: 'A', initialized: true,
+    profile: {
+      base: {
+        stage: '第二产程', days: 0, isHere: true, age: 24, race: '人类', vitality: 100, libido: 0, uterinePressure: 120,
+        psyStress: 0, vitalityLevel: 4, psyStressLevel: 4, eggs: 0, sperms: [], fertilizationDays: 0, latestSexDays: -1,
+      },
+      bio: { birthDifficulty: 1, breedTolerance: 1, gestationSpeciesSpeed: 1 },
+      pregnant: {
+        pregnantDays: 280, effectivePregnantDays: 280, fetusesCount: fetuses.length, fetuses,
+        fetalEnergyDrain: 1, laborPhase: '胎体下降', laborBirthNumber: 1, laborHours: 0, effectiveLaborHours: 0,
+        presentingEmbryoId: 1, prodromalRemainingHours: 48,
+      },
+      experience: {}, immune: {}, metabolism: {}, skills: [], talents: [], children: [], notify: {},
+    },
+  };
+  return chatState;
+}
+// bsPassedTime 会换掉角色物件，每步都要重新取
+const profile = (chatState) => chatState.characters.A.profile;
+const pass = (chatState) => applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 0.1 } });
+const deliverOne = (chatState) => {
+  for (let step = 0; step < 80 && profile(chatState).children.length === 0; step += 1) pass(chatState);
+  return profile(chatState);
+};
+
+test('胎生：生完进入第三产程・供养器官娩出，胎盘排出后才进入产后观察并清掉器官', () => {
+  Math.random = () => 0.99;
+  const chatState = laboring('胎生');
+  const P = deliverOne(chatState);
+  assert.equal(P.children.length, 1);
+  assert.equal(P.base.stage, '第三产程');
+  assert.equal(P.pregnant.laborPhase, '供养器官娩出');
+  assert.equal(getThirdStageOrgans(P.pregnant).length, 1);
+  for (let step = 0; step < 40 && profile(chatState).pregnant.laborPhase === '供养器官娩出'; step += 1) pass(chatState);
+  assert.notEqual(profile(chatState).pregnant.laborPhase, '供养器官娩出');
+  assert.equal(profile(chatState).pregnant.nutrients, undefined);
+});
+
+test('卵生：蛋连卵黄一起出来，第三产程直接产后观察，不会卡在供养器官娩出', () => {
+  Math.random = () => 0.99;
+  const P = deliverOne(laboring('卵生'));
+  assert.equal(P.children.length, 1);
+  assert.equal(P.base.stage, '第三产程');
+  assert.equal(P.pregnant.laborPhase, '产后观察');
+  assert.equal(P.pregnant.nutrients, undefined);
+});
+
+test('提示文字：多胎一律送位置与共用；单胎只送例外；主线只留后果', () => {
+  const pregnant = {
+    effectivePregnantDays: 150,
+    fetuses: [fetus(1, { nutrientId: 1, supplyShare: 0.7, sacId: 1 }), fetus(2, { nutrientId: 1, supplyShare: 0.3, sacId: 1 })],
+    nutrients: [{ id: 1, kind: 'placenta', embryoIds: [1, 2], state: 'active', integrity: 1, position: { side: -1, height: -2, face: 'posterior' } }],
+  };
+  const order = (id) => id;
+  assert.equal(describeFetusPlacenta(pregnant, pregnant.fetuses[0], order), '后壁偏左，与第2胎共用，分得多；与第2胎同羊膜囊');
+  assert.match(describeFetusPlacenta(pregnant, pregnant.fetuses[1], order), /分得少/);
+  assert.equal(getMainlinePlacentaNote(describeFetusPlacenta(pregnant, pregnant.fetuses[1], order)), '供养分得少');
+  assert.equal(getMainlinePlacentaNote(describeFetusPlacenta(pregnant, pregnant.fetuses[0], order)), '');
+
+  const single = {
+    effectivePregnantDays: 150,
+    fetuses: [fetus(1, { nutrientId: 1 })],
+    nutrients: [{ id: 1, kind: 'placenta', embryoIds: [1], state: 'active', integrity: 1, position: { side: 0, height: -3, face: 'posterior' } }],
+  };
+  assert.equal(describeFetusPlacenta(single, single.fetuses[0], order), '', '单胎宫顶后壁：不送');
+  single.nutrients[0].position = { side: 1, height: -2, face: 'anterior' };
+  assert.equal(describeFetusPlacenta(single, single.fetuses[0], order), '前壁偏右，胎动较闷');
+  single.effectivePregnantDays = 20;
+  assert.equal(describeFetusPlacenta(single, single.fetuses[0], order), '', '胚前期还没长出器官');
+});
+
+test('同一颗蛋（卵生同 sacId）是一个分娩单位：整组一起下降、一次产出；异卵的蛋另外生', () => {
+  Math.random = () => 0.99;
+  const egg = (id, over = {}) => fetus(id, { embryoType: '卵生', identicalGroup: 1, sacId: 1, ...over });
+  const chatState = laboring('卵生', [egg(1, { descentStage: 1 }), egg(2, { descentStage: -2 }), egg(3, { descentStage: -3 }), fetus(4, { embryoType: '卵生', descentStage: -2 })]);
+  applyToolCall(chatState, { name: 'bsSetCharacterPresence', arguments: { female: 'A', isPresent: true } });
+  const shell = profile(chatState).pregnant.fetuses.filter((f) => f.sacId === 1);
+  assert.equal(shell.length, 3);
+  assert.ok(shell.every((f) => f.descentStage === shell[0].descentStage), '同蛋成员位置一致');
+  const P = deliverOne(chatState);
+  assert.equal(P.children.length, 3, '整颗蛋三胎一次产出');
+  assert.equal(P.base.stage, '第二产程');
+  assert.match(String(P.notify.secondly), /同一颗蛋里还有/);
+  for (let step = 0; step < 80 && profile(chatState).children.length < 4; step += 1) pass(chatState);
+  assert.equal(profile(chatState).children.length, 4);
+  assert.equal(profile(chatState).base.stage, '第三产程');
+  assert.equal(profile(chatState).pregnant.laborPhase, '产后观察');
+});
+
+test('胎生同羊膜囊不是分娩单位：仍逐胎娩出', () => {
+  Math.random = () => 0.99;
+  const twin = (id, over = {}) => fetus(id, { identicalGroup: 1, sacId: 1, ...over });
+  const P = deliverOne(laboring('胎生', [twin(1, { descentStage: 1 }), twin(2, { descentStage: -1 })]));
+  assert.equal(P.children.length, 1);
+  assert.equal(P.pregnant.fetuses.length, 1);
+});
+
+test('同卵五胎：五种胚型都建得出器官与胎囊，成员相邻，份额归一', () => {
+  for (const embryoType of ['胎生', '卵生', '卵胎生', '胎转卵生', '不定型']) {
+    for (let seed = 0; seed < 40; seed += 1) {
+      const profile5 = profileOf('孕中期', [1, 2, 3, 4, 5].map((id) => fetus(id, { embryoType, identicalGroup: 1 })));
+      reconcileNourishment(profile5, { random: createSeededRandom(`${embryoType}${seed}`) });
+      const { fetuses, nutrients } = profile5.pregnant;
+      assert.ok(fetuses.every((f) => nutrients.some((o) => o.id === f.nutrientId && o.embryoIds.includes(f.embryoId))));
+      assert.equal(nutrients.reduce((n, o) => n + o.embryoIds.length, 0), 5);
+      for (const organ of nutrients.filter((o) => o.embryoIds.length > 1)) {
+        const sum = fetuses.filter((f) => f.nutrientId === organ.id).reduce((t, f) => t + f.supplyShare, 0);
+        assert.ok(Math.abs(sum - 1) < 0.01, `${embryoType}: ${sum}`);
+      }
+      const order = fetuses.map((f) => f.sacId ?? 0);
+      for (const sac of new Set(order.filter(Boolean))) {
+        const idx = order.flatMap((v, i) => (v === sac ? [i] : []));
+        assert.equal(idx[idx.length - 1] - idx[0], idx.length - 1, '同囊／同壳相邻');
+      }
+    }
+  }
+});
+
+test('孕晚：卵胎生卵黄统一耗尽并破壳（清 sacId）；之后逐胎娩出', () => {
+  const profile = profileOf('孕中期', [1, 2, 3].map((id) => fetus(id, { embryoType: '卵胎生', identicalGroup: 1 })));
+  reconcileNourishment(profile, { random: () => 0.99 }); // 晚期分裂：同壳同黄
+  assert.deepEqual(profile.pregnant.fetuses.map((f) => f.sacId), [1, 1, 1]);
+  assert.equal(profile.pregnant.nutrients[0].state, 'active');
+  profile.base.stage = '孕晚期';
+  profile.pregnant.effectivePregnantDays = 200;
+  reconcileNourishment(profile);
+  const [yolk] = profile.pregnant.nutrients;
+  assert.equal(yolk.state, 'depleted');
+  assert.equal(yolk.reserve, 0);
+  assert.ok(profile.pregnant.fetuses.every((f) => f.sacId === undefined), '破壳解绑');
+  assert.equal(describeFetusPlacenta(profile.pregnant, profile.pregnant.fetuses[0], (id) => id), '卵黄已耗尽');
+  const snapshot = JSON.stringify(profile);
+  reconcileNourishment(profile);
+  assert.equal(JSON.stringify(profile), snapshot);
+});
+
+test('孕晚：胎转卵生整块胎盘统一转壳；同羊膜囊并成一颗蛋，各自羊膜囊各成一颗', () => {
+  // 中期分裂后再晚期分裂：1 块胎盘，第 2、3 胎同囊
+  let calls = 0;
+  const seq = [0.5, 0, 0.99, 0];
+  const profile = profileOf('孕中期', [1, 2, 3].map((id) => fetus(id, { embryoType: '胎转卵生', identicalGroup: 1 })));
+  reconcileNourishment(profile, { random: () => seq[calls++] ?? 0.5 });
+  assert.equal(profile.pregnant.nutrients.length, 1);
+  assert.equal(profile.pregnant.nutrients[0].kind, 'placenta');
+  assert.deepEqual(profile.pregnant.fetuses.map((f) => f.sacId ?? 0), [0, 2, 2]);
+  profile.base.stage = '孕晚期';
+  profile.pregnant.effectivePregnantDays = 200;
+  reconcileNourishment(profile);
+  const { nutrients, fetuses } = profile.pregnant;
+  assert.equal(nutrients.length, 2);
+  assert.ok(nutrients.every((o) => o.kind === 'yolk' && o.position === undefined && o.reserve > 0));
+  assert.equal(fetuses[1].nutrientId, fetuses[2].nutrientId, '同囊共一颗卵黄');
+  assert.notEqual(fetuses[0].nutrientId, fetuses[1].nutrientId);
+  assert.equal(fetuses[0].supplyShare, undefined);
+  const snapshot = JSON.stringify(profile);
+  reconcileNourishment(profile);
+  assert.equal(JSON.stringify(profile), snapshot);
+});

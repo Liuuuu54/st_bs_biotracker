@@ -81,12 +81,12 @@ test('强制同卵可逐颗指定分几胎：两颗胚胎分成 4+3', () => {
   for (const group of groups) assert.equal(new Set(group.map((fetus) => fetus.gender)).size, 1);
 });
 
-test('强制同卵的胎数夹在 1–4，1 为不分裂', () => {
+test('强制同卵的胎数夹在 1–5，1 为不分裂（1.7.0 开放到 5 胎）', () => {
   const chatState = setup();
   inject(chatState, { mode: 'normal', equivalentDays: 20, fetusCount: 2, forceIdentical: true, identicalSizes: '9,1' });
   const fetuses = profileOf(chatState).pregnant.fetuses;
-  assert.equal(fetuses.length, 5);
-  assert.equal(fetuses.filter((fetus) => fetus.tags?.includes('identical')).length, 4);
+  assert.equal(fetuses.length, 6);
+  assert.equal(fetuses.filter((fetus) => fetus.tags?.includes('identical')).length, 5);
 });
 
 test('代孕／托卵保存卵源归属与卵源种族', () => {

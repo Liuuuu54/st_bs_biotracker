@@ -155,6 +155,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
+import { MAX_IDENTICAL_SPLIT, clearNourishment, gatherSacMembers, getDeliveryUnit, getSacId, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -1093,7 +1094,7 @@ const NESTED_REVEAL_DAYS = SUPERFETATION_RAW_WINDOW_DAYS + (Number(PREGNANCY_STA
  * 所以不再拿壳或卵膜当理由。带壳或包在卵膜里的宿主，内胎会被一起封住（见 isSealedNestedFetus）。性别不设限
  */
 const NESTED_HOST_EMBRYO_TYPES = new Set(['胎生', '卵生', '卵胎生', '胎转卵生', '不定型']);
-/** 内胎会被封在宿主里、只能随宿主一起娩出的宿主胚型：胎转卵生（壳合拢后）、卵生（一开始就在壳里）、卵胎生（卵膜里；之后供养器官层改成卵黄耗尽才放出） */
+/** 内胎会被封在宿主里、只能随宿主一起娩出的宿主胚型：胎转卵生、卵生（壳里）、卵胎生（卵膜里；1.7.0 孕晚破壳也不放出，临产随宿主一起娩出，等卵胎生完善再改） */
 const SEALED_NESTED_HOST_EMBRYO_TYPES = new Set(['胎转卵生', '卵生', '卵胎生']);
 
 export function canHostNestedPregnancy(fetus) {
@@ -1294,8 +1295,10 @@ export function describeBackSide(fetus) {
 }
 
 function cloneIdenticalFetus(fetus) {
+  // 器官与胎囊不跟着复制：分裂后由 reconcileNourishment 照分裂树重新分配
+  const { nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, ...source } = fetus || {};
   return {
-    ...fetus,
+    ...source,
     embryoId: null,
     // 同卵复制上限与当前健康
     companionEggCount: 0,
@@ -1616,7 +1619,10 @@ function applyIdenticalSplit(profile, batch = null, random = Math.random) {
       targetCount = 2;
       if (random() < splitRate * splitRate) {
         targetCount = 3;
-        if (random() < splitRate * splitRate * splitRate) targetCount = 4;
+        if (random() < splitRate * splitRate * splitRate) {
+          targetCount = 4;
+          if (MAX_IDENTICAL_SPLIT >= 5 && random() < splitRate ** 4) targetCount = 5;
+        }
       }
     }
     // 分裂发生时才标记：复制体在栏位上与原胚一模一样，事后无从分辨谁跟谁同卵，
@@ -1641,7 +1647,7 @@ function applyIdenticalSplit(profile, batch = null, random = Math.random) {
 }
 
 /**
- * 调试工具的确定性同卵分裂。sizes 依序给每颗指定胚胎分成几胎（1–4，1 为不分裂）；
+ * 调试工具的确定性同卵分裂。sizes 依序给每颗指定胚胎分成几胎（1–5，1 为不分裂）；
  * 没给到的沿用最后一个值，完全没给时每颗固定分成双胎。
  */
 function forceIdenticalTwinSplit(profile, batch = null, sizes = []) {
@@ -1697,7 +1703,7 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
   const motherDerivedType = profile?.base?.derivedType ? String(profile.base.derivedType) : null;
   const fatherDerivedType = sperm?.derivedType ? String(sperm.derivedType) : null;
   const derivedSeed = getDerivedInheritanceSeed(motherDerivedType, fatherDerivedType);
-  return {
+  const fetus = {
     embryoId: null,
     fusionCheckedWith: [],
     // 嵌合／代孕／自交都能从既有栏位推导，不写进来；这里只留给推导不出来的标签
@@ -1735,6 +1741,9 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
     // 先天天赋：遗传母方与父方各 25%；之后的胎教在这上面加减
     talents: seedInnateTalents(geneticProfile?.talents, options.fatherTalents),
   };
+  // 受精时的胎重（1.7.0）：日后判 FGR 跟这胎自己的潜力比
+  fetus.weightAtConception = fetus.weight;
+  return fetus;
 }
 
 /** 单胎对母体的负担；fetalEnergyDrain 是全部胎儿的合计 */
@@ -5993,6 +6002,7 @@ function clearPregnancyState(profile) {
   pregnant.prodromalDelayProgressHours = 0;
   // 回归期被中断（流产／堕胎）时也要清掉，否则残留的进度会继续撑着孕肚大小
   delete pregnant.wombReturn;
+  clearNourishment(pregnant);
   pregnant.fetuses = [];
   pregnant.fetusesCount = 0;
   pregnant.fetalEnergyDrain = 0;
@@ -6219,7 +6229,7 @@ function getEnclosingHost(fetus, fetuses) {
 
 // ── 下降阶段 ─────────────────────────────────────────
 // fetus.descentStage 是粗粒度的空间深度，阶段内的连续位置由产程进度派生，不另存：
-// -3 宫顶、-2 宫内自由、-1 子宫低位、0 入盆、1 进入产道、2 着冠、3 先露部已出。
+// -3 宫顶、-2 宫中、-1 子宫低位、0 入盆、1 进入产道、2 着冠、3 先露部已出。
 const DESCENT_TOP = -3;
 const DESCENT_START = -2;
 const DESCENT_LOW = -1;
@@ -6489,7 +6499,7 @@ function isShoulderDystocia(profile, fetus) {
 }
 
 const DESCENT_STAGE_TEXT = Object.freeze({
-  '-3': '顶到宫顶', '-2': '宫内自由', '-1': '子宫低位', 0: '入盆', 1: '进入产道', 2: '着冠', 3: '先露部已出',
+  '-3': '顶到宫顶', '-2': '宫中', '-1': '子宫低位', 0: '入盆', 1: '进入产道', 2: '着冠', 3: '先露部已出',
 });
 
 /**
@@ -6503,7 +6513,7 @@ export function describeFetalPosition(pregnant, fetus) {
   if (fetus?.shoulderDystocia) return '先露部已出，肩部卡住';
   const depth = getDescentStage(fetus);
   if (fetus?.inletIntruder && depth === DESCENT_INLET) return '与另一胎在入口互锁';
-  return DESCENT_STAGE_TEXT[depth] || '宫内自由';
+  return DESCENT_STAGE_TEXT[depth] || '宫中';
 }
 
 /** 下降最深者；同值取 embryoId 较小者（稳定、与阵列顺序无关） */
@@ -6545,7 +6555,7 @@ function getProdromalLeadDescent(profile) {
 /**
  * 所有位置变更后都要经过这里，维持空间不变量：
  * 1. 待着床的胚胎没有位置；包在宿主体内的内胎与宿主同步。
- * 2. 其余胎儿夹在 [-3, 母体阶段上限]，缺值者从 -2（宫内自由）起算。
+ * 2. 其余胎儿夹在 [-3, 母体阶段上限]，缺值者从 -2（宫中）起算。
  * 3. 有胎儿到达入口（>=0）而尚无先露胎时，锁定下降最深者（同值取 embryoId 较小者）。
  * 4. 入口以后（>=0）只容先露胎一胎；其他越界者退回子宫低位 -1。
  *    病理性的双胎同时入盆由 F 步的硬阻塞判定另行开放。
@@ -6636,6 +6646,17 @@ function reconcileFetalDescent(profile) {
     if (pregnant.laborPhase === '胎体娩出') presenting.descentStage = Math.max(presenting.descentStage, 2);
   }
 
+  // 同一颗蛋（带壳出生、同 sacId）是一个物理单位：整组跟着领头的位置（先露在组里就照先露，否则照最深的）
+  for (const fetus of active) {
+    const unit = getDeliveryUnit(active, fetus);
+    if (unit.length < 2 || unit[0] !== fetus) continue;
+    const lead = unit.find((member) => member === presenting) || pickDeepestFetus(unit);
+    for (const member of unit) {
+      member.descentStage = lead.descentStage;
+      if (member !== lead) delete member.inletIntruder;
+    }
+  }
+
   for (const fetus of fetuses) {
     const host = getEnclosingHost(fetus, fetuses);
     if (host && !fetus.pendingImplantation) fetus.descentStage = getDescentStage(host);
@@ -6655,7 +6676,7 @@ function releaseRupturedNestedFetuses(pregnant) {
 }
 
 // ── 胎囊 ─────────────────────────────────────────────
-// 羊膜耐久存在每胎的 fetus.amnionDurability。同一 identicalGroup 共用一个胎囊：
+// 羊膜耐久存在每胎的 fetus.amnionDurability。同一 sacId 共用一个胎囊（1.7.0 起；同卵只共胎盘、各自羊膜囊的不算）：
 // 扣一次、结果同步给整组。待着床胚胎还没有胎囊；孕中孕内胎有自己的胎囊，
 // 它一破，内胎就被宿主生出来（见 releaseRupturedNestedFetuses）。
 const AMNION_INTACT = 100;
@@ -6664,11 +6685,10 @@ function hasMaternalSac(fetus) {
   return !fetus?.pendingImplantation;
 }
 
-/** 共用胎囊的组号；待着床或非同卵为 0 */
+/** 共用胎囊（胎生同羊膜囊、卵生系同壳）的组号；待着床或独立囊为 0 */
 function getSharedSacGroup(fetus) {
   if (!hasMaternalSac(fetus)) return 0;
-  const group = Number(fetus?.identicalGroup);
-  return Number.isInteger(group) && group > 0 ? group : 0;
+  return getSacId(fetus);
 }
 
 /** 与这一胎同一胎囊的全部成员（阵列顺序）；没有共用胎囊时就是自己 */
@@ -6682,18 +6702,7 @@ function getSacBlock(fetuses, fetus) {
  * 就地收拢到该组第一个成员的位置，组内与其余胎儿的相对顺序不变
  */
 function gatherSharedSacs(fetuses) {
-  const seen = new Set();
-  const ordered = [];
-  for (const fetus of fetuses) {
-    const group = getSharedSacGroup(fetus);
-    if (group === 0) {
-      ordered.push(fetus);
-    } else if (!seen.has(group)) {
-      seen.add(group);
-      ordered.push(...getSacBlock(fetuses, fetus));
-    }
-  }
-  fetuses.splice(0, fetuses.length, ...ordered);
+  gatherSacMembers(fetuses);
 }
 
 function getAmnionSacs(pregnant) {
@@ -6704,8 +6713,8 @@ function getAmnionSacs(pregnant) {
     if (!hasMaternalSac(fetus)) continue;
     // 封在胎转卵生宿主壳里的内胎：胎囊碰不到，不扣耐久、也不能破
     if (isSealedNestedFetus(fetus, fetuses)) continue;
-    const group = Number(fetus?.identicalGroup);
-    if (Number.isInteger(group) && group > 0) {
+    const group = getSharedSacGroup(fetus);
+    if (group > 0) {
       if (byGroup.has(group)) {
         byGroup.get(group).members.push(fetus);
         continue;
@@ -6904,21 +6913,51 @@ function selectPresentingFetus(pregnant) {
 
 /**
  * 按先露胎的身分移除出生的那一胎；不再用 shift() 把最左侧误当成出生目标。
- * 仍包在它体内的孕中孕内胎（胎囊没破）在同一次娩出里一起生下来。
- * 回传这次娩出的全部胎儿，先露胎排第一；没有可娩出的回传空阵列。
+ * 同一颗蛋里的其他胎（带壳出生、同 sacId）与仍包在体内的孕中孕内胎（胎囊没破）在同一次娩出里一起生下来。
+ * 回传这次娩出的全部胎儿，先露胎排第一、同蛋的接着、内胎最后；没有可娩出的回传空阵列。
  */
 function removePresentingFetus(pregnant) {
   const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
   const baby = selectPresentingFetus(pregnant);
   if (!baby) return [];
-  const enclosed = fetuses.filter((fetus) => getEnclosingHost(fetus, fetuses) === baby);
-  const born = [baby, ...enclosed];
+  const unit = [baby, ...getDeliveryUnit(fetuses, baby).filter((fetus) => fetus !== baby)];
+  const enclosed = fetuses.filter((fetus) => unit.includes(getEnclosingHost(fetus, fetuses)));
+  const born = [...unit, ...enclosed];
+  // 卵黄与带壳出生的器官跟着走；胎盘、不定型组织留在宫壁上等第三产程
+  releaseDeliveredFetuses(pregnant, born);
   pregnant.fetuses = fetuses.filter((fetus) => !born.includes(fetus));
   pregnant.fetusesCount = pregnant.fetuses.length;
   // 产后恢复要按「这次一共生了几胎」算，逐胎娩出的要先记下来
   pregnant.deliveredCount = clampNumber(pregnant.deliveredCount, 0, 99, 0) + born.length;
   pregnant.presentingEmbryoId = null;
   return born;
+}
+
+/**
+ * 胎儿都生完后进第三产程（1.7.0 照器官实体数）：还有胎盘或不定型组织留在宫壁上就从「供养器官娩出」开始；
+ * 卵生、胎转卵生（带壳出生）、卵胎生的器官跟着胎儿或蛋出来了，直接进产后观察，不再卡在等胎盘。
+ * 回传要排的器官叫什么（「胎盘」「2块胎盘」「类胎盘组织」）；没有要排的回传空字串。
+ */
+function enterThirdStage(profile) {
+  const base = profile.base || {};
+  const pregnant = profile.pregnant || {};
+  const organs = getThirdStageOrgans(pregnant);
+  const phase = organs.length > 0 ? '供养器官娩出' : '产后观察';
+  base.stage = '第三产程';
+  base.days = 0;
+  beginLaborPhase(pregnant, phase, 0);
+  updateLaborPain(profile, '第三产程', phase, 0);
+  return describeThirdStageOrgans(organs);
+}
+
+function describeThirdStageOrgans(organs) {
+  if (organs.length === 0) return '';
+  const placentas = organs.filter((organ) => organ.kind === 'placenta').length;
+  const tissues = organs.length - placentas;
+  return [
+    placentas > 0 ? (placentas === 1 ? '胎盘' : `${placentas}块胎盘`) : '',
+    tissues > 0 ? (tissues === 1 ? '类胎盘组织' : `${tissues}团类胎盘组织`) : '',
+  ].filter(Boolean).join('与');
 }
 
 /**
@@ -6949,16 +6988,13 @@ function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth =
   updateFetalEnergyDrain(profile);
   const remaining = pregnant.fetuses;
   if (remaining.length === 0) {
-    base.stage = '第三产程';
-    base.days = 0;
-    beginLaborPhase(pregnant, '供养器官娩出', 0);
-    updateLaborPain(profile, '第三产程', '供养器官娩出', 0);
+    const organs = enterThirdStage(profile);
     profile.notify = {
       ...notify,
-      firstly: `${female}进入了第三产程·供养器官娩出`,
-      secondly: `${lead}${female}生下了${father}的孩子，性别为${gender}${enclosedNote}，正在娩出胎盘`,
+      firstly: `${female}进入了第三产程·${organs ? '供养器官娩出' : '产后观察'}`,
+      secondly: `${lead}${female}生下了${father}的孩子，性别为${gender}${enclosedNote}，${organs ? `正在娩出${organs}` : '没有胎盘要另外娩出'}`,
     };
-    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了一个孩子（${gender}）${enclosedNote}，胎盘还没出来`);
+    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了一个孩子（${gender}）${enclosedNote}${organs ? `，${organs}还没出来` : ''}`);
   } else {
     beginLaborPhase(pregnant, '间歇期', pregnant.laborBirthNumber);
     updateLaborPain(profile, '第二产程', '间歇期', 0);
@@ -7020,11 +7056,16 @@ function applyProlapseTimeTick(profile, tick, female) {
   }
 }
 
-/** 一起娩出的孕中孕内胎（胎囊没破）写进通知：先露胎之外的每一胎 */
+/** 一起娩出的同蛋胎与孕中孕内胎（胎囊没破）写进通知：先露胎之外的每一胎 */
 function describeEnclosedBirths(born) {
-  const enclosed = born.slice(1);
-  if (enclosed.length === 0) return '';
-  return `，体内还包着${enclosed.map((fetus) => `${String(fetus?.fathers || '未知')}的孩子（${String(fetus?.gender || '未知')}）`).join('、')}，一并娩出`;
+  const child = (fetus) => `${String(fetus?.fathers || '未知')}的孩子（${String(fetus?.gender || '未知')}）`;
+  const sac = getSacId(born[0]);
+  const shellMates = sac ? born.slice(1).filter((fetus) => getSacId(fetus) === sac) : [];
+  const enclosed = born.slice(1).filter((fetus) => !shellMates.includes(fetus));
+  return [
+    shellMates.length > 0 ? `，同一颗蛋里还有${shellMates.map(child).join('、')}，整颗一起产出` : '',
+    enclosed.length > 0 ? `，体内还包着${enclosed.map(child).join('、')}，一并娩出` : '',
+  ].join('');
 }
 
 /** 先露引用必须指向现存胎儿；融合、减胎、流产或妊娠结束后立即清空 */
@@ -7898,16 +7939,13 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       const remaining = pregnant.fetuses;
       base.uterinePressure = pressureCap * 0.5;
       if (remaining.length === 0) {
-        base.stage = '第三产程';
-        base.days = 0;
-        beginLaborPhase(pregnant, '供养器官娩出', 0);
-        updateLaborPain(profile, '第三产程', '供养器官娩出', 0);
+        const organs = enterThirdStage(profile);
         profile.notify = {
           ...notify,
           firstly: `${female}进入了第三产程`,
-          secondly: `${female}产程突然加速，生下了${father}的孩子，性别为${gender}${enclosedNote}，正在娩出胎盘`,
+          secondly: `${female}产程突然加速，生下了${father}的孩子，性别为${gender}${enclosedNote}，${organs ? `正在娩出${organs}` : '没有胎盘要另外娩出'}`,
         };
-        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了一个孩子（${gender}）${enclosedNote}，胎盘还没出来`);
+        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了一个孩子（${gender}）${enclosedNote}${organs ? `，${organs}还没出来` : ''}`);
       } else {
         beginLaborPhase(pregnant, '胎体下降', clampNumber(pregnant.laborBirthNumber, 1, 99, 1) + 1);
         updateLaborPain(profile, '第二产程', '胎体下降', 0);
@@ -8030,15 +8068,15 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       return done(false);
     }
     if (deliverPresentingFetus(profile, female, notify, { cueBirth: true })) return next(base.stage !== stage);
-    base.stage = '第三产程';
-    base.days = 0;
-    beginLaborPhase(pregnant, '供养器官娩出', 0);
-    updateLaborPain(profile, '第三产程', '供养器官娩出', 0);
+    enterThirdStage(profile);
     return next(true);
   }
 
   if (stage === '第三产程') {
     if (phase === '供养器官娩出') {
+      const organs = describeThirdStageOrgans(getThirdStageOrgans(pregnant)) || '胎盘';
+      // 排出来了：留在宫壁上的器官一起移除
+      clearNourishment(pregnant);
       beginLaborPhase(pregnant, '产后观察', 0);
       updateLaborPain(profile, stage, '产后观察', 0);
       profile.notify = {
@@ -8046,7 +8084,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
         firstly: `${female}进入了第三产程·产后观察`,
         secondly: `${female}的供养器官已娩出，开始观察产后状态`,
       };
-      noteNarrativeEvent(profile, `${female}把胎盘也娩出来了`);
+      noteNarrativeEvent(profile, `${female}把${organs}也娩出来了`);
       return next(false);
     }
     return done(applyChildbirthInternal(profile, female, true));
@@ -12060,9 +12098,9 @@ function applyDebugInjectPregnancy(chatState, args) {
   const genderInput = String(args?.genders || '').trim();
   // 胎内回归的正式机制没有同卵分裂；兼容旧 UI 残留值，但不执行。
   const forceIdentical = mode !== 'womb_return' && args?.forceIdentical === true;
-  // 强制同卵时每颗胚胎分成几胎，逗号逐颗填，例如「4,3」；一颗受精卵最多 4 胎
+  // 强制同卵时每颗胚胎分成几胎，逗号逐颗填，例如「4,3」；一颗受精卵最多 5 胎（1.7.0）
   const identicalSizes = String(args?.identicalSizes ?? '').split(/[,，、s]+/)
-    .filter(Boolean).map((value) => Math.floor(clampNumber(value, 1, 4, 2)));
+    .filter(Boolean).map((value) => Math.floor(clampNumber(value, 1, MAX_IDENTICAL_SPLIT, 2)));
   const forceChimera = args?.forceChimera === true;
   const character = chatState.characters?.[female];
   if (!female || !character) return { applied: false, message: `bsDebugInjectPregnancy skipped: unknown character ${female || '(empty)'}.` };
@@ -12650,6 +12688,8 @@ export function applyToolCall(chatState, call, { diaryEnabled = true } = {}) {
     if (call?.name === 'bsPassedTime') ensureNaturalNoticeSample(character.profile, chatState.reproductiveSettings);
     if (call?.name !== 'bsRecordExperience' && character?.profile?.pregnant && typeof character.profile.pregnant === 'object') {
       syncEmbryoCounter(character.profile.pregnant);
+      // 供养器官与 sacId 先对齐（注册、手动编辑带进来的胎儿），胎囊分组才读得到
+      reconcileNourishment(character.profile);
       ensureAmnionMetadata(character.profile.pregnant);
       ensureBackSideMetadata(character.profile.pregnant);
     }
@@ -12683,6 +12723,8 @@ export function applyToolCall(chatState, call, { diaryEnabled = true } = {}) {
     if (!pregnant || typeof pregnant !== 'object') continue;
     ensureNaturalNoticeSample(character.profile, chatState.reproductiveSettings);
     releaseRupturedNestedFetuses(pregnant);
+    // 供养器官（1.7.0）：新胎补器官与 sacId、移除的胎拔掉、共用份额归一；要在收拢胎囊（reconcileFetalDescent）之前
+    reconcileNourishment(character.profile);
     reconcilePresentingReference(pregnant);
     reconcileFetalDescent(character.profile);
     ensureBackSideMetadata(pregnant);

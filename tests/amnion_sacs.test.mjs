@@ -42,8 +42,8 @@ const rupture = (chatState, fetusIndex) => applyToolCall(chatState, {
   name: 'bsAssistFetalPosition', arguments: { female: 'A', action: 'rupture', ...(fetusIndex === undefined ? {} : { fetusIndex }) },
 });
 
-test('指定 fetusIndex 只破那一胎；同卵组共用胎囊一起破', () => {
-  const chatState = setup('第一产程', [fetus(1), fetus(2, { identicalGroup: 2 }), fetus(3, { identicalGroup: 2 })]);
+test('指定 fetusIndex 只破那一胎；同 sacId 共用胎囊一起破', () => {
+  const chatState = setup('第一产程', [fetus(1), fetus(2, { identicalGroup: 2, sacId: 2 }), fetus(3, { identicalGroup: 2, sacId: 2 })]);
   const result = rupture(chatState, 1);
   assert.equal(result.applied, true, result.message);
   assert.deepEqual(amnion(chatState), [100, 0, 0]);

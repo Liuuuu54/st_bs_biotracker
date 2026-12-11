@@ -5,6 +5,7 @@ import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
+import { reconcileNourishment } from '../scripts/nourishment.js';
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
@@ -31,6 +32,8 @@ function setup(fetuses, { days = 280, stage = '孕晚期' } = {}) {
       experience: {}, immune: {}, metabolism: {}, cooldown: {}, skills: [], talents: [], children: [], notify: {},
     },
   };
+  // 1.7.0 起怀孕中的胎儿都接着供养器官：先补齐，后面比对「状态完全不变」才不会把补器官算进去
+  reconcileNourishment(chatState.characters.A.profile);
   return chatState;
 }
 const P = (chatState) => chatState.characters.A.profile;
@@ -67,7 +70,7 @@ test('a turn that is not blocked can drag the neighbor along, more so inside a s
   assert.equal(F(chatState)[1].tendencyAngle, 90 - 54, '180° 转到 0° 走 −180°，邻胎跟着转 30%');
   assert.match(P(chatState).notify.secondly || result.message, /第2胎也被带着转了一点/);
 
-  chatState = setup([fetus(1, { tendencyAngle: 90, identicalGroup: 1 }), fetus(2, { tendencyAngle: 90, identicalGroup: 1 })]);
+  chatState = setup([fetus(1, { tendencyAngle: 90, identicalGroup: 1, sacId: 1 }), fetus(2, { tendencyAngle: 90, identicalGroup: 1, sacId: 1 })]);
   rolls(0.99, 0);
   assert.equal(rotate(chatState, 0, 0).applied, true);
   assert.equal(F(chatState)[1].tendencyAngle, 90 - 45, '同囊跟着转 50%');

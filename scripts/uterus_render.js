@@ -3,6 +3,7 @@
 // 只在画面可见时跑，系统设定减少动态效果或关闭动画时只画静态图。
 import { buildFetusGrid, hasFluidSac, membraneLevel } from './fetus_sprite.js';
 import { getUterusGaugeColumns, quantizeAngle, UTERUS_CANVAS, wombRadius } from './uterus_layout.js';
+import { createOrganHooks } from './uterus_organs.js';
 
 const BASE_PALETTE = Object.freeze({
   bg: '#1c1726', void: '#140f1b', frame: '#47283d', wallDark: '#803b58', wall: '#c85f78', wallLight: '#ee9290',
@@ -407,6 +408,32 @@ function fetusTones(P) {
 const FETUS_CACHE_LIMIT = 160;
 
 /**
+ * 供养器官层（1.7.0）：有器官的胎儿擦掉图块里固定的脐带（'cord'），改由器官层画连向器官的活动连线；
+ * 擦掉后露出来的腹缘补上暗面，免得看起来缺一块
+ */
+function stripFixedCord(grid) {
+  let stripped = false;
+  for (let y = 0; y < grid.height; y += 1) {
+    for (let x = 0; x < grid.width; x += 1) {
+      if (grid.cells[y][x] === 'cord') {
+        grid.cells[y][x] = null;
+        stripped = true;
+      }
+    }
+  }
+  if (!stripped) return;
+  const atCell = (x, y) => (y >= 0 && y < grid.height && x >= 0 && x < grid.width ? grid.cells[y][x] : null);
+  const shaded = [];
+  for (let y = 0; y < grid.height; y += 1) {
+    for (let x = 0; x < grid.width; x += 1) {
+      if (grid.cells[y][x] !== 'body') continue;
+      if (!atCell(x + 1, y + 1) || (!atCell(x + 1, y) && !atCell(x, y + 1))) shaded.push([x, y]);
+    }
+  }
+  for (const [x, y] of shaded) grid.cells[y][x] = 'shade';
+}
+
+/**
  * 图块快取：依大小、方向、镜像、朝向、挤压、贴卵羊膜与空隙色直接栅格化，
  * 回传 { canvas, anchorX, anchorY, bounds }，画的时候不再旋转缩放
  */
@@ -416,10 +443,11 @@ function createSpriteCache(P) {
   return {
     fetus(spec) {
       const gap = spec.gap || tones.gap;
-      const key = [spec.type, spec.stage, spec.height, spec.angle, spec.mirror ? 1 : 0, spec.posterior ? 1 : 0, spec.squeeze.toFixed(2), membraneLevel(spec.membrane), spec.nestedHost ? 1 : 0, gap].join('|');
+      const key = [spec.type, spec.stage, spec.height, spec.angle, spec.mirror ? 1 : 0, spec.posterior ? 1 : 0, spec.squeeze.toFixed(2), membraneLevel(spec.membrane), spec.nestedHost ? 1 : 0, spec.stripCord ? 1 : 0, gap].join('|');
       if (!fetal.has(key)) {
         if (fetal.size >= FETUS_CACHE_LIMIT) fetal.clear();
         const grid = buildFetusGrid(spec);
+        if (spec.stripCord) stripFixedCord(grid);
         const off = document.createElement('canvas');
         off.width = grid.width;
         off.height = grid.height;
@@ -1169,7 +1197,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     return {
       type: sprite.type, stage: sprite.stage, height: fetusHeightFor(size), angle,
       mirror: Boolean(sprite.mirror), posterior: Boolean(sprite.posterior), squeeze: Math.round(squeeze * 20) / 20,
-      membrane, nestedHost,
+      membrane, nestedHost, stripCord: Boolean(sprite.stripCord),
       ...(gap ? { gap } : {}),
     };
   }
@@ -1235,7 +1263,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
    * 耐久 ≥ 60 整圈实线；30～60 膜线开始缺口；< 30 底部开口、羊水变淡；≤ 0 已破不画。
    * 回传这个囊的羊水色，给里面胎儿的空隙用。fill=false 只画膜线（破水演出叠在胎儿上用）
    */
-  function drawBubble({ cx, cy, rx, ry }, durability, { fill = true } = {}) {
+  function drawBubble({ cx, cy, rx, ry }, durability, { fill = true, membrane: drawMembrane = true } = {}) {
     if (durability <= 0) return null;
     const C = bubbleColors();
     const thin = durability < 30;
@@ -1256,6 +1284,10 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
           if (fill) pen.px(x, y, 1, 1, fluid);
           continue;
         }
+        if (!drawMembrane) {
+          if (fill) pen.px(x, y, 1, 1, fluid);
+          continue;
+        }
         // 膜线：底部（朝宫口）开口；变薄时按角度规律留缺口
         const deg = ((Math.atan2(y + 0.5 - cy, x + 0.5 - cx) * 180) / Math.PI + 360) % 360;
         const broken = (opening && Math.abs(deg - 90) <= opening / 2)
@@ -1270,27 +1302,61 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     return fluid;
   }
 
+  /**
+   * 胎儿与供养器官（1.7.0 图层）：羊水底色 → 后壁器官、腔内卵黄与游离组织 → 膜线 → 胎儿（由后往前）
+   * → 全部活动连线、前壁器官与挤占警示。没有器官资料时器官那两层什么都不画
+   */
   function drawFetuses(tick) {
     const breaths = new Map(layout.fetuses.map((fetus) => [fetus.embryoId, breathOf(fetus, tick)]));
     const sacOf = new Map();
     for (const sac of layout.sacs) for (const id of sac.embryoIds) sacOf.set(id, sac);
     const drawnSacs = new Map();
+    const sacGeoms = new Map();
     // 剑顶到宫颈口时，最下面那一胎被顶得往上弹 2 像素
     const jolted = joltedFetus(tick);
+    const fetusPositions = new Map();
+    for (const fetus of layout.fetuses) {
+      const y = fetus.y + (breaths.get(fetus.embryoId) || 0) - (jolted === fetus.embryoId ? 2 : 0);
+      fetusPositions.set(fetus.embryoId, { x: fetus.x, y, fetus });
+    }
+    for (let i = layout.fetuses.length - 1; i >= 0; i -= 1) {
+      const sac = sacOf.get(layout.fetuses[i].embryoId);
+      if (!sac || drawnSacs.has(sac)) continue;
+      const members = layout.fetuses.filter((item) => sac.embryoIds.includes(item.embryoId));
+      // 胎转卵生孕晚的羊膜已硬化、贴在卵上（画在卵里），没有羊水囊可画
+      const fluid = members.some((item) => hasFluidSac(item.sprite.type, item.sprite.stage));
+      if (fluid) {
+        const geom = bubbleGeometry(members, breaths);
+        sacGeoms.set(sac, geom);
+        drawnSacs.set(sac, drawBubble(geom, sac.durability, { fill: true, membrane: false }));
+      } else {
+        drawnSacs.set(sac, null);
+      }
+    }
+    const skipFetusIds = new Set();
+    const hooks = organHooks();
+    const hookCtx = { ctx, pen, P, layout, tick: wantsAnimation ? tick : 0, breaths, fetusPositions, skipFetusIds, mixColor };
+    hooks?.beforeFetuses(hookCtx);
+    for (const [sac, geom] of sacGeoms.entries()) drawBubble(geom, sac.durability, { fill: false, membrane: true });
     for (let i = layout.fetuses.length - 1; i >= 0; i -= 1) {
       const fetus = layout.fetuses[i];
+      if (skipFetusIds.has(fetus.embryoId)) continue;
       const sac = sacOf.get(fetus.embryoId);
-      if (sac && !drawnSacs.has(sac)) {
-        const members = layout.fetuses.filter((item) => sac.embryoIds.includes(item.embryoId));
-        // 胎转卵生孕晚的羊膜已硬化、贴在卵上（画在卵里），没有羊水囊可画
-        const fluid = members.some((item) => hasFluidSac(item.sprite.type, item.sprite.stage));
-        drawnSacs.set(sac, fluid ? drawBubble(bubbleGeometry(members, breaths), sac.durability) : null);
-      }
-      const y = fetus.y + breaths.get(fetus.embryoId) - (jolted === fetus.embryoId ? 2 : 0);
+      const pos = fetusPositions.get(fetus.embryoId);
       const nestedHost = fetus.inner.length > 0;
-      drawSprite(fetus.x, y, fetus.size, fetus.sprite, fetus.angle, fetus.squeeze, (sac && drawnSacs.get(sac)) || null, sac ? sac.durability : fetus.amnion, nestedHost);
+      drawSprite(pos.x, pos.y, fetus.size, fetus.sprite, fetus.angle, fetus.squeeze, (sac && drawnSacs.get(sac)) || null, sac ? sac.durability : fetus.amnion, nestedHost);
       // 内胎被宿主身体或蛋壳遮住，只以鼓起的体型和挤眼表情表示孕中孕。
     }
+    hooks?.afterFetuses(hookCtx);
+  }
+
+  /** 器官图层的掛点：照 layout.organs 建一次，版面换了才重建 */
+  let organHookCache = { layout: null, hooks: null };
+  function organHooks() {
+    const organs = Array.isArray(layout?.organs) ? layout.organs : [];
+    if (organs.length === 0) return null;
+    if (organHookCache.layout !== layout) organHookCache = { layout, hooks: createOrganHooks(() => layout.organs) };
+    return organHookCache.hooks;
   }
 
   function drawFrontWall() {

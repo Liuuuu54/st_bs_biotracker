@@ -82,6 +82,7 @@ import {
   normalizeWorldbookMode,
 } from './state.js';
 import { sanitizeFetusTagList } from './fetus_tags.js';
+import { MAX_IDENTICAL_SPLIT, reconcileNourishment } from './nourishment.js';
 import { canLoadHostWorldInfo, getHostChat, getHostWorldBook, loadHostWorldInfo } from './host.js';
 import {
   SKILL_BODY_LABELS,
@@ -1116,7 +1117,7 @@ export function applyRequestedSpecialFetus(result, request) {
  * 宁可少一个标签，也不要留一个指向虚空的关系。
  */
 // 一颗受精卵自然分裂最多 4 胎（见 tools.js 的著床分裂）
-const MAX_IDENTICAL_GROUP_SIZE = 4;
+const MAX_IDENTICAL_GROUP_SIZE = MAX_IDENTICAL_SPLIT;
 // 同卵是同一颗受精卵：这些遗传栏位整组必须一致
 const IDENTICAL_SHARED_KEYS = ['fathers', 'provider', 'race', 'bloodline', 'bloodlineSource', 'fatherRace', 'fatherBloodline', 'fatherBloodlineSource', 'fatherDerivedType', 'gender', 'embryoType'];
 
@@ -1160,7 +1161,7 @@ function splitOversizedIdenticalGroup(members) {
 
 /**
  * 同卵分组：模型可用 identicalGroup 区分不同受精卵；只标 identical 没给组别的，
- * 按父方、种族、性别自动成组。每组超过 4 胎时自动拆组，组内遗传栏位以第一胎为准，
+ * 按父方、种族、性别自动成组。每组超过 5 胎时自动拆组，组内遗传栏位以第一胎为准，
  * 组号统一换成组内第一胎的 embryoId，免得模型给的数字撞号。落单的撤掉标签。
  */
 function normalizeRegisteredIdenticalGroups(fetuses) {
@@ -1768,6 +1769,8 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     excludeName: name,
   });
   const synchronized = syncCharacterStageFromProfile(nextCharacter, { seasonPhase: seasonReference ? seasonReference.phase : null });
+  // 供养器官（1.7.0）：开场就怀着的胎儿照胚型补器官；同卵组照分裂树定胎盘与胎囊
+  reconcileNourishment(synchronized.profile);
   if (allowBreedingPsychology && Object.keys(nextPsychology.stageProfiles || {}).length) {
     const side = psychologySide(synchronized.profile.base?.stage);
     nextPsychology.enabled = true;

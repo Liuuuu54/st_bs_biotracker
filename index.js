@@ -125,6 +125,7 @@ import {
 } from './scripts/tools.js';
 import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
+import { describeOrganForTracker } from './scripts/nourishment.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
@@ -5836,8 +5837,10 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       // 羊膜是每胎各一：追踪页的膜耐性条显示先露胎（正在下降或即将娩出那胎）的胎囊
       amnionDurability: getPresentingAmnionDurability(pregnant) ?? 0,
       // 未揭晓的异期胎在追踪页也藏起来，与提示词一致；完整变量页仍看得到
-      fetuses: Array.isArray(pregnant.fetuses) ? pregnant.fetuses.filter(isFetusKnownToCharacter).map((fetus) => ({
+      fetuses: Array.isArray(pregnant.fetuses) ? pregnant.fetuses.filter(isFetusKnownToCharacter).map((fetus, _index, known) => ({
         ...fetus,
+        // 供养器官（1.7.0）：哪一种、长在哪、跟谁共用、状态标签（不露小数）
+        organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1),
         derivedInheritance: buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking),
         harmBreakdown: getFetalHarmBreakdown(profile, fetus),
         guardedBy: chatState ? getGuardingSire(chatState, fetus) : '',
@@ -6402,6 +6405,14 @@ function renderSpermShareSection(sperms, { badge = '', badgeClass = '', concepti
   `;
 }
 
+/** 供养器官（1.7.0）：「供养：胎盘 后壁偏左・与第2胎共用，分得多・胎盘轻度钙化」；还没长出来就不出现 */
+function renderFetusOrganLine(item) {
+  const organ = item?.organ;
+  if (!organ?.visible) return '';
+  const text = [`${organ.label}${organ.spot ? ` ${organ.spot}` : ''}`, organ.sharing, ...(organ.tags || [])].filter(Boolean).join('・');
+  return `<span class="bs-bt-womb-card-line">${escapeHtml(`供养：${text}`)}</span>`;
+}
+
 /** 胎儿标签列：没有标签就整列不出现，一般妊娠不会多一行空的 */
 function renderFetusTagRow(fetus) {
   const labels = Array.isArray(fetus?.tagLabels) ? fetus.tagLabels : [];
@@ -6685,6 +6696,7 @@ function renderWombFetusCard(item, index, data) {
         <span class="bs-bt-womb-card-line">血脉：${escapeHtml(formatBloodlineLabel(item?.race, item?.bloodline, item?.bloodlineSource) || '未知')}</span>
         ${renderFetusDerivedInheritanceLine(item?.derivedInheritance)}
         ${describeBackSide(item) ? `<span class="bs-bt-womb-card-line">${escapeHtml(describeBackSide(item))}</span>` : ''}
+        ${renderFetusOrganLine(item)}
         ${item?.provider ? `<span class="bs-bt-womb-card-line">${escapeHtml(`遗传母方 ${item.provider}`)}</span>` : ''}
         ${renderFetusTagRow(item)}
         ${talents.length > 0 ? `<details class="bs-bt-womb-talents" data-womb-talents="${escapeHtml(id)}"${wombOpenTalents.has(id) ? ' open' : ''}><summary>胎教（${talents.length}）</summary><span class="bs-bt-womb-card-line">${escapeHtml(talents.map((talent) => { const level = Number(talent.level) || 0; return `${talent.name}(${level > 0 ? '+' : ''}${level})`; }).join('、'))}</span></details>` : ''}
@@ -7985,7 +7997,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const canStartNewPregnancy = !hasConceptionState;
   const canWombReturn = canStartNewPregnancy && ['卵泡期', '排卵期', '黄体期', '月经期', '乏情期', '无经期'].includes(currentStage);
   const canAddDuringPregnancy = (currentStage === '胚前期' || currentStage === '孕早期') && implantedFetuses.length > 0;
-  // 孕中孕宿主只列胎生、胎转卵生、不定型：卵生在壳里、卵胎生在卵膜里，进不去
+  // 孕中孕宿主：五种胚型都可以（1.5.2 起，canHostNested 照 canHostNestedPregnancy）；卵生、卵胎生、胎转卵生的内胎会被封住，随宿主一起娩出
   const nestedHostFetuses = implantedFetuses.filter((fetus) => fetus.canHostNested);
   const conceptionModes = {
     normal: { label: '一般受孕', available: canStartNewPregnancy, description: '建立新的受精／妊娠状态；孕龄 0 代表尚未着床。' },
@@ -7997,7 +8009,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
     },
     womb_return: { label: '胎内回归', available: canWombReturn, description: '跳过回归期，直接从胚前期第 1 天开始；已登记回归者会被冻结。' },
     superfetation: { label: '异期受孕', available: canAddDuringPregnancy, description: '仅限胚前期、孕早期；保留原胎并加入一批等待着床的新胚胎。' },
-    nested: { label: '孕中孕', available: canAddDuringPregnancy && nestedHostFetuses.length > 0, description: '仅限胚前期、孕早期；必须指定一颗已着床的胎生、胎转卵生或不定型胎儿作为宿主。' },
+    nested: { label: '孕中孕', available: canAddDuringPregnancy && nestedHostFetuses.length > 0, description: '仅限胚前期、孕早期；必须指定一颗已着床的胎儿作为宿主（五种胚型皆可；卵生、卵胎生、胎转卵生宿主会把内胎封住，随宿主一起娩出）。' },
   };
   const requestedMode = Object.prototype.hasOwnProperty.call(conceptionModes, debugInjectDraft.mode) ? debugInjectDraft.mode : 'normal';
   const fallbackMode = Object.keys(conceptionModes).find((key) => conceptionModes[key].available) || requestedMode;
@@ -8035,7 +8047,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const positionFetusOptions = implantedFetuses.map((fetus) =>
     `<option value="${fetus.index}">胎 ${fetus.index + 1}｜${escapeHtml(fetus.positionText)}${fetus.isPresenting ? '（先露）' : ''}｜${Math.round(fetus.tendencyAngle)}°</option>`
   ).join('');
-  const descentOptions = [['', '保持不变'], ['-3', '-3 顶到宫顶'], ['-2', '-2 宫内自由'], ['-1', '-1 子宫低位'], ['0', '0 入盆'], ['1', '1 进入产道'], ['2', '2 着冠'], ['3', '3 先露部已出']]
+  const descentOptions = [['', '保持不变'], ['-3', '-3 顶到宫顶'], ['-2', '-2 宫中'], ['-1', '-1 子宫低位'], ['0', '0 入盆'], ['1', '1 进入产道'], ['2', '2 着冠'], ['3', '3 先露部已出']]
     .map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
   const debugRacePalette = () => '';
   return `
@@ -8243,7 +8255,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
         </label>`}
         <button type="button" class="menu_button" data-debug-action="inject-pregnancy">执行${escapeHtml(selectedMode.label)}注入</button>
       </fieldset>
-      <div class="bs-bt-track-debug-hint">${selectedMode.available ? (conceptionMode === 'womb_return' ? '此调试模式不计算回归期，执行后立即是胚前期第 1 天。' : conceptionMode === 'nested' ? '宿主只能是已着床的胎生、胎转卵生或不定型胎儿。' : conceptionMode === 'superfetation' ? '新胎使用当前妊娠时钟记录受孕时间，并先进入等待着床状态。' : isAdditionalSurrogacy ? '新胎沿用当前妊娠时钟并等待著床，同时带有代孕与异期复孕标记。' : '父亲名字、父亲种族、性别可用逗号逐胎填写。') : '当前阶段没有可执行的受孕注入模式。'}</div>
+      <div class="bs-bt-track-debug-hint">${selectedMode.available ? (conceptionMode === 'womb_return' ? '此调试模式不计算回归期，执行后立即是胚前期第 1 天。' : conceptionMode === 'nested' ? '宿主须是已着床的胎儿；卵生、卵胎生、胎转卵生宿主的内胎会随宿主一起娩出。' : conceptionMode === 'superfetation' ? '新胎使用当前妊娠时钟记录受孕时间，并先进入等待着床状态。' : isAdditionalSurrogacy ? '新胎沿用当前妊娠时钟并等待著床，同时带有代孕与异期复孕标记。' : '父亲名字、父亲种族、性别可用逗号逐胎填写。') : '当前阶段没有可执行的受孕注入模式。'}</div>
     </div>
     <div class="bs-bt-track-section" style="margin-top: 10px;">
       <div class="bs-bt-track-section-title">产兆前驱调试</div>

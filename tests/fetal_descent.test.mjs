@@ -1,5 +1,5 @@
 // descentStage 的资料层：各阶段上限、新胎起点、以及 reconcileFetalDescent 维持的空间不变量。
-// -3 宫顶、-2 宫内自由、-1 子宫低位、0 入盆、1 进入产道、2 着冠、3 先露部已出。
+// -3 宫顶、-2 宫中、-1 子宫低位、0 入盆、1 进入产道、2 着冠、3 先露部已出。
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
@@ -40,7 +40,7 @@ const P = (chatState) => chatState.characters.A.profile;
 const touch = (chatState) => applyToolCall(chatState, { name: 'bsSetCharacterPresence', arguments: { female: 'A', isPresent: true } });
 const depths = (chatState) => P(chatState).pregnant.fetuses.map((f) => f.descentStage);
 
-test('缺值的胎儿从宫内自由 -2 起算；待着床胚胎没有位置', () => {
+test('缺值的胎儿从宫中 -2 起算；待着床胚胎没有位置', () => {
   const chatState = setup('孕中期', [fetus(1), fetus(2, { pendingImplantation: true, descentStage: -1 })]);
   touch(chatState);
   assert.deepEqual(depths(chatState), [-2, undefined]);
@@ -106,7 +106,7 @@ test('产兆前驱：剩余时间回到前半段（托高）时领头胎儿退�
   assert.equal(P(chatState).pregnant.presentingEmbryoId, null);
   P(chatState).pregnant.prodromalRemainingHours = 60;
   touch(chatState);
-  assert.deepEqual(depths(chatState), [-2, -1], '剩余超过初始时长：被托回宫内自由');
+  assert.deepEqual(depths(chatState), [-2, -1], '剩余超过初始时长：被托回宫中');
 });
 
 // ── 自然胎动（孕期每天一次） ─────────────────────────────
@@ -775,16 +775,16 @@ test('调试工具不对 Tracker 开放', () => {
   assert.equal(names.includes('bsAssistFetalPosition'), true);
 });
 
-test('同卵共用胎囊的成员在阵列中必须相邻：被拆开的会收拢到第一个成员的位置', () => {
+test('共用胎囊（同 sacId）的成员在阵列中必须相邻：被拆开的会收拢到第一个成员的位置', () => {
   Math.random = () => 0.99;
-  const twin = { identicalGroup: 1, tags: ['identical'] };
+  const twin = { identicalGroup: 1, sacId: 1, tags: ['identical'] };
   const chatState = setup('孕中期', [fetus(1, twin), fetus(2), fetus(3, twin), fetus(4)]);
   touch(chatState);
   assert.deepEqual(P(chatState).pregnant.fetuses.map((f) => f.embryoId), [1, 3, 2, 4]);
 });
 
 test('左右换位以胎囊为单位：别的胎儿不会夹进同一胎囊中间，整个胎囊会一起搬', () => {
-  const twin = { identicalGroup: 1, tags: ['identical'] };
+  const twin = { identicalGroup: 1, sacId: 1, tags: ['identical'] };
   const orders = new Set();
   for (let seed = 1; seed <= 30; seed += 1) {
     Math.random = seeded(seed);

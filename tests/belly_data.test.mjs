@@ -127,7 +127,7 @@ test('±1.5σ 对位后，领口、胯下与胯线尖端落在两侧体型之间
 });
 
 test('烘焙脚本 --check：来源在这台机器上时，档案与来源一致', (t) => {
-  const result = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'build-belly-data.mjs'), '--check'], { cwd: ROOT, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [...process.execArgv, path.join(ROOT, 'tools', 'build-belly-data.mjs'), '--check'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout.trim().split('\n')[0]);
   if (report.check === 'skipped') { t.skip(report.reason); return; }

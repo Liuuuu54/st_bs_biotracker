@@ -1,0 +1,824 @@
+// 供养器官层（1.7.0）：pregnant.nutrients[] 管「每胎由什么供养」，fetuses[] 照旧只管生命。
+// 1.7.0 只建资料、迁移与画面：不动任何健康、产程数值（getOrganSupply 一律回传中性倍率 1）。
+// 纯资料模组：不碰 DOM、不依赖 tools.js；状态改变时由引擎呼叫 reconcileNourishment 就地同步。
+//
+// 器官三种：placenta 胎盘、yolk 卵黄、amorphous 不定型组织。五种胚型是组合：
+// 胎生、胎转卵生（转换前）→ placenta；卵生、卵胎生 → yolk；不定型 → amorphous。
+// 位置共用三轴：{ side: -2..+2 左右, height: -3..0 宫顶到宫颈口, face: anterior/cavity/posterior }。
+// 共用拆成两个正交维度：共营养看 nutrients[].embryoIds（胎儿的 nutrientId），共空间看胎儿的 sacId。
+
+import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+
+export const ORGAN_KINDS = Object.freeze(['placenta', 'yolk', 'amorphous']);
+export const ORGAN_STATES = Object.freeze(['active', 'converting', 'depleted', 'detached']);
+export const ORGAN_FACES = Object.freeze(['anterior', 'cavity', 'posterior']);
+/** 同卵分裂一颗受精卵最多几胎（1.7.0 由 4 开放到 5） */
+export const MAX_IDENTICAL_SPLIT = 5;
+
+/** 分裂发生时机的权重：早期分绒毛（各自一套）／中期分羊膜（共器官、各自囊）／晚期全共（共器官、共囊）；连体不做 */
+const SPLIT_PHASE_WEIGHTS = Object.freeze({ early: 0.3, mid: 0.66, late: 0.04 });
+const SPLIT_PHASE_ORDER = Object.freeze(['early', 'mid', 'late']);
+
+/** 胎盘与不定型组织的著床高度分布：宫顶、宫中为主，低位约一成，宫颈口少见 */
+const HEIGHT_ROLL = Object.freeze([[-3, 0.36], [-2, 0.52], [-1, 0.09], [0, 0.03]]);
+/**
+ * 胎盘上移：著床时偏低的大多随子宫长大往上移。照器官编号定死一个骰值，之后只看孕龄推目前高度。
+ * 足月仍完全前置 ≈ 0.03（宫颈口）× 1/5（居中）× 0.8（留下来）≈ 千分之五。
+ */
+const PLACENTA_MIGRATION_CHANCE = Object.freeze({ low: 0.9, os: [0.2, 0.55, 0.75] });
+const MIGRATION_START_DAYS = 140;
+const MIGRATION_END_DAYS = 224;
+
+const MID_TRIMESTER_DAYS = FIRST_TRIMESTER_END_DAYS;
+const LATE_TRIMESTER_DAYS = FIRST_TRIMESTER_END_DAYS + PREGNANCY_STAGE_DAYS.孕中期;
+/** 器官从胚前期结束起才长出来；这之前不画、不送提示 */
+export const ORGAN_VISIBLE_DAYS = 36;
+
+/** 胎儿离开母体后，器官还留在宫壁上等第三产程排出的阶段 */
+const RETAINING_STAGES = new Set(['第二产程', '第三产程']);
+/** 会建立器官的阶段：着床后的妊娠与产程（回归期的回归者还没变成胚胎） */
+const ORGAN_STAGES = new Set(['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', ...LABOR_STAGES]);
+/** 出生时带壳：卵黄随蛋走、胎转卵生（已结壳）的器官跟着蛋一起出来，第三产程没东西 */
+const SHELLED_AT_BIRTH = new Set(['卵生', '胎转卵生']);
+
+const clamp = (value, min, max, fallback = min) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+};
+const round3 = (value) => Math.round(value * 1000) / 1000;
+const isPositiveInt = (value) => Number.isInteger(value) && value > 0;
+
+// ── 决定性乱数 ───────────────────────────────────────
+// 器官在第一次同步时就定下来；同一胎用同一颗种子，楼层快照各自迁移或重算也会得到同一个位置。
+
+function hashString(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** mulberry32：给定种子字串回传 [0, 1) 的乱数产生器 */
+export function createSeededRandom(seed) {
+  let a = hashString(String(seed)) || 0x9e3779b9;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fetusSeed(fetus) {
+  return [fetus?.embryoId, fetus?.fathers, fetus?.race, fetus?.weight, fetus?.tendencyAngle, fetus?.conceivedAtDays].join('|');
+}
+
+// ── 种类与座标 ───────────────────────────────────────
+
+export function getOrganKindForEmbryoType(embryoType) {
+  const type = String(embryoType || '胎生');
+  if (type === '卵生' || type === '卵胎生') return 'yolk';
+  if (type === '不定型') return 'amorphous';
+  return 'placenta';
+}
+
+/** 卵生系：共空间是同一颗蛋壳、各胎的卵黄是器官；胎生系反过来，器官是胎盘、共空间是羊膜囊 */
+function isEggFamily(kind) {
+  return kind === 'yolk';
+}
+
+/** 规范化三轴座标；胎盘只能贴前／后壁，卵黄固定在腔内 */
+export function normalizeOrganPosition(position, kind = 'placenta') {
+  const raw = position && typeof position === 'object' ? position : {};
+  const side = Math.round(clamp(raw.side, -2, 2, 0));
+  const height = Math.round(clamp(raw.height, -3, 0, -2));
+  let face = ORGAN_FACES.includes(raw.face) ? raw.face : (kind === 'yolk' ? 'cavity' : 'posterior');
+  if (kind === 'placenta' && face === 'cavity') face = 'posterior';
+  if (kind === 'yolk') face = 'cavity';
+  return { side, height, face };
+}
+
+/** 前置分级：只在 height = 0 且贴着宫壁（不是腔内游离）时成立 */
+export function getPreviaGrade(position) {
+  if (!position || position.height !== 0 || position.face === 'cavity') return null;
+  const dist = Math.abs(position.side);
+  if (dist === 0) return 'complete';
+  if (dist === 1) return 'partial';
+  return 'marginal';
+}
+
+/** 著床时掷位置。occupied 是已有器官的位置：各自一块的多胎错开，不挤在同一处 */
+export function rollOrganPosition(kind, random = Math.random, occupied = []) {
+  if (kind === 'yolk') return null;
+  const rollOnce = () => {
+    let face;
+    if (kind === 'amorphous') {
+      const r = random();
+      face = r < 1 / 3 ? 'cavity' : r < 2 / 3 ? 'posterior' : 'anterior';
+    } else {
+      face = random() < 0.5 ? 'anterior' : 'posterior';
+    }
+    const side = Math.min(2, Math.floor(random() * 5) - 2);
+    const h = random();
+    let acc = 0;
+    let height = -2;
+    for (const [value, weight] of HEIGHT_ROLL) {
+      acc += weight;
+      if (h < acc) {
+        height = value;
+        break;
+      }
+    }
+    return { side, height, face };
+  };
+  let position = rollOnce();
+  for (let tries = 0; tries < 6; tries += 1) {
+    const clash = occupied.some((other) => other && other.side === position.side && other.face === position.face);
+    if (!clash) break;
+    position = rollOnce();
+  }
+  return position;
+}
+
+/** 胎盘目前的高度：存的是著床值，照孕龄推上移（照器官编号定死骰值，同一块胎盘每次算都一样） */
+export function getPlacentaHeight(organ, days) {
+  const initial = normalizeOrganPosition(organ?.position, 'placenta');
+  if (initial.height <= -2) return initial.height;
+  const roll = createSeededRandom(`migrate:${organ?.id}:${initial.side}:${initial.height}`)();
+  const chance = initial.height === -1 ? PLACENTA_MIGRATION_CHANCE.low : PLACENTA_MIGRATION_CHANCE.os[Math.abs(initial.side)];
+  if (roll >= chance) return initial.height;
+  const progress = clamp((Number(days) - MIGRATION_START_DAYS) / (MIGRATION_END_DAYS - MIGRATION_START_DAYS), 0, 1, 0);
+  if (initial.height === -1) return progress >= 1 ? -2 : -1;
+  if (progress >= 1) return -2;
+  if (progress >= 0.5) return -1;
+  return 0;
+}
+
+// ── 存档读取 ─────────────────────────────────────────
+
+export function getNutrients(pregnant) {
+  return Array.isArray(pregnant?.nutrients) ? pregnant.nutrients : [];
+}
+
+export function getOrganById(pregnant, id) {
+  return getNutrients(pregnant).find((organ) => organ.id === id) || null;
+}
+
+/** 这一胎连着的器官（照 embryoIds，nutrientId 只是捷径） */
+export function getOrganOfFetus(pregnant, fetus) {
+  const id = Number(fetus?.embryoId);
+  const organs = getNutrients(pregnant);
+  return organs.find((organ) => organ.id === fetus?.nutrientId && organ.embryoIds.includes(id))
+    || organs.find((organ) => organ.embryoIds.includes(id))
+    || null;
+}
+
+/** 共用胎囊／同壳的组号；独立囊、独立蛋或待着床为 0 */
+export function getSacId(fetus) {
+  if (fetus?.pendingImplantation) return 0;
+  const sac = Number(fetus?.sacId);
+  return isPositiveInt(sac) ? sac : 0;
+}
+
+/**
+ * 共用层级（不存，即时推）：none 各自一套；outer 胎生系共胎盘各自羊膜囊／卵生系同壳各自卵黄；all 同器官同囊（同壳同黄）。
+ * fetuses 是母体现有胎儿，用来看 sacId。
+ */
+export function deriveOrganShared(organ, fetuses = []) {
+  const ids = Array.isArray(organ?.embryoIds) ? organ.embryoIds : [];
+  const members = fetuses.filter((fetus) => ids.includes(Number(fetus?.embryoId)));
+  if (isEggFamily(organ?.kind)) {
+    if (ids.length >= 2) return 'all';
+    const sac = getSacId(members[0]);
+    return sac > 0 && fetuses.filter((fetus) => getSacId(fetus) === sac).length >= 2 ? 'outer' : 'none';
+  }
+  if (ids.length < 2) return 'none';
+  const sacs = members.map(getSacId);
+  return sacs.length >= 2 && sacs[0] > 0 && sacs.every((sac) => sac === sacs[0]) ? 'all' : 'outer';
+}
+
+/** 这一胎分到器官产出的几成；一器官一胎时为 1 */
+export function getSupplyShare(fetus, organ) {
+  const count = Array.isArray(organ?.embryoIds) ? organ.embryoIds.length : 1;
+  if (count < 2) return 1;
+  return clamp(fetus?.supplyShare, 0, 1, 1 / count);
+}
+
+/**
+ * 供给计算统一入口。1.7.0 只看得到、不动数值：一律回传中性倍率 1。
+ * 1.7.1 起胎盘接 efficiency × integrity × 着床位置 × supplyShare × linkEfficiency；
+ * 卵胎生卵黄耗尽（state=depleted）改走宫壁分泌（子宫乳）；不定型走母体活力浮动的独立分支。
+ */
+export function getOrganSupply(profile, fetus, organ = getOrganOfFetus(profile?.pregnant, fetus)) {
+  if (!organ) return { kind: null, source: 'none', factor: 1 };
+  if (organ.kind === 'yolk' && organ.state === 'depleted' && String(fetus?.embryoType || '') === '卵胎生') {
+    return { kind: 'yolk', source: 'uterineMilk', factor: 1 };
+  }
+  return { kind: organ.kind, source: organ.kind === 'yolk' ? 'reserve' : 'organ', factor: 1 };
+}
+
+/** 卵子与精子品质的同一个乘积（初始健康扣掉随机那部分）：决定胎盘效率与卵黄存量，不决定位置 */
+export function getOrganQuality(fetus) {
+  const sperm = clamp(fetus?.spermQuality, 0.25, 4, 1);
+  const egg = clamp(fetus?.eggQuality, 0.25, 4, 1);
+  return clamp((sperm * egg) ** 0.25, 0.5, 1.6, 1);
+}
+
+/** 胎盘、不定型的供养效率（0.2～1.2，1 为一般） */
+function qualityToEfficiency(quality) {
+  return round3(clamp(quality, 0.2, 1.2, 1));
+}
+
+/** 卵黄自带的存粮（0～1）：品质 1 约四分之三，好卵撑到接近满 */
+function qualityToReserve(quality) {
+  return round3(clamp(quality * 0.78, 0.2, 1, 0.78));
+}
+
+// ── 遞迴分裂樹（模型 2）─────────────────────────────
+
+function rollSplitPhase(parentPhase, random) {
+  const start = parentPhase ? SPLIT_PHASE_ORDER.indexOf(parentPhase) : 0;
+  const allowed = SPLIT_PHASE_ORDER.slice(Math.max(0, start));
+  const total = allowed.reduce((sum, phase) => sum + SPLIT_PHASE_WEIGHTS[phase], 0);
+  let r = random() * total;
+  for (const phase of allowed) {
+    r -= SPLIT_PHASE_WEIGHTS[phase];
+    if (r < 0) return phase;
+  }
+  return allowed[allowed.length - 1];
+}
+
+/**
+ * 同一颗受精卵分裂成 count 胎：每次分裂照时机掷一次（只往后不倒退），回传每胎的
+ * unit（胎生系的胎盘／卵生系的蛋壳）与 inner（胎生系的羊膜囊／卵生系的卵黃）分组编号。
+ * 早期：两支各自新 unit 与新 inner；中期：同 unit、各自 inner；晚期：同 unit 同 inner。
+ */
+export function buildSplitTree(count, random = Math.random) {
+  const n = Math.max(1, Math.floor(Number(count) || 1));
+  const units = new Array(n).fill(0);
+  const inners = new Array(n).fill(0);
+  const phases = [];
+  let nextUnit = 1;
+  let nextInner = 1;
+  const visit = (leaves, unit, inner, parentPhase) => {
+    if (leaves.length === 1) {
+      units[leaves[0]] = unit;
+      inners[leaves[0]] = inner;
+      return;
+    }
+    const phase = rollSplitPhase(parentPhase, random);
+    phases.push(phase);
+    const cut = 1 + Math.floor(random() * (leaves.length - 1));
+    const branches = [leaves.slice(0, cut), leaves.slice(cut)];
+    for (const branch of branches) {
+      if (phase === 'early') {
+        const ownUnit = nextUnit;
+        nextUnit += 1;
+        const ownInner = nextInner;
+        nextInner += 1;
+        visit(branch, ownUnit, ownInner, phase);
+      } else if (phase === 'mid') {
+        const ownInner = nextInner;
+        nextInner += 1;
+        visit(branch, unit, ownInner, phase);
+      } else {
+        visit(branch, unit, inner, phase);
+      }
+    }
+  };
+  const rootUnit = nextUnit;
+  nextUnit += 1;
+  const rootInner = nextInner;
+  nextInner += 1;
+  visit([...Array(n).keys()], rootUnit, rootInner, null);
+  return { units, inners, phases };
+}
+
+// ── 建立器官 ─────────────────────────────────────────
+
+function nextOrganId(organs) {
+  return organs.reduce((max, organ) => Math.max(max, Number(organ?.id) || 0), 0) + 1;
+}
+
+function occupiedPositions(organs) {
+  return organs.filter((organ) => organ.position).map((organ) => organ.position);
+}
+
+function buildOrgan(organs, kind, members, random) {
+  const quality = members.reduce((sum, fetus) => sum + getOrganQuality(fetus), 0) / Math.max(1, members.length);
+  const organ = {
+    id: nextOrganId(organs),
+    kind,
+    embryoIds: members.map((fetus) => fetus.embryoId),
+    state: 'active',
+    integrity: 1,
+  };
+  if (kind === 'yolk') {
+    organ.reserve = qualityToReserve(quality);
+  } else {
+    organ.position = rollOrganPosition(kind, random, occupiedPositions(organs));
+    organ.efficiency = qualityToEfficiency(quality);
+  }
+  organs.push(organ);
+  for (const fetus of members) fetus.nutrientId = organ.id;
+  return organ;
+}
+
+/**
+ * 同卵组：照分裂树建器官与 sacId；回传建了几个器官。
+ * 组内已经有人带着共用的 sacId（调试工具或手动编辑明确指定的胎囊）时，胎囊照旧、只用分裂树分器官。
+ */
+function buildIdenticalGroupOrgans(organs, kind, members, random) {
+  const tree = buildSplitTree(members.length, random);
+  const organKeys = isEggFamily(kind) ? tree.inners : tree.units;
+  const sacKeys = isEggFamily(kind) ? tree.units : tree.inners;
+  const byOrgan = new Map();
+  members.forEach((fetus, i) => {
+    const key = organKeys[i];
+    if (!byOrgan.has(key)) byOrgan.set(key, []);
+    byOrgan.get(key).push(fetus);
+  });
+  for (const group of byOrgan.values()) buildOrgan(organs, kind, group, random);
+  if (members.some((fetus) => getSacId(fetus) > 0)) return byOrgan.size;
+  const bySac = new Map();
+  members.forEach((fetus, i) => {
+    const key = sacKeys[i];
+    if (!bySac.has(key)) bySac.set(key, []);
+    bySac.get(key).push(fetus);
+  });
+  for (const group of bySac.values()) {
+    if (group.length >= 2) {
+      const sacId = Math.min(...group.map((fetus) => fetus.embryoId));
+      for (const fetus of group) fetus.sacId = sacId;
+    } else {
+      delete group[0].sacId;
+    }
+  }
+  return byOrgan.size;
+}
+
+/**
+ * 孕晚的器官转换（1.7.0 统一以孕晚为门槛；1.7.2 卵胎生改照存量耗尽、1.7.3 胎转卵生改门槛触发）：
+ * - 卵胎生：卵黄耗尽（depleted、存量 0）、破壳，清掉 sacId 解除同壳绑定，之后逐胎娩出。
+ * - 胎转卵生：整块胎盘一起转成卵黄（不可逆），存量照胎盘当时的效率与完整度换算（§3.1）；
+ *   同羊膜囊（同 sacId）的硬化成同一颗蛋、共用卵黄，各自羊膜囊的各成一颗蛋、各自一颗卵黄。
+ * 器官的孕龄取成员里最大的；同一块器官的成员是同卵，孕龄相同。
+ */
+function applyLateTrimesterTransitions(organs, eligible, pregnant) {
+  const byId = new Map(eligible.map((fetus) => [fetus.embryoId, fetus]));
+  const typeOf = (fetus) => String(fetus?.embryoType || '');
+  const added = [];
+  for (const organ of organs) {
+    const members = organ.embryoIds.map((id) => byId.get(id)).filter(Boolean);
+    if (members.length === 0) continue;
+    if (Math.max(...members.map((fetus) => ownAgeOf(pregnant, fetus))) < LATE_TRIMESTER_DAYS) continue;
+    if (organ.kind === 'yolk' && members.every((fetus) => typeOf(fetus) === '卵胎生')) {
+      organ.state = 'depleted';
+      organ.reserve = 0;
+      for (const fetus of members) delete fetus.sacId;
+    } else if (organ.kind === 'placenta' && members.every((fetus) => typeOf(fetus) === '胎转卵生')) {
+      const reserve = round3(clamp(clamp(organ.efficiency, 0.2, 1.2, 1) * clamp(organ.integrity, 0, 1, 1) * 0.8, 0.2, 1, 0.78));
+      const groups = new Map();
+      for (const fetus of members) {
+        const key = getSacId(fetus) || `e${fetus.embryoId}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(fetus);
+      }
+      const [first, ...rest] = [...groups.values()];
+      organ.kind = 'yolk';
+      organ.state = 'active';
+      organ.embryoIds = first.map((fetus) => fetus.embryoId);
+      organ.reserve = reserve;
+      delete organ.position;
+      delete organ.efficiency;
+      delete organ.compressedBy;
+      delete organ.nextDriftAt;
+      for (const group of rest) {
+        const egg = {
+          id: nextOrganId([...organs, ...added]),
+          kind: 'yolk',
+          embryoIds: group.map((fetus) => fetus.embryoId),
+          state: 'active',
+          integrity: organ.integrity,
+          reserve,
+        };
+        added.push(egg);
+        for (const fetus of group) fetus.nutrientId = egg.id;
+      }
+    }
+  }
+  organs.push(...added);
+}
+
+/** 有母体胎囊、要接器官的胎儿：已着床、没被包在宿主胎儿体内 */
+function isOrganEligible(fetus, fetuses) {
+  if (!fetus || typeof fetus !== 'object' || fetus.pendingImplantation) return false;
+  const host = Number(fetus.nestedInEmbryoId);
+  if (isPositiveInt(host) && !fetus.nestedReleased && fetuses.some((other) => other?.embryoId === host)) return false;
+  return isPositiveInt(Number(fetus.embryoId));
+}
+
+function sanitizeOrgan(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = Number(raw.id);
+  if (!isPositiveInt(id) || !ORGAN_KINDS.includes(raw.kind)) return null;
+  const organ = {
+    ...raw,
+    id,
+    embryoIds: [...new Set((Array.isArray(raw.embryoIds) ? raw.embryoIds : []).map(Number).filter(isPositiveInt))],
+    state: ORGAN_STATES.includes(raw.state) ? raw.state : 'active',
+    integrity: round3(clamp(raw.integrity, 0, 1, 1)),
+  };
+  if (organ.kind === 'yolk') {
+    delete organ.position;
+    delete organ.efficiency;
+    delete organ.nextDriftAt;
+    organ.reserve = round3(clamp(raw.reserve, 0, 1, 0.78));
+  } else {
+    delete organ.reserve;
+    organ.position = normalizeOrganPosition(raw.position, organ.kind);
+    organ.efficiency = round3(clamp(raw.efficiency, 0.2, 1.2, 1));
+    if (organ.kind !== 'amorphous') delete organ.nextDriftAt;
+  }
+  if (!isPositiveInt(Number(raw.compressedBy)) || organ.embryoIds.includes(Number(raw.compressedBy))) delete organ.compressedBy;
+  else organ.compressedBy = Number(raw.compressedBy);
+  return organ;
+}
+
+/** 同 sacId 的成员在阵列（左右顺序）中相邻：就地收拢到该组第一个成员的位置 */
+export function gatherSacMembers(fetuses) {
+  const seen = new Set();
+  const ordered = [];
+  for (const fetus of fetuses) {
+    const sac = getSacId(fetus);
+    if (sac === 0) {
+      ordered.push(fetus);
+    } else if (!seen.has(sac)) {
+      seen.add(sac);
+      ordered.push(...fetuses.filter((other) => getSacId(other) === sac));
+    }
+  }
+  fetuses.splice(0, fetuses.length, ...ordered);
+}
+
+/**
+ * 同步供养器官（就地修改，可重复呼叫）：
+ * 1. 清掉坏资料；器官只留现存胎儿；空掉的器官在产程中（胎儿已生、等第三产程）保留，其余移除。
+ * 2. 没接器官的胎儿照胚型建：同卵组照分裂树，其余各自一套；位置照决定性种子掷。
+ * 3. sacId 只留两胎以上同组的，成员收拢相邻；共用器官的 supplyShare 补齐并归一，单胎省略。
+ * 4. weightAtConception 缺值时补目前胎重。
+ * options.random 只给测试指定；省略时每胎（或每组同卵）各用自己的决定性种子。
+ */
+export function reconcileNourishment(profile, options = {}) {
+  const pregnant = profile?.pregnant;
+  if (!pregnant || typeof pregnant !== 'object') return false;
+  const stage = String(profile?.base?.stage || options.stage || '');
+  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+
+  for (const fetus of fetuses) {
+    if (fetus && typeof fetus === 'object' && !(Number(fetus.weightAtConception) > 0)) {
+      fetus.weightAtConception = round3(clamp(fetus.weight, 0.33, 3, 1));
+    }
+  }
+
+  if (fetuses.length === 0 && !RETAINING_STAGES.has(stage)) {
+    clearNourishment(pregnant);
+    return false;
+  }
+
+  const gestating = ORGAN_STAGES.has(stage);
+  const eligible = gestating ? fetuses.filter((fetus) => isOrganEligible(fetus, fetuses)) : [];
+  const eligibleIds = new Set(eligible.map((fetus) => fetus.embryoId));
+  const claimed = new Set();
+  const organs = [];
+  for (const raw of getNutrients(pregnant)) {
+    const organ = sanitizeOrgan(raw);
+    if (!organ || organs.some((other) => other.id === organ.id)) continue;
+    organ.embryoIds = organ.embryoIds.filter((id) => eligibleIds.has(id) && !claimed.has(id));
+    for (const id of organ.embryoIds) claimed.add(id);
+    if (organ.embryoIds.length === 0 && !(RETAINING_STAGES.has(stage) && organ.kind !== 'yolk')) continue;
+    if (organ.compressedBy && !eligibleIds.has(organ.compressedBy)) delete organ.compressedBy;
+    organs.push(organ);
+  }
+  for (const fetus of eligible) {
+    const organ = organs.find((item) => item.embryoIds.includes(fetus.embryoId));
+    if (organ) fetus.nutrientId = organ.id;
+  }
+
+  // 没接器官的胎儿：同卵组（组内全员都还没接）照分裂树，其余各自一套
+  const orphans = eligible.filter((fetus) => !claimed.has(fetus.embryoId));
+  const groups = new Map();
+  const singles = [];
+  for (const fetus of orphans) {
+    const group = Number(fetus.identicalGroup);
+    const kind = getOrganKindForEmbryoType(fetus.embryoType);
+    if (isPositiveInt(group)) {
+      const key = `${group}:${kind}`;
+      if (!groups.has(key)) groups.set(key, { kind, members: [] });
+      groups.get(key).members.push(fetus);
+    } else {
+      singles.push(fetus);
+    }
+  }
+  for (const { kind, members } of groups.values()) {
+    if (members.length < 2) {
+      singles.push(...members);
+      continue;
+    }
+    const random = options.random || createSeededRandom(`split:${members.map(fetusSeed).join('/')}`);
+    buildIdenticalGroupOrgans(organs, kind, members, random);
+  }
+  for (const fetus of singles) {
+    const random = options.random || createSeededRandom(`organ:${fetusSeed(fetus)}`);
+    buildOrgan(organs, getOrganKindForEmbryoType(fetus.embryoType), [fetus], random);
+  }
+
+  applyLateTrimesterTransitions(organs, eligible, pregnant);
+
+  for (const fetus of fetuses) {
+    if (!eligibleIds.has(fetus?.embryoId)) {
+      delete fetus.nutrientId;
+      delete fetus.supplyShare;
+    }
+  }
+
+  // sacId：只留两胎以上的组；成员收拢相邻（异卵不可插进同囊／同壳中间）
+  const sacCounts = new Map();
+  for (const fetus of eligible) {
+    const sac = getSacId(fetus);
+    if (sac) sacCounts.set(sac, (sacCounts.get(sac) || 0) + 1);
+  }
+  for (const fetus of fetuses) {
+    if (fetus?.sacId === undefined) continue;
+    if (!eligibleIds.has(fetus.embryoId) || (sacCounts.get(getSacId(fetus)) || 0) < 2) delete fetus.sacId;
+  }
+  gatherSacMembers(fetuses);
+
+  // supplyShare：共用器官补齐并归一；一器官一胎省略
+  for (const organ of organs) {
+    const members = organ.embryoIds.map((id) => eligible.find((fetus) => fetus.embryoId === id)).filter(Boolean);
+    if (members.length < 2) {
+      for (const fetus of members) delete fetus.supplyShare;
+      continue;
+    }
+    const raw = members.map((fetus) => {
+      const value = Number(fetus.supplyShare);
+      return Number.isFinite(value) && value > 0 && value < 1 ? value : 1 / members.length;
+    });
+    const total = raw.reduce((sum, value) => sum + value, 0);
+    members.forEach((fetus, i) => {
+      fetus.supplyShare = round3(raw[i] / total);
+    });
+  }
+
+  if (organs.length > 0) pregnant.nutrients = organs;
+  else delete pregnant.nutrients;
+  return true;
+}
+
+/** 妊娠结束：器官与胎儿身上的器官栏位一起清掉 */
+export function clearNourishment(pregnant) {
+  if (!pregnant || typeof pregnant !== 'object') return;
+  delete pregnant.nutrients;
+  for (const fetus of Array.isArray(pregnant.fetuses) ? pregnant.fetuses : []) {
+    delete fetus.nutrientId;
+    delete fetus.sacId;
+    delete fetus.supplyShare;
+  }
+}
+
+/** 出生时带壳（卵生、胎转卵生）：器官跟着蛋一起出来 */
+function exitsWithFetus(organ, fetus) {
+  return organ.kind === 'yolk' || SHELLED_AT_BIRTH.has(String(fetus?.embryoType || ''));
+}
+
+/**
+ * 娩出这些胎儿：卵黄与带壳出生的器官跟着走（全员出来就移除），
+ * 胎盘与不定型组织留在宫壁上，等第三产程排出。
+ */
+export function releaseDeliveredFetuses(pregnant, born = []) {
+  const organs = getNutrients(pregnant);
+  if (organs.length === 0) return;
+  const kept = [];
+  for (const organ of organs) {
+    const leaving = born.filter((fetus) => organ.embryoIds.includes(Number(fetus?.embryoId)));
+    if (leaving.length === 0) {
+      kept.push(organ);
+      continue;
+    }
+    organ.embryoIds = organ.embryoIds.filter((id) => !leaving.some((fetus) => fetus.embryoId === id));
+    const goesOut = leaving.every((fetus) => exitsWithFetus(organ, fetus));
+    if (organ.embryoIds.length > 0 || !goesOut) kept.push(organ);
+  }
+  for (const fetus of born) {
+    delete fetus.nutrientId;
+    delete fetus.supplyShare;
+  }
+  if (kept.length > 0) pregnant.nutrients = kept;
+  else delete pregnant.nutrients;
+}
+
+/**
+ * 分娩单位（§5.2）：带壳出生（卵生、胎转卵生）且同 sacId 的是同一颗蛋，整组一起下降、一起产出；
+ * 其余（含胎生同羊膜囊）逐胎娩出。回传阵列顺序的成员，至少有这一胎自己。
+ */
+export function getDeliveryUnit(fetuses, fetus) {
+  const sac = getSacId(fetus);
+  const shelled = (other) => SHELLED_AT_BIRTH.has(String(other?.embryoType || ''));
+  if (!sac || !shelled(fetus)) return [fetus];
+  return (Array.isArray(fetuses) ? fetuses : []).filter((other) => other === fetus
+    || (!other?.pendingImplantation && shelled(other) && getSacId(other) === sac));
+}
+
+/** 第三产程要排的器官：已经没有胎儿连着、还留在宫壁上的胎盘与不定型组织（照实体数，不照胎数） */
+export function getThirdStageOrgans(pregnant) {
+  return getNutrients(pregnant).filter((organ) => organ.kind !== 'yolk' && organ.embryoIds.length === 0 && organ.state !== 'delivered');
+}
+
+// ── 画面与提示用的推导 ───────────────────────────────
+
+function ownAgeOf(pregnant, fetus) {
+  return Math.max(0, clamp(pregnant?.effectivePregnantDays, 0, 99999, 0) - clamp(fetus?.conceivedAtDays, 0, 99999, 0));
+}
+
+/** 胎转卵生孕晚已结壳（1.7.0 沿用孕晚结壳，1.7.3 改门槛触发）：画成结晶蛋，不再送胎盘位置 */
+export function isShellFormed(fetus, ownAge) {
+  return String(fetus?.embryoType || '') === '胎转卵生' && ownAge >= LATE_TRIMESTER_DAYS;
+}
+
+/** 器官目前的位置：胎盘照孕龄推上移；不定型存的就是目前位置；卵黄跟所属胎儿走（不存） */
+export function getOrganPosition(organ, pregnant) {
+  if (!organ) return null;
+  if (organ.kind === 'yolk') {
+    const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+    const member = fetuses.find((fetus) => organ.embryoIds.includes(fetus?.embryoId));
+    if (!member) return null;
+    const visible = fetuses.filter((fetus) => !fetus?.pendingImplantation);
+    const n = visible.length;
+    const index = Math.max(0, visible.indexOf(member));
+    const columns = n <= 1 ? [0] : n === 2 ? [-1, 1] : n === 3 ? [-1, 0, 1] : n === 4 ? [-2, -1, 1, 2] : [-2, -1, 0, 1, 2];
+    return { side: columns[index % columns.length], height: Math.round(clamp(member.descentStage, -3, 0, -2)), face: 'cavity' };
+  }
+  const position = normalizeOrganPosition(organ.position, organ.kind);
+  if (organ.kind === 'placenta') return { ...position, height: getPlacentaHeight(organ, pregnant?.effectivePregnantDays) };
+  return position;
+}
+
+const SIDE_TEXT = Object.freeze({ '-2': '左缘', '-1': '偏左', 0: '居中', 1: '偏右', 2: '右缘' });
+const FACE_TEXT = Object.freeze({ anterior: '前壁', posterior: '后壁', cavity: '腔内' });
+const PREVIA_TEXT = Object.freeze({ complete: '完全前置，不能顺产', partial: '部分前置', marginal: '边缘前置' });
+/** 主线只要会影响描写的后果；这些片语都由本档产生，主线照这张表挑出来改写成白话 */
+const MAINLINE_PHRASES = Object.freeze([
+  ['胎动较闷', '胎动较闷'],
+  ['，低置', '胎盘低置'],
+  ['完全前置，不能顺产', '胎盘完全前置，不能顺产'],
+  ['部分前置', '胎盘部分前置'],
+  ['边缘前置', '胎盘边缘前置'],
+  ['堵住宫颈口，不能顺产', '组织堵住宫颈口，不能顺产'],
+  ['分得少', '供养分得少'],
+  ['被第', '供养被别的胎儿压住'],
+  ['卵黄已耗尽', '卵黄已耗尽'],
+]);
+
+function describeShareTier(fetus, organ) {
+  const n = organ.embryoIds.length;
+  const share = getSupplyShare(fetus, organ);
+  if (share >= (1 / n) * 1.15) return '分得多';
+  if (share <= (1 / n) * 0.85) return '分得少';
+  return '差不多';
+}
+
+function joinOrders(orders) {
+  return orders.join('、');
+}
+
+/** 位置那一段：宫顶、前／后壁＋左右，偏低加「低置」，宫颈口写前置分级 */
+function describePlacentaSpot(position) {
+  const previa = getPreviaGrade(position);
+  if (previa) return `${FACE_TEXT[position.face]}${position.side === 0 ? '' : SIDE_TEXT[position.side]}，${PREVIA_TEXT[previa]}`;
+  if (position.height === -3) return `宫顶${SIDE_TEXT[position.side]}`;
+  const spot = `${FACE_TEXT[position.face]}${SIDE_TEXT[position.side]}`;
+  return position.height === -1 ? `${spot}，低置` : spot;
+}
+
+function describeAmorphousSpot(position) {
+  if (position.face === 'cavity') return `腔内游离${position.height === -3 ? '，贴近宫顶' : ''}`;
+  const previa = getPreviaGrade(position);
+  if (previa === 'complete') return `${FACE_TEXT[position.face]}沾粘堵住宫颈口，不能顺产`;
+  if (previa) return `${FACE_TEXT[position.face]}沾粘在宫颈口旁，${PREVIA_TEXT[previa]}`;
+  const spot = `${FACE_TEXT[position.face]}沾粘${position.height === -3 ? '宫顶' : ''}${SIDE_TEXT[position.side]}`;
+  return position.height === -1 ? `${spot}，低置` : spot;
+}
+
+/**
+ * 追踪提示的 placenta 文字（每胎约 10～15 字）：多胎一律送（宫斗要看得到），单胎只送例外（前壁、低置、前置）。
+ * orderOf(embryoId) 回传第几胎（1 起算，照提示里 fetuses 的顺序）；看不到的胎回传 0。
+ * 不送医学缩写，也不送数字：共用份额只给分得多／差不多／分得少。
+ */
+export function describeFetusPlacenta(pregnant, fetus, orderOf = () => 0) {
+  const organ = getOrganOfFetus(pregnant, fetus);
+  if (!organ) return '';
+  const ownAge = ownAgeOf(pregnant, fetus);
+  if (ownAge < ORGAN_VISIBLE_DAYS) return '';
+  if (organ.kind === 'yolk') {
+    return organ.state === 'depleted' && String(fetus?.embryoType || '') === '卵胎生' ? '卵黄已耗尽' : '';
+  }
+  if (isShellFormed(fetus, ownAge)) return '';
+  const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+  const multiple = fetuses.filter((other) => !other?.pendingImplantation).length >= 2;
+  const position = getOrganPosition(organ, pregnant);
+  const spot = organ.kind === 'amorphous' ? describeAmorphousSpot(position) : describePlacentaSpot(position);
+  const compressor = organ.compressedBy ? orderOf(organ.compressedBy) : 0;
+  const anterior = position.face === 'anterior';
+  if (!multiple) {
+    const attached = organ.kind === 'placenta' || position.face !== 'cavity';
+    if (!attached || !(anterior || position.height >= -1)) return '';
+    return anterior ? `${spot}，胎动较闷` : spot;
+  }
+  const parts = [spot];
+  const others = organ.embryoIds.filter((id) => id !== fetus.embryoId).map(orderOf).filter((order) => order > 0).sort((a, b) => a - b);
+  if (organ.embryoIds.length >= 2 && others.length > 0) {
+    parts.push(`与第${joinOrders(others)}胎共用，${describeShareTier(fetus, organ)}`);
+    const sac = getSacId(fetus);
+    const sacMates = sac ? fetuses.filter((other) => other !== fetus && getSacId(other) === sac).map((other) => orderOf(other.embryoId)).filter(Boolean).sort((a, b) => a - b) : [];
+    const anySharedSac = organ.embryoIds.some((id) => getSacId(fetuses.find((other) => other?.embryoId === id)) > 0);
+    if (sacMates.length > 0) {
+      parts[parts.length - 1] += `；与第${joinOrders(sacMates)}胎同羊膜囊`;
+    } else if (anySharedSac) {
+      parts.push('独立羊膜囊');
+    }
+  } else {
+    parts.push('自己一块');
+  }
+  if (compressor > 0) parts.push(`被第${compressor}胎压住`);
+  if (anterior) parts.push('胎动较闷');
+  return parts.join('，');
+}
+
+/** 主线版：只留会影响描写的后果（胎动较闷、前置不能顺产、分得少……），没有就回空字串 */
+export function getMainlinePlacentaNote(text) {
+  const value = String(text || '');
+  return MAINLINE_PHRASES.filter(([phrase]) => value.includes(phrase)).map(([, note]) => note).join('，');
+}
+
+/** 追踪页的简洁分档标签（不露小数）：鈣化、剥离、蛋壳微裂、供养偏弱 */
+export function describeOrganCondition(organ) {
+  if (!organ) return [];
+  const tags = [];
+  const integrity = clamp(organ.integrity, 0, 1, 1);
+  if (organ.kind === 'placenta') {
+    if (integrity < 0.4) tags.push('胎盘钙化／部分剥离');
+    else if (integrity < 0.75) tags.push('胎盘轻度钙化');
+    if (clamp(organ.efficiency, 0.2, 1.2, 1) < 0.75) tags.push('供养偏弱');
+  } else if (organ.kind === 'yolk') {
+    if (integrity < 0.78) tags.push(integrity < 0.45 ? '蛋壳龟裂' : '蛋壳微裂');
+    if (organ.state === 'depleted') tags.push('卵黄已耗尽');
+  } else {
+    if (integrity < 0.78) tags.push('组织受损');
+    if (clamp(organ.efficiency, 0.2, 1.2, 1) < 0.55) tags.push('活性偏低');
+  }
+  if (organ.compressedBy) tags.push('受压');
+  return tags;
+}
+
+/** 追踪页的器官摘要：kind、位置文字、共用层级、状态标签；没有器官回传 null */
+export function describeOrganForTracker(pregnant, fetus, orderOf = () => 0) {
+  const organ = getOrganOfFetus(pregnant, fetus);
+  if (!organ) return null;
+  const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+  const position = getOrganPosition(organ, pregnant);
+  const ownAge = ownAgeOf(pregnant, fetus);
+  const shell = isShellFormed(fetus, ownAge);
+  const label = organ.kind === 'yolk'
+    ? (String(fetus?.embryoType) === '胎转卵生' ? '结晶蛋' : String(fetus?.embryoType) === '卵胎生' && ownAge >= MID_TRIMESTER_DAYS ? '卵黄囊' : '卵黄')
+    : organ.kind === 'amorphous' ? '不定型组织'
+      : shell ? '结晶蛋' : '胎盘';
+  let spot = '';
+  if (position && organ.kind === 'placenta' && !shell) spot = describePlacentaSpot(position);
+  else if (position && organ.kind === 'amorphous') spot = describeAmorphousSpot(position);
+  const shared = deriveOrganShared(organ, fetuses);
+  const mates = organ.embryoIds.filter((id) => id !== fetus.embryoId).map(orderOf).filter(Boolean).sort((a, b) => a - b);
+  const sac = getSacId(fetus);
+  const sacMates = sac ? fetuses.filter((other) => other !== fetus && getSacId(other) === sac).map((other) => orderOf(other.embryoId)).filter(Boolean).sort((a, b) => a - b) : [];
+  let sharing = '自己一份';
+  if (organ.kind === 'yolk') {
+    if (shared === 'all') sharing = `与第${joinOrders(mates)}胎同壳同黄`;
+    else if (shared === 'outer') sharing = `与第${joinOrders(sacMates)}胎同壳，各自一颗卵黄`;
+  } else if (mates.length > 0) {
+    sharing = `与第${joinOrders(mates)}胎共用，${describeShareTier(fetus, organ)}${sacMates.length ? `，同羊膜囊` : ''}`;
+  }
+  return {
+    kind: organ.kind,
+    label,
+    spot,
+    sharing,
+    visible: ownAge >= ORGAN_VISIBLE_DAYS,
+    tags: describeOrganCondition(organ),
+  };
+}
+
+export { MID_TRIMESTER_DAYS as ORGAN_MID_TRIMESTER_DAYS, LATE_TRIMESTER_DAYS as ORGAN_LATE_TRIMESTER_DAYS };
