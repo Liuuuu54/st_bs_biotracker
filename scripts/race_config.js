@@ -924,7 +924,7 @@ const RACE_DEFINITIONS = Object.freeze({
     embryoType: "胎转卵生",
     introductionLine: "Western Dragon，近似 D&D 的西方巨龙，可在人态与完全龙形间转换；性欲旺盛、乐于跨种族交配，龙卵产量也高于东方龙。",
     inheritanceMode: "normal",
-    menstrualLengthRatio: 1.5, dormancyDays: 70, gestationSpeciesSpeed: 0.25, birthDifficulty: 4, breedTolerance: 2,
+    menstrualLengthRatio: 1.5, dormancyDays: 70, gestationSpeciesSpeed: 0.25, birthDifficulty: 4, breedTolerance: 3,
     impregnationDifficulty: 2, orgasmOvulationAmount: 2, identicalProbability: 25, genderRatio: 50,
     companionEggsMean: 0, recoveryCoefficient: 7,
     bodySize: 5, bodySizeSd: 0.5, altFormBodySize: 7, bodyPlan: "humanoid",

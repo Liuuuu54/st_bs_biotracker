@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孕體特寫：手修編輯器</title>
+<style>
+  body { margin: 0; padding: 12px; background: #14111b; color: #e6dfe8; font: 13px/1.6 system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  .layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .stage { position: relative; width: 816px; height: 594px; border: 1px solid #3a3144; flex: none; }
+  .stage canvas { position: absolute; left: 0; top: 0; width: 816px; height: 594px; image-rendering: pixelated; }
+  #overlay { pointer-events: none; }
+  #view { cursor: crosshair; }
+  .panel { min-width: 300px; max-width: 420px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0; align-items: center; }
+  label { display: inline-flex; gap: 4px; align-items: center; }
+  button, select, input { font: inherit; }
+  input[type=number] { width: 64px; }
+  input[type=range] { width: 170px; }
+  #list { width: 100%; }
+  #hint { color: #f3d3c8; min-height: 3.2em; }
+  #status { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; color: #b9adb7; }
+  fieldset { border: 1px solid #3a3144; margin: 8px 0; padding: 6px 10px; }
+  legend { color: #f3d3c8; }
+  .note { color: #b9adb7; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>孕體特寫：手修編輯器（修正點）</h1>
+<div class="layout">
+  <div class="stage"><canvas id="view" width="136" height="99"></canvas><canvas id="overlay" width="816" height="594"></canvas></div>
+  <div class="panel">
+    <fieldset>
+      <legend>狀態</legend>
+      <div class="bar"><label>體型 <input id="sigma" type="range" min="-3" max="3" step="0.05" value="-0.5"><output id="sigmaText"></output></label></div>
+      <div class="bar"><label>罩杯 <input id="cup" type="range" min="0" max="150" step="1" value="150"><output id="cupText"></output></label></div>
+      <div class="bar"><label>孕肚 <input id="pressure" type="range" min="0" max="15" step="0.1" value="15"><output id="pressureText"></output></label></div>
+      <div class="bar"><label><input id="nude" type="checkbox" checked> 全裸</label><label><input id="showBase" type="checkbox"> 看修正前</label></div>
+    </fieldset>
+    <fieldset>
+      <legend>修正點</legend>
+      <select id="list" size="6"></select>
+      <div class="bar">
+        <button id="add" type="button">在目前狀態新增</button>
+        <button id="goto" type="button">跳到它的狀態</button>
+        <button id="move" type="button">把它移到目前狀態</button>
+        <button id="remove" type="button">刪除</button>
+      </div>
+      <div class="bar">套用範圍：
+        <label>體型 ± <input id="rangeSigma" type="number" min="0.1" max="3" step="0.05"></label>
+        <label>罩杯 ± <input id="rangeCup" type="number" min="5" max="150" step="5"></label>
+        <label>孕肚 ± <input id="rangePressure" type="number" min="0.5" max="15" step="0.5"></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>工具</legend>
+      <div class="bar">
+        <label><input type="radio" name="tool" value="front" checked> 拖前緣</label>
+        <label><input type="radio" name="tool" value="near"> 近側乳頭</label>
+        <label><input type="radio" name="tool" value="far"> 遠側乳頭</label>
+      </div>
+      <div class="bar"><button id="clearFront" type="button">清掉前緣修改</button><button id="clearNipples" type="button">乳頭回原位</button></div>
+      <div class="note">拖前緣：在畫面上按住拖，游標所在那一列的前緣就移到游標的位置；按住 Shift 點一下是把那一列還原。<br>乳頭：點一下指定位置（大罩杯的近側乳頭會自動貼到輪廓上，所以只有上下有作用）。</div>
+    </fieldset>
+    <fieldset>
+      <legend>存檔</legend>
+      <div class="bar"><button id="export" type="button">匯出 closeup-patches.json</button><label>匯入 <input id="import" type="file" accept=".json,application/json"></label></div>
+      <div class="note">匯出的檔案放到 <code>assets/belly/closeup-patches.json</code> 才會被插件讀到。編輯中的內容會自動存在這個瀏覽器裡。</div>
+    </fieldset>
+    <div id="hint"></div>
+    <pre id="status"></pre>
+  </div>
+</div>
+<script type="module">
+import { decodeBellyData } from '../scripts/belly_data.js';
+import { createBellyLayout } from '../scripts/belly_layout.js';
+import { createBellyPainter } from '../scripts/belly_render.js';
+
+const $ = (id) => document.getElementById(id);
+const SCALE = 6;
+const STORE = 'bs-belly-patches-draft';
+const CUP_NAMES = ['AAA', 'AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N'];
+const data = decodeBellyData(await (await fetch('../assets/belly/closeup-data.bin')).arrayBuffer());
+const layout = createBellyLayout(data);       // 全部修正點
+const without = createBellyLayout(data);      // 選中的那一筆以外的修正點（量位移的基準）
+const painter = createBellyPainter(layout);
+const W = layout.grid.width;
+const H = layout.grid.height;
+
+let patches = [];
+let selected = -1;
+try { const draft = JSON.parse(localStorage.getItem(STORE) || 'null'); if (Array.isArray(draft?.patches)) patches = draft.patches; } catch { /* 沒有草稿 */ }
+if (!patches.length) {
+  try { const response = await fetch('../assets/belly/closeup-patches.json'); if (response.ok) patches = (await response.json()).patches || []; } catch { /* 還沒有檔案 */ }
+}
+if (patches.length) selected = 0;
+
+const number = (id) => Number($(id).value);
+const stateNow = () => {
+  const nude = $('nude').checked;
+  return { sigma: number('sigma'), cup: number('cup'), pressure: number('pressure'), build: 50, hip: 50, days: 200, count: 1, weight: 1, hormStage: 'pregnant', stageProgress: 30, births: 0, milk: 20, libido: 10, laborPhase: 'none', showBra: !nude, showShorts: !nude, strapless: !nude };
+};
+const atPatch = (patch, state) => patch && Math.abs(patch.sigma - state.sigma) < 1e-6 && Math.abs(patch.cup - state.cup) < 1e-6 && Math.abs(patch.pressure - state.pressure) < 1e-6;
+const frontOf = (frame, y) => { for (let x = 0; x < W; x += 1) if (frame.owner[y * W + x]) return x; return -1; };
+const label = (patch) => `${patch.sigma > 0 ? '+' : ''}${patch.sigma}σ ${CUP_NAMES[Math.round(patch.cup / 10)]}（${patch.cup}）孕肚 ${patch.pressure}｜前緣 ${patch.front.length} 列${patch.nipples?.some((d) => d && (d[0] || d[1])) ? '・乳頭' : ''}`;
+
+let shown = null;   // 目前畫面：{ frame, base, image }
+function save() { try { localStorage.setItem(STORE, JSON.stringify({ patches })); } catch { /* 存不了就算了 */ } }
+function refreshList() {
+  const list = $('list');
+  list.replaceChildren(...patches.map((patch, index) => { const option = document.createElement('option'); option.value = String(index); option.textContent = label(patch); return option; }));
+  list.value = selected >= 0 ? String(selected) : '';
+  const patch = patches[selected];
+  for (const [id, key, fallback] of [['rangeSigma', 'sigma', 0.75], ['rangeCup', 'cup', 25], ['rangePressure', 'pressure', 2]]) { $(id).value = patch ? patch.range?.[key] ?? fallback : ''; $(id).disabled = !patch; }
+}
+function render() {
+  const state = stateNow();
+  $('sigmaText').textContent = `${state.sigma > 0 ? '+' : ''}${state.sigma.toFixed(2)}σ`;
+  $('cupText').textContent = `${CUP_NAMES[Math.round(state.cup / 10)]}（${state.cup}）`;
+  $('pressureText').textContent = `${state.pressure.toFixed(1)}／15`;
+  layout.setPatches(patches);
+  without.setPatches(patches.filter((_, index) => index !== selected));
+  const frame = layout.layout(state);
+  const base = without.layout(state);
+  const image = painter.paint($('showBase').checked ? base : frame);
+  const canvas = $('view');
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(image.pixels.buffer), image.width, image.height), 0, 0);
+  shown = { frame, base, image, state };
+  // 疊圖：乳頭那一列的基準線、修正前的前緣（有改的列）、乳頭原位
+  const overlay = $('overlay').getContext('2d');
+  overlay.clearRect(0, 0, 816, 594);
+  const patch = patches[selected];
+  const editing = atPatch(patch, state);
+  const row0 = base.manual.nippleRow;
+  const sx = (x) => (x + image.offsetX) * SCALE;
+  const sy = (y) => (y + image.offsetY) * SCALE;
+  if (row0 !== null) { overlay.strokeStyle = 'rgba(240,122,168,0.35)'; overlay.setLineDash([4, 4]); overlay.beginPath(); overlay.moveTo(0, sy(row0) + SCALE / 2); overlay.lineTo(816, sy(row0) + SCALE / 2); overlay.stroke(); overlay.setLineDash([]); }
+  if (patch && editing) {
+    overlay.fillStyle = 'rgba(120,220,255,0.9)';
+    for (const [rel] of patch.front) { const y = row0 + rel; const x = frontOf(base, y); if (x >= 0) overlay.fillRect(sx(x) - 1, sy(y), 2, SCALE); }
+    overlay.strokeStyle = 'rgba(120,220,255,0.9)';
+    (base.fig.nipplePoints || []).forEach(([x, y]) => { overlay.strokeRect(sx(Math.round(x)) - 1, sy(Math.round(y)) - 1, SCALE + 2, SCALE + 2); });
+  }
+  $('hint').textContent = !patch ? '還沒有修正點：先調到有問題的狀態，按「在目前狀態新增」。'
+    : editing ? '正在編輯這個修正點。青色短線是修正前的前緣，青色方框是乳頭原位，粉紅虛線是近側乳頭那一列。'
+      : `目前狀態不在選中的修正點上，只能預覽它的漸變（套用 ${(frame.manual.weight * 100).toFixed(0)}%）。要編輯請按「跳到它的狀態」。`;
+  $('status').textContent = JSON.stringify({ 套用比例: +frame.manual.weight.toFixed(2), 手修改動格數: frame.rules.manual, 修正點數: patches.length }, null, 1);
+}
+function select(index) { selected = index; refreshList(); render(); }
+
+for (const id of ['sigma', 'cup', 'pressure', 'nude', 'showBase']) $(id).oninput = render;
+$('list').onchange = () => select(Number($('list').value));
+$('add').onclick = () => {
+  const state = stateNow();
+  patches.push({ sigma: +state.sigma.toFixed(2), cup: state.cup, pressure: +state.pressure.toFixed(1), range: { sigma: 0.75, cup: 25, pressure: 2 }, front: [], nipples: [[0, 0], [0, 0]] });
+  save(); select(patches.length - 1);
+};
+$('goto').onclick = () => { const patch = patches[selected]; if (!patch) return; $('sigma').value = patch.sigma; $('cup').value = patch.cup; $('pressure').value = patch.pressure; render(); };
+$('move').onclick = () => { const patch = patches[selected]; if (!patch) return; const state = stateNow(); patch.sigma = +state.sigma.toFixed(2); patch.cup = state.cup; patch.pressure = +state.pressure.toFixed(1); save(); refreshList(); render(); };
+$('remove').onclick = () => { if (selected < 0) return; patches.splice(selected, 1); selected = Math.min(selected, patches.length - 1); save(); refreshList(); render(); };
+for (const [id, key] of [['rangeSigma', 'sigma'], ['rangeCup', 'cup'], ['rangePressure', 'pressure']]) {
+  $(id).onchange = () => { const patch = patches[selected]; const value = Number($(id).value); if (!patch || !(value > 0)) return; patch.range = { ...patch.range, [key]: value }; save(); render(); };
+}
+$('clearFront').onclick = () => { const patch = patches[selected]; if (!patch) return; patch.front = []; save(); refreshList(); render(); };
+$('clearNipples').onclick = () => { const patch = patches[selected]; if (!patch) return; patch.nipples = [[0, 0], [0, 0]]; save(); refreshList(); render(); };
+
+function edit(event) {
+  const patch = patches[selected];
+  if (!patch || !shown || !atPatch(patch, shown.state)) return;
+  const rect = $('view').getBoundingClientRect();
+  const gx = Math.floor((event.clientX - rect.left) / rect.width * 136) - shown.image.offsetX;
+  const gy = Math.floor((event.clientY - rect.top) / rect.height * 99) - shown.image.offsetY;
+  const tool = document.querySelector('input[name=tool]:checked').value;
+  const row0 = shown.base.manual.nippleRow;
+  if (tool === 'front') {
+    const rel = gy - row0;
+    const front = frontOf(shown.base, gy);
+    if (front < 0) return;
+    const dx = event.shiftKey ? 0 : Math.max(-14, Math.min(14, gx - front));
+    patch.front = patch.front.filter(([row]) => row !== rel);
+    if (dx) patch.front.push([rel, dx]);
+    patch.front.sort((a, b) => a[0] - b[0]);
+  } else {
+    const index = tool === 'near' ? 0 : 1;
+    const [x, y] = shown.base.fig.nipplePoints[index];
+    patch.nipples ||= [[0, 0], [0, 0]];
+    patch.nipples[index] = [gx - Math.round(x), gy - Math.round(y)];
+  }
+  save(); refreshList(); render();
+}
+let dragging = false;
+$('view').onpointerdown = (event) => { dragging = true; $('view').setPointerCapture(event.pointerId); edit(event); };
+$('view').onpointermove = (event) => { if (dragging && document.querySelector('input[name=tool]:checked').value === 'front') edit(event); };
+$('view').onpointerup = () => { dragging = false; };
+
+$('export').onclick = () => {
+  const blob = new Blob([`${JSON.stringify({ format: 'bs-belly-patches', version: 1, patches }, null, 1)}\n`], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'closeup-patches.json';
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+$('import').onchange = async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try { const parsed = JSON.parse(await file.text()); if (!Array.isArray(parsed.patches)) throw new Error('沒有 patches'); patches = parsed.patches; selected = patches.length ? 0 : -1; save(); refreshList(); render(); }
+  catch (error) { $('hint').textContent = `匯入失敗：${error.message}`; }
+  event.target.value = '';
+};
+
+refreshList();
+if (patches[selected]) $('goto').click(); else render();
+window.__patchEditor = { get patches() { return patches; }, get shown() { return shown; } };
+</script>
+</body>
+</html>

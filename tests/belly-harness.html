@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孕體特寫 harness</title>
+<style>
+  body { margin: 0; padding: 12px; background: #14111b; color: #e6dfe8; font: 13px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  #stats { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; margin: 0 0 12px; color: #b9adb7; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  figure { margin: 0; }
+  canvas { display: block; image-rendering: pixelated; width: 272px; height: 198px; border: 1px solid #3a3144; }
+  figcaption { font-size: 11px; color: #b9adb7; margin-top: 2px; }
+  h2 { font-size: 13px; margin: 10px 0 6px; color: #f3d3c8; }
+  .avatar canvas { outline: 0; }
+  body.small canvas { width: 136px; height: 99px; }
+</style>
+</head>
+<body>
+<h1>孕體特寫：靜止畫面（第 2 段）</h1>
+<pre id="stats">載入中…</pre>
+<div id="out"></div>
+<script type="module">
+import { decodeBellyData } from '../scripts/belly_data.js';
+import { BELLY_NEW_FIXES, createBellyLayout } from '../scripts/belly_layout.js';
+import { createBellyPalette, createBellyPainter } from '../scripts/belly_render.js';
+
+const params = new URLSearchParams(location.search);
+if (params.has('small')) document.body.classList.add('small');
+const t0 = performance.now();
+const buffer = await (await fetch('../assets/belly/closeup-data.bin')).arrayBuffer();
+const tFetch = performance.now();
+const data = decodeBellyData(buffer);
+// 手修的修正點（編輯器匯出的檔）；沒有這個檔就不套
+let patches = [];
+try { const response = await fetch('../assets/belly/closeup-patches.json', { cache: 'no-store' }); if (response.ok) patches = (await response.json()).patches || []; } catch { /* 沒有檔案 */ }
+const layout = createBellyLayout(data, { patches });
+const painter = createBellyPainter(layout);
+const tReady = performance.now();
+const palette = createBellyPalette(params.get('skin') ? { skinBase: `#${params.get('skin')}` } : {});
+
+const CLOTHED = { showBra: true, showShorts: true, strapless: true };
+const NUDE = { showBra: false, showShorts: false, strapless: false };
+const base = { sigma: 0, cup: 50, build: 50, hip: 50, days: 0, count: 1, weight: 1, hormStage: 'pregnant', stageProgress: 30, births: 0, milk: 20, libido: 10, laborPhase: 'none', ...CLOTHED };
+const STAGES = [['未孕', { days: 0 }], ['20 週', { days: 140 }], ['單胎足月', { days: 280 }], ['雙胎足月', { days: 280, count: 2 }], ['三胎足月', { days: 280, count: 3 }], ['五胎', { days: 280, count: 5 }]];
+const CUP_NAMES = ['AAA', 'AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N'];
+
+const timings = [];
+function draw(state, caption, parent) {
+  const start = performance.now();
+  const frame = layout.layout(state);
+  const middle = performance.now();
+  const image = painter.paint(frame, palette);
+  const end = performance.now();
+  timings.push({ layout: middle - start, paint: end - middle });
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width; canvas.height = image.height;
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(image.pixels.buffer), image.width, image.height), 0, 0);
+  if (params.has('avatar')) { const g = canvas.getContext('2d'); g.strokeStyle = '#f07aa8'; g.strokeRect(2.5, 2.5, 30, 30); }
+  const figure = document.createElement('figure');
+  const text = document.createElement('figcaption'); text.textContent = caption;
+  figure.append(canvas, text); parent.append(figure);
+  return { frame, image };
+}
+function section(title) {
+  const heading = document.createElement('h2'); heading.textContent = title;
+  const row = document.createElement('div'); row.className = 'row';
+  document.getElementById('out').append(heading, row);
+  return row;
+}
+
+// 第一張：冷啟動（要建 16 張參考的距離場）
+const firstStart = performance.now();
+const firstRow = section('首圖（冷啟動）：+0.8σ F 230 天');
+draw({ ...base, sigma: 0.8, cup: 65, days: 230 }, '+0.8σ F 230 天 有穿', firstRow);
+const firstMs = performance.now() - firstStart;
+const firstStats = { ...layout.stats };
+const changeStart = performance.now();
+draw({ ...base, sigma: 0.8, cup: 65, days: 231 }, '+0.8σ F 231 天（換一天）', firstRow);
+const changeMs = performance.now() - changeStart;
+draw({ ...base, sigma: 0.8, cup: 65, days: 230, ...NUDE }, '+0.8σ F 230 天 全裸', firstRow);
+
+const view = params.get('view') || 'main';
+if (view === 'main') {
+  for (const [sigma, cup] of [[0, 50], [-3, 0], [-1.5, 150], [1.5, 80], [3, 150], [-0.65, 150], [2.7, 30]]) {
+    for (const [name, outfit] of [['有穿', CLOTHED], ['全裸', NUDE]]) {
+      const row = section(`${sigma > 0 ? '+' : ''}${sigma}σ ${CUP_NAMES[Math.round(cup / 10)]}・${name}`);
+      for (const [label, stage] of STAGES) draw({ ...base, sigma, cup, ...stage, ...outfit }, label, row);
+    }
+  }
+} else if (view === 'cups') {
+  for (const sigma of [-3, 0, 3]) {
+    const row = section(`${sigma}σ 單胎足月・各罩杯（有穿）`);
+    for (const cup of [0, 30, 50, 80, 100, 130, 150]) draw({ ...base, sigma, cup, days: 280 }, CUP_NAMES[Math.round(cup / 10)], row);
+  }
+} else if (view === 'body') {
+  const row = section('0σ D 單胎足月・體重與臀部');
+  for (const [build, hip] of [[20, 50], [50, 50], [80, 50], [50, 20], [50, 85], [85, 85]]) draw({ ...base, days: 280, build, hip }, `體重 ${build}・臀 ${hip}`, row);
+  const pressure = section('直接給孕肚大小（pressure）：0σ D');
+  for (const value of [0, 2, 4, 6, 8, 10, 12, 15]) draw({ ...base, pressure: value, days: 200 }, `孕肚 ${value}／15`, pressure);
+}
+
+const avg = (key) => (timings.slice(3).reduce((sum, t) => sum + t[key], 0) / Math.max(1, timings.length - 3)).toFixed(1);
+window.__bellyHarness = {
+  fetchMs: +(tFetch - t0).toFixed(1), decodeAndCreateMs: +(tReady - tFetch).toFixed(1), firstFrameMs: +firstMs.toFixed(1), firstStats,
+  stateChangeMs: +changeMs.toFixed(1), averageLayoutMs: +avg('layout'), averagePaintMs: +avg('paint'), frames: timings.length,
+  bytes: buffer.byteLength, frame: painter.frame, stats: layout.stats,
+  // 看得到这一行才是新版（看不到请 Ctrl+Shift+R 强制重新整理）
+  newRules: BELLY_NEW_FIXES.join('、'), linesMerged: true, patchesLoaded: patches.length,
+};
+document.getElementById('stats').textContent = JSON.stringify(window.__bellyHarness, null, 1);
+</script>
+</body>
+</html>

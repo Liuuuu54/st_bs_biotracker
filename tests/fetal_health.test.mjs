@@ -6,6 +6,8 @@ import * as state from '../scripts/state.js';
 import { idealPlacentas } from './ideal_placentas.mjs';
 import { applyToolCall, setRoutineFetalEventsEnabled, TOOL_DEFINITIONS } from '../scripts/tools.js';
 import { buildTrackerPayload } from '../scripts/tracker.js';
+import { describePregnancyBurden } from '../scripts/maternal_body.js';
+import { getNormalLitterSize, getRacePhysiologyProfile } from '../scripts/race_config.js';
 import { projectNarrativeState } from '../scripts/prompts/rules.js';
 import { normalizeReproductiveSettings } from '../scripts/reproductive.js';
 import { CARD_REPRODUCTIVE_FIELDS } from '../scripts/card_settings.js';
@@ -729,4 +731,44 @@ test('追踪视角：守护中的胎儿带 guarded，离场就不带', async () 
   assert.equal(trackerProfile(chatState).pregnant.fetuses[0].guarded, '父方甲在场庇护');
   chatState.sires.甲.isHere = false;
   assert.equal('guarded' in trackerProfile(chatState).pregnant.fetuses[0], false);
+});
+
+test('孕期拖累照 fetalEnergyDrain（已除承载耐受）：人类足月沉重，高耐受同样的肚子照常行动；追踪提示带 burden', () => {
+  assert.match(describePregnancyBurden(0.93, 7), /^沉重/);
+  assert.equal(describePregnancyBurden(0.18, 7), '孕肚虽大，身体扛得住：几乎无碍，照常行动');
+  assert.equal(describePregnancyBurden(0.24, 7), '孕肚虽大，身体扛得住：几乎无碍，照常行动', '高耐受单胎足月（如媚魔）');
+  assert.match(describePregnancyBurden(0.49, 7), /^孕肚虽大，身体扛得住：略有负担/, '高耐受多产正常窝（如月兔双胎）');
+  assert.match(describePregnancyBurden(1.57, 7), /^沉重/, '大窝多产正常窝足月（如玛坦戈三胎）');
+  assert.match(describePregnancyBurden(1.88, 8.5), /^极其沉重/, '人类双胎足月');
+  const human = setup({ stage: '孕晚期', days: 266 });
+  const dragon = setup({ stage: '孕晚期', days: 266 });
+  P(dragon).bio.breedTolerance = 5;
+  // 夹具没推进时间，负担照实测值给（人类单胎足月约 0.93，耐受 5 约 0.18）
+  P(human).pregnant.fetalEnergyDrain = 0.93;
+  P(dragon).pregnant.fetalEnergyDrain = 0.18;
+  const humanBurden = trackerProfile(human).pregnant.burden;
+  const dragonBurden = trackerProfile(dragon).pregnant.burden;
+  assert.ok(humanBurden && dragonBurden);
+  assert.match(humanBurden, /^沉重/);
+  assert.match(dragonBurden, /照常行动/);
+});
+
+test('胎儿负担（1.7.1）：窝仔物种每只乘份量倍率、胎数折减只算超过正常窝数、前期长得快的足月不变轻；人类不变', () => {
+  const drainOf = (race, days, count = Math.max(1, Math.round(getNormalLitterSize(race)))) => {
+    const stage = days < 196 ? '孕中期' : '孕晚期';
+    const chatState = setup({ stage, days, base: { race }, fetuses: Array.from({ length: count }, (_, i) => fetus(i + 1, { race })) });
+    P(chatState).bio.breedTolerance = getRacePhysiologyProfile(race).breedTolerance ?? 1;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
+    return P(chatState).pregnant.fetalEnergyDrain;
+  };
+  const humanSingle = drainOf('人类', 266, 1);
+  const humanTwins = drainOf('人类', 266, 2);
+  assert.ok(Math.abs(humanSingle - 0.93) < 0.03, `人类单胎足月 ${humanSingle}`);
+  assert.ok(humanTwins > 1.8, `人类双胎足月 ${humanTwins}`);
+  // 大窝物种怀自己的正常窝数不超过人类双胎
+  for (const race of ['触手怪', '宝箱怪', '菌毒族']) assert.ok(drainOf(race, 280) < humanTwins, race);
+  // 正常窝数 2 的西方龙不比人类单胎重
+  assert.ok(drainOf('西方龙', 280) < humanSingle);
+  // 前期长得快的卵生到足月不比孕中轻
+  assert.ok(drainOf('鸟族', 280) >= drainOf('鸟族', 140));
 });

@@ -1783,6 +1783,8 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
   return fetus;
 }
 
+/** 负担的下限：已长成份量的比例（足月人类成长速度 × 0.5 约 0.93，取 0.9 不改人类） */
+const FETAL_LOAD_MASS_FLOOR = 0.9;
 /** 单胎对母体的负担；fetalEnergyDrain 是全部胎儿的合计 */
 function getFetusEnergyDrain(profile, fetus) {
   const effectivePregnantDays = clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0);
@@ -1791,8 +1793,12 @@ function getFetusEnergyDrain(profile, fetus) {
   // 每胎用自己的孕龄：异期复孕时晚到那胎不该按先来者的进度计算负担。
   // 既有胎儿没有 conceivedAtDays，算出来就是共用时钟，行为不变。
   const ownAge = Math.max(0, effectivePregnantDays - clampNumber(fetus?.conceivedAtDays, 0, 9999, 0));
-  // 1.4.1 起跟成长速度走：长得快的那段最吃母体，整个孕期的总负担与旧的直线相同
-  const fetalLoad = getFetalLoadFactor(ownAge, getFetusGrowthShape(profile, fetus)) * weight;
+  // 1.4.1 起跟成长速度走：长得快的那段最吃母体，整个孕期的总负担与旧的直线相同。
+  // 1.7.1：另取已长成份量的 0.9 倍当下限（人类曲线几乎不变）——前期长得快的物种（卵生 early、peak）
+  // 到了足月肚子最大时负担不该反而最轻；每胎再乘份量倍率，窝仔物种每只较小，与孕肚同一把尺
+  const shape = getFetusGrowthShape(profile, fetus);
+  const fetalLoad = Math.max(getFetalLoadFactor(ownAge, shape), FETAL_LOAD_MASS_FLOOR * getFetalGrowth(ownAge, shape))
+    * weight * getFetalBulkRatioByRace(fetus?.race, fetus?.bloodline);
   // 每胎索取（1.3.1）：与母体耐受差距越大、雄核胎越吃力；同族为 1
   return (fetalLoad / motherBreedTolerance) * getFetusDemand(profile, fetus);
 }
@@ -1842,7 +1848,9 @@ function applyPregnancyPhysiology(profile, runtime) {
 
   const averageBirth = birthAccumulator / fetuses.length;
   const fetusCountModifier = getFetusCountBirthModifier(fetuses.length);
-  const toleranceCountModifier = Math.max(0.6, 1 - ((fetuses.length - 1) * 0.04));
+  // 胎数折减只算超过母亲那一族正常窝数的部分（1.7.1）：多产物种怀自己的正常窝数不算多胎负担；人类正常窝数 1，照旧从第 2 胎起扣
+  const normalLitter = Math.max(1, Math.round(getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline)));
+  const toleranceCountModifier = Math.max(0.6, 1 - (Math.max(0, fetuses.length - normalLitter) * 0.04));
   const gestationModifierMultiplier = getGestationModifierMultiplier(profile);
 
   const gestationEffectiveSpeed = clampNumber(slowestGestation * gestationModifierMultiplier, 0, GESTATION_SPEED_MAX, slowestGestation);

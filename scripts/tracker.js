@@ -23,7 +23,7 @@ import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
 import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
-import { describeBellySize, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
+import { describeBellySize, describePregnancyBurden, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
 import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
@@ -1424,6 +1424,11 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   // 读原档：这里的 profile.pregnant 已经换成送给模型的精简版
   const bellySize = getBellySize(item?.profile);
   if (profile.pregnant && bellySize > 0) profile.pregnant.bellySize = Number(bellySize.toFixed(1));
+  // 孕期对行动的拖累：照后台的 fetalEnergyDrain（已除承载耐受、乘胎儿索取）；产后回缩与胎内回归不算
+  const carrying = (Array.isArray(item?.profile?.pregnant?.fetuses) ? item.profile.pregnant.fetuses : []).some((fetus) => fetus && !fetus.pendingImplantation);
+  if (profile.pregnant && bellySize > 0 && carrying && String(item?.profile?.base?.stage || '') !== '产后恢复') {
+    profile.pregnant.burden = describePregnancyBurden(item?.profile?.pregnant?.fetalEnergyDrain, bellySize);
+  }
   // 生殖疼痛（分娩、妊娠、月经）：有痛才送，例如「3（月经）」
   const reproPain = describeReproductivePain(item?.profile);
   if (reproPain) profile.pain = reproPain;

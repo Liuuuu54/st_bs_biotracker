@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孕體特寫動畫 harness</title>
+<style>
+  body { margin: 0; padding: 12px; background: #14111b; color: #e6dfe8; font: 13px/1.6 system-ui, sans-serif; }
+  canvas { display: block; image-rendering: pixelated; width: 544px; max-width: 100%; aspect-ratio: 136 / 99; border: 1px solid #3a3144; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 8px 0; align-items: center; }
+  button, select, input { font: inherit; }
+  #stats { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; color: #b9adb7; }
+  label { display: inline-flex; gap: 4px; align-items: center; }
+</style>
+</head>
+<body>
+<h1 style="font-size:15px;margin:0 0 6px">孕體特寫：動畫（第 3 段）</h1>
+<canvas id="view" width="136" height="99"></canvas>
+<div class="bar">
+  <label>體型 <input id="sigma" type="range" min="-3" max="3" step="0.05" value="0"></label>
+  <label>罩杯 <input id="cup" type="range" min="0" max="150" step="1" value="60"></label>
+  <label>孕日 <input id="days" type="range" min="0" max="364" step="1" value="260"></label>
+  <label>胎數 <input id="count" type="range" min="1" max="5" step="1" value="2"></label>
+  <label><input id="nude" type="checkbox"> 全裸</label>
+</div>
+<div class="bar">
+  <label>活力 <input id="vitality" type="range" min="0" max="100" value="70"></label>
+  <label>性慾 <input id="libido" type="range" min="0" max="100" value="10"></label>
+  <label>困意 <input id="sleep" type="range" min="0" max="100" value="20"></label>
+  <label>洩意 <input id="excretion" type="range" min="0" max="100" value="20"></label>
+  <label>餓意 <input id="hunger" type="range" min="0" max="100" value="20"></label>
+  <label>乳意 <input id="milk" type="range" min="0" max="100" value="20"></label>
+  <label>臭意 <input id="odor" type="range" min="0" max="100" value="20"></label>
+  <label>胎兒健康 <input id="health" type="range" min="0" max="100" value="50"></label>
+  <label>胎兒活力 <select id="vigor"><option value="0">安靜</option><option value="1" selected>一般</option><option value="2">好動</option><option value="3">激烈</option></select></label>
+</div>
+<div class="bar">
+  <label>產程 <select id="laborPhase"><option value="none">無</option><option value="prodromal">產兆前驅</option><option value="latent">第一產程 潛伏</option><option value="active">第一產程 活躍</option><option value="transition">第一產程 過渡</option><option value="descent">胎體下降</option><option value="delivery">胎體娩出</option><option value="interval">間歇期</option><option value="placenta">供養器官娩出</option></select></label>
+  <label><input id="push" type="checkbox"> 用力</label>
+  <button id="braxton" type="button">假宮縮（三分鐘內反覆）</button>
+  <button id="spray" type="button">噴乳</button>
+  <button data-event="orgasm" type="button">高潮</button><button data-event="thrust" type="button">抽送三下</button><button data-event="thrust" data-reach="1" type="button">抽送三下（頂到）</button>
+  <button data-sibling="kick" type="button">首踢尾</button><button data-sibling="shove" type="button">首推擠尾</button><button data-sibling="cuddle" type="button">首依偎尾</button>
+  <span id="fetusButtons"></span>
+</div>
+<pre id="stats"></pre>
+<script type="module">
+import { createBellyAnimator } from '../scripts/belly_anim.js';
+import { decodeBellyData } from '../scripts/belly_data.js';
+import { createBellyLayout } from '../scripts/belly_layout.js';
+import { createBellyPainter } from '../scripts/belly_render.js';
+
+const $ = (id) => document.getElementById(id);
+const data = decodeBellyData(await (await fetch('../assets/belly/closeup-data.bin')).arrayBuffer());
+// 手修的修正點（編輯器匯出的檔）；沒有這個檔就不套
+let patches = [];
+try { const response = await fetch('../assets/belly/closeup-patches.json', { cache: 'no-store' }); if (response.ok) patches = (await response.json()).patches || []; } catch { /* 沒有檔案 */ }
+const layout = createBellyLayout(data, { patches });
+const painter = createBellyPainter(layout);
+const animator = createBellyAnimator(layout, painter);
+const canvas = $('view');
+const context = canvas.getContext('2d');
+let sceneMs = 0;
+function readState() {
+  const nude = $('nude').checked;
+  const number = (id) => Number($(id).value);
+  return {
+    sigma: number('sigma'), cup: number('cup'), build: 50, hip: 50, days: number('days'), count: number('count'), weight: 1,
+    hormStage: 'pregnant', stageProgress: 30, births: 0, milk: number('milk'), noMilk: false, hunger: number('hunger'), odor: number('odor'),
+    fetuses: Array.from({ length: number('count') }, (_, k, list) => ({ size: number('days') / 280, vigor: number('vigor'), health: number('health'), ...(number('count') === 3 ? { zone: [{ v: 0.25, w: 0.25 }, { v: 0.3, w: 0.75 }, { v: 0.78, w: 0.45 }][k] } : {}) })),
+    showBra: !nude, showShorts: !nude, strapless: !nude,
+    vitality: number('vitality'), libido: number('libido'), sleep: number('sleep'), excretion: number('excretion'), vigor: number('vigor'),
+    laborPhase: $('laborPhase').value, laborEffort: $('push').checked ? 'push' : 'rest',
+  };
+}
+function apply() {
+  const start = performance.now();
+  const before = animator.stats.scenes;
+  animator.setState(readState());
+  if (animator.stats.scenes !== before) sceneMs = performance.now() - start;
+  const holder = $('fetusButtons');
+  holder.replaceChildren(...Array.from({ length: Number($('count').value) }, (_, index) => ['kick', 'big', 'roll'].map((kind) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `第 ${index + 1} 胎${{ kick: '踢', big: '用力踢', roll: '翻身' }[kind]}`;
+    button.onclick = () => animator.trigger(kind, { fetus: index, now: performance.now() });
+    return button;
+  })).flat());
+}
+for (const element of document.querySelectorAll('input,select')) element.oninput = apply;
+$('braxton').onclick = () => animator.trigger('falseContraction', { now: performance.now() });
+$('spray').onclick = () => animator.trigger('spray', { now: performance.now() });
+for (const button of document.querySelectorAll('[data-event]')) button.onclick = () => animator.trigger(button.dataset.event, { reach: Boolean(button.dataset.reach), now: performance.now() });
+for (const button of document.querySelectorAll('[data-sibling]')) button.onclick = () => animator.trigger('sibling', { actor: 0, target: Math.max(1, Number(document.getElementById('count').value) - 1), interaction: button.dataset.sibling, now: performance.now() });
+apply();
+let last = 0;
+let total = 0;
+let frames = 0;
+let worst = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (now - last < 120 || document.hidden) return;   // 每秒約 8 格，與預覽頁相同
+  last = now;
+  const start = performance.now();
+  const frame = animator.tick(now);
+  context.putImageData(new ImageData(new Uint8ClampedArray(frame.pixels.buffer), frame.width, frame.height), 0, 0);
+  const cost = performance.now() - start;
+  total += cost; frames += 1; worst = Math.max(worst, cost);
+  if (frames % 8 === 0) {
+    window.__bellyAnim = { averageFrameMs: +(total / frames).toFixed(2), worstFrameMs: +worst.toFixed(2), frames, lastSceneMs: +sceneMs.toFixed(1), patchesLoaded: patches.length, patchWeight: +(animator.scene?.rest.manual.weight ?? 0).toFixed(2), scenes: animator.stats.scenes, motion: Object.fromEntries(Object.entries(frame.motion).filter(([, value]) => typeof value === 'number').map(([key, value]) => [key, +value.toFixed(2)])), bumps: frame.bumps.length };
+    $('stats').textContent = JSON.stringify(window.__bellyAnim, null, 1);
+  }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

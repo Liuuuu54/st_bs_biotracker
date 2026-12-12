@@ -368,6 +368,27 @@ export function describeBellySize(value) {
   return BELLY_SIZE_TIERS[getBellySizeTier(value)][1];
 }
 
+/**
+ * 孕期对行动与体力的拖累（1.7.1 承载耐受重新定位）：照后台的 pregnant.fetalEnergyDrain 换成白话，
+ * 与症状、需求上涨、羊膜磨损同一个数（各胎负荷 × 索取 ÷ 母体承载耐受），不另起一套。
+ * 人类单胎：孕 120 天约 0.41、180 天约 0.74、足月约 0.90～0.93；双胎足月约 1.88～1.93。
+ * 耐受 5 单胎足月约 0.18，耐受 3 约 0.25～0.30；大窝多产族正常窝数足月多落 0.5～1.57（明显～沉重）
+ */
+export const PREGNANCY_BURDEN_TIERS = Object.freeze([
+  [0.25, '几乎无碍，照常行动'],
+  [0.5, '略有负担：久站久走容易累，弯腰不便'],
+  [0.8, '明显负担：动作放慢、容易喘、常要扶腰歇息'],
+  [1.6, '沉重：步履蹒跚、起身吃力，剧烈活动力不从心'],
+  [Infinity, '极其沉重：行动大受限制，多半要人搀扶或卧床'],
+]);
+
+export function describePregnancyBurden(fetalEnergyDrain, bellySize = 0) {
+  const drain = Math.max(0, Number(fetalEnergyDrain) || 0);
+  const text = PREGNANCY_BURDEN_TIERS.find(([limit]) => drain < limit)[1];
+  // 肚子明明很大却没什么负担：点明是她扛得住，免得模型照外观写成步履蹒跚
+  return Number(bellySize) >= 6 && drain < PREGNANCY_BURDEN_TIERS[1][0] ? `孕肚虽大，身体扛得住：${text}` : text;
+}
+
 /** 胸部比孕前大了多少（增量的罩杯数，四舍五入到半个） */
 export function getBustGrowthText(increment) {
   const cups = Math.round((Number(increment) || 0) / 5) / 2;

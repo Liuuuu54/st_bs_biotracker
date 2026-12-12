@@ -192,6 +192,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- pregnantDays: 这次妊娠的孕龄天数，等同产科从末次月经/本族等价周期起点计算的孕周天数。',
   '- effectivePregnantDays: 真正计入胎儿发育与阶段推进的有效孕龄天数；当妊娠被冻结时，它可以停在原地而 pregnantDays 继续增加。',
   '- allocation: 这次怀孕养分偏给谁（平衡、偏养母、偏养宝、极度…），只读：偏养母的人会丰腴、臀腿变厚，胎儿偏小但稳；偏养宝的胎儿长得大，母体容易饿、累、消瘦。',
+  '- burden: 孕期对行动与体力的拖累，系统照胎儿对母体的负担算好（胎儿负荷与索取 ÷ 她的承载耐受，与妊娠症状同一个来源；同样的肚子，承载耐受高的种族照常奔波、劳作乃至战斗，低的寸步难行），只读。描写她走路、起身、干活、打斗吃不吃力以它为准，不要只看孕肚外观；剧烈活动对胎儿的影响另由 bsFetalEvent 结算。',
   '- bellySize: 孕肚大小（0–15），系统按孕程与肚子里装的量算出，只读。足月单胎约 7、双胎约 8.5、三胎约 10；超过 10 是任何衣服都包不住的巨大孕肚。产后恢复期间从约 4 随恢复回缩到 0，胎内回归的回归期从 10 回落。描写孕肚外观以它为准，不要把数值写进叙事。',
   '- laborHours / effectiveLaborHours / laborPhase / laborBirthNumber / laborPain 仅在产兆前驱或正式产程期间发送；产后恢复不再表示分娩疼痛。',
   '- 妊娠阶段依序是胚前期（0～5 周，刚着床、还没有任何症状，性别看不出来）、孕早期（5～14 周）、孕中期、孕晚期、临产期（37～42 周）、逾期；阶段由有效孕日自动推算，不要用工具改。',
@@ -787,7 +788,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
   }
   if (profiles.some((profile) => profile.pregnant)) {
     lines.push(
-      '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小（平坦、微隆、明显隆起、浑圆、足月大小、硕大、巨大；产后会慢慢缩回）；allocation 这胎养分偏给谁；pain（在角色层）生殖疼痛与来源，标了痛即为爽时她把这些痛感受为快感（不因此加性欲）；fetalMovementFelt 她现在感觉不感觉得到胎动（看胎量，不看孕龄），false 时不写她感到胎动；laborPhase 产程内部阶段；laborPain 分娩疼痛 0-10，描写不得明显超过；amnionDurability 或胎儿上的 amnion 表示羊膜（完好、变薄、很薄、已破），已破即破水。',
+      '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小（平坦、微隆、明显隆起、浑圆、足月大小、硕大、巨大；产后会慢慢缩回）；burden 孕期对行动与体力的拖累（已照她的承载耐受算好，写走路、起身、干活、打斗吃不吃力以它为准，耐受高的可挺着孕肚照常奔波战斗）；allocation 这胎养分偏给谁；pain（在角色层）生殖疼痛与来源，标了痛即为爽时她把这些痛感受为快感（不因此加性欲）；fetalMovementFelt 她现在感觉不感觉得到胎动（看胎量，不看孕龄），false 时不写她感到胎动；laborPhase 产程内部阶段；laborPain 分娩疼痛 0-10，描写不得明显超过；amnionDurability 或胎儿上的 amnion 表示羊膜（完好、变薄、很薄、已破），已破即破水。',
       '- pregnant.laborEffort / pushFatigue（产程中）：push 表示产妇正在用力、rest 表示停下来喘口气；第一产程用力是白费力气；pushFatigue 用力疲劳（还有余力、疲惫、力竭），力竭时越推越没效果，描写可体现喘息与脱力。',
       '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（适中，或偏大、巨大胎、超巨胎、偏小、很小、极小；写着「生产时可能卡住」时，生产可能真的卡住，描写不要先替它卡住）；growth 有才出现，是这一胎比该有的小、长得慢（发育偏缓、明显迟缓）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致；placenta 是胎盘带来的后果（胎动较闷、前置不能顺产、某胎供养分得少），有才出现。',
     );

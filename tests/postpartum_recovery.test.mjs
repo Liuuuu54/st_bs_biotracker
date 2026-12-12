@@ -170,22 +170,23 @@ test('v1 存档迁移：只换掉没自订过的旧内置耐受，并保留进�
   const migrated = state.getChatState(ctx, settings);
   const bio = (name) => migrated.characters[name].profile.bio;
   assert.equal(migrated.schemaVersion, 22);
-  assert.equal(bio('旧龙').breedTolerance, 2, '旧内置值 10 → 新内置值 2');
+  assert.equal(bio('旧龙').breedTolerance, 3, '旧内置值 10 → 新内置值 3（1.7.1 起）');
   assert.equal(bio('旧龙').recoveryDays, computePostpartumRecoveryDays({ recoveryCoefficient: getRacePhysiologyProfile('西方龙').recoveryCoefficient }));
   assert.equal(bio('自订龙').breedTolerance, 5, '自订过的耐受不动');
-  assert.equal(migrated.characters['孕龙'].runtime.originalPregnancyBio.breedTolerance, 2);
-  assert.ok(Math.abs(bio('孕龙').breedTolerance - 2 * 0.96) < 1e-9, '孕中的耐受连胎数修正一起重算');
+  assert.equal(migrated.characters['孕龙'].runtime.originalPregnancyBio.breedTolerance, 3);
+  // 迁移照当时的公式（从第 2 胎起折减）；1.7.1 起下一次推进会照「超过正常窝数才折减」重算
+  assert.ok(Math.abs(bio('孕龙').breedTolerance - 3 * 0.96) < 1e-9, '孕中的耐受连胎数修正一起重算');
   assert.equal('recoveryDays' in migrated.characters['孕龙'].runtime.originalPregnancyBio, false);
   assert.equal(bio('恢复中').recoveryDays, 77, '正在产后恢复的天数不打断');
-  assert.equal(bio('混血').breedTolerance, 1.5, '混血按各成分平均换算：(1 + 2) / 2');
+  assert.equal(bio('混血').breedTolerance, 2, '混血按各成分平均换算：(1 + 3) / 2');
 
   // 楼层快照也要迁移，回溯时才不会把旧耐受带回来
   const restored = state.createEmptyChatState();
   restored.snapshots = migrated.snapshots;
   state.restoreChatStateFromSnapshot(restored, migrated.snapshots.at(-1));
-  assert.equal(restored.characters['旧龙'].profile.bio.breedTolerance, 2);
+  assert.equal(restored.characters['旧龙'].profile.bio.breedTolerance, 3);
   assert.equal(restored.characters['自订龙'].profile.bio.breedTolerance, 5);
-  assert.equal(restored.characters['孕龙'].runtime.originalPregnancyBio.breedTolerance, 2, '快照里的孕前原值也要迁移');
+  assert.equal(restored.characters['孕龙'].runtime.originalPregnancyBio.breedTolerance, 3, '快照里的孕前原值也要迁移');
 
   // 迁移只做一次
   migrated.characters['旧龙'].profile.bio.breedTolerance = 10;

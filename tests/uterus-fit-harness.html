@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>子宮圖：鞘與劍 harness</title>
+<style>
+  body { margin: 0; padding: 12px; background: #14111b; color: #e6dfe8; font: 13px/1.5 system-ui, sans-serif; }
+  h2 { font-size: 13px; margin: 14px 0 6px; color: #f3d3c8; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  figure { margin: 0; }
+  canvas { display: block; image-rendering: pixelated; width: 192px; height: 240px; border: 2px solid #3a3144; border-radius: 4px; }
+  figcaption { font-size: 11px; color: #b9adb7; margin-top: 2px; max-width: 196px; }
+  button { font: inherit; margin-right: 8px; }
+</style>
+</head>
+<body>
+<h1 style="font-size:15px;margin:0 0 6px">子宮圖：鞘與劍（每 5.5 秒重播一次插入）</h1>
+<div><button id="replay" type="button">現在重播</button><label><input id="condom" type="checkbox"> 戴套</label> <button id="ejaculate" type="button">射精</button></div>
+<div id="out"></div>
+<script type="module">
+import { computeUterusLayout } from '../scripts/uterus_layout.js';
+import { createUterusRenderer } from '../scripts/uterus_render.js';
+
+const fetus = (embryoId, over = {}) => ({ embryoId, fusionCheckedWith: [], tags: [], fathers: `父${embryoId}`, race: '人类', fatherRace: '人类', gender: '女', embryoType: '胎生', weight: 1, tendencyAngle: 0, affinity: 0, amnionDurability: 100, descentStage: -2, ...over });
+const profile = (stage, fetuses, days, diff) => ({
+  base: { stage, days: 0, race: '人类', libido: 60, uterinePressure: 0, sperms: [], penetrationState: 'inserted', penetrationFit: diff === null ? null : { male: '甲', diff } },
+  pregnant: { pregnantDays: days, effectivePregnantDays: days, fetuses, presentingEmbryoId: null },
+  immune: {},
+});
+const renderers = [];
+function add(row, caption, state, options = {}) {
+  const canvas = document.createElement('canvas');
+  const figure = document.createElement('figure');
+  const text = document.createElement('figcaption');
+  text.textContent = caption;
+  figure.append(canvas, text);
+  row.append(figure);
+  const renderer = createUterusRenderer(canvas, { animated: true });
+  renderer.setLayout(computeUterusLayout(state, options));
+  renderers.push(renderer);
+}
+function section(title) {
+  const heading = document.createElement('h2'); heading.textContent = title;
+  const row = document.createElement('div'); row.className = 'row';
+  document.getElementById('out').append(heading, row);
+  return row;
+}
+const empty = (diff) => profile('卵泡期', [], 0, diff);
+const big = section('劍大於鞘（硬擠）：恰好契合、略有落差、明顯不合、極不相稱、體型懸殊');
+for (const [label, diff] of [['恰好契合 0', 0], ['略有落差 +1', 1], ['明顯不合 +2', 2], ['極不相稱 +3', 3], ['體型懸殊 +5', 5]]) add(big, label, empty(diff));
+const small = section('劍小於鞘（鬆脫）');
+for (const [label, diff] of [['恰好契合 0', 0], ['略有落差 −1', -1], ['明顯不合 −2', -2], ['極不相稱 −3', -3], ['體型懸殊 −5', -5]]) add(small, label, empty(diff));
+const length = section('鞘的長度（相對她的體型）：−2、−1、相稱、+1、+2、相稱且經產鬆寬');
+for (const relative of [-2, -1, 0, 1, 2]) add(length, `相對 ${relative > 0 ? '+' : ''}${relative}`, empty(0), { sheath: { relative } });
+add(length, '相稱・經產鬆寬', empty(0), { sheath: { relative: 0, loose: true } });
+const pregnant = section('懷孕中：20 週單胎、足月單胎、足月雙胎（各配 明顯不合 +2 與 −2）');
+for (const [label, days, count] of [['20 週', 140, 1], ['足月', 270, 1], ['足月雙胎', 270, 2]]) {
+  for (const diff of [2, -2]) add(pregnant, `${label}・${diff > 0 ? '+' : ''}${diff}`, profile(days > 200 ? '孕晚期' : '孕中期', Array.from({ length: count }, (_, i) => fetus(i + 1)), days, diff));
+}
+const play = () => { for (const renderer of renderers) renderer.playCue(document.getElementById('condom').checked ? 'insertCondom' : 'insert', { userRequested: true }); };
+document.getElementById('replay').onclick = play;
+document.getElementById('ejaculate').onclick = () => { for (const renderer of renderers) renderer.playCue(document.getElementById('condom').checked ? 'ejaculateCondom' : 'ejaculate', { userRequested: true }); };
+play();
+setInterval(play, 5500);
+window.__uterusFit = { renderers: renderers.length };
+</script>
+</body>
+</html>

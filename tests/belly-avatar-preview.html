@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>特寫頭像預覽</title>
+<style>
+  body { margin: 0; padding: 12px; background: #14111b; color: #e6dfe8; font: 13px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  h2 { font-size: 13px; margin: 14px 0 6px; color: #f3d3c8; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
+  .controls label { display: flex; gap: 6px; align-items: center; }
+  .chips { display: flex; gap: 4px; }
+  .chip { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #3a3144; cursor: pointer; padding: 0; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  figure { margin: 0; text-align: center; }
+  figcaption { font-size: 12px; color: #b9adb7; margin-top: 2px; }
+  canvas { display: block; image-rendering: pixelated; border-radius: 8px; }
+  .box { padding: 6px; border-radius: 10px; }
+  #note { color: #b9adb7; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>特寫頭像草稿：朝左，瀏海遮眼（向量／像素可切換）</h1>
+<div class="controls">
+  <label>膚色 <input type="color" id="skin" value="#efbba2"><span class="chips" id="skinChips"></span></label>
+  <label>髮色 <input type="color" id="hair" value="#2e2938"><span class="chips" id="hairChips"></span></label>
+  <label>畫法 <select id="mode"><option value="svg" selected>向量（B）</option><option value="pixel">像素</option></select></label>
+  <label>放大 <select id="scale"><option>1</option><option>1.5</option><option selected>2</option><option>3</option></select></label>
+  <label>底 <select id="bg"><option value="none">無框</option><option value="soft">淡圓角底</option><option value="light">淺色背景</option></select></label>
+</div>
+<div id="note">本頁只看畫稿：表情由下面的部件組合，還沒接 4 值／6 意（下一步）。</div>
+<h2>表情一覽</h2>
+<div class="grid" id="grid"></div>
+<h2>部件組合</h2>
+<div class="controls" id="parts"></div>
+<div class="grid" id="play"></div>
+<script>
+  if (location.protocol === 'file:') document.getElementById('note').textContent = '請用本機伺服器開：node tests/ui_server.mjs 8018，再開 http://localhost:8018/tests/belly-avatar-preview.html';
+</script>
+<script type="module">
+import { AVATAR_BROWS, AVATAR_DEFAULT_COLORS, AVATAR_LIDS, AVATAR_MOUTHS, AVATAR_SIZE, buildAvatarBase, createAvatarHairRamp, paintAvatar } from '../scripts/belly_avatar_sprite.js';
+import { createBellyPalette } from '../scripts/belly_render.js';
+import { buildAvatarSvg } from '../scripts/belly_avatar_svg.js';
+import { DISPLAY_SKIN_PRESETS } from '../scripts/display_colors.js';
+
+const $ = (id) => document.getElementById(id);
+const HAIR_PRESETS = [['黑', '#2e2938'], ['深棕', '#4a3426'], ['棕', '#6b4a32'], ['金', '#c9a24a'], ['銀白', '#c8c8d4'], ['紅', '#b03a3a'], ['粉', '#e79ab8'], ['藍', '#3d5fa8']];
+const EXPR = [
+  ['平常', {}], ['無力（活力低）', { pale: 1, brow: 'droop', mouth: 'slight', tilt: [-1, 1] }],
+  ['情慾 1', { blush: 1 }], ['情慾 2', { blush: 2, mouth: 'pant' }], ['情慾滿', { blush: 3, mouth: 'pant', drool: true }],
+  ['情壓', { brow: 'furrow', sweat: 1, mouth: 'grit' }], ['痛', { brow: 'furrow', mouth: 'biteLip', sweat: 2, pale: 0.6 }],
+  ['痛即為爽', { brow: 'troubled', mouth: 'smileOpen', blush: 3, lid: 'half', sweat: 1, drool: true }],
+  ['睏', { lid: 'half', brow: 'droop', tilt: [-1, 1] }], ['睡著', { lid: 'closed', tilt: [-1, 2] }], ['哈欠', { mouth: 'yawn', lid: 'closed', tilt: [0, -1] }],
+  ['餓／寂', { mouth: 'frown', tilt: [0, 1] }], ['用力（產程）', { mouth: 'exhale', brow: 'furrow', sweat: 2, tilt: [0, -1] }],
+];
+const base = buildAvatarBase();
+const chips = (host, list, input) => { for (const [label, color] of list) { const b = document.createElement('button'); b.className = 'chip'; b.title = label; b.style.background = color; b.addEventListener('click', () => { input.value = color; render(); }); host.appendChild(b); } };
+chips($('skinChips'), DISPLAY_SKIN_PRESETS.map((p) => [p.label, p.color]), $('skin'));
+chips($('hairChips'), HAIR_PRESETS, $('hair'));
+
+const parts = { mouth: 'flat', brow: 'flat', lid: 'none', blush: 0, sweat: 0, drool: false, pale: 0, tiltX: 0, tiltY: 0 };
+const select = (key, options) => { const l = document.createElement('label'); l.textContent = key; const s = document.createElement('select'); for (const o of options) { const op = document.createElement('option'); op.value = op.textContent = o; s.appendChild(op); } s.value = String(parts[key]); s.addEventListener('change', () => { parts[key] = typeof parts[key] === 'number' ? Number(s.value) : s.value === 'true' ? true : s.value === 'false' ? false : s.value; render(); }); l.appendChild(s); $('parts').appendChild(l); };
+select('mouth', Object.keys(AVATAR_MOUTHS)); select('brow', Object.keys(AVATAR_BROWS)); select('lid', Object.keys(AVATAR_LIDS));
+select('blush', [0, 1, 2, 3]); select('sweat', [0, 1, 2]); select('drool', [false, true]); select('pale', [0, 0.5, 1]); select('tiltX', [-1, 0, 1]); select('tiltY', [-1, 0, 1, 2]);
+
+function colors() {
+  const palette = createBellyPalette({ skinBase: $('skin').value });
+  return { ...AVATAR_DEFAULT_COLORS, skin: palette.skin, line: palette.line, hair: createAvatarHairRamp($('hair').value) };
+}
+function figure(name, expression, c) {
+  const scale = Number($('scale').value);
+  let canvas;
+  if ($('mode').value === 'svg') {
+    canvas = document.createElement('div');
+    canvas.style.width = canvas.style.height = `${AVATAR_SIZE * scale}px`;
+    canvas.innerHTML = buildAvatarSvg(expression, c);
+    canvas.firstElementChild.style.width = canvas.firstElementChild.style.height = '100%';
+  } else {
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = AVATAR_SIZE;
+    canvas.style.width = canvas.style.height = `${AVATAR_SIZE * scale}px`;
+    canvas.getContext('2d').putImageData(new ImageData(paintAvatar(base, expression, c), AVATAR_SIZE, AVATAR_SIZE), 0, 0);
+  }
+  const box = document.createElement('div'); box.className = 'box';
+  const bg = $('bg').value;
+  box.style.background = bg === 'soft' ? 'rgba(255,255,255,0.06)' : bg === 'light' ? '#e9e2ea' : 'transparent';
+  box.appendChild(canvas);
+  const f = document.createElement('figure'); f.appendChild(box);
+  const cap = document.createElement('figcaption'); cap.textContent = name; f.appendChild(cap);
+  return f;
+}
+function render() {
+  const c = colors();
+  $('grid').replaceChildren(...EXPR.map(([n, e]) => figure(n, e, c)));
+  $('play').replaceChildren(figure('組合', { ...parts, tilt: [parts.tiltX, parts.tiltY] }, c));
+}
+for (const id of ['skin', 'hair', 'scale', 'bg', 'mode']) $(id).addEventListener('input', render);
+render();
+</script>
+</body>
+</html>

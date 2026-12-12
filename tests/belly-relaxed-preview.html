@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>放鬆胸型預覽</title>
+<style>
+  body { margin: 0; padding: 12px; background: #14111b; color: #e6dfe8; font: 13px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 10px; }
+  .controls label { display: flex; gap: 6px; align-items: center; }
+  .controls output { min-width: 2.5em; color: #f3d3c8; }
+  #stats { font-family: ui-monospace, monospace; font-size: 12px; color: #b9adb7; margin-bottom: 8px; }
+  table { border-collapse: collapse; }
+  th { font-weight: normal; color: #f3d3c8; padding: 2px 6px; text-align: left; }
+  td { padding: 2px 4px; vertical-align: top; }
+  .pair { display: flex; gap: 2px; }
+  canvas { display: block; image-rendering: pixelated; width: 204px; height: 148px; border: 1px solid #3a3144; }
+  .pair canvas:last-child { border-color: #f07aa8; }
+  body.big canvas { width: 272px; height: 198px; }
+</style>
+</head>
+<body>
+<h1>放鬆胸型（實驗）：每格左為現行（支撐胸型去掉胸衣），右為放鬆形變</h1>
+<div class="controls">
+  <label>體型 σ <select id="sigma"><option>-3</option><option>-1.5</option><option selected>0</option><option>1.5</option><option>3</option></select></label>
+  <label>下垂（N 杯格數）<input id="sag" type="range" min="0" max="24" step="0.5" value="9"><output id="sagOut"></output></label>
+  <label>外攤（N 杯格數）<input id="spread" type="range" min="0" max="8" step="0.5" value="3"><output id="spreadOut"></output></label>
+  <label>上極補滿<input id="fill" type="range" min="0" max="8" step="0.5" value="3"><output id="fillOut"></output></label>
+  <label>收短<input id="retract" type="range" min="0" max="0.4" step="0.01" value="0.15"><output id="retractOut"></output></label>
+  <label><input id="contact" type="checkbox" checked>停在孕肚上</label>
+  <label><input id="big" type="checkbox">放大</label>
+</div>
+<div class="controls" id="anim">
+  <strong>動畫</strong>
+  <label>罩杯 <select id="aCup"><option value="50">D</option><option value="100">I</option><option value="130">L</option><option value="150" selected>N</option></select></label>
+  <label>孕況 <select id="aStage"><option value="0">未孕</option><option value="2">單胎足月</option><option value="4">三胎</option><option value="5">五胎</option></select></label>
+  <button id="shake">晃一下</button><button id="kick">胎踢</button>
+  <span style="color:#b9adb7">左：穿胸衣　中：支撐胸型裸身（現行）　右：放鬆胸型</span>
+</div>
+<div class="pair" id="animOut" style="margin-bottom:12px"></div>
+<div id="stats">載入中…</div>
+<div id="out"></div>
+<script>
+  // 用 file:// 直接開時，瀏覽器不讓模組與資料檔載入，頁面會停在「載入中…」
+  if (location.protocol === 'file:') document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('stats').textContent = '請用本機伺服器開：在專案根目錄執行 node tests/ui_server.mjs 8018，再開 http://localhost:8018/tests/belly-relaxed-preview.html';
+  });
+</script>
+<script type="module">
+import { decodeBellyData } from '../scripts/belly_data.js';
+import { createBellyLayout } from '../scripts/belly_layout.js';
+import { createBellyAnimator } from '../scripts/belly_anim.js';
+import { createBellyPalette, createBellyPainter } from '../scripts/belly_render.js';
+
+const buffer = await (await fetch('../assets/belly/closeup-data.bin')).arrayBuffer();
+const data = decodeBellyData(buffer);
+let patches = [];
+try { const response = await fetch('../assets/belly/closeup-patches.json', { cache: 'no-store' }); if (response.ok) patches = (await response.json()).patches || []; } catch { /* 沒有檔案 */ }
+const layout = createBellyLayout(data, { patches });
+const painter = createBellyPainter(layout);
+const palette = createBellyPalette({});
+
+const NUDE = { showBra: false, showShorts: false, strapless: false };
+const base = { sigma: 0, cup: 50, build: 50, hip: 50, days: 0, count: 1, weight: 1, hormStage: 'pregnant', stageProgress: 30, births: 0, milk: 20, libido: 10, laborPhase: 'none', ...NUDE };
+const STAGES = [['未孕', { days: 0, hormStage: 'cycle' }], ['20 週', { days: 140 }], ['單胎足月', { days: 280 }], ['雙胎', { days: 280, count: 2 }], ['三胎', { days: 280, count: 3 }], ['五胎', { days: 280, count: 5 }]];
+const params = new URLSearchParams(location.search);
+const ALL_CUPS = [['B', 30], ['D', 50], ['G', 80], ['I', 100], ['L', 130], ['N', 150]];
+const CUPS = params.get('cups') ? ALL_CUPS.filter(([name]) => params.get('cups').split(',').includes(name)) : ALL_CUPS;
+if (params.has('big')) document.addEventListener('DOMContentLoaded', () => {});
+const $ = (id) => document.getElementById(id);
+
+function canvasOf(state) {
+  const image = painter.paint(layout.layout(state), palette);
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width; canvas.height = image.height;
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(image.pixels.buffer), image.width, image.height), 0, 0);
+  return canvas;
+}
+
+function render() {
+  const sigma = Number($('sigma').value);
+  const release = { sag: Number($('sag').value), spread: Number($('spread').value), fill: Number($('fill').value), retract: Number($('retract').value), contact: $('contact').checked };
+  $('sagOut').textContent = release.sag; $('spreadOut').textContent = release.spread; $('fillOut').textContent = release.fill; $('retractOut').textContent = release.retract;
+  document.body.classList.toggle('big', $('big').checked || params.has('big'));
+  const t0 = performance.now();
+  const table = document.createElement('table');
+  const head = table.insertRow();
+  head.appendChild(document.createElement('th'));
+  for (const [name] of STAGES) { const th = document.createElement('th'); th.textContent = name; head.appendChild(th); }
+  for (const [cupName, cup] of CUPS) {
+    const row = table.insertRow();
+    const th = document.createElement('th'); th.textContent = cupName; row.appendChild(th);
+    for (const [, stage] of STAGES) {
+      const state = { ...base, sigma, cup, ...stage };
+      const pair = document.createElement('div'); pair.className = 'pair';
+      pair.append(canvasOf(state), canvasOf({ ...state, release }));
+      row.insertCell().appendChild(pair);
+    }
+  }
+  $('out').replaceChildren(table);
+  $('stats').textContent = `σ ${sigma}，${CUPS.length * STAGES.length * 2} 張，${Math.round(performance.now() - t0)} ms`;
+}
+
+for (const id of ['sigma', 'sag', 'spread', 'fill', 'retract', 'contact', 'big']) $(id).addEventListener('change', render);
+render();
+
+// 動畫：同一個狀態三種穿法並排，呼吸與晃動照插件的動畫器
+const CLOTHED = { showBra: true, showShorts: true, strapless: true };
+const animators = [0, 1, 2].map(() => createBellyAnimator(layout, painter));
+const canvases = animators.map(() => { const c = document.createElement('canvas'); c.style.width = '408px'; c.style.height = '297px'; return c; });
+$('animOut').replaceChildren(...canvases);
+function animStates() {
+  const stage = STAGES[Number($('aStage').value)][1];
+  const state = { ...base, sigma: Number($('sigma').value), cup: Number($('aCup').value), ...stage };
+  const release = { sag: Number($('sag').value), spread: Number($('spread').value), fill: Number($('fill').value), retract: Number($('retract').value), contact: $('contact').checked };
+  return [{ ...state, ...CLOTHED }, state, { ...state, release }];
+}
+function setAnim() { animStates().forEach((state, k) => animators[k].setState(state, palette)); }
+setAnim();
+for (const id of ['aCup', 'aStage', 'sigma', 'sag', 'spread', 'fill', 'retract', 'contact']) $(id).addEventListener('change', setAnim);
+$('shake').addEventListener('click', () => { const now = performance.now(); for (const a of animators) a.motion.bounces.push({ start: now, size: 1.4 }); });
+$('kick').addEventListener('click', () => { for (const a of animators) a.trigger('big', { now: performance.now() }); });
+function frame(now) {
+  animators.forEach((a, k) => {
+    const image = a.tick(now);
+    const c = canvases[k];
+    if (c.width !== image.width) { c.width = image.width; c.height = image.height; }
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(image.pixels.buffer.slice(0)), image.width, image.height), 0, 0);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
