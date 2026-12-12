@@ -102,6 +102,26 @@ test('挤压 24～48 小时后自己松开；进产程也松开', () => {
   assert.equal(organs(chatState)[1].compressedBy, undefined);
 });
 
+test('敲胎盘：又饿又渴；抵免饮食的衍生种族改推 flux，通知写极性需求名', () => {
+  Math.random = () => 0;
+  const vampire = separate();
+  P(vampire).base.derivedType = '血族';
+  P(vampire).metabolism = { ...(P(vampire).metabolism || {}), flux: -20 };
+  const result = knock(vampire, 0);
+  assert.equal(result.applied, true, result.message);
+  assert.ok(P(vampire).metabolism.flux < -20, '负极往更负');
+  assert.ok(!(P(vampire).metabolism.food > 0) && !(P(vampire).metabolism.thirst > 0), '血族不饿不渴');
+  assert.match(result.message, /对血欲的渴求跟着涌了上来/);
+
+  const mage = separate();
+  P(mage).base.derivedType = '魔导';
+  P(mage).metabolism = { ...(P(mage).metabolism || {}), flux: 0, food: 0, thirst: 0 };
+  const second = knock(mage, 0);
+  assert.equal(P(mage).metabolism.flux, 0, '没抵免饮食就照常饿渴，不推 flux');
+  assert.ok(P(mage).metabolism.food > 0 && P(mage).metabolism.thirst > 0, '又饿又渴');
+  assert.match(second.message, /胃里跟着空了起来，口也干了/);
+});
+
 test('产兆前驱起不再抢食，记忆照记', () => {
   Math.random = () => 0;
   const chatState = setup([fetus(1, { nutrientId: 1 }), fetus(2, { nutrientId: 1 })], [placenta(1, [1, 2])], { stage: '产兆前驱', days: 270 });

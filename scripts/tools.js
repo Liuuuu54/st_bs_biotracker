@@ -130,6 +130,7 @@ import {
   getRaceOutletOptions,
   getRaceSwordSuggestion,
   getNormalLitterSize,
+  getDerivedTypeFluxProfile,
 } from './race_config.js';
 import { getFetalGrowth, getFetalGrowthRate, getFetalKickStrength, getFetalLoadFactor } from './fetal_growth.js';
 import { describeMovementCue, getFetalDailyActivity } from './fetal_activity.js';
@@ -13778,6 +13779,13 @@ function getOrganKnockBlocker(profile, fetus, fetuses, now) {
   return '';
 }
 
+/** 敲胎盘时母亲跟着饿起来的体感：抵免饮食的衍生种族照她的极性需求名（血欲、妖力……） */
+function describeKnockCraving(profile) {
+  if (!isMetabolismExempt(profile, 'food')) return '胃里跟着空了起来，口也干了';
+  const fluxName = String(getDerivedTypeFluxProfile(profile.base.derivedType)?.fluxName || '').trim();
+  return fluxName ? `对${fluxName}的渴求跟着涌了上来` : '身子跟着发虚';
+}
+
 /** 敲一次（getOrganKnockBlocker 已放行）：器官磨损、进冷却、记进胎儿记忆；回传方式 */
 function performOrganKnock(profile, fetus, fetuses, now) {
   const organ = getOrganOfFetus(profile.pregnant, fetus);
@@ -13794,7 +13802,9 @@ function performOrganKnock(profile, fetus, fetuses, now) {
     return mode;
   }
   if (organ.embryoIds.length > 1) shiftSupplyShare(organ, fetuses, fetus);
-  raiseNeed(profile, 'food', KNOCK_HUNGER * demand);
+  // 讨的是母亲供养那一侧：饿、渴各一份；抵免饮食的衍生种族（血族、修炼……）改推极性需求 flux，方向照孕期代谢
+  if (isMetabolismExempt(profile, 'food')) driftDerivedFlux(profile, KNOCK_HUNGER * demand);
+  else for (const key of ['food', 'thirst']) raiseNeed(profile, key, KNOCK_HUNGER * demand);
   return mode;
 }
 
@@ -13822,7 +13832,7 @@ function applyOrganKnock(chatState, character, female, args, skip) {
   const visible = fetuses.filter(isFetusKnownToCharacter);
   const who = `${female}腹中第${visible.indexOf(fetus) + 1}胎`;
   const summary = mode === 'draw'
-    ? `${who}一下下顶着自己那块，下腹被扯得发紧，胃里跟着空了起来`
+    ? `${who}一下下顶着自己那块，下腹被扯得发紧，${describeKnockCraving(profile)}`
     : mode === 'yolk'
       ? `${who}一下下顶着自己的卵黄，下腹一阵阵发紧，里面那团动得格外起劲`
       : `${who}在壳里一下下敲着，下腹传来细碎的叩击感`;
