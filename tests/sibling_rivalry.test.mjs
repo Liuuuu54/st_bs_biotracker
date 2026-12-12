@@ -124,20 +124,161 @@ test('敲自己的胎盘：胎儿健康＋、器官 −0.02、母体饿；冷却
   assert.equal(knock(chatState, 1).applied, false, '太破了不敲');
 });
 
-test('胎儿记忆最多 3 格：同对象同种只累加，满了淘汰最淡的；出生时跟着孩子纪录走', () => {
+test('胎儿记忆对人 3 格：同对象同种每个故事日最多 +1，满了淘汰最淡的；出生时跟着孩子纪录走', () => {
   Math.random = () => 0.99;
   const chatState = setup([fetus(1), fetus(2), fetus(3), fetus(4)], undefined, { stage: '孕晚期' });
   const again = (kind, a, b) => { P(chatState).cooldown.siblingInteractionUsed = false; sibling(chatState, kind, a, b); };
   again('kick', 0, 1);
   again('kick', 0, 1);
+  assert.equal(P(chatState).pregnant.fetuses[0].memories[0].count, 1, '同一天再踢不加');
+  passHours(chatState, 24);
+  again('kick', 0, 1);
   again('kick', 0, 2);
   again('cuddle', 0, 3);
   again('shove', 0, 2);
-  const memories = P(chatState).pregnant.fetuses[0].memories;
+  const memories = P(chatState).pregnant.fetuses[0].memories.filter((item) => typeof item.who === 'number');
   assert.equal(memories.length, 3);
-  assert.deepEqual(memories.find((item) => item.who === 2), { who: 2, kind: 'kicked', count: 2, lastAt: 0 });
+  assert.deepEqual(memories.find((item) => item.who === 2), { who: 2, kind: 'kicked', count: 2, lastAt: 1440 });
   const surgery = applyToolCall(chatState, { name: 'bsChildbirth', arguments: { female: 'A', force: true } });
   assert.equal(surgery.applied, true, surgery.message);
   const child = P(chatState).children.find((item) => item.birthEmbryoId === 1);
-  assert.equal(child.fetalMemories.length, 3);
+  assert.ok(child.fetalMemories.filter((item) => typeof item.who === 'number').length === 3);
+});
+
+// ── 1.7.1 补完：解压、敲器官的距离与卵黄系、胎儿自己的经验、镜头外的手足戏 ──
+
+test('压人的那胎不再挨着这块器官的主人（换位、入盆）就松开', () => {
+  Math.random = () => 0.99;
+  const chatState = setup([fetus(1, { nutrientId: 1 }), fetus(2, { nutrientId: 2 }), fetus(3, { nutrientId: 3 })],
+    [placenta(1, [1]), placenta(2, [2]), placenta(3, [3])]);
+  organs(chatState)[2].compressedBy = 1;
+  organs(chatState)[2].compressedUntil = 99999;
+  passHours(chatState, 1);
+  assert.equal(organs(chatState)[2].compressedBy, undefined, '第 1 胎和第 3 胎中间隔着第 2 胎');
+  organs(chatState)[1].compressedBy = 1;
+  organs(chatState)[1].compressedUntil = 99999;
+  P(chatState).pregnant.fetuses[0].descentStage = 1;
+  passHours(chatState, 1);
+  assert.equal(organs(chatState)[1].compressedBy, undefined, '压人的那胎入盆了');
+});
+
+test('母亲睡一觉翻个身，挤压有一半机会松开', () => {
+  Math.random = () => 0.99;
+  const chatState = separate();
+  P(chatState).immune = {};
+  sibling(chatState, 'shove', 0, 1);
+  assert.equal(organs(chatState)[1].compressedBy, 1);
+  Math.random = () => 0.3;
+  P(chatState).metabolism.sleep = 80;
+  const slept = applyToolCall(chatState, { name: 'bsAdjustMetabolism', arguments: { female: 'A', options: { sleep: 60 } } });
+  assert.equal(slept.applied, true, slept.message);
+  assert.equal(organs(chatState)[1].compressedBy, undefined);
+});
+
+test('敲器官要够得到：单胎居中，贴在右缘的胎盘够不到', () => {
+  const chatState = setup([fetus(1, { nutrientId: 1 })], [placenta(2, [1], { id: 1 })]);
+  const result = knock(chatState, 0);
+  assert.equal(result.applied, false);
+  assert.match(result.message, /too far/);
+  organs(chatState)[0].position = { side: 1, height: -3, face: 'posterior' };
+  assert.equal(knock(chatState, 0).applied, true, '偏右一格够得到');
+});
+
+const MID = { stage: '孕中期', days: 150 }; // 卵胎生到孕晚期卵黄就吃完了
+test('卵胎生敲卵黄吃得快、母亲不饿；卵生敲蛋壳只伤不补；卵黄见底就敲不出来', () => {
+  Math.random = () => 0;
+  const yolk = (over = {}) => ({ id: 1, kind: 'yolk', embryoIds: [1], state: 'active', integrity: 1, reserve: 0.5, ...over });
+  const ovo = setup([fetus(1, { nutrientId: 1, embryoType: '卵胎生' })], [yolk()], MID);
+  P(ovo).immune = {};
+  const result = knock(ovo, 0);
+  assert.equal(result.applied, true, result.message);
+  assert.equal(organs(ovo)[0].reserve, 0.47);
+  assert.equal(organs(ovo)[0].integrity, 0.98);
+  assert.ok(P(ovo).pregnant.fetuses[0].health > 50);
+  assert.ok(!(P(ovo).metabolism.food > 0), '母亲不会因此饿');
+  const egg = setup([fetus(1, { nutrientId: 1, embryoType: '卵生' })], [yolk()], MID);
+  assert.equal(knock(egg, 0).applied, true);
+  assert.equal(P(egg).pregnant.fetuses[0].health, 50, '敲壳不补');
+  assert.equal(organs(egg)[0].integrity, 0.98);
+  assert.equal(organs(egg)[0].reserve, 0.5);
+  assert.match(P(egg).notify.secondly, /壳里/);
+  const empty = setup([fetus(1, { nutrientId: 1, embryoType: '卵胎生' })], [yolk({ reserve: 0.05 })], MID);
+  assert.match(knock(empty, 0).message, /used up/);
+});
+
+test('记忆分两池：对人 3 格、自身与宫内 2 格，打架洗不掉自己的经验；母亲的亲近不进记忆', () => {
+  Math.random = () => 0.99;
+  const chatState = setup([fetus(1), fetus(2), fetus(3), fetus(4)], undefined, { stage: '孕晚期' });
+  const first = P(chatState).pregnant.fetuses[0];
+  first.memories = [{ who: 'self', kind: 'knockedOrgan', count: 1, lastAt: 0 }, { who: 'womb', kind: 'deprived', count: 1, lastAt: 0 }];
+  const again = (kind, a, b) => { P(chatState).cooldown.siblingInteractionUsed = false; sibling(chatState, kind, a, b); };
+  again('kick', 0, 1);
+  again('kick', 0, 2);
+  again('kick', 0, 3);
+  again('shove', 0, 1);
+  const memories = P(chatState).pregnant.fetuses.find((item) => item.embryoId === 1).memories;
+  assert.equal(memories.filter((item) => typeof item.who === 'number').length, 3);
+  assert.equal(memories.filter((item) => item.who === 'self' || item.who === 'womb').length, 2);
+  applyToolCall(chatState, { name: 'bsFetalEvent', arguments: { female: 'A', time: '某日', kind: 'bonding', change: 'significant', fetusIndex: 0, content: '她摸着肚子哼歌' } });
+  assert.ok(P(chatState).pregnant.fetuses.every((item) => !(item.memories || []).some((memory) => memory.who === 'mother')));
+});
+
+test('宫内环境与熟悉的存在：母亲情压高记紧绷；在场的人满 12 小时记一次，未满 20 周认不得', () => {
+  Math.random = () => 0.99;
+  const chatState = setup([fetus(1)], undefined, { stage: '孕晚期', days: 220 });
+  P(chatState).base.psyStress = 999;
+  chatState.sires.B = { race: '人类', isHere: true };
+  chatState.sires.C = { race: '人类' };
+  passHours(chatState, 13);
+  const memories = P(chatState).pregnant.fetuses[0].memories;
+  assert.ok(memories.some((item) => item.who === 'womb' && item.kind === 'tenseWomb'));
+  assert.ok(memories.some((item) => item.who === 'B' && item.kind === 'familiar'));
+  assert.ok(!memories.some((item) => item.who === 'C'), '没明说在场的父方纪录不算');
+  const young = setup([fetus(1)], undefined, { stage: '孕中期', days: 120 });
+  young.sires.B = { race: '人类', isHere: true };
+  passHours(young, 13);
+  assert.ok(!(P(young).pregnant.fetuses[0].memories || []).some((item) => item.kind === 'familiar'));
+});
+
+test('孕早期只记极端的宫内冲击', () => {
+  Math.random = () => 0.99;
+  const chatState = setup([fetus(1)], undefined, { stage: '孕早期', days: 50 });
+  P(chatState).base.psyStress = 999;
+  P(chatState).pregnant.fetuses[0].health = 5;
+  passHours(chatState, 2);
+  const kinds = (P(chatState).pregnant.fetuses[0].memories || []).map((item) => item.kind);
+  assert.ok(kinds.includes('stressed'));
+  assert.ok(!kinds.includes('tenseWomb'));
+});
+
+test('镜头外：好动的胎每天照活力擲，自己去敲器官、和挨着的手足互动，只记数值与记忆', () => {
+  setRoutineFetalEventsEnabled(true);
+  try {
+    Math.random = () => 0;
+    const chatState = separate();
+    passHours(chatState, 24 * 10);
+    const fetuses = P(chatState).pregnant.fetuses;
+    const kinds = fetuses.flatMap((item) => (item.memories || []).map((memory) => memory.kind));
+    assert.ok(kinds.includes('knockedOrgan'), kinds.join());
+    assert.ok(kinds.some((kind) => ['kicked', 'shoved', 'cuddled'].includes(kind)), kinds.join());
+    assert.ok(organs(chatState)[0].integrity < 1);
+  } finally {
+    setRoutineFetalEventsEnabled(false);
+  }
+});
+
+test('缺养看供养那一侧：渴到满也算；憋到满记挤紧；衍生种族看衍生需求', () => {
+  Math.random = () => 0.99;
+  const kindsAfter = (setupState) => {
+    const chatState = setup([fetus(1)], undefined, { stage: '孕中期', days: 150 });
+    P(chatState).immune = {};
+    setupState(P(chatState));
+    passHours(chatState, 1);
+    return (P(chatState).pregnant.fetuses[0].memories || []).map((item) => item.kind);
+  };
+  assert.ok(kindsAfter((p) => { p.metabolism.thirst = 140; }).includes('deprived'), '渴');
+  assert.ok(kindsAfter((p) => { p.metabolism.urine = 140; }).includes('cramped'), '憋尿顶着子宫');
+  assert.ok(!kindsAfter(() => {}).includes('deprived'), '平常不记');
+  assert.ok(kindsAfter((p) => { p.base.derivedType = '血族'; p.metabolism.flux = -140; }).includes('deprived'), '血族缺血');
+  assert.ok(!kindsAfter((p) => { p.base.derivedType = '血族'; p.metabolism.food = 140; }).includes('deprived'), '血族免疫饿，不算');
 });

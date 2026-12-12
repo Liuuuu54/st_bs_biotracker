@@ -85,10 +85,17 @@ test('足月累积看肚子实际的量，不受母体承载耐受影响', () =>
     runTo(chatState, 270);
     return P(chatState).base.uterinePressure;
   };
-  // 胎重会随每周营养结算微调（那部分受耐受影响），累积公式本身不除耐受：差距只剩这点
-  const high = pressureAt(10);
-  const normal = pressureAt(1);
-  assert.ok(Math.abs(high - normal) / normal < 0.02, `耐受 10：${high}，耐受 1：${normal}`);
+  // 胎重会随每周营养结算微调（那部分受耐受影响），累积公式本身不除耐受：差距只剩这点。
+  // 固定乱数：镜头外敲器官（1.7.1）会让胎儿健康与胎重随机起伏，比的是公式不是运气
+  const realRandom = Math.random;
+  Math.random = () => 0.5;
+  try {
+    const high = pressureAt(10);
+    const normal = pressureAt(1);
+    assert.ok(Math.abs(high - normal) / normal < 0.02, `耐受 10：${high}，耐受 1：${normal}`);
+  } finally {
+    Math.random = realRandom;
+  }
 });
 
 test('发动体质在抽的当下套上等级：病弱、极端情绪的母体偏早，其余不变', () => {

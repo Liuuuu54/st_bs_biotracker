@@ -1351,7 +1351,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           // 供养器官（1.7.0）：编号、份额与胎重基准不外露，只送 placenta 白话
           nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception, identicalSplit: _identicalSplit, drugBias: _drugBias,
           // 1.7.1：胎儿记忆先只记不送；敲器官冷却与头盆不称旗标不外露
-          memories: _memories, knockReadyAt: _knockReadyAt, cephalopelvic: _cephalopelvic,
+          memories: _memories, knockReadyAt: _knockReadyAt, angleSeen: _angleSeen, cephalopelvic: _cephalopelvic,
           ...visibleFetus
         } = fetus;
         const placenta = describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1);
