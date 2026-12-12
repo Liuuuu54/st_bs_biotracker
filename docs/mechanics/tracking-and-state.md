@@ -59,6 +59,8 @@
 
 每個角色的 `base.spermPool`（共池、卵門檻、隨機種子）與逐次接觸 `base.spermContacts` 保存在角色狀態；其中 `spermPool.segment` 是連續段的錨點、凍結來源、係數與首穿資料，存檔重載後從原段續算。建立追蹤 payload 與主流程提示時，深複製後刪除**整個池**及接觸歷史；匯總精源只保留敘事白名單，胎兒的公開審計只留顯示分鐘，孩子的受孕審計從日常提示省略。這項投影不修改保存中的池。[投影](../../scripts/tracker.js)。
 
+追蹤與主線的妊娠投影在有已著床胎兒、孕肚大小 > 0 且階段不是產後恢復時，會附上 `pregnant.burden`。這是由內部 `fetalEnergyDrain` 轉成的行動與體力拖累文字。[提示投影](../../scripts/tracker.js)、[孕期拖累](pregnancy-and-labor.md#孕期拖累)。
+
 追蹤與主線提示的 `children` 逐筆保留原順序，工具可照這個順序用 `childIndex`。常駐欄位限 `name`、`gender`、`age`、`race`、`bloodline`、`derivedType`、`fathers`、`selectedFather`、`paternityClaims`、`ovumFusion`、`provider`、`identicalGroup`、`tags`、`registeredAs`。有出生紀錄時加一行 `birthNote`，例如「早產手術產，2 胞胎中第 2 個出生」。詳細出生紀錄、孕期紀錄、胎兒記憶、天賦及父方細節用於[從子女紀錄註冊](registration.md#從子女紀錄註冊)，系統編號等內部欄位留在狀態中。[子女投影](../../scripts/tracker.js)、[出生概況](../../scripts/tools.js)。
 
 胎兒事件造成器官受損時，`pregnant.fetalEvents` 裡的該筆紀錄加 `organs`，以器官 ID 對應實際完整度扣減（負值）。追蹤提示的事件窗口省略這個數值表。[事件結算](../../scripts/tools.js)、[事件窗口](../../scripts/fetal_health.js)。
