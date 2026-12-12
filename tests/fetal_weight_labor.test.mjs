@@ -140,3 +140,48 @@ test('小胎急产：很小、宫缩够强时，真实模式也会一口气开�
   passHours(normal, 1);
   assert.equal(P(normal).base.stage, '第一产程', '偏小不急产');
 });
+
+// ── 提示词（1.7.1 G）───────────────────────────────────────
+import { buildTrackerPayload, narrateStateNumbers } from '../scripts/tracker.js';
+
+function payloadFetuses(chatState) {
+  const ctx = {
+    chatId: 'size-chat', characters: [], chat: [{ name: '用户', is_user: true, mes: '……' }], name1: '用户', name2: 'A',
+    extensionSettings: { bs_biotracker: { enabled: true, chatStates: { 'size-chat': chatState } } },
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  return buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state.A.profile.pregnant.fetuses;
+}
+
+test('追踪提示：送大小标签、发育偏缓与供养；记忆、敲器官冷却、头盆不称旗标不外露', () => {
+  const chatState = laborAt('孕晚期', [
+    fetus(1, { weight: 1.6, memories: [{ who: 2, kind: 'kicked', count: 1, lastAt: 0 }], knockReadyAt: 99, cephalopelvic: false }),
+    fetus(2, { weight: 0.7, weightAtConception: 1 }),
+  ], { pregnant: { pregnantDays: 220, effectivePregnantDays: 220, nutrients: [
+    { id: 1, kind: 'placenta', embryoIds: [1], state: 'active', integrity: 1, efficiency: 1, position: { side: -2, height: -3, face: 'posterior' } },
+    { id: 2, kind: 'placenta', embryoIds: [2], state: 'active', integrity: 0.8, efficiency: 1, position: { side: 2, height: -3, face: 'posterior' } },
+  ] } });
+  P(chatState).pregnant.fetuses[0].nutrientId = 1;
+  P(chatState).pregnant.fetuses[1].nutrientId = 2;
+  const [big, small] = payloadFetuses(chatState);
+  assert.equal(big.size, '巨大胎');
+  assert.equal(small.size, '偏小');
+  assert.equal(small.growth, '发育偏缓');
+  assert.equal(small.supply, '供养偏弱', '完整度 0.8 × 双胎超容量 0.71');
+  assert.equal(big.supply, '供养略差', '双胎超容量 0.71');
+  for (const key of ['memories', 'knockReadyAt', 'cephalopelvic']) assert.equal(key in big, false, key);
+});
+
+test('主线：份量只给标签；真实模式巨大胎以上补「生产时可能卡住」', () => {
+  for (const [realistic, expected] of [[true, '巨大胎（生产时可能卡住）'], [false, '巨大胎']]) {
+    const chatState = laborAt('孕晚期', [fetus(1, { weight: 1.6 })], { realistic });
+    const view = { A: { profile: { pregnant: { fetuses: [{ weight: 1.6, size: '巨大胎', supply: '供养偏弱' }] } } } };
+    narrateStateNumbers(view, chatState.characters);
+    assert.equal(view.A.profile.pregnant.fetuses[0].weight, expected);
+    assert.equal('size' in view.A.profile.pregnant.fetuses[0], false);
+  }
+  const plain = { A: { profile: { pregnant: { fetuses: [{ weight: 1.1 }] } } } };
+  narrateStateNumbers(plain, laborAt('孕晚期', [fetus(1)]).characters);
+  assert.equal(plain.A.profile.pregnant.fetuses[0].weight, '适中');
+});

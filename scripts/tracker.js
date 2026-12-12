@@ -25,7 +25,8 @@ import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
 import { describeBellySize, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
-import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
+import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
+import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
   buildRecentMessages,
@@ -1349,11 +1350,20 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           laborRecord: _laborRecord,
           // 供养器官（1.7.0）：编号、份额与胎重基准不外露，只送 placenta 白话
           nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception, identicalSplit: _identicalSplit, drugBias: _drugBias,
+          // 1.7.1：胎儿记忆先只记不送；敲器官冷却与头盆不称旗标不外露
+          memories: _memories, knockReadyAt: _knockReadyAt, cephalopelvic: _cephalopelvic,
           ...visibleFetus
         } = fetus;
         const placenta = describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1);
+        const size = fetus.pendingImplantation ? '' : getFetalSizeTier(fetus.weight).label;
+        const growth = fetus.pendingImplantation ? '' : getFetalGrowthLag(fetus).label;
+        const supply = describeFetusSupply(profile, fetus);
         return {
           ...visibleFetus,
+          // 1.7.1：大小标签、比自己潜力小（发育偏缓）、器官供给差
+          ...(size ? { size } : {}),
+          ...(growth ? { growth } : {}),
+          ...(supply ? { supply } : {}),
           ...(placenta ? { placenta } : {}),
           ...(LABOR_STAGES.includes(String(base.stage || '')) && fetus.embryoId === pregnant.presentingEmbryoId ? { presenting: true } : {}),
           positionText: describeFetalPosition(pregnant, fetus),
@@ -1663,10 +1673,16 @@ function describeAmnion(value) {
   return num >= 70 ? '完好' : num >= 40 ? '变薄' : '很薄';
 }
 
-function describeFetalSize(weight) {
+/**
+ * 主线的胎儿份量（1.7.1 照 fetal_size.js 的尺）：只写份量感，不写公斤数与医学名词；
+ * 真实分娩模式下巨大胎以上补一句可能卡住
+ */
+function describeFetalSize(weight, realistic = false) {
   const num = Number(weight);
   if (!Number.isFinite(num)) return undefined;
-  return num < 0.9 ? '偏小' : num > 1.1 ? '偏大' : '适中';
+  const { tier, label } = getFetalSizeTier(num);
+  if (!label) return '适中';
+  return realistic && tier >= 2 ? `${label}（生产时可能卡住）` : label;
 }
 
 function describeAffinity(value) {
@@ -1729,7 +1745,10 @@ function narrateProfileNumbers(view, source, density = 'balanced') {
     if (Array.isArray(pregnant.fetuses)) {
       for (const fetus of pregnant.fetuses) {
         if (!fetus || typeof fetus !== 'object') continue;
-        if (fetus.weight !== undefined) fetus.weight = describeFetalSize(fetus.weight);
+        if (fetus.weight !== undefined) fetus.weight = describeFetalSize(fetus.weight, Boolean(source?.immune?.realisticLabor));
+        // 大小已写进 weight；供养是成因，主线只写体感
+        delete fetus.size;
+        delete fetus.supply;
         if (fetus.affinity !== undefined) fetus.affinity = describeAffinity(fetus.affinity);
         if (fetus.amnionDurability !== undefined) fetus.amnionDurability = describeAmnion(fetus.amnionDurability);
         delete fetus.eggQuality;

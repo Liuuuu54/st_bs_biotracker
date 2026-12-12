@@ -1083,13 +1083,13 @@ const SUPERFETATION_REVEAL_DAYS = SUPERFETATION_RAW_WINDOW_DAYS;
  * 走的是同一条高潮排卵的异期受精路径，额外三个条件同时成立才会变成孕中孕。
  * 三个都是硬筛子，不必再加机率系数：
  *  - 视窗 8-12 周（有效孕日 56-84），比异期本身更窄
- *  - 宿主胎儿的胎重 >= 1.5。典型胎重 0.95，孕期受精上限 1.83，
- *    要父系种族支配度接近满才碰得到
+ *  - 宿主胎儿的胎重 >= 1.25（1.7.1 起，原 1.5）：约天生 +1.7σ，或父系体型大才碰得到；
+ *    视窗与子宫精液两道硬篩照旧
  *  - 子宫内精液总量 > 100（人类尺度，按女方子宫容积倍率换算）。bsAddSperm 建议单次 10-30、
  *    每天衰减 10，要短时间内多次性交才堆得起来
  */
 const NESTED_WINDOW_MIN_DAYS = 56;
-const NESTED_HOST_MIN_WEIGHT = 1.5;
+const NESTED_HOST_MIN_WEIGHT = 1.25;
 const NESTED_MIN_SPERM = 100;
 /** 揭晓时机比一般异期胎晚得多：要到孕晚期才看得到 */
 const NESTED_REVEAL_DAYS = SUPERFETATION_RAW_WINDOW_DAYS + (Number(PREGNANCY_STAGE_DAYS['孕中期']) || 105);
@@ -4516,6 +4516,14 @@ function getLitterOverloadRatio(profile) {
   const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
   const count = fetuses.filter((fetus) => !fetus?.pendingImplantation && !getEnclosingHost(fetus, fetuses)).length;
   return count / Math.max(1, getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline));
+}
+
+/** 追踪页与追踪提示的供养文字（1.7.1，不露小数）：器官供给倍率 0.9 以上不标 */
+export function describeFetusSupply(profile, fetus) {
+  if (!fetus || fetus.pendingImplantation) return '';
+  const factor = getFetusSupplyFactor(profile, fetus);
+  // 人类双胎光是超容量就 0.71（略差）、三胎 0.58（偏弱）
+  return factor >= 0.9 ? '' : factor >= 0.7 ? '供养略差' : factor >= 0.5 ? '供养偏弱' : '供养很差';
 }
 
 /** 这一胎的器官供给倍率（1.7.1）；没有器官时 1。孕中孕的内胎吃宿主的，跟宿主同一个倍率 */

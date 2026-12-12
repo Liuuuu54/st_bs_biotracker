@@ -82,8 +82,8 @@ test('视窗未到 8 周时只是普通异期胎', () => {
   assert.ok(lateOf(chatState), '但异期受精本身仍成立');
 });
 
-test('宿主胎重不足 1.5 时只是普通异期胎', () => {
-  const chatState = one({ hosts: [fetus({ weight: 1.4 })] });
+test('宿主胎重不足 1.25 时只是普通异期胎', () => {
+  const chatState = one({ hosts: [fetus({ weight: 1.24 })] });
   conceiveOnce(chatState);
   assert.equal(nestedOf(chatState), undefined);
   assert.ok(lateOf(chatState));
@@ -94,6 +94,12 @@ test('精液不超过 100 时只是普通异期胎', () => {
   conceiveOnce(chatState);
   assert.equal(nestedOf(chatState), undefined);
   assert.ok(lateOf(chatState));
+});
+
+test('1.7.1 起胎重 1.25 就能当宿主', () => {
+  const chatState = one({ hosts: [fetus({ weight: 1.25 })] });
+  conceiveOnce(chatState);
+  assert.ok(nestedOf(chatState));
 });
 
 test('宿主取最重的一胎', () => {

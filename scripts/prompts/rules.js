@@ -240,6 +240,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- fetuses[*].tendencyAngleText: 系统额外附带的胎位文字说明，如 头位(头朝下)/臀位(臀部朝下)/横位/斜位。',
   '- fetuses[*].positionText: 这一胎在子宫里的深度，由系统的胎动与产程自动结算：顶到宫顶／宫中／子宫低位／入盆／进入产道／着冠／先露部已出；卡住时会写明（如 与另一胎在入口互锁、肩部卡住、在宿主胎儿体内）。描写胎儿位置、腹部下沉、入盆时须与它一致，不要自行改写。',
   '- fetuses[*].placenta: 这一胎的胎盘（或不定型组织）长在哪、跟谁共用、分得多少、有没有被别的胎儿压住，由系统结算；「同羊膜囊」是几胎挤在同一个囊里。多胎时 placenta 写出各胎的胎盘位置与分配，可用来写胎儿之间争抢、挤占；单胎只在值得写进剧情时出现（前壁胎动较闷、低置、前置）。写「完全前置，不能顺产」时不能让她顺产，要生须用 bsChildbirth 手术产。',
+  '- fetuses[*].size／growth／supply（1.7.1，系统结算，有才出现）：size 是这一胎相对母体的大小（偏大、巨大胎、超巨胎；偏小、很小、极小），一胎有两胎份量的超巨胎也是正当结果；growth 是比它自己该有的大小长得慢（发育偏缓、明显迟缓），天生小不算；supply 是胎盘供养跟不上（供养略差、偏弱、很差），多胎挤着本来就会略差。描写只写份量感与体感（沉、坠、顶得满、肚子不太见长），不写公斤数、百分比与医学名词。',
   '- fetuses[*].backSideText: 胎背朝母体哪一侧（左前／右前／左后／右后；横位时写成朝上或朝下、偏前或偏后）。与胎位角度互相独立，由系统的胎动与产程结算；胎背朝后（枕后位）时胎儿的脸朝母体腹侧，真实分娩模式下产程较慢、较痛。描写胎动方向、胎背贴着哪一侧肚皮时须与它一致。卵生、胎转卵生出生时是蛋，没有这一项，也没有枕后位。',
   '- fetuses 的排列顺序是子宫里由左至右的相对位置，不代表出生顺序；正在下降或娩出的那一胎带 presenting=true。',
   '- fetuses[*].affinity: 母胎之間的親密度（-50～50），由 bsFetalEvent 的 bonding（亲近）、estrangement（疏离）改变，也会参与 derivedType 进展。',
@@ -788,7 +789,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
     lines.push(
       '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小（平坦、微隆、明显隆起、浑圆、足月大小、硕大、巨大；产后会慢慢缩回）；allocation 这胎养分偏给谁；pain（在角色层）生殖疼痛与来源，标了痛即为爽时她把这些痛感受为快感（不因此加性欲）；fetalMovementFelt 她现在感觉不感觉得到胎动（看胎量，不看孕龄），false 时不写她感到胎动；laborPhase 产程内部阶段；laborPain 分娩疼痛 0-10，描写不得明显超过；amnionDurability 或胎儿上的 amnion 表示羊膜（完好、变薄、很薄、已破），已破即破水。',
       '- pregnant.laborEffort / pushFatigue（产程中）：push 表示产妇正在用力、rest 表示停下来喘口气；第一产程用力是白费力气；pushFatigue 用力疲劳（还有余力、疲惫、力竭），力竭时越推越没效果，描写可体现喘息与脱力。',
-      '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（偏小、适中、偏大）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致；placenta 是胎盘带来的后果（胎动较闷、前置不能顺产、某胎供养分得少），有才出现。',
+      '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（适中，或偏大、巨大胎、超巨胎、偏小、很小、极小；写着「生产时可能卡住」时，生产可能真的卡住，描写不要先替它卡住）；growth 有才出现，是这一胎比该有的小、长得慢（发育偏缓、明显迟缓）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致；placenta 是胎盘带来的后果（胎动较闷、前置不能顺产、某胎供养分得少），有才出现。',
     );
   }
   if (profiles.some((profile) => profile.base?.stage === '胚前期')) {

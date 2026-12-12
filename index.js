@@ -123,9 +123,10 @@ import {
   describeBirthRecord,
   listActiveSymptomBadges,
 } from './scripts/tools.js';
-import { applyToolCall, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
+import { applyToolCall, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeOrganForTracker, reconcileNourishment } from './scripts/nourishment.js';
+import { getFetalGrowthLag, getFetalSizeTier } from './scripts/fetal_size.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
@@ -5843,6 +5844,10 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         ...fetus,
         // 供养器官（1.7.0）：哪一种、长在哪、跟谁共用、状态标签（不露小数）
         organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1),
+        // 1.7.1：份量标签、发育偏缓、供养
+        sizeLabel: getFetalSizeTier(fetus.weight).label,
+        growthLabel: getFetalGrowthLag(fetus).label,
+        supplyLabel: describeFetusSupply(profile, fetus),
         derivedInheritance: buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking),
         harmBreakdown: getFetalHarmBreakdown(profile, fetus),
         guardedBy: chatState ? getGuardingSire(chatState, fetus) : '',
@@ -6703,6 +6708,7 @@ function renderWombFetusCard(item, index, data) {
         ${renderFetusDerivedInheritanceLine(item?.derivedInheritance)}
         ${describeBackSide(item) ? `<span class="bs-bt-womb-card-line">${escapeHtml(describeBackSide(item))}</span>` : ''}
         ${renderFetusOrganLine(item)}
+        ${[item?.sizeLabel, item?.growthLabel, item?.supplyLabel].some(Boolean) ? `<span class="bs-bt-womb-card-line">${escapeHtml(['份量 ' + (item?.sizeLabel || '适中'), item?.growthLabel, item?.supplyLabel].filter(Boolean).join('・'))}</span>` : ''}
         ${item?.provider ? `<span class="bs-bt-womb-card-line">${escapeHtml(`遗传母方 ${item.provider}`)}</span>` : ''}
         ${renderFetusTagRow(item)}
         ${talents.length > 0 ? `<details class="bs-bt-womb-talents" data-womb-talents="${escapeHtml(id)}"${wombOpenTalents.has(id) ? ' open' : ''}><summary>胎教（${talents.length}）</summary><span class="bs-bt-womb-card-line">${escapeHtml(talents.map((talent) => { const level = Number(talent.level) || 0; return `${talent.name}(${level > 0 ? '+' : ''}${level})`; }).join('、'))}</span></details>` : ''}
