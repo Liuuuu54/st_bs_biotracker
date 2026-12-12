@@ -64,6 +64,8 @@ test('孕晚期的斜位重新定位不会弄丢或复制胎儿', () => {
   for (let run = 0; run < 60; run += 1) {
     const chatState = pregnantWith(3);
     const profile = () => chatState.characters['A'].profile;
+    // 1.7.1 起三胎的分娩时钟约 34 周就到，开流产保护挡住孕晚期发动，才停得住
+    profile().immune.miscarriage = true;
     // 推到孕晚期并停在那里，只检查胎儿阵列本身
     for (let i = 0; i < 200 && profile().base.stage !== '孕晚期'; i += 1) {
       applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 1 } });

@@ -202,8 +202,8 @@ test('回归期的孕肚大小顶到上限并随时间回落', () => {
 test('生下来是全新个体，孩子带 rebirth 标签与继承来的天赋', () => {
   const chatState = setup({}, { talents: [{ skillId: 2, level: -1, exp: -10 }] });
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 0 });
-  // 直接推到足月再分娩
-  call(chatState, 'bsPassedTime', { day: 280 });
+  // 推到刚进临产期再分娩（1.7.1 起长跳跃按天切段，推到 40 周可能途中就自然发动、生完了）
+  call(chatState, 'bsPassedTime', { day: 261 });
   const result = call(chatState, 'bsChildbirth', { female: '艾拉' });
   assert.equal(result.applied, true, result.message);
   const children = hostOf(chatState).children;

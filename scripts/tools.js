@@ -156,7 +156,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -4588,6 +4588,7 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null) {
     const at = speed > 0 ? Math.max(0, days - (eff - k * 7) / speed) : days;
     // 镜头外胎儿事件（1.6.2）：这一个孕周照产前护理抽几件，先结算再周结算
     applyRoutineFetalWeek(profile, k);
+    agePlacentas(profile, k);
     const overloadRatio = getLitterOverloadRatio(profile);
     for (const fetus of fetuses) {
       if (!isImplantedFetus(fetus)) continue;
@@ -5360,6 +5361,65 @@ const TERM_READINESS_SPREAD = 0.5;
 const TERM_PRESSURE_RAMP_DAYS = 14;
 const POSTTERM_PRESSURE_MULTIPLIER = 2;
 
+// 分娩时钟（1.7.1）：供养器官发出的足月讯号。讯号比＝Σ 各器官（效率 × 完整度，共用的算 √胎数块）÷ 种族正常窩数，
+// 发动孕日＝足月 × 讯号比^(−k)。比正常窝大往前（k 0.15），比正常窝小只略晚（k 0.05，最多约 5%）；
+// 卵生每颗蛋讯号 1、k 一律 0.05，主要靠撑大那条路提前。卵胎生到 1.7.2 前卵黄当胎盘、效率取 1。
+// 不存累积量：把孕日平移成「时钟孕日」，宫压照原本的时间表从时钟 37 周起累积
+const LABOR_CLOCK_DUE_DAYS = 280;
+const LABOR_CLOCK_K_LARGE = 0.11;
+const LABOR_CLOCK_K_SMALL = 0.05;
+const LABOR_CLOCK_K_EGG = 0.05;
+const LABOR_CLOCK_STAGES = Object.freeze(['孕晚期', '临产期', '逾期']);
+// 保胎（只撑到 42 周：防早产，不是延产）：「比足月提前」的那段打折（中效提前 20 天变 14 天），
+// 撑大那条路的宫压累积也乘同一个倍率；42 周后两者都照常
+const AMNION_CLOCK_UNTIL_DAYS = POSTTERM_START_DAYS;
+
+/** 足月讯号：{ ratio, k }；没有着床的胎时 null */
+export function getLaborSignal(profile) {
+  const pregnant = profile?.pregnant;
+  const all = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+  const fetuses = all.filter((fetus) => !fetus?.pendingImplantation && !getEnclosingHost(fetus, all));
+  if (!fetuses.length) return null;
+  let signal = 0;
+  const counted = new Set();
+  for (const organ of getNutrients(pregnant)) {
+    if (!organ || organ.state === 'detached') continue;
+    const members = fetuses.filter((fetus) => organ.embryoIds?.includes(Number(fetus.embryoId)));
+    if (!members.length) continue;
+    for (const fetus of members) counted.add(fetus);
+    const output = organ.kind === 'yolk' ? 1
+      : clampNumber(organ.efficiency, 0, 2, 1) * clampNumber(organ.integrity, 0, 1, 1);
+    signal += output * Math.sqrt(members.length);
+  }
+  // 旧存档没有器官的胎各算一块正常胎盘
+  signal += fetuses.filter((fetus) => !counted.has(fetus)).length;
+  const ratio = signal / Math.max(1, getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline));
+  const eggOnly = fetuses.every((fetus) => String(fetus?.embryoType || '') === '卵生');
+  const k = eggOnly ? LABOR_CLOCK_K_EGG : ratio > 1 ? LABOR_CLOCK_K_LARGE : LABOR_CLOCK_K_SMALL;
+  return { ratio, k };
+}
+
+/** 时钟比足月提前（负）或延后（正）几个有效日 */
+export function getLaborClockShift(profile) {
+  const signal = getLaborSignal(profile);
+  if (!signal || !(signal.ratio > 0)) return 0;
+  return LABOR_CLOCK_DUE_DAYS * (signal.ratio ** -signal.k - 1);
+}
+
+/** 时钟孕日：有效孕日扣掉平移 */
+function getLaborClockDays(profile, effectiveDays = profile?.pregnant?.effectivePregnantDays) {
+  const days = clampNumber(effectiveDays, 0, 9999, 0);
+  const shift = getLaborClockShift(profile);
+  const amnion = shift < 0 && days < AMNION_CLOCK_UNTIL_DAYS ? (amnionProtection(profile)?.clockFactor ?? 1) : 1;
+  return days - shift * amnion;
+}
+
+/** 时钟已到 37 周、可以照足月方式发动：临产期、逾期一律算；孕晚期要时钟提前到了才算（这时发动就是早产） */
+function isTermOnsetStage(profile, stage = String(profile?.base?.stage || '')) {
+  if (stage === '临产期' || stage === '逾期') return true;
+  return stage === '孕晚期' && getLaborClockDays(profile) >= TERM_START_DAYS;
+}
+
 function randomStandardNormal(random = Math.random) {
   const u = Math.max(Number.EPSILON, random());
   const v = Math.max(Number.EPSILON, random());
@@ -5422,17 +5482,19 @@ function getTermReadiness(profile) {
 function applyTermPressure(profile, tick, female) {
   const base = profile?.base || {};
   const stage = String(base.stage || '');
-  if ((stage !== '临产期' && stage !== '逾期') || tick.passedDays <= 0) return;
+  if (!LABOR_CLOCK_STAGES.includes(stage) || tick.passedDays <= 0) return;
 
   const pregnant = profile?.pregnant || {};
   const effectivePregnantDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
+  const clockDays = getLaborClockDays(profile, effectivePregnantDays);
   const gestationSpeed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
-  const elapsed = Math.min(tick.passedDays * gestationSpeed, Math.max(0, effectivePregnantDays - TERM_START_DAYS));
+  const elapsed = Math.min(tick.passedDays * gestationSpeed, Math.max(0, clockDays - TERM_START_DAYS));
   if (elapsed <= 0) return;
-  const midpointDays = effectivePregnantDays - elapsed / 2;
+  const midpointDays = clockDays - elapsed / 2;
   const ramp = 1 + Math.max(0, midpointDays - TERM_START_DAYS) / TERM_PRESSURE_RAMP_DAYS;
-  const postTerm = stage === '逾期' ? POSTTERM_PRESSURE_MULTIPLIER : 1;
-  const increment = getFetalBulk(profile) * getTermReadiness(profile) * ramp * postTerm * elapsed;
+  const postTerm = stage === '逾期' || midpointDays >= POSTTERM_START_DAYS ? POSTTERM_PRESSURE_MULTIPLIER : 1;
+  const amnion = effectivePregnantDays < AMNION_CLOCK_UNTIL_DAYS ? (amnionProtection(profile)?.clockFactor ?? 1) : 1;
+  const increment = getFetalBulk(profile) * getTermReadiness(profile) * ramp * postTerm * amnion * elapsed;
   const pressureCap = getUterinePressureCap(profile);
   base.uterinePressure = clampNumber((base.uterinePressure || 0) + increment, 0, pressureCap, base.uterinePressure || 0);
   profile.base = base;
@@ -7301,11 +7363,33 @@ function enterProdromalStage(profile, female, stage, message, { cue = true } = {
 
 const EXTENSION_AMNION_REGEN_PER_DAY = 5;
 
-/** 固膜药（1.5.3）：孕期中（产程前）羊膜每天修复一点，最多回满；破了的不补 */
+// 胎盘老化（1.7.1）：足月起胎盘完整度每孕周往下掉，过了预产期掉得更快；照供给公式慢慢拖小胎儿、拖越久越危险。
+// 延产期凍结（延产手段整个停住，不老化）；保胎药让老化变慢。卵黄与不定型不走血肉老化。
+const PLACENTA_AGING_PER_WEEK = 0.01;
+const PLACENTA_AGING_POSTTERM_PER_WEEK = 0.03;
+/** 过了预产期（40 周）掉得更快；临产期从 37 周开始，逾期另从 42 周算 */
+const PLACENTA_DUE_DAYS = 280;
+
+function agePlacentas(profile, week) {
+  const days = week * 7;
+  if (days < TERM_START_DAYS || String(profile?.base?.stage || '') === '延产期') return;
+  const rate = (days >= PLACENTA_DUE_DAYS ? PLACENTA_AGING_POSTTERM_PER_WEEK : PLACENTA_AGING_PER_WEEK)
+    * (amnionProtection(profile)?.agingFactor ?? 1);
+  for (const organ of getNutrients(profile?.pregnant)) {
+    if (organ.kind !== 'placenta' || organ.state !== 'active') continue;
+    organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) * (1 - rate)) * 1000) / 1000;
+  }
+}
+
+/** 保胎药（1.5.3 固膜，1.7.1 改名）：孕期中（产程前）羊膜每天修复一点，最多回满；破了的不补。胎盘、不定型的完整度也每天修一点 */
 function regenerateMedicatedAmnion(profile, tick) {
   const days = Math.max(0, Number(tick?.deltaDays) || 0);
   const protection = amnionProtection(profile);
   if (days <= 0 || !protection) return;
+  for (const organ of getNutrients(profile?.pregnant)) {
+    if (organ.kind === 'yolk' || organ.state !== 'active') continue;
+    organ.integrity = Math.round(Math.min(1, clampNumber(organ.integrity, 0, 1, 1) + protection.repairPerDay * days) * 1000) / 1000;
+  }
   for (const sac of getAmnionSacs(profile?.pregnant)) {
     const current = getSacDurability(sac);
     if (current <= 0 || current >= AMNION_INTACT) continue;
@@ -7421,7 +7505,8 @@ function applyExtendPregnancy(chatState, args) {
 function maybeStartLabor(profile, tick, female) {
   const base = profile.base || {};
   const stage = String(base.stage || '');
-  if (!['临产期', '逾期'].includes(stage) || tick.passedHours <= 0) return false;
+  if (!isTermOnsetStage(profile, stage) || tick.passedHours <= 0) return false;
+  if (stage === '孕晚期' && profile.immune?.miscarriage) return false;
 
   const pressureCap = getUterinePressureCap(profile);
   const currentPressure = clampNumber(base.uterinePressure, 0, pressureCap, 0);
@@ -7441,7 +7526,8 @@ const OFFSCREEN_ONSET_DEADLINE_DAYS = 308;
 function maybeStartOffscreenLabor(profile, female) {
   const base = profile.base || {};
   const stage = String(base.stage || '');
-  if (!['临产期', '逾期'].includes(stage)) return false;
+  if (!isTermOnsetStage(profile, stage)) return false;
+  if (stage === '孕晚期' && profile.immune?.miscarriage) return false;
   const pressureCap = getUterinePressureCap(profile);
   const currentPressure = clampNumber(base.uterinePressure, 0, pressureCap, 0);
   const effectiveDays = clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0);
@@ -7486,10 +7572,11 @@ export function getPregnancyPressureRisk(profile) {
   const pressureCap = getUterinePressureCap(profile);
   const ratio = clampNumber(profile?.base?.uterinePressure, 0, pressureCap, 0) / Math.max(pressureCap, 1);
   // 临产、逾期宫压达 66% 时下一小时就自然发动，不看流产免疫
-  const termOnset = (stage === '临产期' || stage === '逾期') && ratio >= 0.66;
+  const termStage = isTermOnsetStage(profile, stage);
+  const termOnset = termStage && ratio >= 0.66;
   if (!termOnset && ratio < 0.5) return null;
-  const type = isFirstTrimesterStage(stage) || stage === '孕中期' ? 'damage' : stage === '孕晚期' ? 'preterm' : 'labor';
-  if (type === 'preterm' && profile?.immune?.miscarriage) return null;
+  const type = isFirstTrimesterStage(stage) || stage === '孕中期' ? 'damage' : termStage ? 'labor' : 'preterm';
+  if (stage === '孕晚期' && type !== 'damage' && profile?.immune?.miscarriage) return null;
   const imminent = termOnset || Boolean(profile?.cooldown?.pregnancyPressureWarning);
   const percent = Math.round(ratio * 100);
   const message = type === 'damage'
@@ -7516,10 +7603,11 @@ function applyPressureCrisis(profile, runtime, female, tick = null) {
   if (ratio < 0.5) return { changed: false, warned: false };
 
   const notify = profile.notify || {};
+  const termStage = isTermOnsetStage(profile, stage);
   if (!cooldown.pregnancyPressureWarning) {
     const warningText = (isFirstTrimesterStage(stage) || stage === '孕中期')
       ? `${female}子宫压力过高；若一直不缓解，会持续伤到胎儿，伤到见底就可能流产`
-      : stage === '孕晚期'
+      : stage === '孕晚期' && !termStage
         ? `${female}子宫压力过高，有提前发动的风险；宫压越高、拖得越久越可能早产`
         : `${female}子宫压力过高，有提前发动产程的风险；若下次时间推进时仍未缓解，可能会进入产兆前驱`;
     profile.cooldown = { ...cooldown, pregnancyPressureWarning: true };
@@ -7555,13 +7643,15 @@ function applyPressureCrisis(profile, runtime, female, tick = null) {
     return { changed: false, warned: false };
   }
 
-  if (stage === '孕晚期') {
-    if (immune.miscarriage) {
-      profile.notify = { ...notify, secondly: `${female}的胎儿受到保护，早产被阻止了` };
-      return { changed: false, warned: false };
-    }
+  if (stage === '孕晚期' && immune.miscarriage) {
+    profile.notify = { ...notify, secondly: `${female}的胎儿受到保护，早产被阻止了` };
+    return { changed: false, warned: false };
+  }
+
+  if (stage === '孕晚期' && !termStage) {
     if (hours <= 0) return { changed: false, warned: false };
-    const hazard = PRETERM_ONSET_PER_HOUR * Math.max(PRETERM_ONSET_MIN_SHARE, excess);
+    // 保胎：撑大引起的早产机率跟着时钟一起打折
+    const hazard = PRETERM_ONSET_PER_HOUR * Math.max(PRETERM_ONSET_MIN_SHARE, excess) * (amnionProtection(profile)?.clockFactor ?? 1);
     const chance = 1 - Math.exp(-hazard * hours);
     // 乱数从顶端判发动：测试固定成 0 时不发动
     if (Math.random() > 1 - chance) {
@@ -7577,7 +7667,7 @@ function applyPressureCrisis(profile, runtime, female, tick = null) {
     return { changed: false, warned: false };
   }
 
-  if (stage === '临产期' || stage === '逾期') {
+  if (termStage) {
     enterProdromalStage(profile, female, stage, `${female}子宫压力达到临界值，开始出现分娩前兆`);
     return { changed: true, warned: false };
   }
@@ -10231,7 +10321,7 @@ function applyPooledPregnancyBatch(profile, tick, plan, runtime, isHere, name, n
   };
   inFrame((stage) => PREGNANCY_STAGES.includes(stage) && !isFirstTrimesterStage(stage),
     (part) => updateFetalPositions(profile, part, name));
-  inFrame((stage) => stage === '临产期' || stage === '逾期', (part) => applyTermPressure(profile, part, name), true);
+  inFrame((stage) => LABOR_CLOCK_STAGES.includes(stage), (part) => applyTermPressure(profile, part, name), true);
   inFrame((stage) => stage === '延产期', (part) => regenerateExtensionAmnion(profile, part));
   inFrame((stage) => PREGNANCY_STAGES.includes(stage), (part) => regenerateMedicatedAmnion(profile, part));
 }
@@ -10578,11 +10668,27 @@ function nextDormantWakeWithin(chatState, fromMinute, toMinute) {
 function passTimeSplitAtWakes(chatState, totalMinutes, diaryEnabled) {
   const start = Math.max(0, Number(chatState.minutesPassed) || 0);
   const wake = nextDormantWakeWithin(chatState, start, start + totalMinutes);
-  if (wake === null) return passTimeMinutes(chatState, totalMinutes, diaryEnabled);
-  const first = passTimeMinutes(chatState, wake - start, diaryEnabled);
-  const carried = Object.fromEntries(Object.entries(chatState.characters || {})
-    .map(([name, character]) => [name, { ...(character?.profile?.notify || {}) }]));
+  if (wake === null) return passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled);
+  const first = passTimeSteppedForOnset(chatState, wake - start, diaryEnabled);
+  const carried = snapshotNotifies(chatState);
   const second = passTimeSplitAtWakes(chatState, start + totalMinutes - wake, diaryEnabled);
+  mergeCarriedNotifies(chatState, carried);
+  const pooledEvents = [...(first.conceptionEvents || []), ...(second.conceptionEvents || [])];
+  return { applied: true,
+    conceptionEvents: pooledEvents,
+    message: `bsPassedTime applied ${totalMinutes} minutes; accumulated ${chatState.minutesPassed} minutes.`
+      + (pooledEvents.length ? ` 受精：${pooledEvents.map((event) => `${event.female}@${event.minute}分钟（父方${event.father}）`).join('；')}。` : ''),
+  };
+}
+
+function snapshotNotifies(chatState) {
+  return Object.fromEntries(Object.entries(chatState.characters || {})
+    .map(([name, character]) => [name, { ...(character?.profile?.notify || {}) }]));
+}
+
+/** 切段推进时，前一段的通知接到后一段（同句去重；每栏只留最近几句，跳几个月不会堆成一长串） */
+const CARRIED_NOTIFY_MAX_PARTS = 8;
+function mergeCarriedNotifies(chatState, carried) {
   for (const [name, earlier] of Object.entries(carried)) {
     const profile = chatState.characters?.[name]?.profile;
     if (!profile) continue;
@@ -10590,11 +10696,46 @@ function passTimeSplitAtWakes(chatState, totalMinutes, diaryEnabled) {
     for (const key of ['firstly', 'secondly', 'thirdly']) {
       const parts = [...String(earlier[key] || '').split('；'), ...String(notify[key] || '').split('；')]
         .map((part) => part.trim()).filter(Boolean);
-      const merged = [...new Set(parts)].join('；');
+      const merged = [...new Set(parts)].slice(-CARRIED_NOTIFY_MAX_PARTS).join('；');
       if (merged) notify[key] = merged;
     }
   }
-  const pooledEvents = [...(first.conceptionEvents || []), ...(second.conceptionEvents || [])];
+}
+
+// 分娩发动只在每次推进的结尾判一次：一口气跳几十天，宫压早在中途就满了也要到结尾才发动，
+// 等于免费延产（1.7.1 前单胎从 37 周跳 80 天会到 48 周才生）。所以有人到了孕晚期（时钟可能提前发动）起，
+// 推进切成每段最多一天，跟模型一天一天推一样：过门槛隔天示警、再隔天发动，剩下的时间照产程走
+const ONSET_STEP_MINUTES = 1440;
+const ONSET_WATCH_START_DAYS = PREGNANCY_STAGE_DAYS.胚前期 + PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_DAYS.孕中期;
+
+/** 下一段最多推几分钟：没人会在这段里进入可发动的孕期时一次推完 */
+function nextOnsetStepMinutes(chatState, remaining) {
+  let step = remaining;
+  for (const character of Object.values(chatState.characters || {})) {
+    const profile = character?.profile;
+    const stage = String(profile?.base?.stage || '');
+    if (!profile || String(profile.base?.wombReturnHost || '').trim()) continue;
+    if (!PREGNANCY_STAGES.includes(stage) || stage === '延产期') continue;
+    const speed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
+    if (!(speed > 0)) continue;
+    const lead = Math.max(0, ONSET_WATCH_START_DAYS - clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0)) / speed * 1440;
+    step = Math.min(step, Math.max(ONSET_STEP_MINUTES, Math.ceil(lead)));
+  }
+  return step;
+}
+
+function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
+  let remaining = totalMinutes;
+  const pooledEvents = [];
+  let result = null;
+  while (remaining > 0) {
+    const step = Math.min(remaining, nextOnsetStepMinutes(chatState, remaining));
+    const carried = result ? snapshotNotifies(chatState) : null;
+    result = passTimeMinutes(chatState, step, diaryEnabled);
+    if (carried) mergeCarriedNotifies(chatState, carried);
+    pooledEvents.push(...(result.conceptionEvents || []));
+    remaining -= step;
+  }
   return { applied: true,
     conceptionEvents: pooledEvents,
     message: `bsPassedTime applied ${totalMinutes} minutes; accumulated ${chatState.minutesPassed} minutes.`
@@ -10698,7 +10839,8 @@ function applyCharacterStatus(chatState, args) {
     // 剧情写出分娩前兆而推高宫压：前兆已经发生，当下进入产兆前驱，不走「示警、下次推进才发动」。
     // 示警那一轮是留给宫压自己慢慢累积时让剧情反应的；这里剧情已经先反应了
     const stage = String(base.stage || '');
-    if (Number(options.uterinePressure) > 0 && (stage === '临产期' || stage === '逾期')
+    if (Number(options.uterinePressure) > 0 && isTermOnsetStage(next.profile, stage)
+      && !(stage === '孕晚期' && next.profile.immune?.miscarriage)
       && base.uterinePressure >= uterinePressureCap * 0.66) {
       enterProdromalStage(profile, female, stage, `${female}出现分娩前兆，进入产兆前驱`);
     }

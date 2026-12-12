@@ -367,3 +367,45 @@ test('照料加分除以胎儿胃口，不看承载耐受：同样的胎，耐�
   near0(total(frail), total(sturdy), '耐受低的母亲');
   near0(total(sturdy), G / 2.3, '除以 1 + 胃口');
 });
+
+// ── 胎盘老化、延产冻结、保胎（1.7.1）──
+
+/** 单胎、理想胎盘，从 pregnantDays 推进 7 天，回传胎盘 */
+function ageWeek(pregnantDays, { stage = '临产期', reproEffects = [], pregnant = {} } = {}) {
+  Math.random = () => 0.99;
+  const chatState = one({
+    base: { stage, reproEffects },
+    immune: { metabolism: true, labor: true, miscarriage: true },
+    pregnant: { pregnantDays, effectivePregnantDays: pregnantDays, prenatalCare: 'normal', ...pregnant },
+  });
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 7 } });
+  return P(chatState).pregnant.nutrients[0];
+}
+
+test('胎盘老化：37 周起完整度每孕周 −1%，40 周后每孕周 −3%；37 周前不老化', () => {
+  near(ageWeek(250, { stage: '孕晚期' }).integrity, 1, '36 周不老化');
+  near(ageWeek(259).integrity, 0.99, '37 周');
+  near(ageWeek(280).integrity, 0.97, '40 周');
+});
+
+test('延产期胎盘不老化（延产手段整个冻住）', () => {
+  near(ageWeek(300, { stage: '延产期', pregnant: { extensionCount: 1, extensionUntilDays: 400 } }).integrity, 1, '延产期');
+});
+
+test('保胎药：老化变慢、胎盘每天修复', () => {
+  const effect = (strength) => [{ name: '保胎药', effect: 'amnion', strength, fromMinutes: 0, untilMinutes: 1e9 }];
+  // 中效：老化 ×0.5（−0.5%），每天修 0.02，一周修满
+  near(ageWeek(259, { reproEffects: effect('normal') }).integrity, 1, '中效一周修满');
+  const worn = (() => {
+    Math.random = () => 0.99;
+    const chatState = one({
+      base: { stage: '孕晚期', reproEffects: effect('light') },
+      immune: { metabolism: true, labor: true, miscarriage: true },
+      pregnant: { pregnantDays: 200, effectivePregnantDays: 200, prenatalCare: 'normal' },
+    });
+    P(chatState).pregnant.nutrients[0].integrity = 0.5;
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 2 } });
+    return P(chatState).pregnant.nutrients[0].integrity;
+  })();
+  near(worn, 0.52, '轻效每天 +0.01');
+});

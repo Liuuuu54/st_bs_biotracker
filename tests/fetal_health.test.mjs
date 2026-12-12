@@ -285,7 +285,8 @@ test('多胎孕早中期只吸收见底那一胎（连同它体内的孕中孕�
 
 test('孕晚期见底改为早产；流产免疫停在 1%', () => {
   const late = setup({ stage: '孕晚期', days: 220, fetuses: [fetus(1, { health: 1, healthWarned: true })] });
-  passWeek(late);
+  // 只推到下一个周结算（220 → 224 天）：孕晚期起推进按天切段，推一整周会在发动后接着走产程
+  applyToolCall(late, { name: 'bsPassedTime', arguments: { day: 4 } });
   assert.equal(P(late).base.stage, '产兆前驱');
   assert.match(P(late).notify.secondly, /提早出现了分娩前兆/);
   const immune = setup({ fetuses: [fetus(1, { health: 0, healthWarned: true })], immune: { metabolism: true, miscarriage: true } });

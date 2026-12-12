@@ -15,7 +15,8 @@ export const REPRO_EFFECTS = Object.freeze({
   fertility: Object.freeze({ label: '助孕', days: 7, realistic: false, catalogOnly: true }),
   twinning: Object.freeze({ label: '促分裂', days: 7, realistic: false, catalogOnly: true }),
   chimera: Object.freeze({ label: '促嵌合', days: 3, realistic: false, catalogOnly: true }),
-  amnion: Object.freeze({ label: '固膜', days: 14, realistic: false, catalogOnly: true }),
+  // 保胎（1.7.1 由「固膜」改名；内部键维持 amnion，免得动到使用者名录与存档）：现实有黄体酮、宫缩抑制剂
+  amnion: Object.freeze({ label: '保胎', days: 14, realistic: true, catalogOnly: true }),
   // 解药（1.5.4）：一次清掉身上所有生效中的药（解毒奶、净化术）；强度不影响
   cleanse: Object.freeze({ label: '解药', instant: true, realistic: false, catalogOnly: true }),
   // 催情（1.5.4）：卵方对刺激的反应变大（性欲的增减与契合）；精方存量补满、禁欲重算（回精）。持续时间通常一个晚上
@@ -27,17 +28,27 @@ export const REPRO_EFFECTS = Object.freeze({
 });
 
 /**
- * 固膜：孕期中羊膜每天修复多少、宫压与排斥的磨损剩几成（产程中无效，破水节奏不变）。
- * 之后养分器官层上线时，同一个效果也接那一层的修复。
+ * 保胎（原固膜）：孕期中羊膜每天修复多少、宫压与排斥的磨损剩几成（产程中无效，破水节奏不变）。
+ * 1.7.1 起也接供养器官：胎盘老化变慢、完整度每天修复；分娩时钟放慢（只撑到 42 周，防早产不是延产）。
  */
 export const AMNION_REGEN_PER_DAY = Object.freeze({ light: 3, normal: 5, strong: 8 });
 export const AMNION_WEAR_FACTOR = Object.freeze({ light: 0.7, normal: 0.5, strong: 0.3 });
+export const PLACENTA_AGING_FACTOR = Object.freeze({ light: 0.75, normal: 0.5, strong: 0.25 });
+export const PLACENTA_REPAIR_PER_DAY = Object.freeze({ light: 0.01, normal: 0.02, strong: 0.03 });
+export const ONSET_CLOCK_FACTOR = Object.freeze({ light: 0.85, normal: 0.7, strong: 0.55 });
 
-/** 固膜生效中：回传 { regenPerDay, wearFactor }；没有回传 null */
+/** 保胎生效中：回传 { regenPerDay, wearFactor, agingFactor, repairPerDay, clockFactor }；没有回传 null */
 export function amnionProtection(profile, nowMinutes = null) {
   const active = getActiveReproEffect(profile, 'amnion', nowMinutes);
   if (!active) return null;
-  return { regenPerDay: AMNION_REGEN_PER_DAY[active.strength] ?? AMNION_REGEN_PER_DAY.normal, wearFactor: AMNION_WEAR_FACTOR[active.strength] ?? AMNION_WEAR_FACTOR.normal };
+  const pick = (table) => table[active.strength] ?? table.normal;
+  return {
+    regenPerDay: pick(AMNION_REGEN_PER_DAY),
+    wearFactor: pick(AMNION_WEAR_FACTOR),
+    agingFactor: pick(PLACENTA_AGING_FACTOR),
+    repairPerDay: pick(PLACENTA_REPAIR_PER_DAY),
+    clockFactor: pick(ONSET_CLOCK_FACTOR),
+  };
 }
 
 /** 堕胎：每一胎成功的机率（再乘孕期系数）；失败的胎儿扣的健康 */
@@ -284,6 +295,8 @@ export const DEFAULT_DRUG_CATALOG = Object.freeze([
   { name: '调经药', description: '调整月经周期，让周期回到规律（或世界观里的等效草药、法术）。', effects: [{ effect: 'regulate', strength: 'normal' }], days: 30 },
   // 1.5.4：春药与堕胎药现实都有，也放进通用名录
   { name: '春药', description: '催情药（或世界观里的等效药物、法术）：女方对刺激更敏感、更容易动情；男方很快又硬起来、精液也补了回来。药效约一个晚上。', effects: [{ effect: 'aphrodisiac', strength: 'light' }], days: 0.25 },
+  // 1.7.1：保胎现实也有（黄体酮、宫缩抑制剂），放进通用名录
+  { name: '保胎药', description: '安胎药（黄体酮、宫缩抑制剂，或世界观里的等效草药、法术）：护住胎膜与胎盘、延后发动，防早产；只撑到 42 周，不能拿来延产。', effects: [{ effect: 'amnion', strength: 'normal' }], days: 14 },
   { name: '堕胎药', description: '药物流产（或世界观里的等效草药、法术）：孕期越后越难，可能没流干净；她怕自己怀上了就会吃，看起来没怀孕也照样调用。', effects: [{ effect: 'abortifacient', strength: 'normal' }], days: 0 },
 ]);
 /** 旧名：1.5.3 开发中写实世界专用，现在所有世界共用 */
