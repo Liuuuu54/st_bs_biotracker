@@ -8,10 +8,10 @@
 
 | tag | 產生時機與條件 | 儲存方式 |
 | --- | --- | --- |
-| `chimera`（嵌合體） | 著床前至少兩顆胚胎可配對，受精進度超過 1 日後，每對按種族同卵率、受孕難度、胚型及衍生類型計算融合率；成功時合成一胎並寫入 `chimera` 來源資料。同批次的已檢查配對不重擲。[融合機率](../../scripts/tools.js)、[融合流程](../../scripts/tools.js) | 從 `chimera` 欄位推導。 |
+| `chimera`（嵌合體） | 著床前至少兩顆胚胎可配對，受精進度超過 1 日後，每對按種族同卵率、受孕難度、胚型及衍生類型計算融合率；成功時合成一胎並寫入 `chimera` 來源資料。1.7.0 起，融合後的胚胎可再融合，最多合併 5 顆受精卵。若合併後共有 n 個來源，此次判定用該配對基礎機率的 n−1 次方，最高 0.9。同批次的已檢查配對不重擲。[融合機率](../../scripts/tools.js)、[融合流程](../../scripts/tools.js) | 從 `chimera` 欄位推導。 |
 | `surrogacy`（代孕） | 遺傳母方 `providerSources`／`provider` 與承載者不同時成立；`bsImplantEmbryo` 可指定供體。[母源判定](../../scripts/fetus_tags.js)、[植入工具](../../scripts/tools.js) | 從母源與承載者名稱推導。 |
 | `selfing`（自交） | `fathers` 中至少一個有效名字與遺傳母方名字相同。[親代比對](../../scripts/fetus_tags.js) | 從親代欄位推導。 |
-| `identical`（同卵） | 著床成功時按胎兒種族的 `identicalProbability` 抽分裂，可成 2–4 胎；原胎與新胎共享 `identicalGroup`。異期胚胎著床只對新批次抽籤。[分裂流程](../../scripts/tools.js) | 事件寫入各胎 `tags`，另存 `identicalGroup`。 |
+| `identical`（同卵） | 著床成功時按胎兒種族的 `identicalProbability` 抽分裂，自 1.7.0 起可成 2～5 胎。原胎與新胎共享 `identicalGroup`，器官與胎囊是否共用由分裂時機決定。異期胚胎著床只對新批次抽籤。[分裂流程](../../scripts/tools.js) | 事件寫入各胎 `tags`，另存 `identicalGroup`。 |
 | `rebirth`（胎內回歸） | `bsWombReturn` 把回歸者建成胎兒時寫入。[工具實作](../../scripts/tools.js) | 寫入 `tags`。 |
 | `superfetation`（異期復孕） | 胚前期、孕早期在受精窗口內已有卵、精源並再次受精，或在窗口內追加代孕胚胎時寫入。自然受精的機率係數為 `0.35 × 衰減`，衰減照有效孕日走第 4／8／12 週的折線（1 → 0.6 → 0.1 → 窗口末端 0，見[異期曲線](../../scripts/superfetation_curve.js)）；窗口上限是 `max(0, 孕早期 98 − 著床所需實際日數 × 有效孕速)`。[自然窗口](../../scripts/tools.js)、[受精路徑](../../scripts/tools.js)、[植入路徑](../../scripts/tools.js) | 寫入 `tags`、`conceivedAtDays`，並在著床前標為待著床。 |
 | `nested`（孕中孕） | 自然異期受精成功後，若當前有效孕日達 56、精源總量大於 100，且已有胎重至少 1.25（1.7.1 起，原 1.5）的已著床宿主胎，則新胎寄在宿主體內；優先選最重者，同重時優先女胎，性別不設限。宿主五種胚型都可以（1.5.2 起；奇幻處理，不以殼或卵膜擋精液為由）。宿主是卵生、卵胎生或胎轉卵生時，內胎被封在宿主裡：它的胎膜不扣耐久、破膜工具會拒絕，只會隨宿主一起娩出；胎生與不定型宿主的內胎胎膜破了就離開宿主。註冊與調試注入照同樣規則。[宿主條件](../../scripts/tools.js)、[受精判定](../../scripts/tools.js) | 同時寫入 `nested` 與 `superfetation`，用 `nestedInEmbryoId` 指向宿主。 |
@@ -20,7 +20,7 @@
 
 `superfetation` 的新胚胎需要經過自己的著床判定；未著床就進入孕中期會被移除。成功著床的普通異期胎在有效孕日 98（孕中期開始、14 週）揭曉，`nested` 在 196（孕晚期開始、28 週）揭曉；揭曉前不進追蹤頁與模型可見胎兒列表，但仍在狀態中發育。[著床與揭曉](../../scripts/tools.js)。
 
-開局已懷孕時，註冊模型可直接給特殊來源欄位與 `tags`，使用者也可在註冊頁指定來源。正規化會把 `nestedInIndex` 換成宿主 `embryoId`、撤銷沒有有效宿主的 `nested` 與孤立的 `identical`，並依 `conceivedAtDays` 對齊異期標記；代孕、自交與嵌合仍由支撐欄位推導。[註冊規則](../../scripts/prompts/rules.js)、[標記校正](../../scripts/registry.js)。同卵可有多組：模型用 `identicalGroup` 的整數區分不同受精卵，只標 `identical` 沒給組別的按父方、提供者、種族與性別自動成組；一組超過 4 胎（自然分裂的上限）時自動拆組，先按性別分開再平均切，落單的一胎併入還有空位的組。組內父方、種族、性別與胚型以第一胎為準，組號換成組內第一胎的 `embryoId`。[同卵分組](../../scripts/prompts/rules.js)。調試工具也能直接注入指定來源或強制同卵／嵌合，見[工具參考](tool-reference.md#ui-診斷工具)。
+開局已懷孕時，註冊模型可直接給特殊來源欄位與 `tags`，使用者也可在註冊頁指定來源。正規化會把 `nestedInIndex` 換成宿主 `embryoId`、撤銷沒有有效宿主的 `nested` 與孤立的 `identical`，並依 `conceivedAtDays` 對齊異期標記；代孕、自交與嵌合仍由支撐欄位推導。[註冊規則](../../scripts/prompts/rules.js)、[標記校正](../../scripts/registry.js)。同卵可有多組：模型用 `identicalGroup` 的整數區分不同受精卵，只標 `identical` 沒給組別的按父方、提供者、種族與性別自動成組；一組超過 5 胎（自然分裂的上限）時自動拆組，先按性別分開再平均切，落單的一胎併入還有空位的組。組內父方、種族、性別與胚型以第一胎為準，組號換成組內第一胎的 `embryoId`。可用 `identicalSplit` 指定共用方式，省略時按分裂規則決定。[同卵分組](../../scripts/registry.js)、[分裂時機與共用器官](pregnancy-and-labor.md#供養器官170171)。調試工具也能直接注入指定來源或強制同卵／嵌合，見[工具參考](tool-reference.md#ui-診斷工具)。
 
 ## 外源胚胎植入
 

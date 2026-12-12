@@ -7,7 +7,7 @@
 1. [角色註冊與初始值](registration.md)：活力／情壓七級、起始狀態、開局妊娠和再次註冊。
 2. [追蹤、API 與存檔](tracking-and-state.md)：一則訊息怎樣變成工具呼叫，以及怎樣避免重複處理。
 3. [時間、週期與受孕](cycles-and-conception.md)：時間單位、排卵、共池儲精與事件積分受精、異期復孕、著床與種族繼承。
-4. [妊娠、供養與分娩](pregnancy-and-labor.md)：孕程、胎位、羊膜、宮壓、產程和出生。
+4. [妊娠、供養與分娩](pregnancy-and-labor.md)：孕程、供養器官、胎兒健康與記憶、胎位、羊膜、分娩時鐘、產程和出生。
 5. [代謝與角色附屬系統](character-systems.md)：需求、心理、技能、衣櫃、日記和經歷。
 6. [服裝與技能機制](wardrobe-and-skills.md)：衣物數值、孕期合身、換裝及技能／天賦計算。
 7. [全部工具參考](tool-reference.md)：23 個公開工具和 6 個 UI 診斷工具逐項說明。

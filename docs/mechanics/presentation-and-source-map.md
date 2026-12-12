@@ -8,6 +8,8 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 
 像素子宮畫板先由 [computeUterusLayout](../../scripts/uterus_layout.js)根據已知且可顯示的胎兒、胎位、宮壓等計算位置；同屏最多繪製五胎。接著 [fetus_sprite.js](../../scripts/fetus_sprite.js)產生胎兒格點，[uterus_render.js](../../scripts/uterus_render.js)負責色盤、像素、動態及親近表情。畫板是狀態的視圖，繪圖本身不會推進妊娠。宮腔裡的精液液面按「目前量 ÷ 容量」畫，容量以人類未孕排卵期為 100，再乘女方子宮容積倍率（每級體型翻倍），所以同樣的量在小體型身上更滿。追蹤頁精液來源圖環的中央顯示「目前量／容量」；引擎也用同一個容量讓超出的精液流出。[精液容量](../../scripts/semen_capacity.js)。
 
+追蹤頁的胎兒卡在有器官摘要時顯示「供養」一行，列出器官種類、位置、共用情形與鈣化、微裂、受壓等狀態。有大小、發育遲緩或供給不足任一標籤時，另顯示「份量 …・…」一行，將適用的文字以「・」串起來。只有發育或供給標籤時，份量顯示適中。兩行都以文字呈現。[胎兒卡](../../index.js)、[標籤門檻](pregnancy-and-labor.md#追蹤標籤)。
+
 家系圖由 [lineage.js](../../scripts/lineage.js)把子女和父母來源組成圖，再由 [lineage_view.js](../../scripts/lineage_view.js)建立聚焦視圖。若來源欄位不完整，圖上自然只能呈現已記錄的關係。
 
 家系卡片的肖像顯示種族圖示（七巧板風，見 [race_icons.js](../../scripts/race_icons.js)）：每個內建種族一個象徵物，衍生類型加上專屬外框（修煉八卦爻、魔導法陣與盧恩、妖怪勾玉、神祇光芒祭壇、不死棺木、血族蝙蝠血滴、星際行星、機械齒輪、器靈劍魂、變異輻射、序列階章、獸化爪痕、咒縛鎖鏈與契約鎖）。混血時圖示取有圖示的成分中血統占比最高者；平手照[混血平手規則](cycles-and-conception.md#種族和遺傳)：平常取母方（遺傳母親，代孕時為卵源）占比較高的，母方也平手取種族文字中排在後面的（「父x母」的母系）；母親受孕時有萬族相容的孩子改看父方，再平手取前面的。血統比例本身仍是父母各半，母系只在選圖示時稍占上風，並在底下墊按血統占比斜切的拼色底；自訂或未知種族沒有圖示，肖像退回姓名首字。圖形以 `currentColor` 填色，隨主題變色。
@@ -34,6 +36,8 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 | [registry.js](../../scripts/registry.js) | 角色初始化及心理、衣櫃、日記、技能相關推論的請求與結果套用。 |
 | [registry_psy_config.js](../../scripts/registry_psy_config.js) | 心理欄位、階段及解釋。 |
 | [tools.js](../../scripts/tools.js) | 工具分派，生理、時間、代謝及分娩狀態轉換。 |
+| [nourishment.js](../../scripts/nourishment.js) | 供養器官、著床位置、同卵分組、器官轉換、供給倍率與器官摘要。 |
+| [fetal_size.js](../../scripts/fetal_size.js) | 胎重分級，以及相對受孕潛力的發育遲緩標籤。 |
 | [calculator.js](../../scripts/calculator.js) | 精源暴露、受精／著床預覽、後代及衍生類型計算。 |
 | [calendar.js](../../scripts/calendar.js) | 對話曆法：公曆與自訂曆、從故事經過的分鐘讀出日期、當地的歲與月年長度。 |
 | [story_calendar.js](../../scripts/story_calendar.js) | 日曆頁：生理階段排到故事時間軸（快照回推與往後推算）。 |

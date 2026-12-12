@@ -119,7 +119,9 @@
 
 心理只在使用者啟用推演後存在。月經側為掌控／欲望／自主，妊娠側為母職信心／接受度／社會展現；四個旧旗標及认知數值軸已撤除。只初始化当前侧三軸与六階段角色解释，转侧重新推演，產後恢復暫停；未知值為 null，不補成 0 或接受變化。1.3.0 起沒有獨立的心理工具：心理變化掛在認知紀錄上，`bsRecordExperience` 的 `cognition` 附 `psychology`，每軸給程度（輕微 2、明顯 5、嚴重 10 點，方向看 increase／decrease），只能動當前這一側的三軸，同一軸同一個故事日只算一次；效果記在那一條認知上，追蹤頁的認知卡片顯示「心理：接受 +5」。接受度（`acceptance`）只看她想不想要這次懷孕，從抗拒、猶豫到接受、期待；她和胎兒之間的親近疏離是胎兒親和度，由 `bsFetalEvent` 記，兩者分開。改變一定附帶原因，也不再每輪隨手微調。[套用](../../scripts/tools.js)。[欄位定義](../../scripts/registry_psy_config.js)、[生命週期与紀錄](reproductive-tracking.md)。
 
-`bsFetalEvent` 記母胎親近、疏離（改親近度，限制在 -50 至 50），以及傷害與照料（改胎兒健康），以故事日防刷，見[胎兒事件](pregnancy-and-labor.md#胎兒事件)。多胎之間的互踢、推擠、依偎改由 `bsAssistFetalPosition`（`action=sibling`）處理，只改角度或左右位置，每故事小時一次。[事件實作](../../scripts/tools.js)、[兩胎互動](../../scripts/tools.js)。畫面上的親近詞是這個數值的呈現映射。[呈現函式](../../scripts/uterus_render.js)。
+`bsFetalEvent` 記母胎親近、疏離（改親近度，限制在 -50 至 50），以及傷害與照料（改胎兒健康），以故事日防刷，見[胎兒事件](pregnancy-and-labor.md#胎兒事件)。畫面上的親近詞取自母胎親近度。[事件實作](../../scripts/tools.js)、[呈現函式](../../scripts/uterus_render.js)。
+
+多胎之間的互踢、推擠、依偎由 `bsAssistFetalPosition` 的 `action=sibling` 處理，每個角色每故事小時可用一次。踢可讓對方偏轉，推擠可讓能自由活動的相鄰胎兒換位。1.7.1 起，產兆前驅前共用器官的胎兒還可能藉踢或推擠搶份額，依偎會拉近份額。各有器官時，相鄰推擠可壓住對方器官；推回去或依偎可解壓。手足互動另可留下胎兒記憶。鏡頭外取樣跟隨 `routine` 開關。[手足搶食與敲器官](pregnancy-and-labor.md#手足搶食與敲器官)、[胎兒記憶](pregnancy-and-labor.md#胎兒記憶)、[兩胎互動](../../scripts/tools.js)。
 
 `experience` 保存初次／近期性伴、獨立的交往与婚姻名單及後臺懷孕／生產／損失次數。`bsRecordExperience` 以必填 `female/action/time` 定位角色与分支；認知追加至 `profile.cognitionRecords`，關係與子女更新长期資料。胎兒與子女的 `selectedFather` 是角色自己心裡認定的父親，對外說法寫在白描紀錄裡（`action=claim` 記錄並追加），`fathers` 仍是實際遺傳来源。[工具參考](tool-reference.md)、[詳細機制](reproductive-tracking.md)。
 
