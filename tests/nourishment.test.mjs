@@ -587,6 +587,31 @@ test('胎盘完全前置堵住宫颈口：两种分娩模式都过不了入口�
   }
 });
 
+test('胎盘完全前置即使已处于第二产程·胎体娩出且满宫压，也不会推进进度、升到 2 或触发急产娩出', async () => {
+  const { describeLaborRecord } = await import('../scripts/tools.js');
+  for (const realisticLabor of [false, true]) {
+    Math.random = () => 0.99;
+    const chatState = laboring('胎生', [fetus(1, { embryoType: '胎生', descentStage: 2, health: 80 })]);
+    const P = profile(chatState);
+    P.immune.realisticLabor = realisticLabor;
+    P.base.uterinePressure = 100;
+    P.pregnant.laborPhase = '胎体娩出';
+    P.pregnant.effectiveLaborHours = 0.25;
+    reconcileNourishment(P);
+    P.pregnant.nutrients[0].position = { side: 0, height: 0, face: 'posterior' };
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 2 } });
+    const after = profile(chatState);
+    assert.equal(after.children.length, 0, `模式 ${realisticLabor}：不能自然或急产生下`);
+    assert.equal(after.base.stage, '第二产程');
+    assert.equal(after.pregnant.effectiveLaborHours, 0.25, `模式 ${realisticLabor}：有效产程进度应停住`);
+    const [stuck] = after.pregnant.fetuses;
+    assert.ok(stuck.descentStage <= -1, `模式 ${realisticLabor}：不能被拉回着冠 2，实际 ${stuck.descentStage}`);
+    assert.equal(stuck.health, 80, '前置不扣胎儿健康');
+    assert.match(describeLaborRecord(stuck.laborRecord), /胎盘前置（卡住约 2 小时）/);
+    assert.match(after.notify.secondly, /胎盘完全前置、堵住宫颈口/);
+  }
+});
+
 test('部分前置不挡；离场时照其他硬阻塞放行', async () => {
   const { getLaborObstruction } = await import('../scripts/tools.js');
   const chatState = laboring('胎生');

@@ -6790,7 +6790,7 @@ function reconcileFetalDescent(profile) {
     const obstruction = getLaborObstruction(profile);
     const inletBlocked = obstruction && obstruction.type !== 'shoulder_dystocia';
     if (pregnant.laborPhase === '胎体下降' && !inletBlocked) presenting.descentStage = Math.max(presenting.descentStage, 1);
-    if (pregnant.laborPhase === '胎体娩出') presenting.descentStage = Math.max(presenting.descentStage, 2);
+    if (pregnant.laborPhase === '胎体娩出' && !inletBlocked) presenting.descentStage = Math.max(presenting.descentStage, 2);
   }
 
   // 孕晚起各层有容量：多胎不会全挤在宫顶
@@ -8034,10 +8034,11 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
   currentStageHours += rawHours;
   pregnant.laborHours = currentStageHours;
 
-  // 硬阻塞：入口受阻时胎体下降不前进；肩难产停在 3、不会自然娩出。
+  // 硬阻塞：入口受阻时胎体下降不前进；肩难产停在 3、不会自然娩出；
+  // 胎盘完全前置（或组织沾粘）堵住宫颈口时，整个第二产程都无法通过入口或自然娩出。
   // 普通时间推进解不开，要靠助产或手术产
   const blocksDescent = stage === '第二产程' && obstruction?.hardBlock
-    && (obstruction.type === 'shoulder_dystocia' || phase === '胎体下降');
+    && (obstruction.type === 'shoulder_dystocia' || obstruction.type === 'placenta_previa' || phase === '胎体下降');
   if (blocksDescent) {
     harmObstructedFetuses(pregnant, obstruction, rawHours);
     pregnant.effectiveLaborHours = obstruction.type === 'shoulder_dystocia' ? threshold : currentEffectiveHours;
