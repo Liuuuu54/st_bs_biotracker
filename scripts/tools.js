@@ -156,6 +156,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
+import { getFetalSizeTier } from './fetal_size.js';
 import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
@@ -1906,7 +1907,10 @@ function settlePostpartumRecoveryDays(profile, { miscarriage = false } = {}) {
   const experience = profile.experience || {};
   const remaining = Array.isArray(pregnant.fetuses) ? pregnant.fetuses.length : 0;
   const delivered = clampNumber(pregnant.deliveredCount, 0, 99, 0);
+  const heaviest = miscarriage ? 0 : Math.max(clampNumber(pregnant.deliveredMaxWeight, 0, 3, 0),
+    ...(Array.isArray(pregnant.fetuses) ? pregnant.fetuses : []).map(fetusWeightOf));
   const recoveryDays = computePostpartumRecoveryDays({
+    largeFetusTier: Math.max(0, getFetalSizeTier(heaviest).tier - 1),
     recoveryCoefficient: getRecoveryCoefficientByRace(base.race, base.bloodline),
     vitalityLevel: base.vitalityLevel,
     priorBirths: clampNumber(experience.naturalBirthExperience, 0, 999, 0) + clampNumber(experience.surgicalBirthExperience, 0, 999, 0),
@@ -6549,6 +6553,7 @@ export const LABOR_COMPLICATION_LABELS = Object.freeze({
   twin_lock: '双胎互锁',
   transverse: '横位难产',
   placenta_previa: '胎盘前置',
+  cephalopelvic: '太大卡在入口',
   prolonged_second_stage: '第二产程延长',
   precipitous: '急产',
   shell_damaged: '蛋壳受损',
@@ -6566,7 +6571,7 @@ export function describeLaborRecord(record) {
   return [
     ...(Array.isArray(record.complications) ? record.complications.map((code) => {
       const label = LABOR_COMPLICATION_LABELS[code] || code;
-      return stuckHours >= 0.5 && ['shoulder_dystocia', 'twin_lock', 'transverse', 'placenta_previa'].includes(code) ? `${label}（卡住约 ${Math.round(stuckHours)} 小时）` : label;
+      return stuckHours >= 0.5 && ['shoulder_dystocia', 'twin_lock', 'transverse', 'placenta_previa', 'cephalopelvic'].includes(code) ? `${label}（卡住约 ${Math.round(stuckHours)} 小时）` : label;
     }) : []),
     ...(Array.isArray(record.injuries) ? record.injuries.map((code) => LABOR_INJURY_LABELS[code] || code) : []),
   ].join('、');
@@ -6607,6 +6612,78 @@ const OBSTRUCTION_ADVICE = Object.freeze({
   twin_lock: '可用 bsAssistFetalPosition（action=rotate）把其中一胎小幅转开解开互锁（两胎都已入盆，最多转 30°，例如头位那胎转到 targetAngle=30），',
   shoulder_dystocia: '可用 bsAssistFetalPosition（action=rotate）转动肩部或（action=extract）助产拉出，',
 });
+/** 这几种只有手术产解得开：转、托、拉都没用 */
+const SURGERY_ONLY_OBSTRUCTIONS = Object.freeze(['placenta_previa', 'cephalopelvic']);
+
+// ── 胎重难产与急产（1.7.1，并入 LABOR_FETAL_WEIGHT_PLAN）─────────────
+// 胎重是相对母体的大小（体型差受孕时已换算），母体体型不再打折；承载耐受与经产经验可抵消偏大的难产。
+// 偏大（1.25）不给硬难产，只走既有的产程时间、疲劳、疼痛乘数。
+// 头盆不称：真实模式、超巨胎（≥ 2.0）起，先露胎入盆时判一次（2.0 约 8%、2.5 约 20%、3.0 约 32%），只能手术产。
+// 肩难产：真实模式、巨大胎（≥ 1.5）起另一条胎重路径（1.5 约 5%、2.0 约 12%、3.0 约 26%），与「宫压满＋活力归零」并存。
+// 急产：两种模式都有，很小（≤ 0.67）起、宫缩够强（宫压 ≥ 66%）时每小时掷（0.67 约 4%、0.5 约 10%、0.33 约 18%）
+const CEPHALOPELVIC_MIN_WEIGHT = 2.0;
+const CEPHALOPELVIC_BASE = 0.08;
+const CEPHALOPELVIC_SLOPE = 0.24;
+const CEPHALOPELVIC_MAX = 0.4;
+const HEAVY_SHOULDER_MIN_WEIGHT = 1.5;
+const HEAVY_SHOULDER_BASE = 0.05;
+const HEAVY_SHOULDER_SLOPE = 0.14;
+const HEAVY_SHOULDER_MAX = 0.3;
+const SMALL_PRECIPITOUS_MAX_WEIGHT = 0.67;
+const SMALL_PRECIPITOUS_SLOPE = 0.08;
+const SMALL_PRECIPITOUS_MAX = 0.2;
+// 经产：每次自然产 −15%，最多 −45%
+const HEAVY_DYSTOCIA_PARITY_STEP = 0.15;
+const HEAVY_DYSTOCIA_PARITY_MAX_BIRTHS = 3;
+
+/** 偏大难产的机率倍率：承载耐受高（> 1）按比例打折，经产再打折 */
+function getHeavyDystociaRelief(profile) {
+  const tolerance = clampNumber(profile?.bio?.breedTolerance, 0.1, 100, 1);
+  const births = Math.min(HEAVY_DYSTOCIA_PARITY_MAX_BIRTHS, Math.floor(clampNumber(profile?.experience?.naturalBirthExperience, 0, 999, 0)));
+  return (1 / Math.max(1, tolerance)) * (1 - HEAVY_DYSTOCIA_PARITY_STEP * births);
+}
+
+const fetusWeightOf = (fetus) => clampNumber(fetus?.weight, 0.33, 3.0, 1.0);
+// 乱数从顶端判：测试把 Math.random 固定成 0 时不发生
+const rollFromTop = (chance) => chance > 0 && Math.random() > 1 - chance;
+
+/** 先露胎入盆时判一次头盆不称，结果记在胎儿身上（之后不重抽）；离场、非真实模式、蛋不判 */
+function rollCephalopelvic(profile, fetus) {
+  if (!fetus || fetus.cephalopelvic !== undefined || !isRealisticLabor(profile) || profile?.base?.isHere === false) return;
+  const embryoType = String(fetus.embryoType || '胎生');
+  if (embryoType !== '胎生' && embryoType !== '卵胎生') return;
+  const weight = fetusWeightOf(fetus);
+  if (weight < CEPHALOPELVIC_MIN_WEIGHT) return;
+  const chance = Math.min(CEPHALOPELVIC_MAX, CEPHALOPELVIC_BASE + CEPHALOPELVIC_SLOPE * (weight - CEPHALOPELVIC_MIN_WEIGHT)) * getHeavyDystociaRelief(profile);
+  fetus.cephalopelvic = rollFromTop(chance);
+}
+
+/** 胎重路径的肩难产：先露部刚出时判一次 */
+function rollHeavyShoulderDystocia(profile, fetus) {
+  if (!isRealisticLabor(profile) || fetus?.shoulderRelieved || profile?.base?.isHere === false) return false;
+  if (String(fetus?.embryoType || '胎生') !== '胎生' || !isHeadPresentation(fetus)) return false;
+  const weight = fetusWeightOf(fetus);
+  if (weight < HEAVY_SHOULDER_MIN_WEIGHT) return false;
+  const chance = Math.min(HEAVY_SHOULDER_MAX, HEAVY_SHOULDER_BASE + HEAVY_SHOULDER_SLOPE * (weight - HEAVY_SHOULDER_MIN_WEIGHT)) * getHeavyDystociaRelief(profile);
+  return rollFromTop(chance);
+}
+
+/** 小胎急产每小时的机率（领头那胎够小才有）：偏离 s＝ln(胎重)／ln(1.5) */
+function getSmallPrecipitousChance(fetus) {
+  const weight = fetusWeightOf(fetus);
+  if (!fetus || weight > SMALL_PRECIPITOUS_MAX_WEIGHT) return 0;
+  const s = Math.log(weight) / Math.log(1.5);
+  return clampNumber(SMALL_PRECIPITOUS_SLOPE * (-s - 0.5), 0, SMALL_PRECIPITOUS_MAX, 0);
+}
+
+/** 第一产程：胎重 < 1 时总时数乘 胎重^0.5（小的开得快）；偏重不放慢（第二产程已乘胎重） */
+function getSmallFetusFirstStageFactor(profile) {
+  const pregnant = profile?.pregnant;
+  if (!pregnant) return 1;
+  const lead = getPresentingFetus(pregnant) || pickDeepestFetus(getFreeFetuses(pregnant));
+  if (!lead) return 1;
+  return Math.min(1, Math.sqrt(fetusWeightOf(lead)));
+}
 
 function isRealisticLabor(profile) {
   return Boolean(profile?.immune?.realisticLabor);
@@ -6678,6 +6755,9 @@ export function getLaborObstruction(profile) {
 
   if (presenting?.shoulderDystocia) {
     return { type: 'shoulder_dystocia', embryoIds: [presenting.embryoId], message: '胎头已出但肩部卡住（肩难产）', hardBlock: true };
+  }
+  if (presenting?.cephalopelvic === true && getDescentStage(presenting) <= DESCENT_INLET) {
+    return { type: 'cephalopelvic', embryoIds: [presenting.embryoId], message: '胎儿太大，卡在骨盆入口下不来', hardBlock: true };
   }
   const intruder = active.find((fetus) => fetus.inletIntruder && getDescentStage(fetus) === DESCENT_INLET);
   if (intruder && presenting && getDescentStage(presenting) === DESCENT_INLET && isLockedTwins(presenting, intruder)) {
@@ -6851,6 +6931,9 @@ function reconcileFetalDescent(profile) {
     fetus.descentStage = DESCENT_LOW;
     delete fetus.inletIntruder;
   }
+
+  // 先露胎入盆（停在入口）那一刻判一次头盆不称；判中就卡在入口，下面的进产道被挡住
+  if (presenting && OBSTRUCTION_STAGES.includes(stage) && presenting.descentStage === DESCENT_INLET) rollCephalopelvic(profile, presenting);
 
   // 第二产程的位置只读 phase 边界：胎体下降进产道 1、胎体娩出着冠 2；
   // 受入口阻塞时先露胎留在原地，肩难产停在 3。阶段内细进度由 effectiveLaborHours / threshold 派生
@@ -7703,7 +7786,8 @@ export function resolveLaborPhaseHours(profile, stage, phase, fetuses = profile?
     const total = resolveLaborStageHours('第一产程', Math.max(fetuses.length, 1), birthDifficulty)
       * resolveFirstStageExperienceMultiplier(profile)
       // 宫脱 III 度以上：宫颈外露水肿，扩张变慢
-      * getProlapseFirstStageFactor(profile);
+      * getProlapseFirstStageFactor(profile)
+      * getSmallFetusFirstStageFactor(profile);
     if (fullStage) return total;
     if (phase === '活跃期') return total * 0.35;
     if (phase === '过渡期') return total * 0.15;
@@ -8120,7 +8204,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
   const presentingFetus = stage === '第二产程' ? getPresentingFetus(pregnant) : null;
   const obstruction = getLaborObstruction(profile);
   if (obstruction) {
-    notify.firstly = obstruction.type === 'placenta_previa'
+    notify.firstly = SURGERY_ONLY_OBSTRUCTIONS.includes(obstruction.type)
       ? `${female}发生难产警示：${obstruction.message}，必须使用 bsChildbirth 进行手术产`
       : `${female}发生难产警示：${obstruction.message}，${OBSTRUCTION_ADVICE[obstruction.type] || ''}或使用 bsChildbirth 进行手术产`;
     noteObstructionEvent(profile, female, obstruction);
@@ -8152,9 +8236,15 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
 
   // 宫缩微弱的停滞只在真实分娩模式出现，改在每小时事件判定（见 settleHourlyLaborStall）。
   // 非真实模式宫压满的快速通道也跟着每小时事件：这次推进跨过整点才会突然加速，几分钟的推进不会一轮跳一个阶段
-  if (firstSegment && crossedHour && currentPressure >= pressureCap && !realisticLabor
-    && getPushFatigue(pregnant) <= REST_RECOVERED_NOTICE) {
-    pregnant.pushFatigue = Math.round(clampNumber(getPushFatigue(pregnant) + PRECIPITOUS_FATIGUE_COST, 0, PUSH_FATIGUE_MAX, 0) * 10) / 10;
+  const fastTrack = firstSegment && crossedHour && currentPressure >= pressureCap && !realisticLabor
+    && getPushFatigue(pregnant) <= REST_RECOVERED_NOTICE;
+  // 小胎急产（两种模式都有）：不靠产妇用力，不看也不加用力疲劳
+  const rushLead = stage === '第一产程' ? (getPresentingFetus(pregnant) || pickDeepestFetus(getFreeFetuses(pregnant)))
+    : stage === '第二产程' && phase !== '间歇期' ? presentingFetus : null;
+  const smallRush = !fastTrack && firstSegment && crossedHour && rushLead && currentPressure >= pressureCap * 0.66
+    && rollFromTop(1 - (1 - getSmallPrecipitousChance(rushLead)) ** Math.max(1, rawHours));
+  if (fastTrack || smallRush) {
+    if (fastTrack) pregnant.pushFatigue = Math.round(clampNumber(getPushFatigue(pregnant) + PRECIPITOUS_FATIGUE_COST, 0, PUSH_FATIGUE_MAX, 0) * 10) / 10;
     if (stage === '第一产程') {
       base.uterinePressure = pressureCap * 0.5;
       base.stage = '第二产程';
@@ -8175,8 +8265,9 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       profile.notify = {
         ...notify,
         firstly: `${female}进入了第二产程`,
-        secondly: `${female}宫口开全，产程突然加速`,
+        secondly: smallRush ? `${female}的孩子很小，来得又急又猛，宫口一下子开全了` : `${female}宫口开全，产程突然加速`,
       };
+      if (smallRush) noteNarrativeEvent(profile, `${female}的孩子很小，产程来得又急又猛，宫口一下子开全了`);
       return done(true);
     }
 
@@ -8313,7 +8404,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
     // 胎体娩出走完：先露部已出（3），再做胎体完成检查；没受阻就在同一次结算完成出生
     const crowning = getPresentingFetus(pregnant);
     if (crowning) crowning.descentStage = DESCENT_CROWNED_OUT;
-    if (crowning && isShoulderDystocia(profile, crowning)) {
+    if (crowning && (isShoulderDystocia(profile, crowning) || rollHeavyShoulderDystocia(profile, crowning))) {
       crowning.shoulderDystocia = true;
       pregnant.effectiveLaborHours = threshold;
       updateLaborPain(profile, stage, phase, 1, true);
@@ -8980,6 +9071,8 @@ function recordDeliveredBulk(profile, born) {
   pregnant.deliveredBulk = Math.round((clampNumber(pregnant.deliveredBulk, 0, 99, 0) + bulk) * 100) / 100;
   // 产后要喂几个（1.5.4 泌乳看胎数）
   pregnant.deliveredNursing = Math.max(0, Math.round(clampNumber(pregnant.deliveredNursing, 0, 99, 0))) + born.length;
+  // 巨大胎以上产后恢复略长（1.7.1）：记下这次生过最重的一胎
+  pregnant.deliveredMaxWeight = Math.max(clampNumber(pregnant.deliveredMaxWeight, 0, 3, 0), ...born.map(fetusWeightOf));
   // 就地写入：呼叫端手上还拿着同一个 base
   if (!profile.base || typeof profile.base !== 'object') profile.base = {};
   profile.base.postpartumBulk = pregnant.deliveredBulk;

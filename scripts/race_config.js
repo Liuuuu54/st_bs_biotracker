@@ -2193,6 +2193,7 @@ export function computePostpartumRecoveryDays({
   fetusCount = 1,
   progressRatio = 1,
   atonyLevel = 0,
+  largeFetusTier = 0,
 } = {}) {
   const coefficient = Number.isFinite(Number(recoveryCoefficient)) && Number(recoveryCoefficient) > 0 ? Number(recoveryCoefficient) : 1;
   const level = Math.max(1, Math.min(7, Math.round(Number(vitalityLevel) || 4)));
@@ -2200,7 +2201,9 @@ export function computePostpartumRecoveryDays({
   const fetusFactor = Math.min(2, 1 + (0.15 * (count - 1)));
   const progress = Number.isFinite(Number(progressRatio)) ? Math.max(0.25, Math.min(1, Number(progressRatio))) : 1;
   const atony = 1 + 0.1 * Math.max(0, Math.floor(Number(atonyLevel) || 0));
-  const days = 56 * coefficient * POSTPARTUM_VITALITY_FACTORS[level - 1] * getPostpartumParityFactor(priorBirths) * fetusFactor * progress * atony;
+  // 生过巨大胎（1）、超巨胎（2）：恢复 +10%／+20%
+  const large = 1 + 0.1 * Math.max(0, Math.min(2, Math.floor(Number(largeFetusTier) || 0)));
+  const days = 56 * coefficient * POSTPARTUM_VITALITY_FACTORS[level - 1] * getPostpartumParityFactor(priorBirths) * fetusFactor * progress * atony * large;
   return Math.max(1, Math.round(days));
 }
 
