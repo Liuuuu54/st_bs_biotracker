@@ -564,3 +564,36 @@ test('卵胎生在宫内孵出不算母亲破水：不再是胎囊、不能再�
   reconcileNourishment(P);
   assert.equal(isWaterlessBrood(P.pregnant), false);
 });
+
+test('胎盘完全前置堵住宫颈口：两种分娩模式都过不了入口、不会自然生下，记成胎盘前置但不扣胎儿健康；只能手术产', async () => {
+  const { getLaborObstruction, describeLaborRecord } = await import('../scripts/tools.js');
+  for (const realisticLabor of [false, true]) {
+    Math.random = () => 0.99;
+    const chatState = laboring('胎生', [fetus(1, { embryoType: '胎生', descentStage: 1, health: 80 })]);
+    profile(chatState).immune.realisticLabor = realisticLabor;
+    reconcileNourishment(profile(chatState));
+    profile(chatState).pregnant.nutrients[0].position = { side: 0, height: 0, face: 'posterior' };
+    assert.equal(getLaborObstruction(profile(chatState))?.type, 'placenta_previa', `模式 ${realisticLabor}`);
+    applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 6 } });
+    const P = profile(chatState);
+    assert.equal(P.children.length, 0, `模式 ${realisticLabor}：没有自然生下`);
+    const [stuck] = P.pregnant.fetuses;
+    assert.ok(stuck.descentStage <= -1, `退回子宫低位：${stuck.descentStage}`);
+    assert.equal(stuck.health, 80, '前置不挤压胎儿，1.7.0 不扣健康');
+    assert.match(describeLaborRecord(stuck.laborRecord), /胎盘前置（卡住约 6 小时）/);
+    assert.match(P.notify.secondly, /胎盘完全前置、堵住宫颈口/);
+    assert.equal(applyToolCall(chatState, { name: 'bsChildbirth', arguments: { female: 'A' } }).applied, true);
+    assert.equal(profile(chatState).children.length, 1);
+  }
+});
+
+test('部分前置不挡；离场时照其他硬阻塞放行', async () => {
+  const { getLaborObstruction } = await import('../scripts/tools.js');
+  const chatState = laboring('胎生');
+  reconcileNourishment(profile(chatState));
+  profile(chatState).pregnant.nutrients[0].position = { side: 1, height: 0, face: 'anterior' };
+  assert.equal(getLaborObstruction(profile(chatState)), null);
+  profile(chatState).pregnant.nutrients[0].position = { side: 0, height: 0, face: 'anterior' };
+  profile(chatState).base.isHere = false;
+  assert.equal(getLaborObstruction(profile(chatState)), null);
+});

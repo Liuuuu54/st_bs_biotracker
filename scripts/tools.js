@@ -155,7 +155,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -6456,6 +6456,8 @@ function harmObstructedFetuses(pregnant, obstruction, hours) {
     const late = Math.max(0, after - Math.max(before, limit));
     record.obstructedHours = Math.round(after * 100) / 100;
     noteLaborComplication(fetus, obstruction.type);
+    // 前置堵住的是宫颈口，不是挤压胎儿：1.7.0 不扣胎儿健康（出血与它的后果在 1.7.1）
+    if (obstruction.type === 'placenta_previa') continue;
     harmLaborFetus(fetus, early * LABOR_FETAL_HARM.obstructedPerHour + late * LABOR_FETAL_HARM.obstructedLatePerHour, pregnant);
   }
 }
@@ -6478,6 +6480,7 @@ export const LABOR_COMPLICATION_LABELS = Object.freeze({
   shoulder_dystocia: '肩难产',
   twin_lock: '双胎互锁',
   transverse: '横位难产',
+  placenta_previa: '胎盘前置',
   prolonged_second_stage: '第二产程延长',
   precipitous: '急产',
   shell_damaged: '蛋壳受损',
@@ -6495,7 +6498,7 @@ export function describeLaborRecord(record) {
   return [
     ...(Array.isArray(record.complications) ? record.complications.map((code) => {
       const label = LABOR_COMPLICATION_LABELS[code] || code;
-      return stuckHours >= 0.5 && ['shoulder_dystocia', 'twin_lock', 'transverse'].includes(code) ? `${label}（卡住约 ${Math.round(stuckHours)} 小时）` : label;
+      return stuckHours >= 0.5 && ['shoulder_dystocia', 'twin_lock', 'transverse', 'placenta_previa'].includes(code) ? `${label}（卡住约 ${Math.round(stuckHours)} 小时）` : label;
     }) : []),
     ...(Array.isArray(record.injuries) ? record.injuries.map((code) => LABOR_INJURY_LABELS[code] || code) : []),
   ].join('、');
@@ -6582,15 +6585,27 @@ function getFreeFetuses(pregnant) {
  * - shoulder_dystocia：先露胎已在 3 并留下肩难产标记，直到助产或手术产处理。
  * - twin_lock：臀位先露胎在入口 0，头位的第二胎病理性挤进来与它下巴互勾；不会自己解开，只能转开或手术产。
  * - transverse：正要通过入口的胎儿（<=0）为胎生／卵胎生横位，只能停在子宫低位。
+ * - placenta_previa：胎盘完全前置（或不定型组织沾粘）堵住宫颈口，谁都过不了入口，只能手术产。
+ *   这一项不看真实分娩模式，两种模式都成立：提示早已告诉模型「不能顺产」，系统不能自己顺产生下来。
  */
 export function getLaborObstruction(profile) {
-  if (!isRealisticLabor(profile)) return null;
   // 离场没人能助产或手术产：硬阻塞一律不成立，产程自己走完；回场后恢复判定
   if (profile?.base?.isHere === false) return null;
   if (!OBSTRUCTION_STAGES.includes(String(profile?.base?.stage || ''))) return null;
   const pregnant = profile.pregnant || {};
   const active = getFreeFetuses(pregnant);
   if (active.length === 0) return null;
+  const blocking = getCervixBlockingOrgan(pregnant);
+  if (blocking) {
+    const candidate = getInletCandidate(profile, active);
+    return {
+      type: 'placenta_previa',
+      embryoIds: candidate ? [candidate.embryoId] : [],
+      message: blocking.kind === 'amorphous' ? '组织沾粘堵住宫颈口，无法自然分娩' : '胎盘完全前置、堵住宫颈口，无法自然分娩',
+      hardBlock: true,
+    };
+  }
+  if (!isRealisticLabor(profile)) return null;
   const presenting = active.find((fetus) => fetus.embryoId === pregnant.presentingEmbryoId) || null;
 
   if (presenting?.shoulderDystocia) {
@@ -6735,6 +6750,10 @@ function reconcileFetalDescent(profile) {
     for (const fetus of active) {
       if (fetus.descentStage === DESCENT_INLET && isHardTransverse(fetus)) fetus.descentStage = DESCENT_LOW;
     }
+  }
+  // 完全前置堵住宫颈口（两种模式都挡；离场时照其他硬阻塞放行）：谁都过不了入口
+  if (profile?.base?.isHere !== false && OBSTRUCTION_STAGES.includes(stage) && getCervixBlockingOrgan(pregnant)) {
+    for (const fetus of active) fetus.descentStage = Math.min(fetus.descentStage, DESCENT_LOW);
   }
 
   let presenting = active.find((fetus) => fetus.embryoId === pregnant.presentingEmbryoId) || null;
@@ -8005,7 +8024,9 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
   const presentingFetus = stage === '第二产程' ? getPresentingFetus(pregnant) : null;
   const obstruction = getLaborObstruction(profile);
   if (obstruction) {
-    notify.firstly = `${female}发生难产警示：${obstruction.message}，${OBSTRUCTION_ADVICE[obstruction.type] || ''}或使用 bsChildbirth 进行手术产`;
+    notify.firstly = obstruction.type === 'placenta_previa'
+      ? `${female}发生难产警示：${obstruction.message}，必须使用 bsChildbirth 进行手术产`
+      : `${female}发生难产警示：${obstruction.message}，${OBSTRUCTION_ADVICE[obstruction.type] || ''}或使用 bsChildbirth 进行手术产`;
     noteObstructionEvent(profile, female, obstruction);
   } else delete base.obstructionCued;
   const threshold = resolveLaborPhaseHours(profile, stage, phase, fetuses);

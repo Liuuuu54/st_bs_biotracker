@@ -820,6 +820,15 @@ export function getBehindPyramidSlot(behindIndex, front = 5) {
   return { row: row + layer * (columns - 1), columns: Array.from({ length: row + 1 }, (_, k) => start + k) };
 }
 
+/**
+ * 堵住宫颈口的器官：完全前置的胎盘，或沾粘在宫颈口正中的不定型组织（腔内游离的会让开、已脱落的不算）。
+ * 有它在，谁都过不了入口，只能手术产（1.7.0 起两种分娩模式都挡；出血等后果在 1.7.1）。
+ */
+export function getCervixBlockingOrgan(pregnant) {
+  return getNutrients(pregnant).find((organ) => organ.kind !== 'yolk' && organ.state !== 'detached'
+    && getPreviaGrade(getOrganPosition(organ, pregnant)) === 'complete') || null;
+}
+
 /** 前壁胎盘像垫子隔在胎儿与肚皮之间：胎动感知门槛的倍率（约晚一到两周才感觉得到） */
 export const ANTERIOR_CUSHION_FEEL_FACTOR = 1.3;
 

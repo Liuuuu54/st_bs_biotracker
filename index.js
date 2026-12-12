@@ -6464,6 +6464,7 @@ function getWombObstructionLabel(obstruction, fetuses) {
   if (obstruction.type === 'shoulder_dystocia') return `${numberOf(first)}肩部卡住`;
   if (obstruction.type === 'twin_lock') return `${numberOf(first)}${numberOf(second)}互锁卡在入口`;
   if (obstruction.type === 'transverse') return `${numberOf(first)}横位无法入盆`;
+  if (obstruction.type === 'placenta_previa') return '完全前置堵住宫口，须手术产';
   return obstruction.message;
 }
 /** 宫压危机的短版警告：示警那一轮写风险，之后写正在发生的事（伤胎、随时可能早产、下次推进就发动） */
