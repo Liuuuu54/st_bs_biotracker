@@ -322,6 +322,7 @@ test('孕晚：卵胎生卵黄统一耗尽并破壳（清 sacId）；之后逐�
   assert.equal(yolk.state, 'depleted');
   assert.equal(yolk.reserve, 0);
   assert.ok(profile.pregnant.fetuses.every((f) => f.sacId === undefined), '破壳解绑');
+  assert.ok(profile.pregnant.fetuses.every((f) => f.amnionDurability === 0), '胎膜跟着蛋壳一起破（孵出的幼体才吃得到宫壁分泌）');
   assert.equal(describeFetusPlacenta(profile.pregnant, profile.pregnant.fetuses[0], (id) => id), '卵黄已耗尽');
   const snapshot = JSON.stringify(profile);
   reconcileNourishment(profile);
@@ -542,4 +543,24 @@ test('蛋壳记在卵黄器官的 integrity：同一颗蛋里各自一颗卵黄�
   assert.deepEqual(profile.pregnant.nutrients.map((organ) => organ.integrity), [0.5, 0.5]);
   assert.deepEqual(describeOrganCondition(profile.pregnant.nutrients[0]), ['蛋壳微裂']);
   assert.deepEqual(describeOrganCondition({ kind: 'yolk', state: 'depleted', integrity: 0.3, embryoIds: [1] }), ['卵黄已耗尽']);
+});
+
+test('卵胎生在宫内孵出不算母亲破水：不再是胎囊、不能再破，提示写「不会破水」而不是「已破水」', async () => {
+  const { isWaterlessBrood, getFetusAmnionDurability } = await import('../scripts/tools.js');
+  const chatState = laboring('卵胎生', [1, 2].map((id) => fetus(id, { embryoType: '卵胎生', descentStage: -1 })));
+  const P = profile(chatState);
+  Object.assign(P.base, { stage: '产兆前驱' });
+  Object.assign(P.pregnant, { laborPhase: null, presentingEmbryoId: null, effectivePregnantDays: 270 });
+  reconcileNourishment(P);
+  assert.ok(P.pregnant.fetuses.every((f) => f.amnionDurability === 0));
+  assert.equal(getFetusAmnionDurability(P.pregnant, P.pregnant.fetuses[0]), null, '孵出的不再是胎囊');
+  assert.equal(isWaterlessBrood(P.pregnant), true);
+  const result = applyToolCall(chatState, { name: 'bsAssistFetalPosition', arguments: { female: 'A', action: 'rupture', fetusIndex: 0 } });
+  assert.equal(result.applied, false);
+  assert.match(result.message, /already hatched inside the uterus/);
+  assert.equal(profile(chatState).base.stage, '产兆前驱', '不会因此发动产程');
+  // 子宫里还有别的胚型时照常有胎囊，就不算「全是孵出的」
+  P.pregnant.fetuses.push(fetus(3, { embryoType: '胎生', descentStage: -2 }));
+  reconcileNourishment(P);
+  assert.equal(isWaterlessBrood(P.pregnant), false);
 });

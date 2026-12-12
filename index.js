@@ -5836,7 +5836,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       prodromalRemainingHours: Number(pregnant.prodromalRemainingHours) || 0,
       prodromalDelayProgressHours: Number(pregnant.prodromalDelayProgressHours) || 0,
       // 羊膜是每胎各一：追踪页的膜耐性条显示先露胎（正在下降或即将娩出那胎）的胎囊
-      amnionDurability: getPresentingAmnionDurability(pregnant) ?? 0,
+      // 全是已在宫内孵出的卵胎生时没有胎囊：不画羊膜条（null），不要当成破了
+      amnionDurability: getPresentingAmnionDurability(pregnant),
       // 未揭晓的异期胎在追踪页也藏起来，与提示词一致；完整变量页仍看得到
       fetuses: Array.isArray(pregnant.fetuses) ? pregnant.fetuses.filter(isFetusKnownToCharacter).map((fetus, _index, known) => ({
         ...fetus,
@@ -7259,7 +7260,7 @@ function renderTrackPregnancy(viewModel) {
     ? `孕龄 ${formatOneBasedDay(gestationalDays)}d${Math.floor(elapsedDays) !== Math.floor(gestationalDays) ? `（实际 ${formatOneBasedDay(elapsedDays)}d）` : ''}`
     : '';
   const amnionDurability = Math.max(0, Math.min(100, Number(data.amnionDurability) || 0));
-  const pregnantDescriptionOptions = data.showLaborFields
+  const pregnantDescriptionOptions = data.showLaborFields && data.amnionDurability !== null && data.amnionDurability !== undefined
     ? {
       sectionClass: 'bs-bt-track-section--amnion',
       sectionStyle: `--bsbt-amnion-ratio:${amnionDurability / 100};`,

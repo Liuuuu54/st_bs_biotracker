@@ -427,6 +427,8 @@ function buildIdenticalGroupOrgans(organs, kind, members, random, forcedPhase = 
 /**
  * 孕晚的器官转换（1.7.0 统一以孕晚为门槛；1.7.2 卵胎生改照存量耗尽、1.7.3 胎转卵生改门槛触发）：
  * - 卵胎生：卵黄耗尽（depleted、存量 0）、破壳，清掉 sacId 解除同壳绑定，之后逐胎娩出。
+ *   破壳时胎膜一起破（amnionDurability 归 0），孵出的幼体才吃得到宫壁分泌；这是在宫内孵出，
+ *   不算母亲破水（宫口还堵着，不播破膜动画、不发破水通知），之后也不再当成胎囊（isHatchedInUtero）。
  * - 胎转卵生：整块胎盘一起转成卵黄（不可逆），存量照胎盘当时的效率与完整度换算（§3.1）；
  *   同羊膜囊（同 sacId）的硬化成同一颗蛋、共用卵黄，各自羊膜囊的各成一颗蛋、各自一颗卵黄。
  * 器官的孕龄取成员里最大的；同一块器官的成员是同卵，孕龄相同。
@@ -442,7 +444,10 @@ function applyLateTrimesterTransitions(organs, eligible, pregnant) {
     if (organ.kind === 'yolk' && members.every((fetus) => typeOf(fetus) === '卵胎生')) {
       organ.state = 'depleted';
       organ.reserve = 0;
-      for (const fetus of members) delete fetus.sacId;
+      for (const fetus of members) {
+        delete fetus.sacId;
+        fetus.amnionDurability = 0;
+      }
     } else if (organ.kind === 'placenta' && members.every((fetus) => typeOf(fetus) === '胎转卵生')) {
       const reserve = round3(clamp(clamp(organ.efficiency, 0.2, 1.2, 1) * clamp(organ.integrity, 0, 1, 1) * 0.8, 0.2, 1, 0.78));
       const groups = new Map();
@@ -678,6 +683,13 @@ function syncShellIntegrity(organs, fetuses) {
     const worst = Math.min(...group.map((organ) => clamp(organ.integrity, 0, 1, 1)));
     for (const organ of group) organ.integrity = worst;
   }
+}
+
+/** 卵胎生已在宫内孵出（卵黄耗尽、破壳、胎膜也破了）：没有胎囊，产程不磨、不算母亲破水、不挡延产 */
+export function isHatchedInUtero(pregnant, fetus) {
+  if (String(fetus?.embryoType || '') !== '卵胎生') return false;
+  const organ = getOrganOfFetus(pregnant, fetus);
+  return organ?.kind === 'yolk' && organ.state === 'depleted';
 }
 
 /** 这一胎所在那颗蛋的蛋壳（同 sacId 的全部卵黄器官；独立一蛋就是自己的卵黄）。不是蛋（胎盘、不定型、已破壳）回传 [] */

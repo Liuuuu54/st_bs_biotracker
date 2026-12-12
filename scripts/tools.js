@@ -155,7 +155,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganOfFetus, getShellOrgans, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -5112,6 +5112,7 @@ function collectRestrictionCue(name, profile) {
   const stage = String(base.stage || '');
   const parts = [];
   if (stage === '延产期') parts.push('在延产期：不会破水，也不会发动分娩');
+  else if (['临产期', '逾期', '产兆前驱', '第一产程', '第二产程'].includes(stage) && isWaterlessBrood(profile.pregnant)) parts.push('腹中的卵胎生已在宫内破壳孵出、胎膜跟着蛋壳破了：这次不会破水，不要写破水、羊水流出');
   else if (['临产期', '逾期', '产兆前驱', '第一产程', '第二产程'].includes(stage) && Number(getPresentingAmnionDurability(profile.pregnant || {})) > 0) {
     parts.push('还没破水：不要写破水、羊水流出');
   }
@@ -5754,7 +5755,9 @@ function updateAdvisoryNotify(profile, female) {
   const stage = String(base.stage || '');
   if (['临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程'].includes(stage)) {
     const amnion = clampNumber(getPresentingAmnionDurability(pregnant), -100, 100, 0);
-    if (amnion > 0) {
+    if (isWaterlessBrood(pregnant)) {
+      reminders.push(`${female}腹中的卵胎生已在宫内破壳孵出，胎膜跟着蛋壳破了：没有破水这一步，禁止描写破水或羊水流出；不要调用 bsAssistFetalPosition（action=rupture）`);
+    } else if (amnion > 0) {
       // 陈述句会被当成背景资讯忽略，必须写成禁令：设定上产程前羊膜恒不破，
       // 模型却很常自行写出破水，导致叙事与系统状态脱节。
       // 但只在真的能破水的阶段才指向工具——临产期／逾期调用必被拒，
@@ -6843,6 +6846,8 @@ function getAmnionSacs(pregnant) {
   const byGroup = new Map();
   for (const fetus of fetuses) {
     if (!hasMaternalSac(fetus)) continue;
+    // 卵胎生已在宫内孵出：胎膜随蛋壳破了，不再是胎囊（不算母亲破水）
+    if (isHatchedInUtero(pregnant, fetus)) continue;
     // 封在胎转卵生宿主壳里的内胎：胎囊碰不到，不扣耐久、也不能破
     if (isSealedNestedFetus(fetus, fetuses)) continue;
     const group = getSharedSacGroup(fetus);
@@ -6881,6 +6886,12 @@ function ensureAmnionMetadata(pregnant) {
   }
   for (const sac of getAmnionSacs(pregnant)) setSacDurability(sac, getSacDurability(sac));
   releaseRupturedNestedFetuses(pregnant);
+}
+
+/** 子宫里剩下的全是已在宫内孵出的卵胎生：没有任何胎囊，母亲这次不会破水（不是「已破水」） */
+export function isWaterlessBrood(pregnant) {
+  const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+  return getAmnionSacs(pregnant).length === 0 && fetuses.some((fetus) => isHatchedInUtero(pregnant, fetus));
 }
 
 /** 这一胎所在胎囊的耐久；还没着床（没有胎囊）时回传 null */
@@ -8645,6 +8656,9 @@ function ruptureFetalSac(profile, female, target) {
   if (!inPrelabor && !inLabor) return reject(`stage ${stage || '(none)'} cannot rupture; do not narrate rupture yet.`);
   if (isSealedNestedFetus(target, fetuses)) {
     return reject(`this fetus is sealed inside a ${String(getEnclosingHost(target, fetuses)?.embryoType || '胎转卵生')} host's shell or egg membrane; its membrane cannot break on its own, and it will be born together with the host.`);
+  }
+  if (isHatchedInUtero(pregnant, target)) {
+    return reject('this 卵胎生 fetus already hatched inside the uterus (its shell and membrane broke together in late pregnancy); there is no membrane left to break, and her water does not break for it.');
   }
   const sac = getSacOfFetus(pregnant, target);
   if (!sac) return reject('that fetus is not implanted and has no sac yet.');
