@@ -11,7 +11,7 @@ function calendarDiaryDate(chatState) {
 }
 import { normalizeExperience, initializeCognitionRecords, normalizePaternityClaims, normalizeReproductiveSettings, psychologySide } from './reproductive.js';
 import { getWorldbookEntryActivationMode, worldbookEntryKeywordsMatch } from './worldbook_match.js';
-import { callOpenAICompatible } from './api.js';
+import { callOpenAICompatible, resolveMainflowCopyCharLimit } from './api.js';
 import { buildStartingOutfitSubmitTool, buildWardrobePrepSubmitTool } from './native_tools.js';
 import { getEffectiveSettings } from './card_settings.js';
 import { buildBreedingInferenceSystemPrompt, buildDiaryRuleLines, buildRegistryBundlePrompt, buildRegistrySkillSystemPrompt, buildRegistrySystemPrompt, buildSireExtractionSystemPrompt, buildSpecialFetusNotes, buildStartingOutfitSystemPrompt, buildWardrobePrepSystemPrompt, DEFAULT_DIARY_WRITING_PROMPT, QUICKENING_RULE, SPECIAL_FETUS_HINTS, WARDROBE_FIT_CONSISTENCY_RULE } from './prompts/rules.js';
@@ -97,7 +97,7 @@ import {
   resolveSkillDefinition,
 } from './skill_config.js';
 import { resolveWardrobeItemRef, sanitizeWearState } from './wardrobe_config.js';
-import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, withoutDiaryReminder, writeDiaryEntry } from './tools.js';
+import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, describeFetalMemories, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, withoutDiaryReminder, writeDiaryEntry } from './tools.js';
 import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 export { QUICKENING_RULE, buildBreedingInferenceSystemPrompt, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
 
@@ -530,6 +530,59 @@ function getPsychologyStageProfileLabelLeaks(stageProfiles) {
   return leaks;
 }
 
+/**
+ * 注册请求的总字数上限（沿用系统页的「主线复制字数上限」：同一个追踪 API）。
+ * 系统提示词与各流程事后补的栏位先预留 REGISTRY_PROMPT_RESERVE 字；超过时依序：
+ * 由旧到新略去聊天讯息（至少留最后 2 则）→ 从尾端略去全局／附加世界书条目 → 略去角色世界书条目。
+ * 孩子的注册材料本身已有各自上限（SOURCE_CHILD_*），不在这里砍
+ */
+export const REGISTRY_PROMPT_RESERVE = 40000;
+const REGISTRY_MIN_MESSAGES = 2;
+
+function popWorldbookEntry(book) {
+  if (!book || typeof book !== 'object') return null;
+  const list = Array.isArray(book) ? book : book.entries;
+  if (Array.isArray(list)) return list.length ? list.pop() : null;
+  if (list && typeof list === 'object') {
+    const keys = Object.keys(list);
+    if (!keys.length) return null;
+    const entry = list[keys.at(-1)];
+    delete list[keys.at(-1)];
+    return entry;
+  }
+  return null;
+}
+
+export function capRegistryPayload(payload, limit) {
+  const report = { limit, droppedMessages: 0, droppedEntries: 0, over: false };
+  if (!limit || !payload || typeof payload !== 'object') return report;
+  const budget = Math.max(10000, limit - REGISTRY_PROMPT_RESERVE);
+  // 角色世界书在 payload 里出现两次（current_character.worldBook 与 character_worldbook 同一个物件），砍一条省两份
+  const sharedBook = payload.current_character?.worldBook && payload.current_character.worldBook === payload.character_worldbook;
+  let size = (JSON.stringify(payload) || '').length;
+  const cost = (value, copies = 1) => ((JSON.stringify(value) || '').length + 1) * copies;
+  const messages = Array.isArray(payload.recent_messages) ? payload.recent_messages : [];
+  while (size > budget && messages.length > REGISTRY_MIN_MESSAGES) {
+    size -= cost(messages.shift());
+    report.droppedMessages += 1;
+  }
+  const globals = Array.isArray(payload.global_worldbooks) ? payload.global_worldbooks : [];
+  for (let index = globals.length - 1; index >= 0 && size > budget; index -= 1) {
+    let entry;
+    while (size > budget && (entry = popWorldbookEntry(globals[index]?.worldBook || globals[index])) !== null) {
+      size -= cost(entry);
+      report.droppedEntries += 1;
+    }
+  }
+  let entry;
+  while (size > budget && (entry = popWorldbookEntry(payload.character_worldbook)) !== null) {
+    size -= cost(entry, sharedBook ? 2 : 1);
+    report.droppedEntries += 1;
+  }
+  report.over = size > budget;
+  return report;
+}
+
 async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
   const targetName = String(options.targetName || '').trim();
   const customNotes = String(options.customNotes !== undefined ? options.customNotes : (settings.registryCustomNotes || '')).trim();
@@ -564,7 +617,9 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
       birthAffinity: options.sourceChildContext.child?.birthAffinity ?? null,
       // 1.4.2：出生纪录与孕期 log，让出生背景能写进角色设定
       birth: options.sourceChildContext.child?.birth ? describeBirthRecord(options.sourceChildContext.child.birth) : null,
-      prenatalLog: options.sourceChildContext.child?.prenatalLog ?? null,
+      prenatalLog: clipSourceText(options.sourceChildContext.child?.prenatalLog, SOURCE_CHILD_LOG_CHARS),
+      // 1.7.1：以下平常不送提示词（只留姓名、种族、父亲、出生概况这些常驻），注册时才给
+      ...buildSourceChildMaterials(chatState, options.sourceChildContext),
       // 父母：注册时一律参考，不管在不在场
       parents: buildSourceChildParents(chatState, options.sourceChildContext),
       talents: normalizeTalentList(options.sourceChildContext.child?.talents).map((talent) => {
@@ -582,7 +637,7 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
     const { diary: _diary, notify, ...profile } = existingState.profile;
     existingState = { ...existingState, profile: { ...profile, notify: withoutDiaryReminder(notify) } };
   }
-  return {
+  const payload = {
     reason: options.reason || 'manual_registry',
     chat_id: getChatKey(ctx),
     current_character: {
@@ -603,6 +658,13 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
     user_instruction: String(options.userInstruction || '').trim(),
     ...(getActiveCalendar() ? { calendar_note: describeCalendarForPrompt(getActiveCalendar(), Number(chatState.minutesPassed) || 0) } : {}),
   };
+  const capped = capRegistryPayload(payload, resolveMainflowCopyCharLimit(settings));
+  if (capped.droppedMessages > 0 || capped.droppedEntries > 0 || capped.over) {
+    const notice = `[BS BioTracker] 注册请求超过字数上限（${capped.limit} 字），已略去 ${capped.droppedMessages} 则较旧的讯息、${capped.droppedEntries} 条世界书条目${capped.over ? '，角色卡本身仍超过上限' : ''}；可在系统页调整上限`;
+    console.warn(notice);
+    globalThis.toastr?.warning?.(notice);
+  }
+  return payload;
 }
 
 export async function runRegistryWardrobeInference(ctx, options = {}) {
@@ -2084,6 +2146,80 @@ export function applyRegistryBreedingInference(ctx, options = {}) {
   recordChatStateSnapshot(ctx, chatState, { reason: 'breeding_inference_apply' });
   saveSettings(ctx);
   return character;
+}
+
+/**
+ * 注册孩子角色的材料（1.7.1）：这些平常不送提示词，注册时才给。
+ * 每块都有上限，加上注册本来就送的聊天与世界书，不会顶到请求上限：
+ * 孕期 log 1500 字、胎儿记忆最多 5 行（两池合计）、孕期日记最多 8 篇、每篇 500 字、合计 3000 字
+ */
+export const SOURCE_CHILD_LOG_CHARS = 1500;
+export const SOURCE_CHILD_DIARY_ENTRIES = 8;
+export const SOURCE_CHILD_DIARY_ENTRY_CHARS = 500;
+export const SOURCE_CHILD_DIARY_TOTAL_CHARS = 3000;
+const MINUTES_PER_YEAR = 365 * 1440;
+
+function clipSourceText(value, max) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/**
+ * 怀这个孩子期间母亲写的日记：出生那天照出生孕周回推到受孕（孕周是有效孕龄，孕速不同的种族只是近似）。
+ * 出生时刻照孩子年龄回推（年龄随故事时间推进）；注册时就带着年龄、不是在故事里出生的孩子撈不到。
+ * 篇数超过上限就头、中、尾平均取
+ */
+export function pickPregnancyDiary(chatState, motherName, child) {
+  const diary = chatState?.characters?.[motherName]?.profile?.diary;
+  if (!Array.isArray(diary) || !diary.length || !child) return [];
+  const now = Math.max(0, Number(chatState?.minutesPassed) || 0);
+  const age = Number(child.age);
+  if (!Number.isFinite(age) || age < 0) return [];
+  const bornAt = now - age * MINUTES_PER_YEAR;
+  if (bornAt < 0) return [];
+  const gestation = Number(child.birth?.gestationDays);
+  if (!Number.isFinite(gestation) || gestation <= 0) return [];
+  const startAt = bornAt - gestation * 1440;
+  const first = Math.floor(Math.max(0, startAt) / 1440);
+  const last = Math.floor(bornAt / 1440);
+  const within = diary.filter((entry) => Number(entry?.storyDayIndex) >= first && Number(entry?.storyDayIndex) <= last && String(entry?.content || '').trim())
+    .sort((a, b) => Number(a.storyDayIndex) - Number(b.storyDayIndex));
+  const picked = within.length <= SOURCE_CHILD_DIARY_ENTRIES
+    ? within
+    : Array.from({ length: SOURCE_CHILD_DIARY_ENTRIES }, (_, i) => within[Math.round((i * (within.length - 1)) / (SOURCE_CHILD_DIARY_ENTRIES - 1))]);
+  const result = [];
+  let budget = SOURCE_CHILD_DIARY_TOTAL_CHARS;
+  for (const entry of picked) {
+    if (budget <= 0) break;
+    const content = clipSourceText(entry.content, Math.min(SOURCE_CHILD_DIARY_ENTRY_CHARS, budget));
+    budget -= content.length;
+    result.push({ time: String(entry.dateLabel || entry.time || ''), content });
+  }
+  return result;
+}
+
+function buildSourceChildMaterials(chatState, context) {
+  const child = context?.child || {};
+  const children = chatState?.characters?.[context?.motherName]?.profile?.children;
+  const memories = describeFetalMemories(children, context?.childIndex).slice(0, 5);
+  const diary = pickPregnancyDiary(chatState, context?.motherName, child);
+  const host = child.nestedInChildId && Array.isArray(children) ? children.find((other) => other?.id === child.nestedInChildId) : null;
+  const pick = (key) => (child[key] === undefined || child[key] === null ? {} : { [key]: child[key] });
+  return {
+    ...pick('birthWeightRatio'),
+    ...pick('fatherRace'),
+    ...pick('fatherBloodline'),
+    ...pick('fatherDerivedType'),
+    ...pick('chimera'),
+    ...pick('tags'),
+    ...pick('identicalGroup'),
+    ...(child.ovumFusion ? { ovumFusion: true } : {}),
+    ...(child.paternalTie ? { paternalTie: true } : {}),
+    ...(host ? { nestedInSibling: String(host.name || host.registeredAs || '同胎的手足') } : {}),
+    ...(memories.length ? { fetalMemories: memories } : {}),
+    ...(diary.length ? { pregnancyDiary: diary } : {}),
+  };
 }
 
 export function resolveRegistryChildSource(chatState, source = {}) {

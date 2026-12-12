@@ -132,7 +132,8 @@ test('actual tracker payload and mainflow prompt exclude pool randomness, source
   const narrated = JSON.parse(mainflow.match(/\[当前已注册角色状态\]\n(.+)/)[1].split('<\\/').join('</'));
   assert.deepEqual(narrated.A.profile.base.sperms[0], { ...promptSperm, value: '一些' }, '主线只把量换成文字');
   assert.deepEqual(payload.existing_state.A.profile.pregnant.fetuses[0].pooledConception, { minute: 120 });
-  assert.deepEqual(payload.existing_state.A.profile.children[0].pooledConception, { minute: 100 });
+  // 1.7.1：孩子纪录只送白名单，受孕审计（含 minute）一律不送
+  assert.equal(payload.existing_state.A.profile.children[0].pooledConception, undefined);
   assert.equal(payload.existing_state.B.offscreen, true);
   assert.equal(payload.existing_state.B.profile.base.spermPool, undefined);
   assert.equal(JSON.stringify(chatState.characters), before, 'prompt projection leaves persisted randomness/history intact');

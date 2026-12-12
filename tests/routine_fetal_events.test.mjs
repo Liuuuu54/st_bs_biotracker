@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { ageRoutineFetalEvents, applyToolCall, drawRoutineFetalWeek, listPendingRoutineEvents, ROUTINE_FILL_ROUNDS } from '../scripts/tools.js';
+import { ageRoutineFetalEvents, applyRoutineFetalEffect, applyToolCall, drawRoutineFetalWeek, listPendingRoutineEvents, ROUTINE_FILL_ROUNDS } from '../scripts/tools.js';
 import { PRENATAL_CARE_LEVELS } from '../scripts/fetal_health.js';
 import { normalizeReproductiveSettings } from '../scripts/reproductive.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
@@ -136,4 +136,18 @@ test('校准：足月胎重照档位排序，落在 1.7.1 重新校准的数值�
   }
   assert.ok(means.abusive < means.neglect && means.neglect < means.unaware && means.unaware < means.normal
     && means.normal < means.attentive && means.attentive < means.devoted);
+});
+
+test('镜头外的日常过劳也先由母体吸收（承受系数），但不扣器官；作息、毒物不打折', () => {
+  const loss = (tolerance, kind) => {
+    const profile = P(setup('neglect'));
+    profile.bio.breedTolerance = tolerance;
+    profile.pregnant.nutrients = [{ id: 1, kind: 'placenta', embryoIds: [1], state: 'active', integrity: 1, efficiency: 1, position: { side: 0, height: -3, face: 'posterior' } }];
+    const effects = applyRoutineFetalEffect(profile, kind, 'significant_decrease', '孕中期');
+    assert.equal(profile.pregnant.nutrients[0].integrity, 1);
+    return -effects['1'];
+  };
+  assert.ok(Math.abs(loss(4, 'overexertion') - loss(1, 'overexertion') * 0.25) < 1e-6);
+  assert.equal(loss(4, 'other_harm'), loss(1, 'other_harm'));
+  assert.equal(loss(4, 'substance'), loss(1, 'substance'));
 });

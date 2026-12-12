@@ -19,7 +19,7 @@ import {
   FETAL_EVENT_DAILY_AFFINITY_CAP, FETAL_EVENT_DAILY_CARE_CAP, FETAL_EVENT_DECAY_DAYS, FETAL_EVENT_HEALTH, FETAL_EVENT_KINDS,
   FETAL_EVENT_NESTED_FACTOR, FETAL_EVENT_PRESSURE, FETAL_HEALTH_BASE, FETAL_HEALTH_FLOOR_RATIO, addFetalHealth, buildPrenatalLogDraft, buildPrenatalSummary, compactFetalEvents,
   createFetalHealthFields, describeFetalEventKind, describeFetalEventMagnitude, getChangeMagnitude, getChangeSign,
-  applyFetalGuardRegen, getAllOrNoneLossChance, isAllOrNoneFetalEvent, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
+  applyFetalGuardRegen, getAllOrNoneLossChance, isAllOrNoneFetalEvent, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getMaternalStrainFactor, isPhysicalFetalEvent, ORGAN_STRAIN_DAMAGE, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
   settleFetalHealthWeek,
   getConceptionTimingFactor,
 } from './fetal_health.js';
@@ -4654,9 +4654,13 @@ export function drawRoutineFetalWeek(profile, week) {
   return events;
 }
 
-/** 一件镜头外事件作用到全部着床的胎（多胎都算）；伤害照样乘种族敏感度与耐受，不受每天上限与递减限制 */
-function applyRoutineFetalEffect(profile, kind, change, stage) {
+/**
+ * 一件镜头外事件作用到全部着床的胎（多胎都算）；伤害照样乘种族敏感度与耐受，不受每天上限与递减限制。
+ * 日常过劳也先由母体吸收（承受系数），但不扣器官：每周抽的量太细，扣器官会被周数放大
+ */
+export function applyRoutineFetalEffect(profile, kind, change, stage) {
   const meta = FETAL_EVENT_KINDS[kind];
+  const strain = isPhysicalFetalEvent(kind) ? getMaternalStrainFactor(profile) : 1;
   const pregnant = profile.pregnant || {};
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   const magnitude = getChangeMagnitude(change);
@@ -4665,7 +4669,7 @@ function applyRoutineFetalEffect(profile, kind, change, stage) {
     normalizeFetalHealthFields(fetus);
     const nested = getEnclosingHost(fetus, fetuses) ? FETAL_EVENT_NESTED_FACTOR : 1;
     let amount = FETAL_EVENT_HEALTH[magnitude] * nested;
-    if (meta?.group === 'harm') amount = -amount * getFetalEventSensitivity(kind, stage) * getFetalHarmFactor(profile, fetus);
+    if (meta?.group === 'harm') amount = -amount * getFetalEventSensitivity(kind, stage) * getFetalHarmFactor(profile, fetus) * strain;
     const applied = addFetalHealth(fetus, amount);
     if (applied) effects[String(fetus.embryoId ?? '')] = applied;
   }
@@ -6193,7 +6197,7 @@ function appendChildrenFromFetuses(profile, fetuses, { mode = 'natural', firstOr
       // 伴生卵只留下出生背景；无论几枚，祖谱仍只新增这一名有效后代。
       birthCompanionEggCount: getCompanionEggCount(fetus),
       birthAffinity: clampNumber(fetus?.affinity, -50, 50, 0),
-      // 胎儿记忆（1.7.1）：最多 3 格，who 是手足的 embryoId（对照手足孩子纪录的 birthEmbryoId）或 'mother'
+      // 胎儿记忆（1.7.1）：对人 3 格＋自身与宫内 2 格，who 是手足的 embryoId（对照手足孩子纪录的 birthEmbryoId）、角色名、'self' 或 'womb'；不送提示词，注册时才给
       ...(Array.isArray(fetus?.memories) && fetus.memories.length ? { fetalMemories: cloneValue(fetus.memories) } : {}),
       // 胎儿事件堆在妊娠结束时清掉，孩子身上只留摘要（只是纪录，不影响孩子本身）
       prenatalSummary: buildPrenatalSummary(profile.pregnant, fetus),
@@ -6597,6 +6601,18 @@ export function describeBirthRecord(birth) {
   const labor = describeLaborRecord(birth);
   const health = Number.isFinite(Number(birth.healthRatio)) ? `出生健康 ${Math.round(Number(birth.healthRatio) * 100)}%` : '';
   return [order, weeks, BIRTH_MODE_LABELS[birth.mode] || '', labor, health].filter(Boolean).join('，');
+}
+
+/**
+ * 出生概况一句（常驻提示词）：足月或早产、生产方式、多胞胎中第几个。
+ * 孕周、难产、产伤、出生健康这些细节只在注册这个孩子时给（describeBirthRecord）
+ */
+export function describeBirthNote(birth) {
+  if (!birth || typeof birth !== 'object') return '';
+  const term = BIRTH_TERM_LABELS[birth.term] || '';
+  const mode = BIRTH_MODE_LABELS[birth.mode] || '';
+  const order = Number.isInteger(birth.order) && Number.isInteger(birth.of) && birth.of > 1 ? `${birth.of} 胞胎中第 ${birth.order} 个出生` : '';
+  return [`${term}${mode}`, order].filter(Boolean).join('，');
 }
 
 /** 出生纪录：生产方式、出生孕龄与早产／过期、第几个出生、并发症、产伤、出生健康 */
@@ -9930,6 +9946,25 @@ function endRejectionCrisis(profile, female, minutesPassed = 0) {
   }
 }
 
+/** 外力打到这几胎的供养器官：只扣 integrity，同一块只扣一次，孕中孕内胎算宿主的；1.7.1 只管胎盘与不定型（卵黄系的殼与膜留给 1.7.2／1.7.3） */
+const STRAIN_ORGAN_KINDS = new Set(['placenta', 'amorphous']);
+function damageOrgansByStrain(pregnant, fetuses, struck, kind, magnitude, stage, strain) {
+  const damage = {};
+  const cost = (ORGAN_STRAIN_DAMAGE[kind]?.[magnitude] || 0) * getFetalEventSensitivity(kind, stage) * strain;
+  if (!(cost > 0)) return damage;
+  const seen = new Set();
+  for (const fetus of struck) {
+    const organ = getOrganOfFetus(pregnant, getEnclosingHost(fetus, fetuses) || fetus);
+    if (!organ || seen.has(organ) || organ.state !== 'active' || !STRAIN_ORGAN_KINDS.has(organ.kind)) continue;
+    seen.add(organ);
+    const before = clampNumber(organ.integrity, 0, 1, 1);
+    organ.integrity = Math.round(Math.max(0, before - cost) * 1000) / 1000;
+    const applied = Math.round((organ.integrity - before) * 1000) / 1000;
+    if (applied) damage[String(organ.id)] = applied;
+  }
+  return damage;
+}
+
 function applyFetalEvent(chatState, args, source = '') {
   const female = String(args?.female || '').trim();
   const character = chatState.characters?.[female];
@@ -9983,6 +10018,8 @@ function applyFetalEvent(chatState, args, source = '') {
   const blocked = [];
   // 胚前期毒物：全有或全无，逐胎擲生死（fetal_health.js）
   const allOrNone = isAllOrNoneFetalEvent(kind, stage);
+  // 外伤、过劳：母体先吸收一部分（承受系数），剩下的才打到胎儿、宫压与供养器官
+  const strain = isPhysicalFetalEvent(kind) ? getMaternalStrainFactor(profile) : 1;
   const lost = [];
   const spared = [];
   for (const fetus of targets) {
@@ -10028,8 +10065,8 @@ function applyFetalEvent(chatState, args, source = '') {
       const nested = getEnclosingHost(fetus, fetuses) ? FETAL_EVENT_NESTED_FACTOR : 1;
       let amount = FETAL_EVENT_HEALTH[magnitude] * nested * decay;
       if (meta.group === 'harm') {
-        // 伤害另乘耐受系数：母体体质与胎儿顽强度（受孕时的精子品质）
-        amount = -amount * getFetalEventSensitivity(kind, stage) * getFetalHarmFactor(profile, fetus);
+        // 伤害另乘耐受系数：母体体质与胎儿顽强度（受孕时的精子品质）；外力再乘母体的承受系数
+        amount = -amount * getFetalEventSensitivity(kind, stage) * getFetalHarmFactor(profile, fetus) * strain;
       } else {
         const room = Math.max(0, FETAL_EVENT_DAILY_CARE_CAP - sumTodayFetalEffect(events, id, today, 'health', 'care'));
         amount = Math.min(amount, room);
@@ -10044,9 +10081,14 @@ function applyFetalEvent(chatState, args, source = '') {
   if (meta.pressure && Object.keys(effects).length > 0) {
     const cap = getUterinePressureCap(profile);
     const before = clampNumber(base.uterinePressure, 0, cap, 0);
-    base.uterinePressure = clampNumber(before + FETAL_EVENT_PRESSURE[magnitude], 0, cap, before);
+    base.uterinePressure = clampNumber(before + FETAL_EVENT_PRESSURE[magnitude] * strain, 0, cap, before);
     pressure = Math.round((base.uterinePressure - before) * 100) / 100;
   }
+  // 外力剩下的打到供养器官（只扣 integrity）；同一天同类已结算的胎不再算
+  const organs = meta.group === 'harm' && !allOrNone && Object.keys(effects).length > 0
+    ? damageOrgansByStrain(pregnant, fetuses, targets.filter((fetus) => !blocked.includes(fetus)), kind, magnitude, stage, strain)
+    : {};
+  const organHit = Object.keys(organs).length > 0;
 
   const counted = Object.keys(effects).length > 0 || spared.length > 0;
   const sequence = (events.at(-1)?.sequence || 0) + 1;
@@ -10065,6 +10107,7 @@ function applyFetalEvent(chatState, args, source = '') {
     ...(args.pin === true ? { pin: true } : {}),
     effects,
     ...(pressure > 0 ? { pressure } : {}),
+    ...(organHit ? { organs } : {}),
     ...(allOrNone && counted ? { allOrNone: true } : {}),
     counted,
   });
@@ -10084,7 +10127,7 @@ function applyFetalEvent(chatState, args, source = '') {
   } else if (allOrNone) {
     summary = lost.length === 0 ? `${targetText}挺过了${describeFetalEventKind(kind)}（胚前期全有或全无：没有留下损伤）` : '';
   } else if (meta.group === 'harm') {
-    summary = `${targetText}受到${describeFetalEventKind(kind)}影响（${describeFetalEventMagnitude(change)}）${pressure > 0 ? '，宫压随之升高' : ''}`;
+    summary = `${targetText}受到${describeFetalEventKind(kind)}影响（${describeFetalEventMagnitude(change)}）${pressure > 0 ? '，宫压随之升高' : ''}${organHit ? '，供养器官受损' : ''}`;
   } else {
     summary = `${targetText}得到${describeFetalEventKind(kind)}（${describeFetalEventMagnitude(change)}）`;
   }
@@ -13491,6 +13534,43 @@ const isRivalryStage = (stage) => PREGNANCY_STAGES.includes(stage);
 
 const memoryPoolOf = (item) => (FETAL_MEMORY_SELF_WHO.has(item.who) ? 'self' : 'people');
 
+// 胎儿记忆的白话（注册孩子角色时给模型参考）：{对象} 换成手足的称呼或角色名
+const FETAL_MEMORY_TEXT = Object.freeze({
+  kicked: '踢过{对象}', kickedBy: '被{对象}踢过', shoved: '推挤过{对象}', shovedBy: '被{对象}推挤过',
+  pressing: '压住过{对象}的供养', pressedBy: '被{对象}压住过供养', cuddled: '和{对象}依偎过',
+  knockedOrgan: '敲过自己的供养器官讨吃的', flipped: '在里面大幅翻过身',
+  deprived: '挨过饿（母体供养不上）', stressed: '受过伤、虚弱过', tenseWomb: '感受过母体的紧绷', cramped: '被挤得很紧',
+  familiar: '认得{对象}的存在',
+});
+
+/**
+ * 孩子纪录里的胎儿记忆写成白话：只在注册孩子角色时给，平常不送提示词。
+ * 手足的 who 是 embryoId，对照母亲 children 的 birthEmbryoId；编号每胎重用，取年龄最接近（同一胎）、再取排得最近的那名
+ */
+export function describeFetalMemories(children, childIndex) {
+  const child = Array.isArray(children) ? children[childIndex] : null;
+  const memories = (Array.isArray(child?.fetalMemories) ? child.fetalMemories : [])
+    .filter((item) => item && typeof item === 'object' && Object.hasOwn(FETAL_MEMORY_TEXT, item.kind) && item.who !== 'mother');
+  const siblingName = (embryoId) => {
+    const gap = (other, index) => [Math.abs((Number(other?.age) || 0) - (Number(child.age) || 0)), Math.abs(index - childIndex)];
+    let best = null;
+    children.forEach((other, index) => {
+      if (index === childIndex || other?.birthEmbryoId !== embryoId) return;
+      const [age, place] = gap(other, index);
+      if (!best || age < best.age || (age === best.age && place < best.place)) best = { other, age, place };
+    });
+    const name = String(best?.other?.name || '').trim();
+    return name ? `同胎的${name}` : `同胎的${best?.other?.gender && best.other.gender !== '未知' ? (best.other.gender === '女' ? '姊妹' : best.other.gender === '男' ? '兄弟' : '手足') : '手足'}`;
+  };
+  return memories
+    .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))
+    .map((item) => {
+      const target = typeof item.who === 'number' ? siblingName(item.who) : String(item.who);
+      const count = Math.max(1, Math.floor(Number(item.count) || 1));
+      return `${FETAL_MEMORY_TEXT[item.kind].replace('{对象}', target)}${count > 1 ? `（约 ${count} 天）` : ''}`;
+    });
+}
+
 /** 这时候记得住这种事吗：未着床不记；孕早期只记缺养与受损；认得外面的人要满 20 周 */
 function canFormFetalMemory(profile, fetus, kind) {
   if (!fetus || fetus.pendingImplantation) return false;
@@ -13503,7 +13583,7 @@ function canFormFetalMemory(profile, fetus, kind) {
  * 胎儿记忆：胎儿自己在里面经历的事，不抄事件堆（那些走孕期 log）。
  * 每格 { who, kind, count, lastAt }；who 是手足 embryoId、角色名、'self'（自己做的）或 'womb'（宫内环境）。
  * 同对象同种每个故事日最多 +1，count 就是「有印象的天数」；各池满了照「次数 × 新近」淘汰最淡的。
- * 系统自动写，1.7.1 只记不送提示词，出生时跟着孩子纪录走
+ * 系统自动写，不送提示词（出生后孩子纪录里也拿掉），注册孩子角色时才以白话给模型参考
  */
 function recordFetalMemory(profile, fetus, who, kind, at) {
   if (who === null || who === undefined || !canFormFetalMemory(profile, fetus, kind)) return false;

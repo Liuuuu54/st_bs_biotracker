@@ -26,7 +26,7 @@ import { describeDerivedTransform, normalizeDerivedTransformLog } from './derive
 import { describeBellySize, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
-import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
+import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
   buildRecentMessages,
@@ -1500,17 +1500,15 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   delete profile.reproductiveMigration;
   delete profile.base?.spermContacts;
   delete profile.base?.nextSpermContactId;
-  // 审计元数据按白名单提供既成事实；不 spread 整个对象，也兼顾已出生孩子。
-  for (const holder of [
-    ...(Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : []),
-    ...(Array.isArray(profile.children) ? profile.children : []),
-  ]) {
+  // 审计元数据按白名单提供既成事实；不 spread 整个对象
+  for (const holder of (Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : [])) {
     if (!holder || typeof holder !== 'object') continue;
     const minute = holder.pooledConception?.minute;
     delete holder.conceptionEvent;
     delete holder.pooledConception;
     if (typeof minute === 'number' && Number.isFinite(minute)) holder.pooledConception = { minute };
   }
+  if (Array.isArray(profile.children)) profile.children = profile.children.map(projectChildForPrompt);
   delete profile.bio;
   // immune 只留 metabolism 与 crossSpecies：前者让 prompt 不发本人的需求与衍生需求说明，
   // 后者让异种精液的核型判定照免疫写
@@ -1637,6 +1635,24 @@ function pruneEmptyFields(value) {
 }
 
 /** 技能系统关闭时，技能、天赋与技能纪录一律不送（角色、胎儿、孩子都一样），资料本身保留 */
+/**
+ * 孩子纪录送提示词只留「一般人妈妈本来就知道的事」（白名单，顺序不动：工具用 childIndex 指孩子）。
+ * 出生纪录只常驻一句白话（birthNote）；胎重比、孕期 log、胎儿记忆、天赋、父方细节这些
+ * BioTracker 运行特有的内容只当注册材料（registry.js 的 source_child），系统用的编号一律不送
+ */
+const PROMPT_CHILD_FIELDS = Object.freeze([
+  'name', 'gender', 'age', 'race', 'bloodline', 'derivedType', 'fathers', 'selectedFather', 'paternityClaims',
+  'ovumFusion', 'provider', 'identicalGroup', 'tags', 'registeredAs',
+]);
+function projectChildForPrompt(child) {
+  if (!child || typeof child !== 'object') return child;
+  const view = {};
+  for (const key of PROMPT_CHILD_FIELDS) if (child[key] !== undefined) view[key] = child[key];
+  const birthNote = describeBirthNote(child.birth);
+  if (birthNote) view.birthNote = birthNote;
+  return view;
+}
+
 function stripSkillFields(view) {
   const profile = view?.profile;
   if (!profile || typeof profile !== 'object') return view;

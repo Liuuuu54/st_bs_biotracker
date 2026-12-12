@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { applyToolCall, setRoutineFetalEventsEnabled } from '../scripts/tools.js';
+import { applyToolCall, describeFetalMemories, setRoutineFetalEventsEnabled } from '../scripts/tools.js';
+import { buildTrackerPayload } from '../scripts/tracker.js';
 
 setRoutineFetalEventsEnabled(false);
 const REAL_RANDOM = Math.random;
@@ -281,4 +282,28 @@ test('缺养看供养那一侧：渴到满也算；憋到满记挤紧；衍生�
   assert.ok(!kindsAfter(() => {}).includes('deprived'), '平常不记');
   assert.ok(kindsAfter((p) => { p.base.derivedType = '血族'; p.metabolism.flux = -140; }).includes('deprived'), '血族缺血');
   assert.ok(!kindsAfter((p) => { p.base.derivedType = '血族'; p.metabolism.food = 140; }).includes('deprived'), '血族免疫饿，不算');
+});
+
+test('胎儿记忆出生后也不送提示词；注册孩子时写成白话，手足照同一胎（年龄最近）的那名称呼', () => {
+  const chatState = setup([fetus(1)], undefined);
+  P(chatState).children = [
+    { id: 'old', birthEmbryoId: 2, name: '老大', gender: '男', age: 5 },
+    { id: 'c1', birthEmbryoId: 1, gender: '女', age: 0, fetalMemories: [
+      { who: 2, kind: 'kickedBy', count: 3, lastAt: 0 },
+      { who: '甲', kind: 'familiar', count: 5, lastAt: 0 },
+      { who: 'womb', kind: 'cramped', count: 1, lastAt: 0 },
+      { who: 'mother', kind: 'bonded', count: 9, lastAt: 0 },
+    ] },
+    { id: 'c2', birthEmbryoId: 2, gender: '女', age: 0 },
+  ];
+  const ctx = {
+    chatId: 'sr-chat', characters: [], chat: [{ name: '用户', is_user: true, mes: '……' }], name1: '用户', name2: 'A',
+    extensionSettings: { bs_biotracker: { enabled: true, chatStates: { 'sr-chat': chatState } } },
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  const sent = buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state.A.profile.children;
+  assert.ok(sent.every((child) => !('fetalMemories' in child)));
+  assert.equal(P(chatState).children[1].fetalMemories.length, 4, '存档照留');
+  assert.deepEqual(describeFetalMemories(P(chatState).children, 1), ['认得甲的存在（约 5 天）', '被同胎的姊妹踢过（约 3 天）', '被挤得很紧']);
 });

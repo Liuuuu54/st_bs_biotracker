@@ -347,6 +347,28 @@ export const FETAL_EVENT_DECAY_DAYS = 7;
 /** 孕中孕被包着的那一胎，健康事件减半 */
 export const FETAL_EVENT_NESTED_FACTOR = 0.5;
 
+/**
+ * 外力拆三层（1.7.1 承载耐受重新定位）：外伤、过劳先由母体吸收，剩下的才打到供养器官与胎儿。
+ * 承受系数 = max(0.2, 1 ÷ max(1, 母体耐受))：耐受 1 以下不打折，2 剩一半，5 以上剩两成。
+ */
+export const MATERNAL_STRAIN_MIN = 0.2;
+export function getMaternalStrainFactor(profile) {
+  const tolerance = Number(profile?.bio?.breedTolerance);
+  const value = Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 1;
+  return Math.max(MATERNAL_STRAIN_MIN, 1 / Math.max(1, value));
+}
+
+/** 这件事走外力（母体吸收、伤器官）：外伤、过劳 */
+export function isPhysicalFetalEvent(kind) {
+  return FETAL_EVENT_KINDS[kind]?.sensitivity === 'physical';
+}
+
+/** 外力打到供养器官扣的 integrity（再乘 physical 孕期敏感度与承受系数）；过劳减半 */
+export const ORGAN_STRAIN_DAMAGE = Object.freeze({
+  trauma: { slight: 0.01, significant: 0.04, severe: 0.12 },
+  overexertion: { slight: 0.005, significant: 0.02, severe: 0.06 },
+});
+
 const SENSITIVITY = Object.freeze({
   toxic: { embryonic: 1.5, early: 1.5, mid: 1, late: 0.7 },
   physical: { embryonic: 0.7, early: 0.7, mid: 1, late: 1.3 },

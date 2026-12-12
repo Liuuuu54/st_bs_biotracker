@@ -161,7 +161,8 @@ test('提示词明确区分伴生卵、胎儿卡与祖谱人数', () => {
   assert.match(prompt, /只建立那一名有效后代/);
   assert.match(prompt, /典型伴生卵数量: 3/);
   assert.match(TRACKER_VARIABLE_GUIDE_PROMPT, /fetuses\[\*\]\.companionEggCount/);
-  assert.match(TRACKER_VARIABLE_GUIDE_PROMPT, /children\[\*\]\.birthCompanionEggCount/);
+  // 1.7.1：孩子的伴生卵数只当注册材料，不常驻
+  assert.doesNotMatch(TRACKER_VARIABLE_GUIDE_PROMPT, /children\[\*\]\.birthCompanionEggCount/);
   assert.doesNotMatch(TRACKER_VARIABLE_GUIDE_PROMPT, /clutchSize/);
 });
 

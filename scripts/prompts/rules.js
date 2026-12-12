@@ -224,7 +224,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- fetuses[*].fatherRace: 父方种族字符串，已去除 [derived] 前缀，用于理解父源与 fatherDerivedType。',
   '- base.bloodline / fetuses[*].bloodline: 各种族的血脉份额（0到1），合计1；比例由系统遗传计算，不能用字串去重后的种族数重新均分。bloodlineSource=estimated 表示旧资料缺少比例，属于推定。',
   '- fetuses[*].fatherDerivedType: 父方衍生类型；若没有则为 null。',
-  '- fetuses[*].fatherBodySize / children[*].fatherBodySize: 父方的个体体型（受孕当下精液纪录所载）；没有则为未记录。',
+  '- fetuses[*].fatherBodySize: 父方的个体体型（受孕当下精液纪录所载）；没有则为未记录。',
   '- fetuses[*].gender: 胎儿性别。',
   '- fetuses[*].embryoType: 胚胎型态，如 胎生、卵生、卵胎生、胎转卵生、不定型。',
   '- fetuses[*].companionEggCount: 这一胎伴随的背景卵数量（伴生卵），为 0 时不出现。出生时会随这一胎一起排出，可描写成产下整群卵，但只有这一胎会写入族谱；绝不能按伴生卵自行增加 fetusesCount、胎儿卡或孩子。',
@@ -297,8 +297,8 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- children[*].race: 孩子种族。',
   '- children[*].derivedType: 孩子继承到的衍生类型；没有则为 null。',
   '- children[*].age: 孩子年龄，单位为年，会随时间推进。',
-  '- children[*].birthCompanionEggCount: 出生时一起排出的伴生卵数量，只是出生背景；这笔 children 记录仍只代表其中唯一成功长大繁衍的有效后代。',
-  '- children[*].talents: 从胎儿阶段保留下来的天赋；注册该孩子时供用户在注册技能页参考载入。',
+  '- children[*].tags / identicalGroup: 孩子的来历标签与同卵组别，意义同 fetuses。',
+  '- children[*].birthNote: 出生概况一句（足月或早产、生产方式、多胞胎中第几个出生）。孕周、难产、产伤、出生胎重、孕期经历与天赋这些细节不在这里，只在注册该孩子为角色时提供；不要凭空补写。',
   '',
   '[diary]',
   '- diary 是角色主观日记，保存为数组；existing_state 中只会发送最近几笔，前端完整变量仍会保留全量。',
@@ -387,7 +387,7 @@ const TRACKER_DIARY_SECTION = [
 const REALISTIC_WORLD_DROPPED_LINES = [
   '- derivedType:', '- sperms[*].derivedType:', '- base.bloodline / fetuses[*].bloodline:', '- fetuses[*].fatherDerivedType:',
   '- fetuses[*].maternalDerivedTypeProgress:', '- fetuses[*].companionEggCount:', '- children[*].derivedType:',
-  '- children[*].birthCompanionEggCount:', '- 若角色具有 derivedType', '- fluxPositive / fluxNegative', '- 对 derivedType 角色来说',
+  '- 若角色具有 derivedType', '- fluxPositive / fluxNegative', '- 对 derivedType 角色来说',
   '- pregnant.rejectionCrisis:',
 ];
 /** 特殊工具关掉时，它产生的状态也不会出现 */
@@ -2071,6 +2071,9 @@ export const CHILD_SOURCE_BACKGROUND_RULE = '孩子来源的背景（硬性）�
   + 'source_child.birth（出生纪录：第几胎、孕周与早产／过期、生产方式、难产、产伤、出生健康）与 source_child.prenatalLog（在母腹中的经历）是成长背景：'
   + '可以影响幼年的体质与性格（例如早产或难产生下的孩子小时候较弱、被诅咒过的胎儿留下痕迹），产伤依这一族的身体与经过的年数判断已经痊愈还是留下痕迹；'
   + '不要把它们写成现在的病，也不要凭空加上纪录里没有的出生经历。'
+  + 'source_child.fetalMemories 是这个孩子自己在母腹里留下的模糊印象（和手足的推挤、依偎，挨饿、被挤，认得的人）：可以化成本能的亲疏、习惯与小怪癖，不是清楚的回忆，也不必逐条写进设定。'
+  + 'source_child.pregnancyDiary 是母亲怀这个孩子时写的日记（节选），看得出她当时的心情与期待，可以影响孩子和母亲的关系与家里怎么说起他（她）的出生；不是孩子本人的记忆。'
+  + 'source_child.birthWeightRatio（出生胎重相对标准的倍数）、fatherRace／fatherBloodline／fatherDerivedType（父方血统）、chimera（嵌合来源）、nestedInSibling（孕中孕时曾被包在哪个手足体内）、paternalTie 是出生背景，照设定合理取用。'
   + '天赋对应的部位本人身体没有时（儿子带着子宫开发、女儿带着阴茎开发），那项天赋是隐性的：本人无从表现，只会遗传给下一代。'
   + '技能是长大后练成的，照本人的身体给（精方没有子宫、卵方不是扶她就没有阴茎），没有依据就不给。'
   + 'source_child.parents 是这个孩子的父母（母亲、父亲），不管他们现在在不在场都要参考：外貌、体型、种族特征可以像父母；'

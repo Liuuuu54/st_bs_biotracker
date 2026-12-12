@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { applyToolCall, describeBirthRecord, getReproductivePain, LABOR_FETAL_HARM } from '../scripts/tools.js';
+import { applyToolCall, describeBirthNote, describeBirthRecord, getReproductivePain, LABOR_FETAL_HARM } from '../scripts/tools.js';
+import { buildTrackerPayload } from '../scripts/tracker.js';
 import { applyRecordNotesResult, buildRecordNotesPayload } from '../scripts/record_notes.js';
 import { reconcileNourishment } from '../scripts/nourishment.js';
-import { applyRegistryChildToSire } from '../scripts/registry.js';
+import { applyRegistryChildToSire, capRegistryPayload, REGISTRY_PROMPT_RESERVE, pickPregnancyDiary, SOURCE_CHILD_DIARY_ENTRIES, SOURCE_CHILD_DIARY_ENTRY_CHARS, SOURCE_CHILD_DIARY_TOTAL_CHARS } from '../scripts/registry.js';
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
@@ -222,4 +223,73 @@ test('生蛋的第二产程拖长：不伤胎儿健康，改扣那颗蛋的蛋�
   assert.ok(egg.laborRecord.complications.includes('shell_damaged'));
   assert.equal(egg.health, 80, '蛋里的胎儿不缺氧');
   assert.ok(P(chatState).pregnant.nutrients[0].integrity < 1, `蛋壳 ${P(chatState).pregnant.nutrients[0].integrity}`);
+});
+
+// ── 1.7.1 孩子纪录：常驻只留一般人妈妈知道的事，其余当注册材料 ──
+
+test('孩子纪录送提示词只留白名单；出生纪录常驻一句白话，细节与天赋、胎重比、孕期 log 不送', () => {
+  const chatState = state.createEmptyChatState();
+  chatState.characters.A = { name: 'A', initialized: true, profile: {
+    base: { stage: '卵泡期', isHere: true, age: 30, race: '人类' }, bio: {}, experience: {}, immune: {}, metabolism: {}, cooldown: {}, skills: [], talents: [], notify: {},
+    children: [{
+      id: 'c1', name: '小满', gender: '女', age: 3, race: '人类', fathers: '甲', identicalGroup: 1, tags: ['identical'],
+      birth: { mode: 'surgical', gestationDays: 238, term: 'preterm', order: 2, of: 2, complications: ['shell_damaged'], injuries: [], healthRatio: 0.4 },
+      birthWeightRatio: 0.7, birthAffinity: 20, birthCompanionEggCount: 0, prenatalLog: '很长的孕期经历', prenatalSummary: { count: 3 },
+      fetalMemories: [{ who: 'womb', kind: 'cramped', count: 2, lastAt: 0 }], talents: [{ skillId: 1, exp: 10 }],
+      fatherRace: '人类', fatherBodySize: 1, birthEmbryoId: 2, nestedInEmbryoId: null, prenatalLogPending: true,
+    }],
+  } };
+  const ctx = {
+    chatId: 'br-chat', characters: [], chat: [{ name: '用户', is_user: true, mes: '……' }], name1: '用户', name2: 'A',
+    extensionSettings: { bs_biotracker: { enabled: true, chatStates: { 'br-chat': chatState } } },
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  const child = buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state.A.profile.children[0];
+  assert.deepEqual(Object.keys(child).sort(), ['age', 'birthNote', 'bloodline', 'fathers', 'gender', 'identicalGroup', 'name', 'race', 'tags'].sort());
+  assert.equal(child.birthNote, '早产手术产，2 胞胎中第 2 个出生');
+  assert.equal(describeBirthNote({ mode: 'natural', term: 'term' }), '足月自然产');
+  assert.equal(chatState.characters.A.profile.children[0].talents.length, 1, '存档不动');
+});
+
+test('孕期日记当注册材料：照年龄与出生孕周回推怀孕期间，篇数与字数有上限，故事外出生的孩子没有', () => {
+  const chatState = state.createEmptyChatState();
+  chatState.minutesPassed = 1000 * 1440;
+  const diary = [];
+  for (let day = 0; day < 1000; day += 10) diary.push({ time: `第${day}天`, storyDayIndex: day, content: '字'.repeat(800) });
+  chatState.characters.A = { name: 'A', profile: { diary } };
+  // 一年前（第 635 天）出生，怀了 280 天：第 355～635 天
+  const child = { age: 1, birth: { gestationDays: 280 } };
+  const picked = pickPregnancyDiary(chatState, 'A', child);
+  assert.equal(picked.length, Math.min(SOURCE_CHILD_DIARY_ENTRIES, Math.ceil(SOURCE_CHILD_DIARY_TOTAL_CHARS / SOURCE_CHILD_DIARY_ENTRY_CHARS)));
+  assert.ok(picked.every((entry) => entry.content.length <= SOURCE_CHILD_DIARY_ENTRY_CHARS));
+  assert.ok(picked.reduce((sum, entry) => sum + entry.content.length, 0) <= SOURCE_CHILD_DIARY_TOTAL_CHARS);
+  const days = picked.map((entry) => Number(entry.time.replace(/\D/g, '')));
+  assert.ok(days[0] >= 355 && days.at(-1) <= 635, days.join(','));
+  assert.deepEqual(pickPregnancyDiary(chatState, 'A', { age: 20, birth: { gestationDays: 280 } }), [], '注册时就带着年龄的孩子');
+  assert.deepEqual(pickPregnancyDiary(chatState, 'A', { age: 1 }), [], '没有出生纪录');
+});
+
+test('注册请求总字数上限：先略去旧聊天（留 2 则），再从尾端略去全局与角色世界书条目；0 不限', () => {
+  const make = () => {
+    const book = { name: '角色书', entries: Array.from({ length: 20 }, (_, i) => ({ comment: `角色${i}`, content: '设'.repeat(1000) })) };
+    return {
+      current_character: { name: 'A', worldBook: book },
+      character_worldbook: book,
+      global_worldbooks: [{ name: '全局', entries: Array.from({ length: 20 }, (_, i) => ({ comment: `全局${i}`, content: '世'.repeat(1000) })) }],
+      recent_messages: Array.from({ length: 30 }, (_, i) => ({ name: 'A', text: `${i}`.padEnd(2000, '话') })),
+      source_child: { prenatalLog: '保留' },
+    };
+  };
+  assert.equal(capRegistryPayload(make(), 0).droppedMessages, 0);
+  const light = make();
+  const limit = REGISTRY_PROMPT_RESERVE + 60000;
+  const report = capRegistryPayload(light, limit);
+  assert.equal(light.recent_messages.length, 2, '聊天砍到剩最后 2 则');
+  assert.equal(light.recent_messages.at(-1).text.startsWith('29'), true, '留的是最新的');
+  assert.ok(report.droppedEntries > 0);
+  assert.equal(light.character_worldbook.entries[0].comment, '角色0', '从尾端砍');
+  assert.ok(JSON.stringify(light).length <= limit - REGISTRY_PROMPT_RESERVE);
+  assert.equal(light.source_child.prenatalLog, '保留');
+  assert.equal(report.over, false);
 });

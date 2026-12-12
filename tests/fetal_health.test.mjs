@@ -80,6 +80,43 @@ test('外伤：孕晚期 ×1.3，另加宫压（整个子宫一次）', () => {
   assert.equal(P(chatState).pregnant.fetalEvents[0].pressure, 15);
 });
 
+test('外力拆三层：高耐受母体先吸收，胎儿、宫压、胎盘都打折（承受系数最低 0.2）', () => {
+  const human = setup({ stage: '孕晚期', days: 220 });
+  event(human, { kind: 'trauma', change: 'significant_decrease' });
+  near(F(human)[0].health, 50 - 8 * 1.3, '耐受 1 不打折');
+  assert.equal(P(human).base.uterinePressure, 8);
+  near(P(human).pregnant.nutrients[0].integrity, round4(1 - 0.04 * 1.3), '外伤中等扣 0.04 × 孕晚期 1.3');
+  assert.deepEqual(P(human).pregnant.fetalEvents[0].organs, { 1: -0.052 });
+  assert.match(P(human).notify.secondly, /供养器官受损/);
+
+  const dragon = setup({ stage: '孕晚期', days: 220 });
+  P(dragon).bio.breedTolerance = 2;
+  event(dragon, { kind: 'trauma', change: 'significant_decrease' });
+  near(F(dragon)[0].health, 50 - 8 * 1.3 * 0.5, '耐受 2 剩一半');
+  assert.equal(P(dragon).base.uterinePressure, 4);
+  near(P(dragon).pregnant.nutrients[0].integrity, 0.974);
+
+  const titan = setup({ stage: '孕晚期', days: 220 });
+  P(titan).bio.breedTolerance = 20;
+  event(titan, { kind: 'overexertion', change: 'severe_decrease' });
+  near(F(titan)[0].health, round4(50 - 18 * 1.3 * 0.2), '再高也剩两成');
+  near(P(titan).pregnant.nutrients[0].integrity, 0.984, '过劳减半：0.06 × 1.3 × 0.2，器官取三位');
+});
+
+test('外力伤器官：共用胎盘只扣一次，孕中孕内胎算宿主的；毒物不伤器官；同天同类不重扣', () => {
+  const chatState = setup({ fetuses: [fetus(1), fetus(2), fetus(3, { nestedInEmbryoId: 1 })] });
+  P(chatState).pregnant.nutrients = [
+    { id: 1, kind: 'placenta', embryoIds: [1, 2], state: 'active', integrity: 1, efficiency: 1, position: { side: 0, height: -3, face: 'posterior' } },
+  ];
+  event(chatState, { kind: 'trauma', change: 'severe_decrease' });
+  near(P(chatState).pregnant.nutrients[0].integrity, 0.88, '共用一块只扣 0.12');
+  event(chatState, { kind: 'trauma', change: 'severe_decrease' });
+  near(P(chatState).pregnant.nutrients[0].integrity, 0.88, '同一天同类不再扣');
+  event(chatState, { kind: 'illness', change: 'severe_decrease' });
+  near(P(chatState).pregnant.nutrients[0].integrity, 0.88, '生病不伤器官');
+  assert.equal(P(chatState).pregnant.fetalEvents.at(-1).organs, undefined);
+});
+
 test('照料不超过 100；孕中孕被包着的那一胎伤害减半', () => {
   const chatState = setup({ fetuses: [fetus(1, { health: 98 }), fetus(2, { nestedInEmbryoId: 1 })] });
   event(chatState, { kind: 'medicine', change: 'significant_increase', fetusIndex: 0 });
