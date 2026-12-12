@@ -197,6 +197,10 @@
     const danger = progressProfile('孕中期', { days: 40, base: { uterinePressure: 999, isHere: true }, pregnant: { fetuses: [{ embryoId: 1, fathers: '凯', fatherRace: '人类', race: '人类', embryoType: '胎生', gender: '男', weight: 1, tendencyAngle: 90, affinity: -20, health: 60, healthMax: 100, talents: [] }] } });
     danger.cooldown = { ...(danger.cooldown || {}), pregnancyPressureWarning: true };
     chatState.characters['进度·宫压将流产'] = { name: '进度·宫压将流产', initialized: true, profile: danger };
+    // 1.7.1 胎重硬难产：超巨胎（2.2）入盆卡在骨盆入口，真实分娩下只能手术产
+    const cpd = progressProfile('第二产程', { days: 0, base: { isHere: true, uterinePressure: 110 }, pregnant: { laborPhase: '胎体下降', laborBirthNumber: 1, presentingEmbryoId: 1, fetuses: [{ embryoId: 1, fathers: '凯', fatherRace: '人类', race: '人类', embryoType: '胎生', gender: '男', weight: 2.2, weightAtConception: 2.1, tendencyAngle: 0, affinity: 10, health: 75, healthMax: 100, descentStage: 0, cephalopelvic: true, talents: [] }] } });
+    cpd.immune = { ...(cpd.immune || {}), realisticLabor: true };
+    chatState.characters['进度·超巨胎卡入口'] = { name: '进度·超巨胎卡入口', initialized: true, profile: cpd };
     const note = document.createElement('div');
     note.textContent = `已加载 ${fixtures.length} 个阶段／子阶段进度样本：追踪名单选择「进度·」角色查看概览。`;
     document.getElementById('harness-info').appendChild(note);

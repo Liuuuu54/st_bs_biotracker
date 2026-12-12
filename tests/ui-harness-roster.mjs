@@ -4,6 +4,7 @@
 import { createDefaultFemaleState } from '/scripts/state.js';
 import { applyToolCall } from '/scripts/tools.js';
 import { getRacePhysiologyProfile } from '/scripts/race_config.js';
+import { DEFAULT_DRUG_CATALOG, setDrugCatalogProvider } from '/scripts/repro_effects.js';
 
 export const USER_NAME = '旅人';
 
@@ -93,14 +94,15 @@ export const ROSTER_NOTES = {
   银月: '孕早期｜转化中（被卡蜜拉初拥，进度条）；饥饿咕噜；衣着余裕',
   诺艾尔: '孕中期｜兽化；纪录堆、孕期心理、虚弱胎、未揭露的异期复孕；泄意扭动；特制孕妇装',
   汐: '孕中期｜海马族 序列-ABO 的 Omega 男性，胎父是使用者（在场庇护）；卵胎生异卵同壳、各自一颗卵黄囊；借穿的临时衣物',
-  望舒: '孕中期｜月兔，同卵五胎（1.7.0）：后壁一块胎盘喂三胎（分得多／差不多／分得少，其中两胎同羊膜囊）、前壁宫顶一块喂两胎（各自羊膜囊，胎动较闷）',
-  珂赛特: '孕晚期｜六胎标签大全、衍生遗传、血脉排斥进行中；五种供养器官齐（胎转卵生已转结晶蛋、卵胎生卵黄囊、不定型前壁沾粘活性偏低）；衣着不足',
-  黛安娜: '临产期｜神祇；孕体特写外观全套（深肤色、大乳晕、外凸大肚脐、妊娠纹）、全裸放松胸型、假宫缩；外星胎父；前壁胎盘（胎动较闷）',
-  赫拉: '产兆前驱｜半人马（兽躯孕肚）、变异、臀位、胎动激烈；后壁右缘胎盘边缘前置；特制托带',
-  薇拉丝: '第一产程｜卓尔 魔导，双胎互锁、同型遗传；第 2 胎的胎盘被第 1 胎压住；产袍撩起',
+  望舒: '孕中期｜月兔，同卵五胎（1.7.0／1.7.1）：后壁一块胎盘喂三胎（第 3 胎偏小＋发育偏缓＋供养偏弱）、前壁宫顶一块喂两胎；保胎药生效中；双池胎儿记忆',
+  珂赛特: '孕晚期｜六胎标签大全（含巨大胎）、衍生遗传、血脉排斥进行中；五种供养器官齐（胎转卵生已转结晶蛋、卵胎生卵黄囊、不定型前壁沾粘活性偏低）；衣着不足',
+  黛安娜: '临产期｜神祇；孕体特写外观全套（深肤色、大乳晕、外凸大肚脐、妊娠纹）、全裸放松胸型、假宫缩；外星胎父；单胎偏大＋前壁胎盘（胎动较闷）＋单胎记忆＋增重药生效中',
+  蕾妮亚: '临产期｜西方龙（高耐受 3），双龙蛋结晶壳；孕肚虽大仍扛得住（burden 略有负担），照常穿战裙行动',
+  赫拉: '产兆前驱｜半人马（兽躯孕肚）、变异、臀位、超巨胎、胎动激烈；后壁右缘胎盘边缘前置；特制托带',
+  薇拉丝: '第一产程｜卓尔 魔导，双胎互锁、同型遗传；第 2 胎的胎盘被第 1 胎压住（带 compressedUntil 时限与手足记忆）；产袍撩起',
   布丽姬: '第二产程｜矮人 机械，肩难产；臭烟；工作服撕开',
-  雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；胎盘钙化／部分剥离、供养偏弱；打瞌睡；衣着不足',
-  玛格丽特: '产后恢复｜七种经历工具样本、产后妊娠纹、漏奶、产后宫缩；孕妇裙余裕',
+  雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；胎盘老化（钙化／部分剥离、供养很差）＋胎儿很小且明显迟缓；打瞌睡；衣着不足',
+  玛格丽特: '产后恢复｜七种经历工具样本、产后妊娠纹、漏奶、产后宫缩；孕妇裙余裕；减重药生效中',
   噗露: '回归期｜史莱姆 器灵，胎内回归、撑满之痛；只有饰品',
   萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵，其中三颗同卵挤在同一颗巨蛋里共吃一颗卵黄（生的时候整颗一起出来）；衣着未记录',
 };
@@ -201,8 +203,8 @@ export function buildRoster() {
       children: [
         // 已注册（第三代）
         kid({ id: 'so-1', name: '小茉', gender: '女', race: '人类x兽耳族-兔', fathers: '兔耳旅人', fatherRace: '兽耳族-兔', age: 18, registeredAs: '小茉' }),
-        // 未注册的路人父亲，带衍生
-        kid({ id: 'so-2', name: '次子', gender: '男', race: '人类x西方龙', fathers: '无名旅人', fatherRace: '西方龙', fatherDerivedType: '血族', age: 6 }),
+        // 未注册的路人父亲，带衍生与 1.7.1 出生胎儿记忆（常驻不送提示，注册该孩子时才给）
+        kid({ id: 'so-2', name: '次子', gender: '男', race: '人类x西方龙', fathers: '无名旅人', fatherRace: '西方龙', fatherDerivedType: '血族', age: 6, birthEmbryoId: 2, birthWeeks: 39, birthWeight: 1.15, fetalMemories: [{ who: '凯', kind: 'familiar', count: 4, lastAt: 0 }, { who: 'self', kind: 'knockedOrgan', count: 2, lastAt: 0 }] }),
         // 代孕：索菲亚只是承载者，卵源是珂赛特
         kid({ id: 'so-3', name: '寄养儿', gender: '女', race: '魔族x人类', fathers: '凯', fatherRace: '人类', provider: '珂赛特', providerSources: ['珂赛特'], age: 3 }),
         // 嵌合：两位父源
@@ -220,6 +222,7 @@ export function buildRoster() {
     }),
     // 转化中（工具套用后再把时间拨到中段）
     银月: female('银月', merge(pregnancy('孕早期', 40), {
+      bio: getRacePhysiologyProfile('精灵'),
       base: { age: 210, race: '精灵', build: 40, bust: 45, hip: 50 },
       metabolism: { hunger: 125 },
       pregnant: {
@@ -284,6 +287,7 @@ export function buildRoster() {
     })),
     // 会怀孕的男性：序列-ABO 的 Omega；胎父是使用者本人（在场、胎儿守护）
     汐: female('汐', merge(pregnancy('孕中期', 50), {
+      bio: getRacePhysiologyProfile('海马族'),
       base: { age: 19, race: '海马族', derivedType: '序列-ABO', build: 40, bust: 20, hip: 40 },
       descriptions: { normalDescription: desc([['外貌', '清瘦的少年，颈后有 Omega 的腺体，下身是银蓝的海马尾'], ['神态', '护着肚子，耳根发红']]) },
       pregnant: {
@@ -294,15 +298,20 @@ export function buildRoster() {
         ],
       },
     })),
-    // 同卵五胎（1.7.0 分裂上限 5）：中期分裂出两块胎盘，后壁那块再分出同羊膜囊的一对
+    // 同卵五胎（1.7.0 分裂上限 5 ＋ 1.7.1 发育偏缓、保胎药、双池记忆）：中期分裂出两块胎盘，后壁那块再分出同羊膜囊的一对
     望舒: female('望舒', merge(pregnancy('孕中期', 60), {
+      bio: getRacePhysiologyProfile('月兔'),
       base: { age: 23, race: '月兔', build: 38, bust: 46, hip: 52 },
       descriptions: { pregnantDescription: desc([['孕态', '五胎挤得肚子圆滚，走路要扶着腰']]) },
       pregnant: {
+        fetalEnergyDrain: 0.92,
         fetuses: [601, 602, 603, 604, 605].map((embryoId, index) => fetus({
           embryoId, identicalGroup: 601, tags: ['identical'], fathers: '凯', race: '人类x月兔', gender: '女', weight: [1.05, 0.95, 0.75, 0.9, 0.9][index],
+          ...(index === 2 ? { weightAtConception: 1.0 } : {}),
           tendencyAngle: [0, 45, 180, 315, 0][index], affinity: [12, 8, -6, 20, 15][index], health: [75, 68, 48, 70, 72][index], descentStage: [-2, -2, -1, -3, -3][index],
           supplyShare: [0.45, 0.33, 0.22, 0.5, 0.5][index], ...(index < 2 ? { sacId: 601 } : {}),
+          ...(index === 0 ? { memories: [{ who: 602, kind: 'kicked', count: 3, lastAt: 0 }, { who: '凯', kind: 'familiar', count: 2, lastAt: 0 }, { who: 'self', kind: 'knockedOrgan', count: 2, lastAt: 0 }] } : {}),
+          ...(index === 2 ? { memories: [{ who: 601, kind: 'shovedBy', count: 2, lastAt: 0 }, { who: 'womb', kind: 'deprived', count: 3, lastAt: 0 }, { who: 'womb', kind: 'cramped', count: 2, lastAt: 0 }] } : {}),
         })),
         nutrients: [
           organ(1, 'placenta', [601, 602, 603], { position: at('posterior', -1, -2), efficiency: 1 }),
@@ -312,6 +321,7 @@ export function buildRoster() {
     })),
     // 六胎标签大全（原琪拉）；血脉排斥由工具套用
     珂赛特: female('珂赛特', merge(pregnancy('孕晚期', 14), {
+      bio: getRacePhysiologyProfile('魔族'),
       base: {
         age: 26, race: '魔族', bodySize: 4.6, build: 45, bust: 55, hip: 55,
         sperms: [{ male: '莱昂', race: '人类', derivedType: '血族', value: 180 }, { male: '无名旅人', race: '西方龙', derivedType: null, value: 120 }],
@@ -348,9 +358,10 @@ export function buildRoster() {
       display: { skinColor: '#7e4e35', nippleColor: '#3d2c33', nippleSize: 1.6, navel: 'outie', navelSize: 'large', stretchMarks: 'both' },
       visualCue: { type: 'falseContraction', seq: 1 },
       pregnant: {
+        fetalEnergyDrain: 1.18,
         prenatalCare: 'devoted',
         somatic: { slot: 0, key: 'breathless' },
-        fetuses: [fetus({ embryoId: 701, fathers: '泽塔', fatherRace: '灰人', fatherDerivedType: '星际', maternalDerivedTypeProgress: -40, race: '人类x灰人', gender: '女', weight: 1.3, health: 95, descentStage: -1, affinity: 30 })],
+        fetuses: [fetus({ embryoId: 701, fathers: '泽塔', fatherRace: '灰人', fatherDerivedType: '星际', maternalDerivedTypeProgress: -40, race: '人类x灰人', gender: '女', weight: 1.3, health: 95, descentStage: -1, affinity: 30, memories: [{ who: '泽塔', kind: 'familiar', count: 3, lastAt: 0 }, { who: 'self', kind: 'knockedOrgan', count: 2, lastAt: 0 }, { who: 'self', kind: 'flipped', count: 1, lastAt: 0 }] })],
         // 单胎前壁：提示只在这种例外才送胎盘
         nutrients: [organ(1, 'placenta', [701], { position: at('anterior', 1, -2), efficiency: 1.1 })],
       },
@@ -360,36 +371,56 @@ export function buildRoster() {
         { title: '腹坠沉压', desc: '临产巨腹沉得连神躯都微微前倾，每迈一步骨盆都发胀', icon: 'pressure' },
       ],
     })),
-    // 产兆前驱，半人马兽躯孕肚，臀位，胎动激烈
+    // 1.7.1 高耐受扛肚代表：西方龙（耐受 3），临产双龙蛋结晶壳，肚子很大但 burden 仅「略有负担」
+    蕾妮亚: female('蕾妮亚', merge(pregnancy('临产期', 14), {
+      bio: getRacePhysiologyProfile('西方龙'),
+      base: { age: 180, race: '西方龙', bodySize: 5, vitalityLevel: 6, build: 58, bust: 68, hip: 72 },
+      display: { skinColor: '#edd8c8' },
+      descriptions: {
+        normalDescription: desc([['外貌', '红金竖瞳与一对弯曲龙角，披散着暗红长发'], ['神态', '叉腰昂首，对隆起的双蛋龙腹毫不以为意']]),
+        pregnantDescription: desc([['孕态', '两颗结晶龙蛋把下腹撑得沉实饱满，但她步伐依旧稳健有力']]),
+      },
+      pregnant: {
+        fetalEnergyDrain: 0.46,
+        fetuses: [
+          fetus({ embryoId: 951, fathers: '凯', fatherRace: '人类', race: '西方龙', embryoType: '胎转卵生', gender: '女', weight: 1.05, health: 88, descentStage: -1, affinity: 22 }),
+          fetus({ embryoId: 952, fathers: '凯', fatherRace: '人类', race: '西方龙', embryoType: '胎转卵生', gender: '男', weight: 1.0, health: 85, descentStage: -2, affinity: 18 }),
+        ],
+      },
+    })),
+    // 产兆前驱，半人马兽躯孕肚，臀位，超巨胎，胎动激烈
     赫拉: female('赫拉', {
+      bio: getRacePhysiologyProfile('半人马'),
       base: { stage: '产兆前驱', days: 0, eggs: 0, age: 31, race: '半人马', derivedType: '变异', bodySize: 5, vitalityLevel: 6, build: 70, bust: 60, hip: 75 },
       pregnant: {
-        effectivePregnantDays: 275, pregnantDays: 261, prodromalOriginStage: '临产期', prodromalRemainingHours: 20,
-        fetuses: [fetus({ embryoId: 801, race: '半人马x人类', gender: '男', weight: 1.4, tendencyAngle: 180, health: 90, descentStage: -1, affinity: 12 })],
+        effectivePregnantDays: 275, pregnantDays: 261, prodromalOriginStage: '临产期', prodromalRemainingHours: 20, fetalEnergyDrain: 4.9,
+        fetuses: [fetus({ embryoId: 801, race: '半人马x人类', gender: '男', weight: 2.1, weightAtConception: 2.0, tendencyAngle: 180, health: 90, descentStage: -1, affinity: 12 })],
         // 边缘前置（1.7.0 只显示，不挡产程）；编号 1 的这个位置不会上移
         nutrients: [organ(1, 'placenta', [801], { position: at('posterior', 2, 0), efficiency: 1 })],
       },
     }),
     // 双胎互锁（原妮拉）
     薇拉丝: female('薇拉丝', {
+      bio: getRacePhysiologyProfile('卓尔'),
       base: { stage: '第一产程', days: 0, eggs: 0, age: 120, race: '卓尔', derivedType: '魔导', uterinePressure: 120, build: 45, bust: 50, hip: 55 },
       display: { skinColor: '#7a7390' },
       immune: { realisticLabor: true },
       pregnant: {
-        effectivePregnantDays: 275, pregnantDays: 261, laborPhase: '活跃期', presentingEmbryoId: 201,
+        effectivePregnantDays: 275, pregnantDays: 261, laborPhase: '活跃期', presentingEmbryoId: 201, fetalEnergyDrain: 5.4,
         fetuses: [
-          fetus({ embryoId: 201, race: '卓尔x人类', weight: 0.95, tendencyAngle: 180, affinity: 5, amnionDurability: 40, descentStage: 0, maternalDerivedTypeProgress: 40, health: 70 }),
-          fetus({ embryoId: 202, race: '卓尔x人类', fatherDerivedType: '魔导', weight: 0.95, tendencyAngle: 0, affinity: -30, maternalDerivedTypeProgress: 80, amnionDurability: 60, descentStage: 0, inletIntruder: true, health: 65 }),
+          fetus({ embryoId: 201, race: '卓尔x人类', weight: 0.95, tendencyAngle: 180, affinity: 5, amnionDurability: 40, descentStage: 0, maternalDerivedTypeProgress: 40, health: 70, memories: [{ who: 202, kind: 'pressing', count: 3, lastAt: 0 }, { who: 202, kind: 'kicked', count: 2, lastAt: 0 }] }),
+          fetus({ embryoId: 202, race: '卓尔x人类', fatherDerivedType: '魔导', weight: 0.95, tendencyAngle: 0, affinity: -30, maternalDerivedTypeProgress: 80, amnionDurability: 60, descentStage: 0, inletIntruder: true, health: 65, memories: [{ who: 201, kind: 'pressedBy', count: 3, lastAt: 0 }, { who: 'womb', kind: 'deprived', count: 2, lastAt: 0 }] }),
         ],
-        // 各自一块胎盘；第 2 胎的被第 1 胎压住（受压只显示，1.7.0 不扣供给）
+        // 各自一块胎盘；第 2 胎的被第 1 胎压住（1.7.1 供给打 8 折，带自动松开时限）
         nutrients: [
           organ(1, 'placenta', [201], { position: at('posterior', -1, -2), efficiency: 1 }),
-          organ(2, 'placenta', [202], { position: at('posterior', 1, -2), efficiency: 1, compressedBy: 201 }),
+          organ(2, 'placenta', [202], { position: at('posterior', 1, -2), efficiency: 1, compressedBy: 201, compressedUntil: 36 * 60 }),
         ],
       },
     }),
     // 肩难产（原妲拉）
     布丽姬: female('布丽姬', {
+      bio: getRacePhysiologyProfile('矮人'),
       base: { stage: '第二产程', days: 0, eggs: 0, age: 60, race: '矮人', derivedType: '机械', bodySize: 3, vitality: 0, uterinePressure: 150, build: 72, bust: 60, hip: 70 },
       metabolism: { odor: 128 },
       immune: { realisticLabor: true },
@@ -401,8 +432,9 @@ export function buildRoster() {
         ],
       },
     }),
-    // 延产＋子宫乏力（原芙拉），横位危急
+    // 延产＋子宫乏力（原芙拉），横位危急＋老化胎盘＋发育明显迟缓
     雪见: female('雪见', {
+      bio: getRacePhysiologyProfile('雪族'),
       base: { stage: '延产期', days: 106, eggs: 0, age: 28, race: '雪族', derivedType: '修炼-金丹', uterinePressure: 30, uterineAtony: 2, build: 40, bust: 45, hip: 50 },
       display: { skinColor: '#f9e0cc' },
       metabolism: { sleep: 128 },
@@ -410,8 +442,8 @@ export function buildRoster() {
         effectivePregnantDays: 400, pregnantDays: 386, extensionCount: 3, extensionUntilDays: 420,
         blockage: { key: 'sleep', severity: 0.4 },
         somatic: { slot: 0, key: 'pelvicOverload' },
-        fetuses: [fetus({ embryoId: 901, race: '雪族', fatherRace: '雪族', fathers: '冬之狩人', weight: 1.1, tendencyAngle: 90, affinity: 12, descentStage: -1, health: 8 })],
-        // 过期老化的胎盘：钙化、部分剥离、供养偏弱（1.7.0 只显示）
+        fetuses: [fetus({ embryoId: 901, race: '雪族', fatherRace: '雪族', fathers: '冬之狩人', weight: 0.65, weightAtConception: 1.1, tendencyAngle: 90, affinity: 12, descentStage: -1, health: 8 })],
+        // 过期老化的胎盘：钙化、部分剥离、供养很差（1.7.1 真扣供给并拖慢成长）
         nutrients: [organ(1, 'placenta', [901], { position: at('posterior', 0, -3), efficiency: 0.6, integrity: 0.35 })],
       },
       symptomFlavors: {
@@ -437,6 +469,7 @@ export function buildRoster() {
     噗露: female('噗露', { base: { stage: '卵泡期', days: 2, age: 5, race: '史萊姆', derivedType: '器灵', build: 50, bust: 50, hip: 50 } }),
     // 非人形：没有特写
     萝丝: female('萝丝', merge(pregnancy('孕晚期', 20), {
+      bio: getRacePhysiologyProfile('触手怪'),
       base: { age: 80, race: '触手怪', derivedType: '咒缚' },
       pregnant: {
         fetuses: Array.from({ length: 8 }, (_, index) => fetus({
@@ -501,6 +534,7 @@ export function applyRosterTools(chatState) {
   call('bsChangeOutfit', { female: '汐', scope: 'temporary', main: { name: '借来的宽大衬衫', note: `${USER_NAME}的白衬衫，下摆盖到尾根。`, fitProfile: fit('medium', 'none', 'loose', 'convenient') } });
   wear('珂赛特', [{ name: '紧身晚礼服', note: '酒红缎面鱼尾裙，孕前订做。', slot: 'main', fitProfile: fit('medium', 'normal', 'tight', 'inconvenient') }], { mainItemId: '紧身晚礼服' });
   call('bsChangeOutfit', { female: '黛安娜', mainItemId: 0 });
+  wear('蕾妮亚', [{ name: '暗红龙鳞战裙', note: '侧开叉弹性革裙，腰腹留出宽裕护片。', slot: 'main', fitProfile: fit('medium', 'strong', 'stretch', 'convenient'), maternity: true }], { mainItemId: '暗红龙鳞战裙' });
   wear('赫拉', [
     { name: '马甲背心', note: '皮革短背心。', slot: 'main', fitProfile: fit('medium', 'normal', 'fitted', 'convenient') },
     { name: '兽躯托带', note: '从马背绕到马腹的宽皮带，托住下垂的孕肚。', slot: 'accessory', category: 'support', effects: ['support_up', 'capacity_up'], maternity: true },
@@ -512,6 +546,12 @@ export function applyRosterTools(chatState) {
     { name: '孕妇裙', note: '高腰伞形，弹性面料。', slot: 'main', fitProfile: fit('medium', 'normal', 'stretch', 'normal') },
     { name: '哺乳内衣', note: '前开扣。', slot: 'accessory', category: 'underwear', effects: ['support_up'] },
   ], { mainItemId: '孕妇裙', accessoryItemIds: ['哺乳内衣'] });
+
+  // 1.7.1 保胎药与体重药：给望舒套「保胎药」、黛安娜套「增重药」、玛格丽特套「减重药」
+  setDrugCatalogProvider(() => DEFAULT_DRUG_CATALOG);
+  call('bsReproductiveIntervention', { female: '望舒', drug: '保胎药' });
+  call('bsReproductiveIntervention', { female: '黛安娜', drug: '增重药' });
+  call('bsReproductiveIntervention', { female: '玛格丽特', drug: '减重药' });
 
   // 胎内回归，再把剩余时间拨到四成（撑满之痛约 2.4）
   call('bsWombReturn', { female: '噗露', returner: '小史', returnerRace: '史萊姆', hours: 20 });
