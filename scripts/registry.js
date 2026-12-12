@@ -19,7 +19,7 @@ import { clampIndividualBodySize, getExpectedBodySize, normalizeSheathOffset, no
 import { findSeasonReference } from './season_phase.js';
 import { BUST_GAIN_MAX, HIP_GAIN_MAX, sampleBodyTraits } from './maternal_body.js';
 import { descriptionListToObject, normalizeDescriptionList } from './descriptions.js';
-import { SEMEN_VOLUMES, SWORD_SHAFTS, SWORD_TIPS, getSireRecord, normalizeSpermQuality, pruneFutaSireRecord } from './sires.js';
+import { SEMEN_VOLUMES, SWORD_SHAFTS, SWORD_TIPS, getSireRecord, normalizeSpermQuality, pruneFutaSireRecord, upsertSireRecord } from './sires.js';
 import {
   buildEmptyPsychologyGroup,
   normalizePsychologyGroup,
@@ -40,7 +40,8 @@ import {
   getRecoveryCoefficientByRace,
   getRaceComponents,
   getRaceDescriptorComponents,
-  getRaceOutletOptions,
+  getRegistryOutletOptions,
+  getRaceSwordSuggestion,
   parseRaceDescriptor,
   rollCompanionEggCount,
   SPERM_STORAGE_DAYS_MAX,
@@ -1537,9 +1538,9 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
     if (profile.base.sheathOffset !== undefined && profile.base.sheathOffset !== null) {
       nextBase.sheathOffset = normalizeSheathOffset(profile.base.sheathOffset);
     }
-    // 外口布局与育儿袋（1.6.0）：注册时决定、之后锁住；布局只收种族的可选范围，选到预设就不存（照种族）
+    // 外口布局与育儿袋注册时决定；选到种族预设就不存。
     if (profile.base.outletLayout !== undefined && profile.base.outletLayout !== null) {
-      const options = getRaceOutletOptions(nextBase.race ?? baseProfile.base.race, nextBase.bloodline ?? baseProfile.base.bloodline ?? null, baseProfile.base);
+      const options = getRegistryOutletOptions(nextBase.race ?? baseProfile.base.race, nextBase.bloodline ?? baseProfile.base.bloodline ?? null, baseProfile.base);
       const layout = String(profile.base.outletLayout).trim();
       if (options.includes(layout)) {
         // 选回预设给 null：重新注册时把旧的覆写清掉，正规化时删掉
@@ -1864,8 +1865,15 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     seedIntimacy(chatState.characters[name].profile, partner, level, { minutesPassed: Number(chatState.minutesPassed) || 0, reproductiveSettings: chatState.reproductiveSettings });
   }
   ensureNaturalNoticeSample(chatState.characters[name].profile, chatState.reproductiveSettings);
-  // 同名精方档案（扶她）此后一律以卵方为准，只留精子品质
-  pruneFutaSireRecord(chatState, name);
+  const registeredBase = chatState.characters[name].profile.base;
+  const hasPenis = result?.profile?.base?.hasPenis === true || ['penile', 'anal'].includes(registeredBase.outletLayout);
+  if (hasPenis && !getSireRecord(chatState, name)) {
+    const traits = getRaceSwordSuggestion(registeredBase.race, registeredBase.bloodline, registeredBase);
+    upsertSireRecord(chatState, name, traits, { source: 'card' });
+  } else {
+    // 已有同名精方档案时沿用其专属资料。
+    pruneFutaSireRecord(chatState, name);
+  }
   return chatState.characters[name];
 }
 
@@ -2566,7 +2574,7 @@ export async function runRegistry(ctx, options = {}) {
       result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};
       result.profile.base.sheathOffset = Number(options.sheathOffset);
     }
-    // 外口布局与育儿袋（1.6.0）：注册页选了就以使用者为准（布局照样只收种族的可选范围）
+    // 外口布局与育儿袋以注册页的手动选择为准，下游验证种族选项与孕夫布局。
     if (options.outletLayout || typeof options.pouch === 'boolean') {
       result.profile = result.profile && typeof result.profile === 'object' ? result.profile : {};
       result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};

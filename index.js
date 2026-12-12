@@ -83,7 +83,7 @@ import {
   validateCustomRaceName,
   OUTLET_LAYOUT_LABELS,
   getCharacterOutletLayout,
-  getRaceOutletOptions,
+  getRegistryOutletOptions,
 } from './scripts/race_config.js';
 import { clampIndividualBodySize, describeSheathOffset, describeSwordOffset, getAltFormBodySize, getSheathSize, getSwordSize, getUterusVolumeFactor, normalizeSheathOffset, normalizeSwordOffset, resolveBodySize } from './scripts/body_size.js';
 import { normalizeDescriptionList } from './scripts/descriptions.js';
@@ -9017,7 +9017,7 @@ function setupRegisterGestationSlider() {
 
 /**
  * 注册页的外口布局、育儿袋（1.6.0）与储精囊（1.6.3）：预设「交给模型」（照角色卡，没写照种族）；选了就以使用者为准。
- * 外口布局只列这个种族的可选范围，种族栏改了就重列。注册后两项都锁住。
+ * 外口布局列出种族选项与两种孕夫布局，种族栏改了就重列。
  */
 function setupRegisterOutletSelects() {
   const outlet = document.getElementById('bs-bt-register-outlet');
@@ -9028,15 +9028,11 @@ function setupRegisterOutletSelects() {
   const raceInput = document.getElementById('bs-bt-register-race');
   const sync = () => {
     const race = String(raceInput?.value || '').trim() || '人类';
-    const options = getRaceOutletOptions(race);
+    const options = getRegistryOutletOptions(race);
     const keep = outlet.value;
     outlet.innerHTML = [`<option value="">交给模型（种族预设：${escapeHtml(OUTLET_LAYOUT_LABELS[options[0]])}）</option>`,
       ...options.map((layout) => `<option value="${layout}">${escapeHtml(OUTLET_LAYOUT_LABELS[layout])}</option>`)].join('');
     outlet.value = options.includes(keep) ? keep : '';
-    // 这一族只有一种外口就不给选（固定照种族）
-    const section = outlet.closest('.settings_section');
-    if (section) section.hidden = options.length < 2;
-    if (options.length < 2) outlet.value = '';
     const keepPouch = pouch.value;
     pouch.innerHTML = `<option value="">交给模型（种族预设：${getPouchDefault(race) === 'on' ? '有' : '没有'}）</option><option value="on">有</option><option value="off">没有</option>`;
     pouch.value = keepPouch;

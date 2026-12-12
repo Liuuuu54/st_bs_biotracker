@@ -138,7 +138,7 @@ test('registration keeps the typed name even when the model returns the card nam
     status: 200,
     async text() {
       return JSON.stringify({
-        choices: [{ message: { content: JSON.stringify({ name: '卡片角色', profile: { base: { age: 20 } } }) } }],
+        choices: [{ message: { content: JSON.stringify({ name: '卡片角色', profile: { base: { age: 20, hasPenis: true } } }) } }],
       });
     },
   });
@@ -149,6 +149,8 @@ test('registration keeps the typed name even when the model returns the card nam
   const chatState = state.getChatState(ctx, settings);
   assert.equal(Object.prototype.hasOwnProperty.call(chatState.characters, '露比'), true);
   assert.equal(Object.prototype.hasOwnProperty.call(chatState.characters, '卡片角色'), false, '不该注册成角色卡名');
+  assert.ok(chatState.sires['露比'], '同一次模型回覆建立的精方档案也用指定名字');
+  assert.equal(chatState.sires['卡片角色'], undefined);
 });
 
 test('bundled registration writes the character, skills, fetus talents and the first diary from one request', async () => {
@@ -640,7 +642,11 @@ test('注册的外口布局只收种族的可选范围、选到预设不存；�
   assert.equal(base(register({ race: '奇美拉', outletLayout: 'separate' })).outletLayout, 'separate');
   assert.equal(base(register({ race: '奇美拉', outletLayout: 'cloaca' })).outletLayout, undefined, '预设不存');
   assert.equal(base(register({ race: '人类', outletLayout: 'cloaca' })).outletLayout, undefined, '范围外丢掉');
-  assert.equal(base(register({ race: '人类', outletLayout: 'anal' })).outletLayout, undefined, '孕夫的不能注册');
+  for (const outletLayout of ['anal', 'penile']) {
+    const chat = register({ race: '人类', outletLayout });
+    assert.equal(base(chat).outletLayout, outletLayout);
+    assert.ok(chat.sires['甲'], '注册孕夫布局时建立同名精方');
+  }
   assert.equal(base(register({ race: '人类', pouch: true })).pouch, true);
   assert.equal(base(register({ race: '人类', pouch: 'yes' })).pouch, undefined);
   // 重新注册选回预设：清掉旧的
@@ -649,11 +655,40 @@ test('注册的外口布局只收种族的可选范围、选到预设不存；�
   assert.equal(base(chat).outletLayout, undefined);
 });
 
-test('注册页指定的外口布局与育儿袋盖过模型（布局照样只收种族范围）', async () => {
-  const chatState = state.createEmptyChatState();
-  const result = { name: '乙', profile: { base: { age: 20, race: '奇美拉', outletLayout: 'cloaca' } } };
-  // 照 runRegistry 的做法：选了就写进结果再交给注册
-  Object.assign(result.profile.base, { outletLayout: 'separate', pouch: false });
-  registry.applyRegistryResult(chatState, result);
-  assert.deepEqual([chatState.characters['乙'].profile.base.outletLayout, chatState.characters['乙'].profile.base.pouch], ['separate', false]);
+test('注册模型明确给出 hasPenis 时建立同名精方，并保留已有精方', () => {
+  const chat = state.createEmptyChatState();
+  const register = (hasPenis) => registry.applyRegistryResult(chat, {
+    name: '甲', profile: { base: { age: 20, race: '人类', hasPenis } },
+  });
+  register('true');
+  assert.equal(chat.sires['甲'], undefined, '只采纳布林值 true');
+  register(true);
+  assert.ok(chat.sires['甲']);
+  assert.equal(chat.characters['甲'].profile.base.hasPenis, undefined, '用同名精方档案保存状态');
+  assert.equal(chat.characters['甲'].profile.base.outletLayout, undefined, '沿用人类预设');
+  chat.sires['甲'].spermQuality = 2;
+  register(false);
+  assert.equal(chat.sires['甲'].spermQuality, 2);
+});
+
+test('注册页的孕夫外口选择覆盖模型并建立同名精方', async () => {
+  const ctx = {
+    chatId: 'registry-outlet-chat', name1: 'User', name2: '乙', characterId: 0,
+    characters: [{ name: '乙', avatar: 'card.png' }],
+    chat: [{ is_user: false, name: '乙', mes: '一段剧情。' }],
+    extensionSettings: {}, saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  const settings = state.getSettings(ctx);
+  settings.apiUrl = 'https://example.test/v1';
+  settings.model = 'test-model';
+  const output = { name: '乙', profile: { base: { age: 20, race: '奇美拉', outletLayout: 'cloaca' } } };
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    async text() { return JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) } }] }); },
+  });
+
+  const character = await runRegistry(ctx, { targetName: '乙', outletLayout: 'penile', pouch: false });
+  assert.deepEqual([character.profile.base.outletLayout, character.profile.base.pouch], ['penile', false]);
+  assert.ok(state.getChatState(ctx, settings).sires['乙']);
 });
