@@ -2823,6 +2823,26 @@ export function getFetalBulkRatioByRace(race, bloodline = null) {
 }
 
 /**
+ * 正常窝数（1.7.1 分娩时钟、整窝超容量）：这一族正常一胎怀几个。只算会长成胎儿的，不算伴生卵。
+ * ＝ (1 ＋ 额外排卵 ÷ 2) × (1 ＋ 同卵率) ÷ 人类的同一值，最少 1；人类算出 1。混血按血统加权。
+ */
+export function getNormalLitterSize(race, bloodline = null) {
+  const parts = getWeightedRaceParts(race, bloodline);
+  if (parts.length === 0) return 1;
+  const totalWeight = parts.reduce((sum, part) => sum + part.weight, 0);
+  if (!(totalWeight > 0)) return 1;
+  const human = 1.5 * 1.01;
+  const value = parts.reduce((sum, part) => {
+    const profile = getEffectiveRacePhysiologyProfileValue(part.name);
+    if (!profile) return sum + part.weight;
+    const ovulation = Math.max(0, Number(profile.orgasmOvulationAmount) || 0);
+    const identical = Math.max(0, Math.min(100, Number(profile.identicalProbability) || 0));
+    return sum + part.weight * Math.max(1, ((1 + ovulation / 2) * (1 + identical / 100)) / human);
+  }, 0) / totalWeight;
+  return Math.round(value * 1000) / 1000;
+}
+
+/**
  * 一颗伴生卵占肚子的份量，以足月标准胎为 1。典型卵群越大的物种单颗越小：0.15 ÷ (1 ＋ 典型数量 ÷ 8)，
  * 赛壬（1）约 0.13、阿拉克涅（12）0.06、蛙族（35）约 0.03，满窝的总量才不会把小卵物种撑成五胞胎。
  * 典型数量看胎儿自己的族（混血按血统加权）；孕肚大小的胎量与子宫容量共用。

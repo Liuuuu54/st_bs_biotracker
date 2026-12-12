@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
+import { idealPlacentas } from './ideal_placentas.mjs';
 import { applyToolCall, setRoutineFetalEventsEnabled, TOOL_DEFINITIONS } from '../scripts/tools.js';
 import { buildTrackerPayload } from '../scripts/tracker.js';
 import { projectNarrativeState } from '../scripts/prompts/rules.js';
@@ -39,6 +40,7 @@ function setup({ stage = '孕中期', days = 120, fetuses = [fetus(1)], base = {
       experience: {}, immune, metabolism: {}, cooldown: {}, skills: [], talents: [], children: [], notify: {},
     },
   };
+  idealPlacentas(chatState.characters.A.profile.pregnant);
   return chatState;
 }
 const P = (chatState) => chatState.characters.A.profile;
@@ -610,7 +612,8 @@ test('周结算按孕周：孕速 20 的物种一个日历天就结算约 3 次�
   applyToolCall(bird, { name: 'bsPassedTime', arguments: { hour: 24 } });
   const weeks = P(bird).pregnant.healthSettledWeek - 20;
   assert.ok(weeks >= 2 && weeks <= 3, `结算 ${weeks} 次`);
-  near(F(bird)[0].weight, Math.exp(0.024 + 0.0192 + (weeks === 3 ? 0.01536 : 0)), '每孕周 Δ =（比例 − 0.5）× 0.06');
+  // 1.7.1 起往大长的斜率 0.034（健康 90 → 82 → 75.6，每周回归两成）
+  near(F(bird)[0].weight, Math.exp(0.4 * 0.034 + 0.32 * 0.034 + (weeks === 3 ? 0.256 * 0.034 : 0)), '每孕周 Δ =（比例 − 0.5）× 0.034');
 });
 
 test('搶救缓冲：快孕物种见底警告后要过满 1 个日历天，下一次结算仍见底才中断', () => {

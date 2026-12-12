@@ -7,7 +7,9 @@ import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall, setRoutineFetalEventsEnabled, syncNeedTotals } from '../scripts/tools.js';
-import { FETAL_CARE_GAIN_SCALE as G, FETAL_CARE_LOSS_SCALE as L } from '../scripts/fetal_health.js';
+import { FETAL_CARE_GAIN_SCALE as G, FETAL_CARE_LOSS_SCALE as L, FETAL_SUPPLY_WEIGHT_SLOPE } from '../scripts/fetal_health.js';
+import { getOverloadSupply } from '../scripts/nourishment.js';
+import { idealPlacentas } from './ideal_placentas.mjs';
 import { buildRacePhysiologyPrompt } from '../scripts/prompts/rules.js';
 import { getFetalGrowthRate } from '../scripts/fetal_growth.js';
 
@@ -43,8 +45,10 @@ function one({ base = {}, pregnant = {}, metabolism = {}, immune = {} } = {}) {
       skills: [], talents: [], children: [], notify: {},
     },
   };
+  idealPlacentas(chatState.characters['A'].profile.pregnant);
   return chatState;
 }
+
 const P = (chatState) => chatState.characters['A'].profile;
 /** 各胎健康相对初值 50 的变化加总（上限都是 100） */
 const total = (chatState) => Math.round((P(chatState).pregnant.fetuses || []).reduce((sum, fetus) => sum + ((fetus.health ?? 50) - 50), 0) * 10000) / 10000;
@@ -244,8 +248,10 @@ test('分池：计分当下按成长速度拆给各胎（1.4.1 起，原本按�
   const [first, late] = P(chatState).pregnant.fetuses;
   // 人类型孕龄 140 天正在加速，70 天还几乎不长
   const [fast, slow] = [getFetalGrowthRate(140, 'human'), getFetalGrowthRate(70, 'human')];
-  near(got(first), G * fast / (fast + slow), '孕龄 140');
-  near(got(late), G * slow / (fast + slow), '孕龄 70');
+  // 人类正常窝数 1，两胎超容量：各胎实得再乘 1/√2（直接损失）
+  const overload = getOverloadSupply(2);
+  near(got(first), G * fast / (fast + slow) * overload, '孕龄 140');
+  near(got(late), G * slow / (fast + slow) * overload, '孕龄 70');
   assert.ok(got(late) < got(first), '异期胎分得较少');
   assert.equal('nutrition' in P(chatState).pregnant, false, '母体层不保存');
   assert.equal('nutrition' in first, false, '旧的每周供养池已换成健康');
@@ -266,12 +272,59 @@ test('分池：上下位置不影响供养（1.7.0 起供养靠胎盘与脐带�
   near(got(topLoss) / got(lowLoss), 1, '亏损平分');
 });
 
-test('分池：三胎以上照左右，中间最挤；亏损时两端受保护', () => {
+test('分池：胎儿站在哪不影响供养（1.7.1 起左右系数也拿掉，位置只看器官）', () => {
   const triplets = () => [1, 2, 3].map((embryoId) => fetusAt({ embryoId, descentStage: -2 }));
-  const [leftGain, middleGain] = P(gainOnce(triplets())).pregnant.fetuses;
-  near(got(leftGain) / got(middleGain), 1.2 / 0.9, '盈余：两端多');
-  const [leftLoss, middleLoss] = P(loseOnce(triplets())).pregnant.fetuses;
-  near(got(leftLoss) / got(middleLoss), (1 / 1.2) / (1 / 0.9), '亏损取倒数');
+  const [left, middle, right] = P(gainOnce(triplets())).pregnant.fetuses;
+  near(got(left), got(middle), '中间不再吃亏');
+  near(got(right), got(middle), '两端不再多拿');
+});
+
+/** 两胎各自一块胎盘，指定位置与效率 */
+function twinsWithPlacentas(first, second) {
+  return {
+    fetuses: [fetusAt({ embryoId: 1, nutrientId: 1 }), fetusAt({ embryoId: 2, nutrientId: 2 })],
+    nutrients: [
+      { id: 1, kind: 'placenta', embryoIds: [1], state: 'active', integrity: 1, efficiency: 1, position: { side: -2, height: -3, face: 'posterior' }, ...first },
+      { id: 2, kind: 'placenta', embryoIds: [2], state: 'active', integrity: 1, efficiency: 1, position: { side: 2, height: -3, face: 'posterior' }, ...second },
+    ],
+  };
+}
+function careWith(pregnant, mode) {
+  const base = { pregnantDays: 140, effectivePregnantDays: 140, fetusesCount: pregnant.fetuses.length, ...pregnant };
+  const chatState = mode === 'gain' ? one({ metabolism: { hunger: 80 }, pregnant: base }) : one({ metabolism: { sleep: 130 }, pregnant: base });
+  if (mode === 'gain') excrete(chatState, { hunger: 60 });
+  else touch(chatState);
+  return P(chatState).pregnant.fetuses;
+}
+
+test('器官好坏是直接损失：胎盘低置的那胎少拿，少掉的不分给别胎', () => {
+  const [top, low] = careWith(twinsWithPlacentas({}, { position: { side: 2, height: -1, face: 'posterior' } }), 'gain');
+  const overload = getOverloadSupply(2);
+  near(got(top), (G / 2) * overload, '宫顶那胎照常');
+  near(got(low), (G / 2) * overload * 0.85, '低置 ×0.85');
+});
+
+test('疏忽扣分时器官倍率反过来：胎盘差的那胎扣得更多', () => {
+  const [good, poor] = careWith(twinsWithPlacentas({}, { efficiency: 0.5 }), 'loss');
+  assert.ok(got(poor) < 0 && got(good) < 0, '两胎都扣');
+  // 健康存到小数四位，比例只能近似
+  assert.ok(Math.abs(got(poor) / got(good) - 2) < 0.01, `效率 0.5 扣两倍：${got(poor) / got(good)}`);
+});
+
+test('共用胎盘照份额零和：分得多的多拿、分得少的少拿，整组总量不变', () => {
+  const shared = (shares) => careWith({
+    fetuses: [fetusAt({ embryoId: 1, nutrientId: 1, sacId: 1, supplyShare: shares[0] }), fetusAt({ embryoId: 2, nutrientId: 1, sacId: 2, supplyShare: shares[1] })],
+    nutrients: [{ id: 1, kind: 'placenta', embryoIds: [1, 2], state: 'active', integrity: 1, efficiency: 1, position: { side: 0, height: -3, face: 'posterior' } }],
+  }, 'gain');
+  const [a, b] = shared([0.6, 0.4]);
+  near(got(a) / got(b), 1.5, '0.6 : 0.4');
+  const [c, d] = shared([0.5, 0.5]);
+  near(got(a) + got(b), got(c) + got(d), '总量与平分时相同');
+});
+
+test('受压的胎盘供给 ×0.8', () => {
+  const [free, pressed] = careWith(twinsWithPlacentas({}, { compressedBy: 1 }), 'gain');
+  near(got(pressed) / got(free), 0.8, '被第 1 胎压住');
 });
 
 test('分池：孕中孕内胎跟随宿主的位置', () => {
@@ -286,24 +339,16 @@ test('分池：孕中孕内胎跟随宿主的位置', () => {
 
 test('周结算：按健康比例换算胎重，再往上限一半拉回两成；同健康时既有大小比例不变', () => {
   const [a, b] = settle([fetusAt({ embryoId: 1, weight: 1, health: 70 }), fetusAt({ embryoId: 2, weight: 1.5, health: 70 })]);
-  near(a.weight, Math.exp((0.7 - 0.5) * 0.06), '健康 70%');
+  // 两胎超出人类正常窝数：胎重另受整窝超容量的供给拖累（1.7.1）
+  near(a.weight, Math.exp((0.7 - 0.5) * 0.034 + Math.log(getOverloadSupply(2)) * FETAL_SUPPLY_WEIGHT_SLOPE), '健康 70%');
   near(b.weight / a.weight, 1.5, '大小比例');
   near(a.health, 70 + (50 - 70) * 0.2, '周回归');
 });
 
-test('周结算：单周变化封顶，健康满档与见底各是 ±0.03', () => {
-  near(settle([fetusAt({ health: 100 })])[0].weight, Math.exp(0.03), '满档');
+test('周结算：往小最多 −0.03；往大较缓（1.7.1），健康满档 +0.017', () => {
+  near(settle([fetusAt({ health: 100 })])[0].weight, Math.exp(0.5 * 0.034), '满档');
   near(settle([fetusAt({ health: 0 })])[0].weight, Math.exp(-0.03), '见底');
   near(settle([fetusAt({ health: 50 })])[0].weight, 1, '一半时照标准曲线');
-});
-
-test('分池：三胎以上时中间最差、两端最好（中间 0.9、两端 1.2）', () => {
-  const chatState = gainOnce([fetusAt({ embryoId: 1 }), fetusAt({ embryoId: 2 }), fetusAt({ embryoId: 3 })]);
-  const [left, middle, right] = P(chatState).pregnant.fetuses;
-  near(got(left), got(right), '两端对称');
-  near(got(middle) / got(left), 0.9 / 1.2, '中间与两端的比例');
-  const [lossLeft, lossMiddle] = P(loseOnce([fetusAt({ embryoId: 1 }), fetusAt({ embryoId: 2 }), fetusAt({ embryoId: 3 })])).pregnant.fetuses;
-  assert.ok(Math.abs(got(lossMiddle)) > Math.abs(got(lossLeft)), '亏损时中间先亏');
 });
 
 test('分池：双胎没有中间，左右位置不影响分配', () => {

@@ -225,17 +225,113 @@ export function getSupplyShare(fetus, organ) {
   return clamp(fetus?.supplyShare, 0, 1, 1 / count);
 }
 
-/**
- * 供给计算统一入口。1.7.0 只看得到、不动数值：一律回传中性倍率 1。
- * 1.7.1 起胎盘接 efficiency × integrity × 着床位置 × supplyShare，受压（compressedBy，含同羊膜脐带缠绕）时打折；
- * 卵胎生卵黄耗尽（state=depleted）改走宫壁分泌（子宫乳）；不定型走母体活力浮动的独立分支。
- */
-export function getOrganSupply(profile, fetus, organ = getOrganOfFetus(profile?.pregnant, fetus)) {
-  if (!organ) return { kind: null, source: 'none', factor: 1 };
-  if (organ.kind === 'yolk' && organ.state === 'depleted' && String(fetus?.embryoType || '') === '卵胎生') {
-    return { kind: 'yolk', source: 'uterineMilk', factor: 1 };
+// ── 供给（1.7.1）────────────────────────────────────
+
+/** 着床位置对胎盘供给的倍率：宫顶、宫中正常（绝大多数落在这两层），低置与前置打折；宫颈口照前置分级 */
+const PLACEMENT_SUPPLY = Object.freeze({ [-3]: 1, [-2]: 1, [-1]: 0.85 });
+const PREVIA_SUPPLY = Object.freeze({ marginal: 0.8, partial: 0.75, complete: 0.7 });
+/** 同一面宫壁相邻（左右、上下各差一格内）的胎盘每多一块打的折，与下限 */
+const CROWDING_STEP = 0.05;
+const CROWDING_MIN = 0.8;
+/** 被相邻胎儿压住血流（compressedBy）时的折扣 */
+export const COMPRESSED_SUPPLY = 0.8;
+/** 整窝超过正常窝数时的下限（1/√超出倍数）：三胎约 0.58、四胎起 0.5 */
+const OVERLOAD_MIN = 0.5;
+/** 器官供给总倍率的下限：效率极低再叠几项也不会直接饿死 */
+export const ORGAN_SUPPLY_FLOOR = 0.3;
+/** 共用器官单胎份额的下限：再怎么抢，正常照料下弱胎不会被抢死（淘汰留给 1.7.2 相残） */
+export function getSupplyShareFloor(count) {
+  if (count < 2) return 1;
+  return count === 2 ? 0.2 : 0.1;
+}
+
+/** 归一后的份额夹到下限：低于下限的拉到下限，差额由其余各胎照比例让出，总和仍为 1 */
+export function applyShareFloor(shares, floor) {
+  const result = shares.slice();
+  for (let round = 0; round < result.length; round += 1) {
+    const low = result.map((value, i) => (value < floor - 1e-9 ? i : -1)).filter((i) => i >= 0);
+    if (low.length === 0) break;
+    const deficit = low.reduce((sum, i) => sum + (floor - result[i]), 0);
+    const rest = result.map((value, i) => (low.includes(i) ? 0 : value - floor)).reduce((sum, value) => sum + Math.max(0, value), 0);
+    if (rest <= 0) return result.map(() => 1 / result.length);
+    for (let i = 0; i < result.length; i += 1) {
+      if (low.includes(i)) result[i] = floor;
+      else result[i] -= deficit * Math.max(0, result[i] - floor) / rest;
+    }
   }
-  return { kind: organ.kind, source: organ.kind === 'yolk' ? 'reserve' : 'organ', factor: 1 };
+  return result;
+}
+
+function isLiveOrgan(organ) {
+  return organ && organ.state !== 'detached';
+}
+
+/** 着床位置倍率（用现在的高度，含胎盘上移） */
+export function getPlacementSupply(organ, pregnant) {
+  const position = getOrganPosition(organ, pregnant);
+  if (!position) return 1;
+  const previa = getPreviaGrade(position);
+  if (previa) return PREVIA_SUPPLY[previa];
+  return PLACEMENT_SUPPLY[position.height] ?? 1;
+}
+
+/** 胎盘拥挤度：同一面宫壁、左右与上下都在一格内的其他胎盘每块 −5% */
+export function getCrowdingSupply(organ, pregnant) {
+  if (organ?.kind !== 'placenta') return 1;
+  const own = getOrganPosition(organ, pregnant);
+  if (!own) return 1;
+  const neighbors = getNutrients(pregnant).filter((other) => other !== organ && other.kind === 'placenta' && isLiveOrgan(other))
+    .map((other) => getOrganPosition(other, pregnant))
+    .filter((pos) => pos && pos.face === own.face && Math.abs(pos.side - own.side) <= 1 && Math.abs(pos.height - own.height) <= 1);
+  return Math.max(CROWDING_MIN, 1 - CROWDING_STEP * neighbors.length);
+}
+
+/** 整窝超容量：胎数 ÷ 正常窝数 > 1 时 1/√倍数，最低 0.5 */
+export function getOverloadSupply(ratio) {
+  const value = Number(ratio);
+  if (!Number.isFinite(value) || value <= 1) return 1;
+  return Math.max(OVERLOAD_MIN, 1 / Math.sqrt(value));
+}
+
+/**
+ * 供给计算统一入口（1.7.1）：器官把母亲给的那份送到胎儿手上时的倍率（直接损失，不分给别胎）。
+ * - 胎盘：efficiency × integrity × 着床位置 × 拥挤度 × 整窝超容量 × 受压。
+ * - 不定型：efficiency × integrity × 受压（游离、沾黏与母体活性留给 1.7.4）。
+ * - 卵黄：1.7.1 仍为中性 1（卵黄存量驱动留给 1.7.2）；卵胎生卵黄耗尽改走宫壁分泌（子宫乳）。
+ * 总倍率夹在 ORGAN_SUPPLY_FLOOR 以上。options.overloadRatio 由引擎照母体正常窝数算好传入。
+ */
+export function getOrganSupply(profile, fetus, organ = getOrganOfFetus(profile?.pregnant, fetus), options = {}) {
+  if (!organ) return { kind: null, source: 'none', factor: 1 };
+  if (organ.kind === 'yolk') {
+    if (organ.state === 'depleted' && String(fetus?.embryoType || '') === '卵胎生') return { kind: 'yolk', source: 'uterineMilk', factor: 1 };
+    return { kind: 'yolk', source: 'reserve', factor: 1 };
+  }
+  const pregnant = profile?.pregnant;
+  const efficiency = clamp(organ.efficiency, 0.2, 1.2, 1);
+  const integrity = clamp(organ.integrity, 0, 1, 1);
+  const compressed = organ.compressedBy && !organ.embryoIds.includes(organ.compressedBy) ? COMPRESSED_SUPPLY : 1;
+  const parts = organ.kind === 'placenta'
+    ? {
+      efficiency,
+      integrity,
+      placement: getPlacementSupply(organ, pregnant),
+      crowding: getCrowdingSupply(organ, pregnant),
+      overload: getOverloadSupply(options.overloadRatio),
+      compressed,
+    }
+    : { efficiency, integrity, compressed };
+  const raw = Object.values(parts).reduce((product, value) => product * value, 1);
+  return { kind: organ.kind, source: 'organ', factor: round3(Math.max(ORGAN_SUPPLY_FLOOR, raw)), parts };
+}
+
+/**
+ * 共用器官的份额权重（零和）：份额 × 同器官胎数，整组拿到的总量与各自一块时一样多，只是组内不均。
+ * 份额先夹到下限再归一。一器官一胎为 1。
+ */
+export function getShareWeight(fetus, organ) {
+  const ids = Array.isArray(organ?.embryoIds) ? organ.embryoIds : [];
+  if (ids.length < 2 || organ.kind === 'yolk') return 1;
+  return getSupplyShare(fetus, organ) * ids.length;
 }
 
 /** 卵子与精子品质的同一个乘积（初始健康扣掉随机那部分）：决定胎盘效率与卵黄存量，不决定位置 */
@@ -653,8 +749,9 @@ export function reconcileNourishment(profile, options = {}) {
       return Number.isFinite(value) && value > 0 && value < 1 ? value : 1 / members.length;
     });
     const total = raw.reduce((sum, value) => sum + value, 0);
+    const shares = applyShareFloor(raw.map((value) => value / total), getSupplyShareFloor(members.length));
     members.forEach((fetus, i) => {
-      fetus.supplyShare = round3(raw[i] / total);
+      fetus.supplyShare = round3(shares[i]);
     });
   }
 

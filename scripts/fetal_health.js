@@ -15,7 +15,17 @@ export const FETAL_HEALTH_INITIAL_RATIO = 0.5;
 export const FETAL_HEALTH_REVERSION = 0.2;
 /** 胎重换算：每周 Δ = (健康比例 − 0.5) × 斜率 × 孕速，封顶 ±上限 × 孕速 */
 export const FETAL_HEALTH_WEIGHT_SLOPE = 0.06;
+/**
+ * 健康高于一半时往大长的斜率（1.7.1 起比往小的缓）：认真安胎养得圆润偏大，不会每胎都巨大胎。
+ * 人类单胎足月：用心约 1.1、悉心安胎约 1.3（原本 1.2、1.7）；虐孕、疏忽不变。
+ */
+export const FETAL_HEALTH_WEIGHT_SLOPE_UP = 0.034;
 export const FETAL_HEALTH_WEEKLY_WEIGHT_CAP = 0.03;
+/**
+ * 1.7.1 器官供给对胎重的每周作用：ln(供给) × 这个斜率。孕 5～40 周约 35 次结算，
+ * 供给 0.7 的胎盘照料普通时足月约 0.8（发育偏缓的门槛）。
+ */
+export const FETAL_SUPPLY_WEIGHT_SLOPE = 0.018;
 /** 见底门槛：周结算时 ≤ 上限的 10% 先警告，下一次周结算仍见底才中断 */
 export const FETAL_HEALTH_BOTTOM_RATIO = 0.1;
 /** 搶救缓冲：警告之后至少过这么多日历天，见底才会中断（快孕物种一个孕周只有几小时，剧情要来得及救） */
@@ -64,10 +74,12 @@ export const FETAL_HEALTH_INITIAL_MAX = 70;
 
 /** 受精时抽初始健康；quality 是射精当下的精子品质快照 */
 /** 受精时抽初始健康；quality 是射精当下的精子品质快照，eggQuality 是这一轮的卵子品质（1.5.3） */
-export function sampleFetalInitialHealth({ quality = 1, eggQuality = 1, stage = '排卵期', random = Math.random } = {}) {
+export function sampleFetalInitialHealth({ quality = 1, eggQuality = 1, stage = '排卵期', random = Math.random, timing = true } = {}) {
   const q = clamp(quality, 0.25, 4, 1) * clamp(eggQuality, 0.25, 4, 1);
   const z = Math.max(-MAX_SD_LIMIT, Math.min(MAX_SD_LIMIT, standardNormal(random)));
-  const value = FETAL_HEALTH_BASE * FETAL_HEALTH_INITIAL_RATIO * q ** 0.25 * getConceptionTimingFactor(stage) * Math.exp(CONCEPTION_WEIGHT_LOG_SD * z);
+  // 1.7.1：受孕时机（内膜准备好没有）改由胎盘承担——卵子品质快照已乘时机，经器官品质进胎盘效率。
+  // 卵黄系（卵生、卵胎生）的存量要到 1.7.2 才驱动生长，暂时仍乘在初始健康上（timing = true）
+  const value = FETAL_HEALTH_BASE * FETAL_HEALTH_INITIAL_RATIO * q ** 0.25 * (timing ? getConceptionTimingFactor(stage) : 1) * Math.exp(CONCEPTION_WEIGHT_LOG_SD * z);
   return round(clamp(value, FETAL_HEALTH_INITIAL_MIN, FETAL_HEALTH_INITIAL_MAX, FETAL_HEALTH_BASE * FETAL_HEALTH_INITIAL_RATIO), 1);
 }
 
@@ -217,7 +229,8 @@ export function addFetalHealth(fetus, amount) {
  * 正面是休养、进补（rest、other_care），负面是过劳、有害物质、作息（overexertion、substance、other_harm），数值当下结算、
  * 内容由追踪模型补写。周回归保留，但各档一律往 50 拉回两成；档位的差别全由事件带出来。
  * 用真实引擎校准（人类单胎、需求不计分，tools/calibrate-prenatal-care.mjs，多种子取平均，逐日或一次跳一周结果相同），
- * 足月胎重对齐 1.6.1 的周回归目标版本：虐孕约 0.58、疏忽 0.76、未察觉 0.91、一般 1、用心 1.2、悉心安胎 1.7。
+ * 足月胎重（1.7.1 重新校准，胎盘随机着床、往大长的斜率放缓）：虐孕约 0.59、疏忽 0.78、未察觉 0.92、一般 0.99、用心 1.1、悉心安胎 1.34。
+ * 原本（1.6.1）用心 1.2、悉心安胎 1.7，认真安胎每胎都是巨大胎。
  * perWeek 是每个孕周平均几件、positive 是正面的比例、significant 是负面事件里程度到 significant 的比例。
  */
 export const PRENATAL_CARE_LEVELS = Object.freeze({
@@ -257,11 +270,13 @@ export function getPrenatalRoutine(pregnant) {
  * 下一次结算仍见底才中断。target 是周回归的目标（产前护理决定，一般为 50）。
  * 回传 'warned'（刚见底）、'collapsed'（待中断）或 ''。
  */
-export function settleFetalHealthWeek(fetus, { at = null, target = FETAL_HEALTH_BASE * FETAL_HEALTH_INITIAL_RATIO } = {}) {
+export function settleFetalHealthWeek(fetus, { at = null, target = FETAL_HEALTH_BASE * FETAL_HEALTH_INITIAL_RATIO, supply = 1 } = {}) {
   const max = FETAL_HEALTH_BASE;
   const health = clamp(fetus?.health, 0, max, max * FETAL_HEALTH_INITIAL_RATIO);
   const cap = FETAL_HEALTH_WEEKLY_WEIGHT_CAP;
-  const delta = clamp((health / max - 0.5) * FETAL_HEALTH_WEIGHT_SLOPE, -cap, cap, 0);
+  const supplyTerm = Math.log(clamp(supply, 0.05, 2, 1)) * FETAL_SUPPLY_WEIGHT_SLOPE;
+  const surplus = health / max - 0.5;
+  const delta = clamp(surplus * (surplus > 0 ? FETAL_HEALTH_WEIGHT_SLOPE_UP : FETAL_HEALTH_WEIGHT_SLOPE) + supplyTerm, -cap, cap, 0);
   // 以指数换算：亏空再深也只会逐步变小，不会跌穿成负值
   fetus.weight = clamp((Number(fetus.weight) || 1) * Math.exp(delta), 0.33, 3.0, 1);
   const now = Number.isFinite(Number(at)) && at !== null ? Number(at) : null;

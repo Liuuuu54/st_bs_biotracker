@@ -113,7 +113,7 @@ test('镜头外事件不占「同类一天一次」的名额，也不让剧情�
   assert.equal(story.counted, true);
 });
 
-test('校准：足月胎重照档位排序，落在 1.6.1 周回归目标版本附近', () => {
+test('校准：足月胎重照档位排序，落在 1.7.1 重新校准的数值附近', () => {
   const term = (level, seed) => {
     const chatState = setup(level, `calib-${seed}`);
     for (let guard = 0; guard < 60; guard += 1) {
@@ -128,7 +128,8 @@ test('校准：足月胎重照档位排序，落在 1.6.1 周回归目标版本�
     for (let seed = 0; seed < 6; seed += 1) sum += term(level, seed);
     return sum / 6;
   };
-  const reference = { abusive: 0.583, neglect: 0.763, unaware: 0.914, normal: 1, attentive: 1.197, devoted: 1.716 };
+  // 1.7.1：胎盘随机着床、往大长的斜率放缓，认真安胎不再每胎巨大胎（原本用心 1.197、悉心安胎 1.716）
+  const reference = { abusive: 0.593, neglect: 0.776, unaware: 0.919, normal: 0.991, attentive: 1.101, devoted: 1.34 };
   const means = Object.fromEntries(Object.keys(reference).map((level) => [level, mean(level)]));
   for (const [level, expected] of Object.entries(reference)) {
     assert.ok(Math.abs(means[level] / expected - 1) < 0.08, `${level} ${means[level].toFixed(3)} ≈ ${expected}`);

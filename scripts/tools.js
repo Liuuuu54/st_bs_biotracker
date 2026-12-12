@@ -129,6 +129,7 @@ import {
   getRaceOutletLayout,
   getRaceOutletOptions,
   getRaceSwordSuggestion,
+  getNormalLitterSize,
 } from './race_config.js';
 import { getFetalGrowth, getFetalGrowthRate, getFetalKickStrength, getFetalLoadFactor } from './fetal_growth.js';
 import { describeMovementCue } from './fetal_activity.js';
@@ -155,7 +156,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -1734,6 +1735,7 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
   const motherDerivedType = profile?.base?.derivedType ? String(profile.base.derivedType) : null;
   const fatherDerivedType = sperm?.derivedType ? String(sperm.derivedType) : null;
   const derivedSeed = getDerivedInheritanceSeed(motherDerivedType, fatherDerivedType);
+  const embryoType = getEmbryoTypeByRace(fetusRace, ancestry.bloodline, tieBloodline, { paternalTie: crossSpecies });
   const fetus = {
     embryoId: null,
     fusionCheckedWith: [],
@@ -1753,7 +1755,7 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
     // 平手随父方：随胎儿卡带到孩子，族谱图示与日后的胎儿像素图照这个取
     ...(crossSpecies ? { paternalTie: true } : {}),
     gender,
-    embryoType: getEmbryoTypeByRace(fetusRace, ancestry.bloodline, tieBloodline, { paternalTie: crossSpecies }),
+    embryoType,
     // 一次受孕只抽一次；之后随胎儿卡保存，不随渲染或日期推进重抽。
     // 精液量按承载者的子宫容积换算成人类尺度，同体型的一对与人类一样
     companionEggCount: rollCompanionEggCount(fetusRace, random, Number.isFinite(Number(sperm?.value)) ? Number(sperm.value) / getUterusVolumeFactor(profile?.base) : undefined, ancestry.bloodline, tieBloodline, { paternalTie: crossSpecies }),
@@ -1763,8 +1765,11 @@ function createSimpleFetus(profile, sperm, cycleStage, options = {}) {
     eggQuality: Math.round(eggQuality * getConceptionTimingFactor(cycleStage) * 100) / 100,
     // 受孕时的精子品质快照：决定初始健康与胎儿顽强度（耐疏忽与伤害）
     spermQuality: Math.round(clampNumber(sperm?.quality, 0.25, 4, 1) * 100) / 100,
-    // 健康上限一律 100；初始值 = 50 × 精子品质^0.25（射精当下的快照）× 受孕时机 × 天生变异，夹在 35～70
-    ...createFetalHealthFields(sampleFetalInitialHealth({ quality: sperm?.quality, eggQuality, stage: cycleStage, random })),
+    // 健康上限一律 100；初始值 = 50 × 精子品质^0.25（射精当下的快照）× 天生变异，夹在 35～70。
+    // 受孕时机 1.7.1 起交给胎盘（eggQuality 快照已乘时机 → 器官品质）；卵黄系到 1.7.2 前仍乘在这里
+    ...createFetalHealthFields(sampleFetalInitialHealth({
+      quality: sperm?.quality, eggQuality, stage: cycleStage, random, timing: getOrganKindForEmbryoType(embryoType) === 'yolk',
+    })),
     tendencyAngle: randomInt(0, 360, random),
     backSide: randomBackSide(random),
     affinity: derivedSeed.affinity,
@@ -4497,38 +4502,34 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
 }
 
 // 胎儿健康（1.3.0，见 fetal_health.js）：需求照料的点数每次计分当下就按各胎需求拆开、加进各胎的健康。
-// 1.7.0 起拿掉上下位置的系数：供养靠胎盘与脐带，胎儿下降不影响供养（子宫各层有容量后，
-// 多胎孕晚被固定摊开，留着它会让宫顶那几胎长期多拿）。「谁先缺」改看器官，1.7.1 接上。
-// 三胎以上时的左右位置：中间最挤、供血被两侧瓜分（窝生哺乳类的实况），两端最好
-const NUTRITION_LATERAL_CENTER = 0.9;
-const NUTRITION_LATERAL_EDGE = 1.2;
+// 1.7.1 起供养看器官，不看胎儿站在哪（上下、左右的位置系数都拿掉）：
+// - 切块（零和）：权重 ＝ 成长速度 × 共用器官的份额权重（supplyShare × 同器官胎数）。被抢的那份给了同器官的别胎。
+// - 经过器官（直接损失）：每胎切到的那块再乘自己器官的供给倍率（getOrganSupply）；打掉的不分给别胎。
+//   扣分（疏忽）时反过来除：器官差的那胎扣得更多。
 
-/** 阵列顺序就是子宫内由左至右；被包着的内胎与待着床胚胎不占位置 */
-function getLateralNutritionFactor(anchor, fetuses) {
-  const occupants = fetuses.filter((fetus) => !fetus?.pendingImplantation && !getEnclosingHost(fetus, fetuses));
-  if (occupants.length < 3) return 1;
-  const index = occupants.indexOf(anchor);
-  if (index < 0) return 1;
-  const center = (occupants.length - 1) / 2;
-  return NUTRITION_LATERAL_CENTER + ((NUTRITION_LATERAL_EDGE - NUTRITION_LATERAL_CENTER) * Math.abs(index - center)) / center;
+/** 整窝超容量的比例：已着床、不被包在别胎里的胎数 ÷ 母亲那一族的正常窝数 */
+function getLitterOverloadRatio(profile) {
+  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+  const count = fetuses.filter((fetus) => !fetus?.pendingImplantation && !getEnclosingHost(fetus, fetuses)).length;
+  return count / Math.max(1, getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline));
 }
 
-/** 只剩左右：三胎以上中间最挤。亏损时取倒数，两端受保护、中间先亏 */
-function getNutritionPositionFactor(fetus, fetuses, surplus) {
-  const anchor = getEnclosingHost(fetus, fetuses) || fetus;
-  const factor = getLateralNutritionFactor(anchor, fetuses);
-  return surplus ? factor : 1 / factor;
+/** 这一胎的器官供给倍率（1.7.1）；没有器官时 1。孕中孕的内胎吃宿主的，跟宿主同一个倍率 */
+function getFetusSupplyFactor(profile, fetus, overloadRatio = getLitterOverloadRatio(profile)) {
+  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+  const host = getEnclosingHost(fetus, fetuses);
+  return getOrganSupply(profile, host || fetus, undefined, { overloadRatio }).factor;
 }
 
 /**
- * 分配权重 = 自己的成长速度 × 位置（1.4.1 起；原本是孕龄）。不乘胎重（大胎会越分越多、把既有大小差不断放大），
- * 不乘种族承载差（跨种族负担在受精时已换算进胎重）。待着床的胚胎还没接上供养。
+ * 分配权重 = 自己的成长速度 × 共用器官的份额权重（1.7.1；原本乘胎儿的位置系数）。不乘胎重（大胎会越分越多、
+ * 把既有大小差不断放大），不乘种族承载差（跨种族负担在受精时已换算进胎重）。待着床的胚胎还没接上供养。
  */
-function getNutritionDemand(profile, fetus, fetuses, effectivePregnantDays, surplus) {
+function getNutritionDemand(profile, fetus, effectivePregnantDays) {
   if (fetus?.pendingImplantation) return 0;
   const ownAge = Math.max(0, effectivePregnantDays - clampNumber(fetus?.conceivedAtDays, 0, 9999, 0));
   if (ownAge <= 0) return 0;
-  return getFetalGrowthRate(ownAge, getFetusGrowthShape(profile, fetus)) * getNutritionPositionFactor(fetus, fetuses, surplus);
+  return getFetalGrowthRate(ownAge, getFetusGrowthShape(profile, fetus)) * getShareWeight(fetus, getOrganOfFetus(profile?.pregnant, fetus));
 }
 
 /**
@@ -4540,7 +4541,7 @@ function addNutrition(profile, amount) {
   const pregnant = profile?.pregnant || {};
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   const effectivePregnantDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
-  const demands = fetuses.map((fetus) => getNutritionDemand(profile, fetus, fetuses, effectivePregnantDays, amount > 0));
+  const demands = fetuses.map((fetus) => getNutritionDemand(profile, fetus, effectivePregnantDays));
   const totalDemand = demands.reduce((sum, value) => sum + value, 0);
   if (!amount || totalDemand <= 0) return 0;
   // 乘孕速、不夹值：需求按日历时间涨落，孕速越快一个孕周里的照料机会越少，乘回来才是每孕周等量
@@ -4549,12 +4550,15 @@ function addNutrition(profile, amount) {
   const alpha = getAllocationAlpha(profile);
   const allocation = amount > 0 ? getFetalGainAllocationFactor(alpha) : getFetalLossAllocationFactor(alpha);
   const health = amount * (amount > 0 ? FETAL_CARE_GAIN_SCALE : FETAL_CARE_LOSS_SCALE) * speed * allocation;
+  const overloadRatio = getLitterOverloadRatio(profile);
   for (let i = 0; i < fetuses.length; i += 1) {
     if (demands[i] <= 0) continue;
     normalizeFetalHealthFields(fetuses[i]);
+    const supply = getFetusSupplyFactor(profile, fetuses[i], overloadRatio);
     // 扣分另乘耐受系数（母体体质 × 胎儿顽强度），强壮的母体、高品质精子受孕的胎儿较耐疏忽
     const resilience = amount < 0 ? getFetalHarmFactor(profile, fetuses[i]) : 1;
-    addFetalHealth(fetuses[i], health * (demands[i] / totalDemand) * resilience);
+    const organ = amount > 0 ? supply : 1 / supply;
+    addFetalHealth(fetuses[i], health * (demands[i] / totalDemand) * resilience * organ);
   }
   return amount;
 }
@@ -4584,10 +4588,12 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null) {
     const at = speed > 0 ? Math.max(0, days - (eff - k * 7) / speed) : days;
     // 镜头外胎儿事件（1.6.2）：这一个孕周照产前护理抽几件，先结算再周结算
     applyRoutineFetalWeek(profile, k);
+    const overloadRatio = getLitterOverloadRatio(profile);
     for (const fetus of fetuses) {
       if (!isImplantedFetus(fetus)) continue;
       normalizeFetalHealthFields(fetus);
-      settleFetalHealthWeek(fetus, { at, target });
+      // 1.7.1：胎重照健康 × 器官供给长（胎盘功能差，照料再好也会发育偏缓）
+      settleFetalHealthWeek(fetus, { at, target, supply: getFetusSupplyFactor(profile, fetus, overloadRatio) });
     }
   }
   // 血脉排斥期间不判见底：危机结束时一次定生死（1.5.0）

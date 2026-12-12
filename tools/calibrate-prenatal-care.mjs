@@ -39,7 +39,7 @@ function run(level, seed) {
   if (level) pregnant.prenatalCare = level;
   for (let guard = 0; guard < 400; guard += 1) {
     const p = chatState.characters.A.profile;
-    if (Number(p.pregnant?.effectivePregnantDays) >= 266 || !['孕早期', '孕中期', '孕晚期'].includes(p.base.stage)) break;
+    if (Number(p.pregnant?.effectivePregnantDays) >= 266 || !['胚前期', '孕早期', '孕中期', '孕晚期'].includes(p.base.stage)) break;
     applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: stepDays } });
   }
   const fetus = chatState.characters.A.profile.pregnant?.fetuses?.[0];
