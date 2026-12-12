@@ -258,13 +258,20 @@ test('分池：待着床的胚胎还没接上供养，不分', () => {
   assert.equal(pending.health, undefined);
 });
 
-test('分池：宫顶胎盈余分得最多、亏损分得最少', () => {
+test('分池：上下位置不影响供养（1.7.0 起供养靠胎盘与脐带，胎儿下降不影响）', () => {
   const twins = () => [fetusAt({ embryoId: 1, descentStage: -3 }), fetusAt({ embryoId: 2, descentStage: -1 })];
   const [topGain, lowGain] = P(gainOnce(twins())).pregnant.fetuses;
-  near(got(topGain) / got(lowGain), 1.5 / 0.8, '盈余按位置');
+  near(got(topGain) / got(lowGain), 1, '盈余平分');
   const [topLoss, lowLoss] = P(loseOnce(twins())).pregnant.fetuses;
-  near(got(topLoss) / got(lowLoss), (1 / 1.5) / (1 / 0.8), '亏损取倒数');
-  assert.ok(Math.abs(got(topLoss)) < Math.abs(got(lowLoss)));
+  near(got(topLoss) / got(lowLoss), 1, '亏损平分');
+});
+
+test('分池：三胎以上照左右，中间最挤；亏损时两端受保护', () => {
+  const triplets = () => [1, 2, 3].map((embryoId) => fetusAt({ embryoId, descentStage: -2 }));
+  const [leftGain, middleGain] = P(gainOnce(triplets())).pregnant.fetuses;
+  near(got(leftGain) / got(middleGain), 1.2 / 0.9, '盈余：两端多');
+  const [leftLoss, middleLoss] = P(loseOnce(triplets())).pregnant.fetuses;
+  near(got(leftLoss) / got(middleLoss), (1 / 1.2) / (1 / 0.9), '亏损取倒数');
 });
 
 test('分池：孕中孕内胎跟随宿主的位置', () => {

@@ -4496,10 +4496,9 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
   applyDerivedMetabolismExemptions(profile);
 }
 
-// 胎儿健康（1.3.0，见 fetal_health.js）：需求照料的点数每次计分当下就按各胎需求拆开、加进各胎的健康，
-// 胎位在一周内上下移动时，在宫顶待得越久分得越多，而不是只看结算那一刻停在哪。
-// 越靠宫顶供养越好；亏损时取倒数，宫顶胎受保护、低位胎先亏。
-const NUTRITION_POSITION_FACTORS = Object.freeze({ '-3': 1.5, '-2': 1.0, '-1': 0.8, 0: 0.6 });
+// 胎儿健康（1.3.0，见 fetal_health.js）：需求照料的点数每次计分当下就按各胎需求拆开、加进各胎的健康。
+// 1.7.0 起拿掉上下位置的系数：供养靠胎盘与脐带，胎儿下降不影响供养（子宫各层有容量后，
+// 多胎孕晚被固定摊开，留着它会让宫顶那几胎长期多拿）。「谁先缺」改看器官，1.7.1 接上。
 // 三胎以上时的左右位置：中间最挤、供血被两侧瓜分（窝生哺乳类的实况），两端最好
 const NUTRITION_LATERAL_CENTER = 0.9;
 const NUTRITION_LATERAL_EDGE = 1.2;
@@ -4514,12 +4513,10 @@ function getLateralNutritionFactor(anchor, fetuses) {
   return NUTRITION_LATERAL_CENTER + ((NUTRITION_LATERAL_EDGE - NUTRITION_LATERAL_CENTER) * Math.abs(index - center)) / center;
 }
 
+/** 只剩左右：三胎以上中间最挤。亏损时取倒数，两端受保护、中间先亏 */
 function getNutritionPositionFactor(fetus, fetuses, surplus) {
   const anchor = getEnclosingHost(fetus, fetuses) || fetus;
-  const stage = Number(anchor?.descentStage);
-  const vertical = Number.isFinite(stage) ? NUTRITION_POSITION_FACTORS[Math.round(stage)] : 1;
-  if (!vertical) return 0;
-  const factor = vertical * getLateralNutritionFactor(anchor, fetuses);
+  const factor = getLateralNutritionFactor(anchor, fetuses);
   return surplus ? factor : 1 / factor;
 }
 
