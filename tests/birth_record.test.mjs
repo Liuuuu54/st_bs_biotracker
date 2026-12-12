@@ -5,6 +5,7 @@ import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { applyToolCall, describeBirthRecord, getReproductivePain, LABOR_FETAL_HARM } from '../scripts/tools.js';
 import { applyRecordNotesResult, buildRecordNotesPayload } from '../scripts/record_notes.js';
+import { reconcileNourishment } from '../scripts/nourishment.js';
 import { applyRegistryChildToSire } from '../scripts/registry.js';
 
 const REAL_RANDOM = Math.random;
@@ -208,4 +209,17 @@ test('孩子注册时附上父母（不管在不在场）：已注册的卵方�
   const stranger = buildSourceChildParents(chatState, { motherName: 'A', child: { fathers: '路人', fatherRace: '精灵', fatherBodySize: 4.5 } });
   assert.deepEqual(stranger.father, { name: '路人', registered: null, race: '精灵', bodySize: 4.5 });
   assert.equal(buildSourceChildParents(chatState, { motherName: 'A', child: { fathers: '未知' } }).father, null);
+});
+
+test('生蛋的第二产程拖长：不伤胎儿健康，改扣那颗蛋的蛋壳（卵黄器官的 integrity），出生纪录记蛋壳受损', () => {
+  Math.random = () => 0.99;
+  const chatState = setup('第二产程', [fetus(1, { embryoType: '卵生', descentStage: 1, amnionDurability: 0 })], {
+    pregnant: { laborPhase: '胎体下降', laborBirthNumber: 1, presentingEmbryoId: 1 }, realistic: true, base: { uterinePressure: 5 },
+  });
+  reconcileNourishment(P(chatState));
+  applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 3 } });
+  const [egg] = P(chatState).pregnant.fetuses;
+  assert.ok(egg.laborRecord.complications.includes('shell_damaged'));
+  assert.equal(egg.health, 80, '蛋里的胎儿不缺氧');
+  assert.ok(P(chatState).pregnant.nutrients[0].integrity < 1, `蛋壳 ${P(chatState).pregnant.nutrients[0].integrity}`);
 });

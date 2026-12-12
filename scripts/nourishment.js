@@ -227,7 +227,7 @@ export function getSupplyShare(fetus, organ) {
 
 /**
  * 供给计算统一入口。1.7.0 只看得到、不动数值：一律回传中性倍率 1。
- * 1.7.1 起胎盘接 efficiency × integrity × 着床位置 × supplyShare × linkEfficiency；
+ * 1.7.1 起胎盘接 efficiency × integrity × 着床位置 × supplyShare，受压（compressedBy，含同羊膜脐带缠绕）时打折；
  * 卵胎生卵黄耗尽（state=depleted）改走宫壁分泌（子宫乳）；不定型走母体活力浮动的独立分支。
  */
 export function getOrganSupply(profile, fetus, organ = getOrganOfFetus(profile?.pregnant, fetus)) {
@@ -459,7 +459,6 @@ function applyLateTrimesterTransitions(organs, eligible, pregnant) {
       delete organ.position;
       delete organ.efficiency;
       delete organ.compressedBy;
-      delete organ.nextDriftAt;
       for (const group of rest) {
         const egg = {
           id: nextOrganId([...organs, ...added]),
@@ -499,13 +498,11 @@ function sanitizeOrgan(raw) {
   if (organ.kind === 'yolk') {
     delete organ.position;
     delete organ.efficiency;
-    delete organ.nextDriftAt;
     organ.reserve = round3(clamp(raw.reserve, 0, 1, 0.78));
   } else {
     delete organ.reserve;
     organ.position = normalizeOrganPosition(raw.position, organ.kind);
     organ.efficiency = round3(clamp(raw.efficiency, 0.2, 1.2, 1));
-    if (organ.kind !== 'amorphous') delete organ.nextDriftAt;
   }
   if (!isPositiveInt(Number(raw.compressedBy)) || organ.embryoIds.includes(Number(raw.compressedBy))) delete organ.compressedBy;
   else organ.compressedBy = Number(raw.compressedBy);
@@ -656,9 +653,42 @@ export function reconcileNourishment(profile, options = {}) {
     });
   }
 
+  syncShellIntegrity(organs, eligible);
+
   if (organs.length > 0) pregnant.nutrients = organs;
   else delete pregnant.nutrients;
   return true;
+}
+
+/**
+ * 卵生系的蛋壳记在卵黄器官的 integrity 上（羊膜 amnionDurability 是蛋外面那层膜，破了蛋壳还在）。
+ * 同一颗蛋（同 sacId）里各自一颗卵黄时有好几笔卵黄器官，蛋壳却只有一个：以最破的为准同步。
+ */
+function syncShellIntegrity(organs, fetuses) {
+  const shells = new Map();
+  for (const organ of organs) {
+    if (organ.kind !== 'yolk') continue;
+    const sac = getSacId(fetuses.find((fetus) => organ.embryoIds.includes(fetus?.embryoId)));
+    if (!sac) continue;
+    if (!shells.has(sac)) shells.set(sac, []);
+    shells.get(sac).push(organ);
+  }
+  for (const group of shells.values()) {
+    if (group.length < 2) continue;
+    const worst = Math.min(...group.map((organ) => clamp(organ.integrity, 0, 1, 1)));
+    for (const organ of group) organ.integrity = worst;
+  }
+}
+
+/** 这一胎所在那颗蛋的蛋壳（同 sacId 的全部卵黄器官；独立一蛋就是自己的卵黄）。不是蛋（胎盘、不定型、已破壳）回传 [] */
+export function getShellOrgans(pregnant, fetus) {
+  const organ = getOrganOfFetus(pregnant, fetus);
+  if (!organ || organ.kind !== 'yolk' || organ.state === 'depleted') return [];
+  const sac = getSacId(fetus);
+  if (!sac) return [organ];
+  const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+  const ids = new Set(fetuses.filter((other) => getSacId(other) === sac).map((other) => other.embryoId));
+  return getNutrients(pregnant).filter((item) => item.kind === 'yolk' && item.state !== 'depleted' && item.embryoIds.some((id) => ids.has(id)));
 }
 
 /** 妊娠结束：器官与胎儿身上的器官栏位一起清掉 */
@@ -897,8 +927,9 @@ export function describeOrganCondition(organ) {
     else if (integrity < 0.75) tags.push('胎盘轻度钙化');
     if (clamp(organ.efficiency, 0.2, 1.2, 1) < 0.75) tags.push('供养偏弱');
   } else if (organ.kind === 'yolk') {
-    if (integrity < 0.78) tags.push(integrity < 0.45 ? '蛋壳龟裂' : '蛋壳微裂');
+    // 卵胎生卵黄耗尽时蛋壳已经破开，不再标蛋壳的裂痕
     if (organ.state === 'depleted') tags.push('卵黄已耗尽');
+    else if (integrity < 0.78) tags.push(integrity < 0.45 ? '蛋壳龟裂' : '蛋壳微裂');
   } else {
     if (integrity < 0.78) tags.push('组织受损');
     if (clamp(organ.efficiency, 0.2, 1.2, 1) < 0.55) tags.push('活性偏低');

@@ -155,7 +155,7 @@ import {
   BODY_TRANSFORMS,
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganOfFetus, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getOrganOfFetus, getShellOrgans, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -6389,7 +6389,8 @@ const INLET_INTRUSION_CHANCE = 0.2;
 
 // ── 产程伤胎与出生纪录（1.4.2）─────────────────────────
 // 难产卡住、第二产程拖长、肩难产助产、急产会伤到胎儿；扣的是健康上限（100）的比例，
-// 产程中不会因此流产，最低停在 1%。生蛋的不会缺氧，改记蛋壳受损；不定型照魔法要害规则减半。
+// 产程中不会因此流产，最低停在 1%。生蛋的不会缺氧，改扣那颗蛋的蛋壳（卵黄器官的 integrity，同壳一起扣）并记蛋壳受损；
+// 不定型照魔法要害规则减半。
 // 每一胎的经过记在 fetus.laborRecord，出生时整理进孩子的 birth。
 export const LABOR_FETAL_HARM = Object.freeze({
   obstructedPerHour: 0.02,
@@ -6423,11 +6424,14 @@ function noteLaborInjury(fetus, code) {
   if (code && !record.injuries.includes(code)) record.injuries.push(code);
 }
 
-/** 扣胎儿健康（上限的比例）；生蛋的改记蛋壳受损 */
-function harmLaborFetus(fetus, ratio) {
+/** 扣胎儿健康（上限的比例）；生蛋的改扣蛋壳，出生纪录记蛋壳受损 */
+function harmLaborFetus(fetus, ratio, pregnant = null) {
   if (!fetus || !(ratio > 0)) return 0;
   if (isShelledAtBirth(fetus)) {
     noteLaborComplication(fetus, 'shell_damaged');
+    for (const organ of getShellOrgans(pregnant, fetus)) {
+      organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) - ratio) * 1000) / 1000;
+    }
     return 0;
   }
   const scale = String(fetus.embryoType || '胎生') === '不定型' ? 0.5 : 1;
@@ -6452,12 +6456,12 @@ function harmObstructedFetuses(pregnant, obstruction, hours) {
     const late = Math.max(0, after - Math.max(before, limit));
     record.obstructedHours = Math.round(after * 100) / 100;
     noteLaborComplication(fetus, obstruction.type);
-    harmLaborFetus(fetus, early * LABOR_FETAL_HARM.obstructedPerHour + late * LABOR_FETAL_HARM.obstructedLatePerHour);
+    harmLaborFetus(fetus, early * LABOR_FETAL_HARM.obstructedPerHour + late * LABOR_FETAL_HARM.obstructedLatePerHour, pregnant);
   }
 }
 
 /** 胎体下降拖过这一族预期时数的 2 倍：超出的每小时 1% */
-function harmProlongedDescent(fetus, hours, expectedHours) {
+function harmProlongedDescent(fetus, hours, expectedHours, pregnant = null) {
   if (!fetus || !(hours > 0) || !(expectedHours > 0)) return;
   const record = getLaborRecord(fetus);
   const before = clampNumber(record.descentHours, 0, 9999, 0);
@@ -6467,7 +6471,7 @@ function harmProlongedDescent(fetus, hours, expectedHours) {
   const excess = Math.max(0, after - limit) - Math.max(0, before - limit);
   if (excess <= 0) return;
   noteLaborComplication(fetus, 'prolonged_second_stage');
-  harmLaborFetus(fetus, excess * LABOR_FETAL_HARM.prolongedPerHour);
+  harmLaborFetus(fetus, excess * LABOR_FETAL_HARM.prolongedPerHour, pregnant);
 }
 
 export const LABOR_COMPLICATION_LABELS = Object.freeze({
@@ -8018,7 +8022,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
     return done(false);
   }
 
-  if (stage === '第二产程' && phase === '胎体下降') harmProlongedDescent(getPresentingFetus(pregnant), rawHours, threshold);
+  if (stage === '第二产程' && phase === '胎体下降') harmProlongedDescent(getPresentingFetus(pregnant), rawHours, threshold, pregnant);
 
   // 宫缩微弱的停滞只在真实分娩模式出现，改在每小时事件判定（见 settleHourlyLaborStall）。
   // 非真实模式宫压满的快速通道也跟着每小时事件：这次推进跨过整点才会突然加速，几分钟的推进不会一轮跳一个阶段
@@ -8035,7 +8039,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
         const rushed = getPresentingFetus(pregnant);
         if (rushed) {
           noteLaborComplication(rushed, 'precipitous');
-          harmLaborFetus(rushed, LABOR_FETAL_HARM.precipitous);
+          harmLaborFetus(rushed, LABOR_FETAL_HARM.precipitous, pregnant);
           if (Math.random() < LABOR_FETAL_HARM.precipitousInjuryChance) noteLaborInjury(rushed, 'rushed');
         }
       }
@@ -9203,7 +9207,7 @@ function applyAssistFetalPosition(chatState, args) {
     if (target.shoulderDystocia) {
       getLaborRecord(target).mode = 'assisted';
       noteLaborComplication(target, 'shoulder_dystocia');
-      harmLaborFetus(target, LABOR_FETAL_HARM.shoulderExtract);
+      harmLaborFetus(target, LABOR_FETAL_HARM.shoulderExtract, pregnant);
       if (Math.random() < LABOR_FETAL_HARM.shoulderInjuryChance) noteLaborInjury(target, 'stuck');
     }
     deliverPresentingFetus(profile, female, profile.notify || {}); // 不标「助产拉出」：extract 也用来同步剧情里已自己生下的那一胎

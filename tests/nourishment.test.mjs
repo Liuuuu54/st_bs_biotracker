@@ -527,3 +527,19 @@ test('第 6 胎起的卵黄左右像金字塔堆在前排 5 胎后面，每排�
   assert.deepEqual([6, 7, 8, 9].map((id) => sideOf(id).side), [-0.5, 0.5, -1.5, 1.5]);
   assert.deepEqual([sideOf(10).side, sideOf(10).row], [0, 2], '第 10 胎落在第 2 排正中');
 });
+
+test('蛋壳记在卵黄器官的 integrity：同一颗蛋里各自一颗卵黄时，蛋壳只有一个、以最破的为准；卵黄耗尽（卵胎生已破壳）不再标蛋壳裂痕', async () => {
+  const { reconcileNourishment, getShellOrgans, describeOrganCondition } = await import('../scripts/nourishment.js');
+  const egg = (embryoId) => ({ embryoId, embryoType: '卵生', race: '人类', weight: 1, identicalGroup: 1, identicalSplit: 'placenta', descentStage: -2 });
+  const profile = { base: { stage: '孕中期' }, pregnant: { effectivePregnantDays: 150, fetuses: [egg(1), egg(2)] } };
+  reconcileNourishment(profile);
+  const { fetuses, nutrients } = profile.pregnant;
+  assert.equal(fetuses[0].sacId, fetuses[1].sacId, '前提：同一颗蛋');
+  assert.equal(nutrients.length, 2, '前提：各自一颗卵黄');
+  assert.equal(getShellOrgans(profile.pregnant, fetuses[0]).length, 2, '这颗蛋的蛋壳＝两笔卵黄器官');
+  nutrients[1].integrity = 0.5;
+  reconcileNourishment(profile);
+  assert.deepEqual(profile.pregnant.nutrients.map((organ) => organ.integrity), [0.5, 0.5]);
+  assert.deepEqual(describeOrganCondition(profile.pregnant.nutrients[0]), ['蛋壳微裂']);
+  assert.deepEqual(describeOrganCondition({ kind: 'yolk', state: 'depleted', integrity: 0.3, embryoIds: [1] }), ['卵黄已耗尽']);
+});
