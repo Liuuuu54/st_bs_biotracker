@@ -157,7 +157,7 @@ import {
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
 import { getFetalSizeTier } from './fetal_size.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, applyShareFloor, getSupplyShare, getSupplyShareFloor, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses } from './nourishment.js';
 export { TOOL_DEFINITIONS };
 
 function clampNumber(value, min, max, fallback = 0) {
@@ -6183,6 +6183,8 @@ function appendChildrenFromFetuses(profile, fetuses, { mode = 'natural', firstOr
       // 伴生卵只留下出生背景；无论几枚，祖谱仍只新增这一名有效后代。
       birthCompanionEggCount: getCompanionEggCount(fetus),
       birthAffinity: clampNumber(fetus?.affinity, -50, 50, 0),
+      // 胎儿记忆（1.7.1）：最多 3 格，who 是手足的 embryoId（对照手足孩子纪录的 birthEmbryoId）或 'mother'
+      ...(Array.isArray(fetus?.memories) && fetus.memories.length ? { fetalMemories: cloneValue(fetus.memories) } : {}),
       // 胎儿事件堆在妊娠结束时清掉，孩子身上只留摘要（只是纪录，不影响孩子本身）
       prenatalSummary: buildPrenatalSummary(profile.pregnant, fetus),
       ...(() => {
@@ -8986,7 +8988,7 @@ function shiftProdromalTime(profile, female, deltaHours) {
 // 通过检查就必定成功；难度完全由检查条件与活力门槛表现。
 // 托高是跟宫缩对抗，要母体撑得住：活力不足就拒绝，状态完全不变。
 const ASSIST_PAIN_BOOST_CAP = 5;
-const ASSIST_ACTIONS = Object.freeze(['rotate', 'lift', 'descend', 'rupture', 'extract', 'push', 'rest', 'sibling', 'tighten']);
+const ASSIST_ACTIONS = Object.freeze(['rotate', 'lift', 'descend', 'rupture', 'extract', 'push', 'rest', 'sibling', 'tighten', 'knock']);
 /** 假宫缩最早出现的有效孕龄（20 周） */
 /** 各动作的瞬时痛感（产程相关阶段）；孕期改为心理压力 × 2 */
 const ASSIST_PAIN = Object.freeze({ lift: 2, descend: 1.5, rotate: 2, extract: 3, rupture: 0.5 });
@@ -9300,6 +9302,7 @@ function applyAssistFetalPosition(chatState, args) {
   if (bySelf && action === 'extract') return skip('a fetus cannot pull itself out; extract needs an assistant.');
   if (action === 'push' || action === 'rest') return applyLaborEffortSwitch(character, female, action, bySelf, skip);
   if (action === 'tighten') return applyFalseContraction(character, female, skip);
+  if (action === 'knock') return applyOrganKnock(chatState, character, female, args, skip);
   if (action === 'sibling') {
     const stage = String(character?.profile?.base?.stage || '');
     if (!(PREGNANCY_STAGES.includes(stage) || stage === '产兆前驱' || stage === '第一产程')) return skip(`stage ${stage || '(none)'} has no fetuses that can interact.`);
@@ -9993,6 +9996,8 @@ function applyFetalEvent(chatState, args, source = '') {
       fetus.affinity = clampNumber(before + amount, -50, 50, 0);
       const applied = Math.round((fetus.affinity - before) * 100) / 100;
       if (applied !== 0) effects[id] = { affinity: applied };
+      // 胎儿记忆：母亲的亲近与疏离（1.7.1）
+      recordFetalMemory(fetus, 'mother', meta.sign > 0 ? 'bonded' : 'estranged', minutesPassed);
       // 血脉排斥中的安抚（1.5.0）：亲近另外加健康，算进每天照料上限
       if (meta.sign > 0 && pregnant.rejectionCrisis?.losses?.[id]) {
         const room = Math.max(0, FETAL_EVENT_DAILY_CARE_CAP - sumTodayFetalEffect(events, id, today, 'health', 'care'));
@@ -10395,6 +10400,7 @@ function applyPooledPregnancyBatch(profile, tick, plan, runtime, isHere, name, n
   const pregnancy = (stage) => PREGNANCY_STAGES.includes(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage);
   const active = pooledSpanTick(tick, plan.spans, runtime, pregnancy);
   if (active.deltaMinutes <= 0) return;
+  releaseExpiredCompressions(profile, Number(tick.nowMinutes) || 0);
   syncFetalHealthWeeks(profile, isHere, healthStartWeek);
   updateFetalEnergyDrain(profile);
   updateDerivedTypeProgress(profile, active);
@@ -13446,6 +13452,167 @@ function settleNaturalCrowding(profile, fetuses, fetus, before) {
  */
 const SIBLING_INTERACTIONS = Object.freeze(['kick', 'shove', 'cuddle']);
 
+// ── 手足抢食与胎儿记忆（1.7.1，SIBLING_RIVALRY_PLAN）──────────────
+// 数值有底线：份额有下限与上限、挤压会自己松开、敲器官有冷却与自停；记仇、结盟这些不写成规则，交给胎儿记忆。
+// 进产兆前驱与产程后停止抢食与敲器官（记忆照记）
+const SIBLING_SHARE_STEP = 0.02;
+const SIBLING_SHARE_MAX = 0.7;
+const COMPRESSION_MIN_HOURS = 24;
+const COMPRESSION_MAX_HOURS = 48;
+const FETAL_MEMORY_SLOTS = 3;
+const FETAL_MEMORY_FADE_DAYS = 7;
+const KNOCK_COOLDOWN_MIN_HOURS = 6;
+const KNOCK_COOLDOWN_MAX_HOURS = 12;
+const KNOCK_MIN_INTEGRITY = 0.4;
+const KNOCK_INTEGRITY_COST = 0.02;
+const KNOCK_HEALTH = 1.5;
+const KNOCK_HUNGER = 6;
+
+const isRivalryStage = (stage) => PREGNANCY_STAGES.includes(stage);
+
+/**
+ * 胎儿记忆：每胎最多 3 格 { who: embryoId | 'mother', kind, count, lastAt }。同对象同种互动只累加次数；
+ * 满了照「次数 × 新近」淘汰最淡的。系统自动写，1.7.1 只记不送提示词，出生时跟着孩子纪录走
+ */
+function recordFetalMemory(fetus, who, kind, at) {
+  if (!fetus || who === null || who === undefined) return;
+  const memories = Array.isArray(fetus.memories) ? fetus.memories.filter((item) => item && typeof item === 'object') : [];
+  const found = memories.find((item) => item.who === who && item.kind === kind);
+  if (found) {
+    found.count = Math.max(0, Math.floor(Number(found.count) || 0)) + 1;
+    found.lastAt = at;
+  } else memories.push({ who, kind, count: 1, lastAt: at });
+  const score = (item) => item.count / (1 + Math.max(0, at - (Number(item.lastAt) || 0)) / (FETAL_MEMORY_FADE_DAYS * 1440));
+  while (memories.length > FETAL_MEMORY_SLOTS) {
+    const faintest = memories.reduce((low, item) => (score(item) < score(low) ? item : low));
+    memories.splice(memories.indexOf(faintest), 1);
+  }
+  fetus.memories = memories;
+}
+
+/**
+ * 共用器官上挪份额（零和）：赢的那胎 +0.02，其余照比例让出；一胎最多 0.7、照下限保底。
+ * 越接近上限越难得手（机率＝离上限还差多少 ÷ 平均份额离上限多少）。回传有没有挪到
+ */
+function shiftSupplyShare(organ, fetuses, winner, step = SIBLING_SHARE_STEP) {
+  const members = fetuses.filter((fetus) => organ.embryoIds.includes(Number(fetus.embryoId)));
+  if (members.length < 2 || !members.includes(winner)) return false;
+  const shares = members.map((fetus) => getSupplyShare(fetus, organ));
+  const total = shares.reduce((sum, value) => sum + value, 0) || 1;
+  const normalized = shares.map((value) => value / total);
+  const index = members.indexOf(winner);
+  const fair = 1 / members.length;
+  const room = SIBLING_SHARE_MAX - normalized[index];
+  if (room <= 1e-9 || Math.random() >= Math.min(1, room / Math.max(1e-9, SIBLING_SHARE_MAX - fair))) return false;
+  const gain = Math.min(step, room);
+  const othersTotal = 1 - normalized[index];
+  const shifted = normalized.map((value, i) => (i === index ? value + gain : value - gain * (othersTotal > 0 ? value / othersTotal : 0)));
+  const floored = applyShareFloor(shifted, getSupplyShareFloor(members.length));
+  members.forEach((fetus, i) => { fetus.supplyShare = Math.round(floored[i] * 1000) / 1000; });
+  return Math.abs(floored[index] - normalized[index]) > 1e-9;
+}
+
+/** 依偎：共用器官上两胎的份额往两者平均拉近一步 */
+function evenSupplyShare(organ, fetuses, a, b) {
+  const members = fetuses.filter((fetus) => organ.embryoIds.includes(Number(fetus.embryoId)));
+  if (!members.includes(a) || !members.includes(b)) return;
+  const [shareA, shareB] = [getSupplyShare(a, organ), getSupplyShare(b, organ)];
+  const move = Math.min(SIBLING_SHARE_STEP, Math.abs(shareA - shareB) / 2);
+  if (move <= 0) return;
+  const [high, low] = shareA > shareB ? [a, b] : [b, a];
+  high.supplyShare = Math.round((getSupplyShare(high, organ) - move) * 1000) / 1000;
+  low.supplyShare = Math.round((getSupplyShare(low, organ) + move) * 1000) / 1000;
+}
+
+function releaseCompression(organ) {
+  if (!organ) return;
+  delete organ.compressedBy;
+  delete organ.compressedUntil;
+}
+
+/** 挤压自己松开：到期、或进了产兆前驱与产程 */
+function releaseExpiredCompressions(profile, nowMinutes) {
+  const stage = String(profile?.base?.stage || '');
+  for (const organ of getNutrients(profile?.pregnant)) {
+    if (!organ?.compressedBy) continue;
+    if (!isRivalryStage(stage) || (Number.isFinite(Number(organ.compressedUntil)) && nowMinutes >= Number(organ.compressedUntil))) releaseCompression(organ);
+  }
+}
+
+/** 手足互动对器官的影响与记忆；回传补在通知后面的体感文字 */
+function settleSiblingRivalry(profile, fetuses, actor, target, interaction, now, adjacent) {
+  const memo = { kick: ['kicked', 'kickedBy'], shove: ['shoved', 'shovedBy'], cuddle: ['cuddled', 'cuddled'] }[interaction];
+  recordFetalMemory(actor, target.embryoId, memo[0], now);
+  recordFetalMemory(target, actor.embryoId, memo[1], now);
+  if (!isRivalryStage(String(profile?.base?.stage || ''))) return '';
+  const pregnant = profile.pregnant;
+  const actorOrgan = getOrganOfFetus(pregnant, actor);
+  const targetOrgan = getOrganOfFetus(pregnant, target);
+  if (actorOrgan && actorOrgan === targetOrgan) {
+    if (interaction === 'cuddle') {
+      evenSupplyShare(actorOrgan, fetuses, actor, target);
+      return '';
+    }
+    shiftSupplyShare(actorOrgan, fetuses, actor);
+    return '';
+  }
+  if (interaction === 'cuddle') {
+    if (actorOrgan?.compressedBy === target.embryoId) releaseCompression(actorOrgan);
+    if (targetOrgan?.compressedBy === actor.embryoId) releaseCompression(targetOrgan);
+    return '';
+  }
+  if (interaction !== 'shove') return '';
+  // 推回去：自己的器官正被对方压着，就先挣开
+  if (actorOrgan?.compressedBy === target.embryoId) {
+    releaseCompression(actorOrgan);
+    return '，被压住的那一侧松了开来';
+  }
+  if (!adjacent || !targetOrgan || targetOrgan.state !== 'active' || targetOrgan.compressedBy) return '';
+  targetOrgan.compressedBy = actor.embryoId;
+  targetOrgan.compressedUntil = now + randomInt(COMPRESSION_MIN_HOURS, COMPRESSION_MAX_HOURS) * 60;
+  recordFetalMemory(actor, target.embryoId, 'pressing', now);
+  recordFetalMemory(target, actor.embryoId, 'pressedBy', now);
+  return '，一侧硬硬地顶着，紧挨着的那一侧反常地安静';
+}
+
+/**
+ * bsAssistFetalPosition action=knock：胎儿敲自己的供养器官（像拍贩卖机），从母体多抽一份。
+ * 胎儿健康＋（乘这一胎的索取）、母体食意上升、胎动痛；器官完整度每次 −0.02，低于 0.4 就不敲了；
+ * 每胎冷却 6～12 故事小时；共用器官顺手挪份额。卵黄系留到 1.7.2；产兆前驱与产程中不敲
+ */
+function applyOrganKnock(chatState, character, female, args, skip) {
+  const stage = String(character?.profile?.base?.stage || '');
+  if (!isRivalryStage(stage) || isFirstTrimesterStage(stage)) return skip(`stage ${stage || '(none)'}: no fetus can knock on its organ now.`);
+  const next = cloneValue(character);
+  const profile = next.profile || {};
+  const pregnant = profile.pregnant || {};
+  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+  const fetus = resolveVisibleFetus(fetuses, args?.fetusIndex ?? 0);
+  if (!fetus || !isImplantedFetus(fetus) || !isFetusKnownToCharacter(fetus)) return skip('invalid fetusIndex.');
+  if (getEnclosingHost(fetus, fetuses)) return skip('that fetus is still inside its host fetus and cannot reach an organ.');
+  const organ = getOrganOfFetus(pregnant, fetus);
+  if (!organ || organ.state !== 'active') return skip('that fetus has no working organ to knock on.');
+  if (organ.kind === 'yolk') return skip('a yolk cannot be knocked for more food yet.');
+  const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+  if (Number(fetus.knockReadyAt) > now) return skip('that fetus knocked on its organ recently; wait a few story hours.');
+  if (clampNumber(organ.integrity, 0, 1, 1) < KNOCK_MIN_INTEGRITY) return skip('the organ is too worn; the fetus stops knocking on it.');
+  normalizeFetalHealthFields(fetus);
+  const demand = clampNumber(getFetusDemand(profile, fetus), 0.25, 4, 1);
+  addFetalHealth(fetus, KNOCK_HEALTH * demand);
+  organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) - KNOCK_INTEGRITY_COST) * 1000) / 1000;
+  if (organ.embryoIds.length > 1) shiftSupplyShare(organ, fetuses, fetus);
+  fetus.knockReadyAt = now + randomInt(KNOCK_COOLDOWN_MIN_HOURS, KNOCK_COOLDOWN_MAX_HOURS) * 60;
+  raiseNeed(profile, 'food', KNOCK_HUNGER * demand);
+  addReproPainBoost(profile, REPRO_PAIN_KICK, '胎动');
+  const visible = fetuses.filter(isFetusKnownToCharacter);
+  const summary = `${female}腹中第${visible.indexOf(fetus) + 1}胎一下下顶着自己那块，下腹被扯得发紧，胃里跟着空了起来`;
+  profile.notify = { ...(profile.notify || {}), secondly: summary };
+  noteNarrativeEvent(profile, summary);
+  next.profile = profile;
+  chatState.characters[female] = next;
+  return { applied: true, message: `bsAssistFetalPosition knock applied to ${female}. ${summary}` };
+}
+
 function applySiblingInteraction(chatState, character, female, args, skip) {
   const interaction = String(args?.interaction || '').trim();
   if (!SIBLING_INTERACTIONS.includes(interaction)) return skip('sibling needs interaction=kick, shove or cuddle.');
@@ -13490,6 +13657,7 @@ function applySiblingInteraction(chatState, character, female, args, skip) {
   const name = (fetus) => `第${visible.indexOf(fetus) + 1}胎`;
   let summary;
   const inner = getEnclosingHost(actor, fetuses) === target ? actor : getEnclosingHost(target, fetuses) === actor ? target : null;
+  const adjacentBefore = !inner && getSpatialNeighbors(fetuses, actor).includes(target);
   if (inner) {
     // 内胎与宿主：动作都关在宿主体内，力道传不出来，不改任何一胎的胎位
     const host = inner === actor ? target : actor;
@@ -13529,6 +13697,13 @@ function applySiblingInteraction(chatState, character, female, args, skip) {
   } else {
     summary = `${female}腹中${name(actor)}和${name(target)}依偎在一起，胎动平静了下来`;
   }
+  // 抢食与记忆（1.7.1）：内胎与宿主共用宿主的器官，不另外抢
+  const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+  if (inner) {
+    const memo = { kick: ['kicked', 'kickedBy'], shove: ['shoved', 'shovedBy'], cuddle: ['cuddled', 'cuddled'] }[interaction];
+    recordFetalMemory(actor, target.embryoId, memo[0], now);
+    recordFetalMemory(target, actor.embryoId, memo[1], now);
+  } else summary += settleSiblingRivalry(profile, fetuses, actor, target, interaction, now, adjacentBefore);
   pregnant.fetuses = fetuses;
   profile.pregnant = pregnant;
   profile.cooldown = { ...(profile.cooldown || {}), siblingInteractionUsed: true };

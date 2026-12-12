@@ -135,9 +135,12 @@ test('sibling shoving can swap sides; snuggling changes nothing but the notice',
   assert.match(P(chatState).notify.secondly, /位置没变/);
 
   chatState = setup([fetus(1, { tendencyAngle: 30 }), fetus(2, { tendencyAngle: 200, descentStage: -1 })]);
-  const before = JSON.stringify(F(chatState));
+  // 1.7.1 起依偎记进胎儿记忆，其余不变
+  const plain = () => JSON.stringify(F(chatState).map(({ memories, ...rest }) => rest));
+  const before = plain();
   assert.equal(sibling(chatState, 'cuddle').applied, true);
-  assert.equal(JSON.stringify(F(chatState)), before);
+  assert.equal(plain(), before);
+  assert.equal(F(chatState)[0].memories[0].kind, 'cuddled');
   assert.match(P(chatState).notify.secondly, /依偎在一起/);
 });
 

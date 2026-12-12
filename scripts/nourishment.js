@@ -560,6 +560,7 @@ function applyLateTrimesterTransitions(organs, eligible, pregnant) {
       delete organ.position;
       delete organ.efficiency;
       delete organ.compressedBy;
+      delete organ.compressedUntil;
       for (const group of rest) {
         const egg = {
           id: nextOrganId([...organs, ...added]),
@@ -605,8 +606,10 @@ function sanitizeOrgan(raw) {
     organ.position = normalizeOrganPosition(raw.position, organ.kind);
     organ.efficiency = round3(clamp(raw.efficiency, 0.2, 1.2, 1));
   }
-  if (!isPositiveInt(Number(raw.compressedBy)) || organ.embryoIds.includes(Number(raw.compressedBy))) delete organ.compressedBy;
-  else organ.compressedBy = Number(raw.compressedBy);
+  if (!isPositiveInt(Number(raw.compressedBy)) || organ.embryoIds.includes(Number(raw.compressedBy))) {
+    delete organ.compressedBy;
+    delete organ.compressedUntil;
+  } else organ.compressedBy = Number(raw.compressedBy);
   return organ;
 }
 
@@ -671,7 +674,10 @@ export function reconcileNourishment(profile, options = {}) {
     organ.embryoIds = organ.embryoIds.filter((id) => eligibleIds.has(id) && !claimed.has(id));
     for (const id of organ.embryoIds) claimed.add(id);
     if (organ.embryoIds.length === 0 && !(RETAINING_STAGES.has(stage) && organ.kind !== 'yolk')) continue;
-    if (organ.compressedBy && !eligibleIds.has(organ.compressedBy)) delete organ.compressedBy;
+    if (organ.compressedBy && !eligibleIds.has(organ.compressedBy)) {
+      delete organ.compressedBy;
+      delete organ.compressedUntil;
+    }
     organs.push(organ);
   }
   for (const fetus of eligible) {
