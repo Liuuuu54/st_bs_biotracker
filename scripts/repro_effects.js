@@ -25,6 +25,9 @@ export const REPRO_EFFECTS = Object.freeze({
   ovumBond: Object.freeze({ label: '融卵', days: 1, realistic: false, catalogOnly: true }),
   abortifacient: Object.freeze({ label: '堕胎', instant: true, realistic: true, catalogOnly: true }),
   induce: Object.freeze({ label: '催产', instant: true, realistic: true, catalogOnly: true }),
+  // 体重药（1.7.1）：日常的增重、减重；怀孕时药效照母胎分配 α 分给母亲（体重）与胎儿（胎重）
+  gain: Object.freeze({ label: '增重', days: 30, realistic: true }),
+  lose: Object.freeze({ label: '减重', days: 30, realistic: true }),
 });
 
 /**
@@ -49,6 +52,45 @@ export function amnionProtection(profile, nowMinutes = null) {
     repairPerDay: pick(PLACENTA_REPAIR_PER_DAY),
     clockFactor: pick(ONSET_CLOCK_FACTOR),
   };
+}
+
+/**
+ * 体重药（1.7.1）：药效全给母亲时每天改多少体重（base.build，0–100；整个孕期自然增重约 8）；
+ * 全给胎儿时胎重每天乘 e^(±这个数)（夹在 0.33～3）。怀孕时照 α 分：增重母亲拿 getMaternalShare(α)/2、胎儿拿其余；
+ * 减重反过来（偏养宝时母体先扛）。同一种药叠吃不叠加，每一刻只算最强的那一笔。
+ */
+export const BODY_WEIGHT_DRUG_BUILD_PER_DAY = Object.freeze({ light: 0.1, normal: 0.2, strong: 0.4 });
+export const BODY_WEIGHT_DRUG_FETAL_PER_DAY = Object.freeze({ light: 0.004, normal: 0.008, strong: 0.015 });
+
+/**
+ * 体重药在 [fromMinute, toMinute] 这段时间的总量：回传 { gain: { build, fetal }, lose: { build, fetal } }，
+ * build 是全给母亲时的体重变化、fetal 是全给胎儿时的胎重对数变化，都还没乘分配比例。
+ */
+export function bodyWeightDrugDose(profile, fromMinute, toMinute) {
+  const result = { gain: { build: 0, fetal: 0 }, lose: { build: 0, fetal: 0 } };
+  const start = Number(fromMinute);
+  const end = Number(toMinute);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return result;
+  const records = normalizeReproEffects(profile?.base?.reproEffects).filter((item) => item.effect === 'gain' || item.effect === 'lose');
+  for (const effect of ['gain', 'lose']) {
+    const list = records.filter((item) => item.effect === effect);
+    if (!list.length) continue;
+    // 切成段：每段取当下最强的一笔（同一种药重复吃不会叠成好几倍）
+    const cuts = [...new Set([start, end, ...list.flatMap((item) => [item.fromMinutes, item.untilMinutes])])]
+      .filter((value) => value >= start && value <= end)
+      .sort((a, b) => a - b);
+    for (let i = 0; i < cuts.length - 1; i += 1) {
+      const mid = (cuts[i] + cuts[i + 1]) / 2;
+      const active = list.filter((item) => item.fromMinutes <= mid && item.untilMinutes > mid);
+      if (!active.length) continue;
+      const days = (cuts[i + 1] - cuts[i]) / 1440;
+      const build = Math.max(...active.map((item) => BODY_WEIGHT_DRUG_BUILD_PER_DAY[item.strength] ?? BODY_WEIGHT_DRUG_BUILD_PER_DAY.normal));
+      const fetal = Math.max(...active.map((item) => BODY_WEIGHT_DRUG_FETAL_PER_DAY[item.strength] ?? BODY_WEIGHT_DRUG_FETAL_PER_DAY.normal));
+      result[effect].build += build * days;
+      result[effect].fetal += fetal * days;
+    }
+  }
+  return result;
 }
 
 /** 堕胎：每一胎成功的机率（再乘孕期系数）；失败的胎儿扣的健康 */
@@ -297,6 +339,9 @@ export const DEFAULT_DRUG_CATALOG = Object.freeze([
   { name: '春药', description: '催情药（或世界观里的等效药物、法术）：女方对刺激更敏感、更容易动情；男方很快又硬起来、精液也补了回来。药效约一个晚上。', effects: [{ effect: 'aphrodisiac', strength: 'light' }], days: 0.25 },
   // 1.7.1：保胎现实也有（黄体酮、宫缩抑制剂），放进通用名录
   { name: '保胎药', description: '安胎药（黄体酮、宫缩抑制剂，或世界观里的等效草药、法术）：护住胎膜与胎盘、延后发动，防早产；只撑到 42 周，不能拿来延产。', effects: [{ effect: 'amnion', strength: 'normal' }], days: 14 },
+  // 1.7.1：体重药，日常就能用；怀孕时药效照母胎分配分给胎儿
+  { name: '增重药', description: '增重药（增肌粉、开胃药，或世界观里的等效草药、法术）：每天慢慢长肉；怀孕时一部分养到胎儿身上，体质偏养宝的大半都给了胎儿。', effects: [{ effect: 'gain', strength: 'normal' }], days: 30 },
+  { name: '减重药', description: '减肥药（代餐、抑制食欲的药，或世界观里的等效草药、法术）：每天慢慢掉肉；怀孕时胎儿也会跟着少长，体质偏养母的胎儿掉得多。', effects: [{ effect: 'lose', strength: 'normal' }], days: 30 },
   { name: '堕胎药', description: '药物流产（或世界观里的等效草药、法术）：孕期越后越难，可能没流干净；她怕自己怀上了就会吃，看起来没怀孕也照样调用。', effects: [{ effect: 'abortifacient', strength: 'normal' }], days: 0 },
 ]);
 /** 旧名：1.5.3 开发中写实世界专用，现在所有世界共用 */

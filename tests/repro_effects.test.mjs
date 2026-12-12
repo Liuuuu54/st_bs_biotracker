@@ -99,11 +99,11 @@ test('可用效果：没设名录时奇幻效果不开放，名录里有才开�
   const { getAllowedReproEffects } = await import('../scripts/tracker.js');
   const { DEFAULT_DRUG_CATALOG } = await import('../scripts/repro_effects.js');
   setDrugCatalogProvider(() => DEFAULT_DRUG_CATALOG);
-  // 1.5.4 起通用名录多了春药（催情）与堕胎药；1.7.1 多了保胎（amnion）
-  assert.deepEqual(getAllowedReproEffects({}), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'amnion', 'aphrodisiac', 'abortifacient']);
+  // 1.5.4 起通用名录多了春药（催情）与堕胎药；1.7.1 多了保胎（amnion）与体重药（gain、lose，现实有、不必名录带）
+  assert.deepEqual(getAllowedReproEffects({}), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'amnion', 'aphrodisiac', 'abortifacient', 'gain', 'lose']);
   setDrugCatalogProvider(() => [{ name: '双生丹', effects: [{ effect: 'twinning', strength: 'normal' }] }]);
-  assert.deepEqual(getAllowedReproEffects({}), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'twinning']);
-  assert.deepEqual(getAllowedReproEffects({ realisticWorld: true }), ['phase', 'emergency', 'pill', 'regulate', 'ovulation'], '写实世界照样不给');
+  assert.deepEqual(getAllowedReproEffects({}), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'twinning', 'gain', 'lose']);
+  assert.deepEqual(getAllowedReproEffects({ realisticWorld: true }), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'gain', 'lose'], '写实世界照样不给');
 });
 
 test('名录正规化：认不出来的效果丢掉、没有效果的整项丢掉、名称重复留第一个、切换阶段要有阶段', () => {

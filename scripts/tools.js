@@ -1,5 +1,5 @@
 import {
-  PSEUDO_PREGNANCY_PROGRESS_CAP, combineBody, computeBodyIncrements, decayPostpartumBody, getAllocationAlpha, getBellySizeTier, getBodyBaseline, getBuildText,
+  PSEUDO_PREGNANCY_PROGRESS_CAP, combineBody, computeBodyIncrements, decayPostpartumBody, getAllocationAlpha, getMaternalShare, getBellySizeTier, getBodyBaseline, getBuildText,
   getCupLabel, getHipText, hasHumanFigure, BELLY_SIZE_TIERS,
   getBodyProgress, getBulkDrive, getEarlyBodyRamp, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
   getFetalLossAllocationFactor, getFetusDemand, getShowingFactor, shiftCareTarget, splitPregnancyEndIncrements,
@@ -27,7 +27,7 @@ import { sanitizeFetusTagList } from './fetus_tags.js';
 import { DESCRIPTION_FIELDS, applyDescriptionPatch } from './descriptions.js';
 import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
-import { ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_CHANCE, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
+import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_CHANCE, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
 import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
@@ -830,6 +830,32 @@ function applyGrowBody(chatState, args, sourceId = '') {
   // 变化留在时间轴上：记成一条「经历」认知，不另开历史栏位
   recordExperience(chatState, { female, action: 'cognition', time, method: 'experience', content: `身材变化：${reason}` }, sourceId);
   return { applied: true, message: `bsGrowBody applied for ${female}: ${changes.join(', ')}.` };
+}
+
+/**
+ * 体重药（1.7.1）：这一段时间里增重、减重药的药效。没怀孕全给母亲（base.build）；
+ * 有着床的胎儿时照 α 分：增重母亲拿 getMaternalShare(α)/2、胎儿拿其余，减重反过来（偏养宝时母体先扛）。
+ * 胎儿那份直接乘进胎重（夹在 0.33～3），孕肚、胎儿负担、难产风险都跟着胎重走。
+ */
+export function applyBodyWeightDrugs(profile, tick) {
+  const base = profile?.base;
+  const end = Number(tick?.nowMinutes);
+  const span = Number(tick?.deltaMinutes);
+  if (!base || !Number.isFinite(end) || !(span > 0)) return;
+  const dose = bodyWeightDrugDose(profile, end - span, end);
+  if (!dose.gain.build && !dose.lose.build) return;
+  const fetuses = hasBodyGrowthStage(String(base.stage || '')) ? getImplantedFetuses(profile) : [];
+  const half = fetuses.length ? getMaternalShare(getAllocationAlpha(profile)) / 2 : null;
+  const motherGain = half === null ? 1 : half;
+  const motherLose = half === null ? 1 : 1 - half;
+  const buildDelta = dose.gain.build * motherGain - dose.lose.build * motherLose;
+  if (buildDelta) base.build = Math.round(clampNumber(getBodyBaseline(base).build + buildDelta, 0, 100, 50) * 100) / 100;
+  if (half === null) return;
+  const fetalLog = dose.gain.fetal * (1 - motherGain) - dose.lose.fetal * (1 - motherLose);
+  if (!fetalLog) return;
+  for (const fetus of fetuses) {
+    fetus.weight = Math.round(clampNumber((Number(fetus.weight) || 1) * Math.exp(fetalLog), 0.33, 3, 1) * 1000) / 1000;
+  }
 }
 
 // ---- 孕期身体（1.3.1，maternal_body.js）----
@@ -5896,7 +5922,7 @@ function applyAmnionDurabilityFromPressure(profile, finalPressure, female) {
   const sacs = getAmnionSacs(pregnant);
   if (sacs.length > 0) {
     const sac = sacs[Math.min(sacs.length - 1, Math.floor(Math.random() * sacs.length))];
-    // 固膜药（1.5.3）：磨损只剩几成
+    // 保胎药（1.5.3 固膜，1.7.1 改名）：磨损只剩几成
     const drain = Math.max(1, clampNumber(pregnant.fetalEnergyDrain, 0, 9999, 1)) * (amnionProtection(profile)?.wearFactor ?? 1);
     setSacDurability(sac, Math.max(1, getSacDurability(sac) - drain));
   }
@@ -10703,6 +10729,7 @@ function applyTimeToCharacter(character, tick) {
     appendNotifyReminder(profile.notify || notify, DIARY_REMINDER);
   }
   delete profile.__runtimeRef;
+  applyBodyWeightDrugs(profile, tick);
   // 生殖干预（1.5.3）：到期的效果在这一轮推进结束时拿掉（推进途中仍算生效）
   if (Array.isArray(profile.base?.reproEffects) && Number.isFinite(Number(tick.nowMinutes))) {
     profile.base.reproEffects = normalizeReproEffects(profile.base.reproEffects, Number(tick.nowMinutes));
