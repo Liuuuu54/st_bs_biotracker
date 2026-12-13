@@ -438,3 +438,13 @@ test('a phase a hair short of its limit (below the clock precision) still ends i
   assert.equal(result.applied, true);
   assert.equal(chatState.characters.A.profile.base.stage, '黄体期');
 });
+
+test('a pregnancy boundary a hair ahead (closer than the clock can resolve) counts as reached instead of stalling the scheduler', () => {
+  // 逐段累加孕龄的舍入差：离异期曲线折点 28 还差 9e-13 天，在 2.49e7 分钟的时钟上不到一个最小刻度
+  const minute = 24906593.296725366;
+  const profile = make({ stage: '胚前期', days: 27.999999999999105, pregnantDays: 27.999999999999105,
+    effectiveDays: 27.999999999999105, fetuses: [{ eggId: '主胎' }], minute });
+  const plan = advancePooledTimeline(profile, { fromMinute: minute, toMinute: minute + 3 * DAY }, mockHooks());
+  close(profile.pregnant.effectivePregnantDays, 31);
+  assert.equal(plan.pregnancyMinutes, 3 * DAY);
+});

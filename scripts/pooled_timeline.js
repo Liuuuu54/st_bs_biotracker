@@ -113,7 +113,9 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
     projectPooledSperms(base);
   };
   const settleFusion = (newConception = false) => {
-    if (waiting() !== 'normal' || !reached(nonnegative(base.fertilizationDays), 1)) return;
+    // 满一天也按分钟判：调度终点就是锚点加一天，换算成天数的舍入可能差在时钟精度以下
+    if (waiting() !== 'normal' || !(reached(nonnegative(base.fertilizationDays), 1)
+      || reached(now, pool.timelineImplantStartMinute + DAY))) return;
     if (!newConception && pool.timelineFusionStartMinute === pool.timelineImplantStartMinute) return;
     // 事件模型把旧的「超过一天」统一为满一天边界；之后只有新受精才重查融合。
     hooks.onFusion?.(profile, { atMinute: now });
@@ -203,10 +205,23 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
       const windowDays = nonnegative(hooks.superfetationWindowDays?.(profile));
       const boundaries = [56, windowDays, ...getSuperfetationBreakpoints(windowDays), ...pregnancyBounds.map(({ end: boundary }) => boundary)];
       if (stage === '延产期') boundaries.push(finiteLimit(pregnant.extensionUntilDays));
+      // 逐段累加孕龄的舍入会差一点点到不了边界；差距换成分钟比时钟精度还小时，终点会等于现在、推不动时间。
+      // 这种边界视同已到：孕龄对齐到边界，交给阶段结算后重排这一段
+      let snap = Infinity;
       for (const boundary of boundaries) {
         if (boundary > effectiveStart && !close(boundary, effectiveStart)) {
-          end = Math.min(end, now + (boundary - effectiveStart) / speed * DAY);
+          const span = (boundary - effectiveStart) / speed * DAY;
+          if (close(now + span, now)) snap = Math.min(snap, boundary);
+          else end = Math.min(end, now + span);
         }
+      }
+      if (Number.isFinite(snap)) {
+        const delta = snap - effectiveStart;
+        pregnant.effectivePregnantDays = snap;
+        pregnant.pregnantDays = pregnantStart + delta / speed;
+        base.days = daysStart + delta;
+        settleImmediate();
+        continue;
       }
     }
     if (kind) {
