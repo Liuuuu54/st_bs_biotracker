@@ -7,7 +7,7 @@ import { applyToolCall } from '../scripts/tools.js';
 import { migrateCharacters } from '../scripts/state_migration.js';
 import {
   MAX_IDENTICAL_SPLIT, buildSplitTree, createSeededRandom, describeFetusPlacenta, getMainlinePlacentaNote,
-  getOrganOfFetus, getPlacentaHeight, getPreviaGrade, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses,
+  getOrganOfFetus, getPlacentaHeight, getPreviaGrade, getThirdStageOrgans, hatchYolkShell, reconcileNourishment, releaseDeliveredFetuses,
 } from '../scripts/nourishment.js';
 
 const REAL_RANDOM = Math.random;
@@ -212,8 +212,8 @@ function laboring(embryoType, fetuses = [fetus(1, { embryoType, descentStage: 1 
 // bsPassedTime 会换掉角色物件，每步都要重新取
 const profile = (chatState) => chatState.characters.A.profile;
 const pass = (chatState) => applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 0.1 } });
-const deliverOne = (chatState) => {
-  for (let step = 0; step < 80 && profile(chatState).children.length === 0; step += 1) pass(chatState);
+const deliverOne = (chatState, maxSteps = 80) => {
+  for (let step = 0; step < maxSteps && profile(chatState).children.length === 0; step += 1) pass(chatState);
   return profile(chatState);
 };
 
@@ -271,7 +271,8 @@ test('同一颗蛋（卵生同 sacId）是一个分娩单位：整组一起下�
   const shell = profile(chatState).pregnant.fetuses.filter((f) => f.sacId === 1);
   assert.equal(shell.length, 3);
   assert.ok(shell.every((f) => f.descentStage === shell[0].descentStage), '同蛋成员位置一致');
-  const P = deliverOne(chatState);
+  // 1.7.2：整颗蛋的产道胎重是三胎总和（不截回 3），第二产程跟着拉长
+  const P = deliverOne(chatState, 400);
   assert.equal(P.children.length, 3, '整颗蛋三胎一次产出');
   assert.equal(P.base.stage, '第二产程');
   assert.match(String(P.notify.secondly), /同一颗蛋里还有/);
@@ -310,7 +311,7 @@ test('同卵五胎：五种胚型都建得出器官与胎囊，成员相邻，�
   }
 });
 
-test('孕晚：卵胎生卵黄统一耗尽并破壳（清 sacId）；之后逐胎娩出', () => {
+test('卵胎生：孕晚不再定时破壳（1.7.2 改看卵黄耗尽）；孵化时同壳一起破（清 sacId）', () => {
   const profile = profileOf('孕中期', [1, 2, 3].map((id) => fetus(id, { embryoType: '卵胎生', identicalGroup: 1 })));
   reconcileNourishment(profile, { random: () => 0.99 }); // 晚期分裂：同壳同黄
   assert.deepEqual(profile.pregnant.fetuses.map((f) => f.sacId), [1, 1, 1]);
@@ -318,6 +319,9 @@ test('孕晚：卵胎生卵黄统一耗尽并破壳（清 sacId）；之后逐�
   profile.base.stage = '孕晚期';
   profile.pregnant.effectivePregnantDays = 200;
   reconcileNourishment(profile);
+  assert.equal(profile.pregnant.nutrients[0].state, 'active', '孕晚本身不会让卵黄见底');
+  assert.deepEqual(profile.pregnant.fetuses.map((f) => f.sacId), [1, 1, 1]);
+  hatchYolkShell(profile.pregnant, profile.pregnant.fetuses);
   const [yolk] = profile.pregnant.nutrients;
   assert.equal(yolk.state, 'depleted');
   assert.equal(yolk.reserve, 0);
@@ -551,6 +555,8 @@ test('卵胎生在宫内孵出不算母亲破水：不再是胎囊、不能再�
   const P = profile(chatState);
   Object.assign(P.base, { stage: '产兆前驱' });
   Object.assign(P.pregnant, { laborPhase: null, presentingEmbryoId: null, effectivePregnantDays: 270 });
+  reconcileNourishment(P);
+  for (const f of P.pregnant.fetuses) hatchYolkShell(P.pregnant, [f]); // 1.7.2：卵黄见底才孵
   reconcileNourishment(P);
   assert.ok(P.pregnant.fetuses.every((f) => f.amnionDurability === 0));
   assert.equal(getFetusAmnionDurability(P.pregnant, P.pregnant.fetuses[0]), null, '孵出的不再是胎囊');

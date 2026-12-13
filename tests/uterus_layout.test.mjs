@@ -1,5 +1,6 @@
 // 子宫像素图的版面计算：只读状态、结果稳定，隐藏胎与待着床胚胎不出现。
 import assert from 'node:assert/strict';
+import { reconcileWombSlots } from '../scripts/womb_space.js';
 import test from 'node:test';
 
 import { computeUterusLayout, MAX_DRAWN_FETUSES, quantizeAngle, wombRadius } from '../scripts/uterus_layout.js';
@@ -58,8 +59,14 @@ test('超过 5 胎只画 5 个，其余以 hiddenCount 回传；先露胎一定�
   assert.equal(layout.fetuses.length, MAX_DRAWN_FETUSES);
   assert.equal(layout.hiddenCount, 2);
   assert.ok(layout.fetuses.some((item) => item.embryoId === 7 && item.presenting));
-  const ids = layout.fetuses.map((item) => item.embryoId);
-  assert.deepEqual([...ids].sort((a, b) => a - b), ids, '维持原本的左右顺序');
+  // 1.7.2：只画 Z0 那一排，左右照格位（不是阵列顺序）；存好格位后阵列反序画出来一样
+  const xs = layout.fetuses.map((item) => item.x);
+  assert.deepEqual([...xs].sort((a, b) => a - b), xs, '由左到右');
+  reconcileWombSlots(fetuses, { pinned: new Set([fetuses[6]]) });
+  const placed = computeUterusLayout(profile('第一产程', fetuses, { days: 280, pregnant: { presentingEmbryoId: 7, laborPhase: '潜伏期' } }));
+  const reversed = computeUterusLayout(profile('第一产程', [...fetuses].reverse(), { days: 280, pregnant: { presentingEmbryoId: 7, laborPhase: '潜伏期' } }));
+  assert.deepEqual(reversed.fetuses.map((item) => item.embryoId), placed.fetuses.map((item) => item.embryoId), '阵列反序不变');
+  assert.ok(placed.fetuses.every((item) => fetuses.find((f) => f.embryoId === item.embryoId).row === 0), '画的都是 Z0');
 });
 
 test('同一胎囊（同 sacId）合成一个膜，范围涵盖全部成员', () => {
@@ -172,7 +179,8 @@ test('胎背朝右的图块镜像；胎背朝后的脸朝外', () => {
   const layout = computeUterusLayout(profile('孕晚期', [
     fetus(1, { backSide: '左前' }), fetus(2, { backSide: '右前' }), fetus(3, { backSide: '左后' }), fetus(4, { backSide: '右后' }),
   ], { days: 230 }));
-  assert.deepEqual(layout.fetuses.map((item) => [item.sprite.mirror, item.sprite.posterior]), [[false, false], [true, false], [false, true], [true, true]]);
+  const byId = [...layout.fetuses].sort((a, b) => a.embryoId - b.embryoId);
+  assert.deepEqual(byId.map((item) => [item.sprite.mirror, item.sprite.posterior]), [[false, false], [true, false], [false, true], [true, true]]);
 });
 
 test('宫压危机带出警告：孕早中期伤胎、孕晚期早产、临产发动；警告过后标为即将；流产免疫只挡早产', () => {

@@ -9,6 +9,8 @@
 
 import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 import { getActiveReproEffect } from './repro_effects.js';
+import { getNormalLitterSize } from './race_config.js';
+import { getFetusCell, getFetusRow, getFetusSide, hasWombSlot } from './womb_space.js';
 
 export const ORGAN_KINDS = Object.freeze(['placenta', 'yolk', 'amorphous']);
 export const ORGAN_STATES = Object.freeze(['active', 'converting', 'depleted', 'detached']);
@@ -303,7 +305,11 @@ export function getOverloadSupply(ratio) {
 export function getOrganSupply(profile, fetus, organ = getOrganOfFetus(profile?.pregnant, fetus), options = {}) {
   if (!organ) return { kind: null, source: 'none', factor: 1 };
   if (organ.kind === 'yolk') {
-    if (organ.state === 'depleted' && String(fetus?.embryoType || '') === '卵胎生') return { kind: 'yolk', source: 'uterineMilk', factor: 1 };
+    if (organ.state === 'depleted' && String(fetus?.embryoType || '') === '卵胎生') {
+      // 子宫乳：每个结算时段先统一分配（advanceOvoviviparity），这里只读该胎的结果，不扣、不重算
+      const ratio = Number(profile?.pregnant?.uterineMilk?.ratios?.[fetus?.embryoId]);
+      return { kind: 'yolk', source: 'uterineMilk', factor: Number.isFinite(ratio) ? round3(Math.max(ORGAN_SUPPLY_FLOOR, Math.min(1.35, ratio))) : 1, ...(Number.isFinite(ratio) ? { ratio } : {}) };
+    }
     return { kind: 'yolk', source: 'reserve', factor: 1 };
   }
   const pregnant = profile?.pregnant;
@@ -346,9 +352,22 @@ function qualityToEfficiency(quality) {
   return round3(clamp(quality, 0.2, 1.2, 1));
 }
 
-/** 卵黄自带的存粮（0～1）：品质 1 约四分之三，好卵撑到接近满 */
-function qualityToReserve(quality) {
-  return round3(clamp(quality * 0.78, 0.2, 1, 0.78));
+/** 建卵黄时的决定性个体波动区间（±12%，均值 1） */
+export const YOLK_RESERVE_VARIATION = Object.freeze({ min: 0.88, span: 0.24 });
+
+/** 一颗卵黄的个体波动倍率 0.88 + random × 0.24 */
+export function rollYolkVariation(random = Math.random) {
+  const roll = Math.min(1, Math.max(0, Number(random()) || 0));
+  return YOLK_RESERVE_VARIATION.min + roll * YOLK_RESERVE_VARIATION.span;
+}
+
+/**
+ * 卵黄自带的存粮（0～1）：品质 1 约四分之三（0.78），好卵撑到接近满；
+ * variation 为建器官时的个体波动（省略或 1 即无波动基准），乘完再夹 0.2～1
+ */
+export function qualityToReserve(quality, variation = 1) {
+  const factor = Number(variation) > 0 ? Number(variation) : 1;
+  return round3(clamp(quality * 0.78 * factor, 0.2, 1, 0.78));
 }
 
 // ── 遞迴分裂樹（模型 2）─────────────────────────────
@@ -477,7 +496,8 @@ function buildOrgan(organs, kind, members, random, bias = null) {
     integrity: 1,
   };
   if (kind === 'yolk') {
-    organ.reserve = qualityToReserve(quality);
+    // 同殼多黄先后耗尽、强弱分化与偶发带膜出生靠这一份个体波动；种子沿用建器官的决定性乱数
+    organ.reserve = qualityToReserve(quality, rollYolkVariation(random));
   } else {
     organ.position = rollOrganPosition(kind, random, occupiedPositions(organs), bias?.heightRoll || HEIGHT_ROLL);
     organ.efficiency = qualityToEfficiency(quality);
@@ -537,14 +557,8 @@ function applyLateTrimesterTransitions(organs, eligible, pregnant) {
     const members = organ.embryoIds.map((id) => byId.get(id)).filter(Boolean);
     if (members.length === 0) continue;
     if (Math.max(...members.map((fetus) => ownAgeOf(pregnant, fetus))) < LATE_TRIMESTER_DAYS) continue;
-    if (organ.kind === 'yolk' && members.every((fetus) => typeOf(fetus) === '卵胎生')) {
-      organ.state = 'depleted';
-      organ.reserve = 0;
-      for (const fetus of members) {
-        delete fetus.sacId;
-        fetus.amnionDurability = 0;
-      }
-    } else if (organ.kind === 'placenta' && members.every((fetus) => typeOf(fetus) === '胎转卵生')) {
+    // 卵胎生 1.7.2 起改照卵黄存量耗尽或提前破膜在宫内破殼（tools.js advanceOvoviviparity），不再孕晚固定破殼
+    if (organ.kind === 'placenta' && members.every((fetus) => typeOf(fetus) === '胎转卵生')) {
       const reserve = round3(clamp(clamp(organ.efficiency, 0.2, 1.2, 1) * clamp(organ.integrity, 0, 1, 1) * 0.8, 0.2, 1, 0.78));
       const groups = new Map();
       for (const fetus of members) {
@@ -578,6 +592,80 @@ function applyLateTrimesterTransitions(organs, eligible, pregnant) {
   organs.push(...added);
 }
 
+// ── 异卵双黄蛋（1.7.2，2026-12-13 定）─────────────────
+// 只在 reconcileNourishment 为新着床、刚建好独立卵黄的单蛋判一次：同胚型（一般卵生或卵胎生）、同期受孕
+// （|ΔconceivedAtDays| ≤ 1）、没被同卵分裂树并进 sacId 的独立单蛋。决定性种子洗牌后两两配对，每殼上限 2 胎；
+// 命中只给共用 sacId（min(embryoId)），各自保留独立卵黄与存量（outer），绝不产生异卵同黄。
+export const DOUBLE_YOLK_BASE_MIN = 0.04;
+export const DOUBLE_YOLK_BASE_MAX = 0.12;
+export const DOUBLE_YOLK_CAP = 0.35;
+export const DOUBLE_YOLK_CHIMERA_FACTOR = Object.freeze({ light: 1.5, normal: 2, strong: 3 });
+const DOUBLE_YOLK_TYPES = new Set(['卵生', '卵胎生']);
+
+/** 一对异卵单蛋并殼的机率：clamp(0.04 × √正常窝数, 0.04, 0.12) × 促嵌合倍率，封顶 0.35 */
+export function getDoubleYolkChance(normalLitterSize, chimeraStrength = null) {
+  const base = clamp(DOUBLE_YOLK_BASE_MIN * Math.sqrt(Math.max(0, Number(normalLitterSize) || 1)), DOUBLE_YOLK_BASE_MIN, DOUBLE_YOLK_BASE_MAX, DOUBLE_YOLK_BASE_MIN);
+  return Math.min(DOUBLE_YOLK_CAP, base * (DOUBLE_YOLK_CHIMERA_FACTOR[chimeraStrength] || 1));
+}
+
+function pairDizygoticDoubleYolks(profile, singles, currentBias, options = {}) {
+  const candidates = singles.filter((fetus) => DOUBLE_YOLK_TYPES.has(String(fetus?.embryoType || ''))
+    && getSacId(fetus) === 0 && Number(fetus.nutrientId) > 0);
+  if (candidates.length < 2) return;
+  const normal = Number.isFinite(Number(options.normalLitterSize))
+    ? Number(options.normalLitterSize)
+    : getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline);
+  const byType = new Map();
+  for (const fetus of candidates) {
+    const type = String(fetus.embryoType);
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(fetus);
+  }
+  for (const group of byType.values()) {
+    const sorted = [...group].sort((a, b) => a.embryoId - b.embryoId);
+    const random = options.random || createSeededRandom(`double-yolk:${sorted.map(fetusSeed).join('/')}`);
+    for (let i = sorted.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1));
+      [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
+    }
+    const used = new Set();
+    for (let i = 0; i < sorted.length; i += 1) {
+      const a = sorted[i];
+      if (used.has(a)) continue;
+      const b = sorted.slice(i + 1).find((other) => !used.has(other)
+        && Math.abs(clamp(other.conceivedAtDays, 0, 99999, 0) - clamp(a.conceivedAtDays, 0, 99999, 0)) <= 1);
+      if (!b) continue;
+      used.add(a);
+      used.add(b);
+      const chimera = strongerOf(currentBias?.implant, a.drugBias?.implant, b.drugBias?.implant);
+      if (random() >= getDoubleYolkChance(normal, chimera)) continue;
+      const sacId = Math.min(a.embryoId, b.embryoId);
+      a.sacId = sacId;
+      b.sacId = sacId;
+    }
+  }
+}
+
+/**
+ * 卵胎生整殼宫内破殼（自然耗尽或提前破膜）：所有相关卵黄归零标 depleted、胎膜耐久归零（不算母亲破水），
+ * 再清掉这组的 sacId 原排原格解绑。回传破殼的成员（记 sharedShell 记忆由引擎在呼叫前处理）。
+ */
+export function hatchYolkShell(pregnant, members) {
+  const ids = new Set(members.map((fetus) => Number(fetus?.embryoId)));
+  for (const organ of getNutrients(pregnant)) {
+    if (organ.kind !== 'yolk' || !organ.embryoIds.some((id) => ids.has(id))) continue;
+    organ.state = 'depleted';
+    organ.reserve = 0;
+    delete organ.compressedBy;
+    delete organ.compressedUntil;
+  }
+  for (const fetus of members) {
+    fetus.amnionDurability = 0;
+    delete fetus.sacId;
+  }
+  return members;
+}
+
 /** 有母体胎囊、要接器官的胎儿：已着床、没被包在宿主胎儿体内 */
 function isOrganEligible(fetus, fetuses) {
   if (!fetus || typeof fetus !== 'object' || fetus.pendingImplantation) return false;
@@ -600,7 +688,9 @@ function sanitizeOrgan(raw) {
   if (organ.kind === 'yolk') {
     delete organ.position;
     delete organ.efficiency;
-    organ.reserve = round3(clamp(raw.reserve, 0, 1, 0.78));
+    // 卵黄存量保留累计精度（1.7.2）：逐时、逐日、读档都不再四舍五入到三位小数
+    organ.reserve = clamp(raw.reserve, 0, 1, 0.78);
+    if (organ.reserve < 1e-10) organ.reserve = 0;
   } else {
     delete organ.reserve;
     organ.position = normalizeOrganPosition(raw.position, organ.kind);
@@ -714,6 +804,7 @@ export function reconcileNourishment(profile, options = {}) {
     const random = options.random || createSeededRandom(`organ:${fetusSeed(fetus)}`);
     buildOrgan(organs, getOrganKindForEmbryoType(fetus.embryoType), [fetus], random, biasFor([fetus]));
   }
+  pairDizygoticDoubleYolks(profile, singles, currentBias, options);
 
   // 怎么分只在建器官那一刻用：接上器官后就清掉
   for (const fetus of eligible) {
@@ -854,7 +945,8 @@ export function releaseDeliveredFetuses(pregnant, born = []) {
  */
 export function getDeliveryUnit(fetuses, fetus) {
   const sac = getSacId(fetus);
-  const shelled = (other) => SHELLED_AT_BIRTH.has(String(other?.embryoType || ''));
+  // 1.7.2：卵胎生未孵出（还带着共用 sacId）的同殼薄膜卵也是一整颗，一次入盆、一次娩出；孵出时 sacId 已清掉
+  const shelled = (other) => SHELLED_AT_BIRTH.has(String(other?.embryoType || '')) || String(other?.embryoType || '') === '卵胎生';
   if (!sac || !shelled(fetus)) return [fetus];
   return (Array.isArray(fetuses) ? fetuses : []).filter((other) => other === fetus
     || (!other?.pendingImplantation && shelled(other) && getSacId(other) === sac));
@@ -883,6 +975,11 @@ export function getOrganPosition(organ, pregnant) {
     const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
     const member = fetuses.find((fetus) => organ.embryoIds.includes(fetus?.embryoId));
     if (!member) return null;
+    if (hasWombSlot(member)) {
+      // 1.7.2：卵黄跟所属胎儿的三维格位走（排号另记 row，器官本身不存排号）
+      const height = Math.round(clamp(member.descentStage, -3, 0, -2));
+      return { side: getFetusSide(member), height, face: 'cavity', row: getFetusRow(member), cell: getFetusCell(member) };
+    }
     const visible = fetuses.filter((fetus) => !fetus?.pendingImplantation);
     const n = visible.length;
     const index = Math.max(0, visible.indexOf(member));

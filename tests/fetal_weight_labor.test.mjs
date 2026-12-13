@@ -154,7 +154,7 @@ function payloadFetuses(chatState) {
   return buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state.A.profile.pregnant.fetuses;
 }
 
-test('追踪提示：送大小标签、发育偏缓与供养；记忆、敲器官冷却、头盆不称旗标不外露', () => {
+test('追踪提示：送大小标签、发育偏缓与供养；记忆只送白话（1.7.2），敲器官冷却、头盆不称旗标不外露', () => {
   const chatState = laborAt('孕晚期', [
     fetus(1, { weight: 1.6, memories: [{ who: 2, kind: 'kicked', count: 1, lastAt: 0 }], knockReadyAt: 99, cephalopelvic: false }),
     fetus(2, { weight: 0.7, weightAtConception: 1 }),
@@ -170,7 +170,9 @@ test('追踪提示：送大小标签、发育偏缓与供养；记忆、敲器�
   assert.equal(small.growth, '发育偏缓');
   assert.equal(small.supply, '供养偏弱', '完整度 0.8 × 双胎超容量 0.71');
   assert.equal(big.supply, '供养略差', '双胎超容量 0.71');
-  for (const key of ['memories', 'knockReadyAt', 'cephalopelvic']) assert.equal(key in big, false, key);
+  for (const key of ['knockReadyAt', 'cephalopelvic', 'row', 'lane']) assert.equal(key in big, false, key);
+  // 1.7.2：记忆送追蹤模型选互动对象，手足写成角色已知的编号，不露内部编号与次数
+  assert.deepEqual(big.memories, ['踢过第2胎']);
 });
 
 test('主线：份量只给标签；真实模式巨大胎以上补「生产时可能卡住」', () => {
@@ -184,4 +186,21 @@ test('主线：份量只给标签；真实模式巨大胎以上补「生产时�
   const plain = { A: { profile: { pregnant: { fetuses: [{ weight: 1.1 }] } } } };
   narrateStateNumbers(plain, laborAt('孕晚期', [fetus(1)]).characters);
   assert.equal(plain.A.profile.pregnant.fetuses[0].weight, '适中');
+});
+
+test('大窩记忆节流：五胎以上每胎只送三条，未满五胎最多五条；存档记忆不动', () => {
+  const memories = () => [
+    { who: 2, kind: 'kicked', count: 5, lastAt: 0 }, { who: 3, kind: 'shoved', count: 4, lastAt: 0 },
+    { who: 2, kind: 'fedBy', count: 3, lastAt: 0 }, { who: 3, kind: 'sharedFood', count: 2, lastAt: 0 },
+    { who: 4, kind: 'stoleFood', count: 1, lastAt: 0 },
+  ];
+  const litter = (n) => laborAt('孕晚期', Array.from({ length: n }, (_, i) => fetus(i + 1, i === 0 ? { memories: memories() } : {})),
+    { pregnant: { pregnantDays: 220, effectivePregnantDays: 220 } });
+  const four = litter(4);
+  assert.equal(payloadFetuses(four)[0].memories.length, 5);
+  const five = litter(5);
+  const sent = payloadFetuses(five)[0].memories;
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0], '踢过第2胎', '照强度挑前三');
+  assert.equal(five.characters.A.profile.pregnant.fetuses[0].memories.length, 5, '存档不截');
 });

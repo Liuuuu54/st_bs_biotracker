@@ -196,13 +196,15 @@ test('母亲睡一觉翻个身，挤压有一半机会松开', () => {
   assert.equal(organs(chatState)[1].compressedBy, undefined);
 });
 
-test('敲器官要够得到：单胎居中，贴在右缘的胎盘够不到', () => {
-  const chatState = setup([fetus(1, { nutrientId: 1 })], [placenta(2, [1], { id: 1 })]);
+test('敲器官要够得到：胎儿在左格 C，贴在右缘的胎盘够不到', () => {
+  // 1.7.2 起看宫内格位：C 只连 A、D、F；右缘中层投影到 E，隔着 D
+  const chatState = setup([fetus(1, { nutrientId: 1, descentStage: -2, row: 0, lane: 0 })],
+    [placenta(2, [1], { id: 1, position: { side: 2, height: -2, face: 'posterior' } })]);
   const result = knock(chatState, 0);
   assert.equal(result.applied, false);
   assert.match(result.message, /too far/);
-  organs(chatState)[0].position = { side: 1, height: -3, face: 'posterior' };
-  assert.equal(knock(chatState, 0).applied, true, '偏右一格够得到');
+  organs(chatState)[0].position = { side: -1, height: -3, face: 'posterior' };
+  assert.equal(knock(chatState, 0).applied, true, '左上 A 格相邻，够得到');
 });
 
 const MID = { stage: '孕中期', days: 150 }; // 卵胎生到孕晚期卵黄就吃完了
@@ -304,7 +306,7 @@ test('缺养看供养那一侧：渴到满也算；憋到满记挤紧；衍生�
   assert.ok(!kindsAfter((p) => { p.base.derivedType = '血族'; p.metabolism.food = 140; }).includes('deprived'), '血族免疫饿，不算');
 });
 
-test('胎儿记忆出生后也不送提示词；注册孩子时写成白话，手足照同一胎（年龄最近）的那名称呼', () => {
+test('胎儿记忆出生后也不送提示词；注册孩子时写成白话，手足只在同一胎唯一对上且已命名才用名字', () => {
   const chatState = setup([fetus(1)], undefined);
   P(chatState).children = [
     { id: 'old', birthEmbryoId: 2, name: '老大', gender: '男', age: 5 },
@@ -325,5 +327,5 @@ test('胎儿记忆出生后也不送提示词；注册孩子时写成白话，�
   const sent = buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state.A.profile.children;
   assert.ok(sent.every((child) => !('fetalMemories' in child)));
   assert.equal(P(chatState).children[1].fetalMemories.length, 4, '存档照留');
-  assert.deepEqual(describeFetalMemories(P(chatState).children, 1), ['认得甲的存在（约 5 天）', '被同胎的姊妹踢过（约 3 天）', '被挤得很紧']);
+  assert.deepEqual(describeFetalMemories(P(chatState).children, 1), ['认得甲的存在（约 5 天）', '被同胎手足踢过（约 3 天）', '被挤得很紧']);
 });

@@ -123,9 +123,10 @@ import {
   describeBirthRecord,
   listActiveSymptomBadges,
 } from './scripts/tools.js';
-import { applyToolCall, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
+import { applyToolCall, describeBroodCrisis, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
-import { describeOrganForTracker, reconcileNourishment } from './scripts/nourishment.js';
+import { describeOrganForTracker, getSacId, reconcileNourishment } from './scripts/nourishment.js';
+import { getFetusRow, hasWombSlot, reconcileWombSlots } from './scripts/womb_space.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './scripts/fetal_size.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
@@ -5839,27 +5840,59 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       // 羊膜是每胎各一：追踪页的膜耐性条显示先露胎（正在下降或即将娩出那胎）的胎囊
       // 全是已在宫内孵出的卵胎生时没有胎囊：不画羊膜条（null），不要当成破了
       amnionDurability: getPresentingAmnionDurability(pregnant),
+      // 1.7.2：卵胎生缺乳躁动／相残危机警示（只说躁动、不露身分数量）
+      broodCrisis: describeBroodCrisis(pregnant),
       // 未揭晓的异期胎在追踪页也藏起来，与提示词一致；完整变量页仍看得到
-      fetuses: Array.isArray(pregnant.fetuses) ? pregnant.fetuses.filter(isFetusKnownToCharacter).map((fetus, _index, known) => ({
-        ...fetus,
-        // 供养器官（1.7.0）：哪一种、长在哪、跟谁共用、状态标签（不露小数）
-        organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1),
-        // 1.7.1：份量标签、发育偏缓、供养
-        sizeLabel: getFetalSizeTier(fetus.weight).label,
-        growthLabel: getFetalGrowthLag(fetus).label,
-        supplyLabel: describeFetusSupply(profile, fetus),
-        derivedInheritance: buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking),
-        harmBreakdown: getFetalHarmBreakdown(profile, fetus),
-        guardedBy: chatState ? getGuardingSire(chatState, fetus) : '',
-        prenatalCare: getPrenatalCareKey(pregnant),
-        prenatalCareSet: Boolean(pregnant.prenatalCare),
-        careTarget: shiftCareTarget(PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].target, getAllocationAlpha(profile)),
-        // 标签在这里解析：推导需要承载者名字，渲染层拿不到
-        tagLabels: getFetusTagLabels(deriveFetusTags(fetus, { carrierName: character?.name || '' })),
-        positionText: describeFetalPosition(pregnant, fetus),
-        isPresenting: (stage === '产兆前驱' || LABOR_STAGES.includes(stage)) && fetus?.embryoId === pregnant.presentingEmbryoId,
-        talents: (Array.isArray(fetus?.talents) ? fetus.talents : []).map(enrichTalent),
-      })) : [],
+      fetuses: (() => {
+        const allFetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+        const isEnclosed = (fetus) => Boolean(fetus?.nestedInEmbryoId && !fetus.nestedReleased
+          && allFetuses.some((host) => host?.embryoId === fetus.nestedInEmbryoId));
+        const inWomb = allFetuses.filter((fetus) => fetus && !fetus.pendingImplantation && !isEnclosed(fetus));
+        let rowOf = (fetus) => getFetusRow(fetus);
+        if (inWomb.length > 0 && !inWomb.every(hasWombSlot)) {
+          const copies = inWomb.map((fetus) => ({ ...fetus }));
+          const pinned = new Set(copies.filter((fetus) => Number(fetus.embryoId) === Number(pregnant.presentingEmbryoId)));
+          reconcileWombSlots(copies, { sacOf: getSacId, pinned });
+          const rowMap = new Map(inWomb.map((fetus, i) => [fetus.embryoId, getFetusRow(copies[i])]));
+          rowOf = (fetus) => (rowMap.has(fetus?.embryoId) ? rowMap.get(fetus.embryoId) : 0);
+        }
+        const sacRows = new Map();
+        for (const fetus of inWomb) {
+          const sac = getSacId(fetus);
+          if (!sac) continue;
+          if (!sacRows.has(sac)) sacRows.set(sac, new Set());
+          sacRows.get(sac).add(rowOf(fetus));
+        }
+        return allFetuses.filter(isFetusKnownToCharacter).map((fetus, _index, known) => {
+          const enclosed = isEnclosed(fetus);
+          const wombRow = (fetus.pendingImplantation || enclosed) ? null : rowOf(fetus);
+          const sac = getSacId(fetus);
+          return {
+            ...fetus,
+            // 供养器官（1.7.0）：哪一种、长在哪、跟谁共用、状态标签（不露小数）
+            organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1),
+            // 1.7.1：份量标签、发育偏缓、供养
+            sizeLabel: getFetalSizeTier(fetus.weight).label,
+            growthLabel: getFetalGrowthLag(fetus).label,
+            supplyLabel: describeFetusSupply(profile, fetus),
+            // 1.7.2：三维排位（供后排与跨排同壳标示）与孕期剩余伴生卵数
+            wombRow,
+            crossRowSac: Boolean(!fetus.pendingImplantation && !enclosed && sac && (sacRows.get(sac)?.size || 0) > 1),
+            companionEggCount: !fetus.pendingImplantation ? Math.max(0, Math.round(Number(fetus.companionEggCount) || 0)) : 0,
+            derivedInheritance: buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking),
+            harmBreakdown: getFetalHarmBreakdown(profile, fetus),
+            guardedBy: chatState ? getGuardingSire(chatState, fetus) : '',
+            prenatalCare: getPrenatalCareKey(pregnant),
+            prenatalCareSet: Boolean(pregnant.prenatalCare),
+            careTarget: shiftCareTarget(PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].target, getAllocationAlpha(profile)),
+            // 标签在这里解析：推导需要承载者名字，渲染层拿不到
+            tagLabels: getFetusTagLabels(deriveFetusTags(fetus, { carrierName: character?.name || '' })),
+            positionText: describeFetalPosition(pregnant, fetus),
+            isPresenting: (stage === '产兆前驱' || LABOR_STAGES.includes(stage)) && fetus?.embryoId === pregnant.presentingEmbryoId,
+            talents: (Array.isArray(fetus?.talents) ? fetus.talents : []).map(enrichTalent),
+          };
+        });
+      })(),
       pregnantBlocks: parseDescriptionBlocks(descriptions.pregnantDescription, minutesPassed),
       fetalEvents: buildFetalEventTimelineView(pregnant),
       womb: computeUterusLayout(profile, {
@@ -6414,12 +6447,20 @@ function renderSpermShareSection(sperms, { badge = '', badgeClass = '', concepti
   `;
 }
 
-/** 供养器官（1.7.0）：「供养：胎盘 后壁偏左・与第2胎共用，分得多・胎盘轻度钙化」；还没长出来就不出现 */
+/** 供养器官（1.7.0／1.7.2）：结构化键值行，不挤成一整段乱断句；还没长出来就不出现 */
 function renderFetusOrganLine(item) {
   const organ = item?.organ;
   if (!organ?.visible) return '';
-  const text = [`${organ.label}${organ.spot ? ` ${organ.spot}` : ''}`, organ.sharing, ...(organ.tags || [])].filter(Boolean).join('・');
-  return `<span class="bs-bt-womb-card-line">${escapeHtml(`供养：${text}`)}</span>`;
+  const head = `${organ.label}${organ.spot ? `・${organ.spot}` : ''}`;
+  const detail = [organ.sharing, ...(organ.tags || [])].filter(Boolean).join('・');
+  const text = detail ? `${head}（${detail}）` : head;
+  return `<div class="bs-bt-womb-kv"><span class="bs-bt-womb-kv-label">供养</span><span class="bs-bt-womb-kv-value">${escapeHtml(text)}</span></div>`;
+}
+
+/** 胎儿卡键值行：左栏固定短标题，右栏自然换行不掉到左侧混在一起 */
+function renderWombKv(label, valueHtml) {
+  if (!valueHtml) return '';
+  return `<div class="bs-bt-womb-kv"><span class="bs-bt-womb-kv-label">${escapeHtml(label)}</span><span class="bs-bt-womb-kv-value">${valueHtml}</span></div>`;
 }
 
 /** 胎儿标签列：没有标签就整列不出现，一般妊娠不会多一行空的 */
@@ -6483,16 +6524,38 @@ function getWombPressureLabel(risk) {
   return (labels[risk.type] || labels.labor)[risk.imminent ? 1 : 0];
 }
 
-/** 子宫图下方的警告：产程阻塞优先，其次是宫压危机（两者分属产程与妊娠，实际上不会同时出现） */
+/** 子宫图下方的警告气泡提示：精简成一句玩家向白话，不露内部动作名 */
+function getWombObstructionTip(obstruction) {
+  const tips = {
+    placenta_previa: '胎盘完全盖住宫口，无法自然产，须剖腹。',
+    cephalopelvic: '胎儿过大卡在骨盆入口，无法通过，须剖腹。',
+    transverse: '胎儿横位无法入盆，须转胎位或剖腹。',
+    twin_lock: '两胎卡在骨盆入口互锁，须转开或剖腹。',
+    shoulder_dystocia: '胎肩卡住，须旋转或助产拉出。',
+  };
+  return tips[obstruction?.type] || String(obstruction?.message || '').split(/[。；\n]/)[0];
+}
+function getWombPressureTip(risk) {
+  const tips = {
+    damage: ['宫压偏高，注意休息或安胎。', '宫压持续过高，下次推进可能伤胎。'],
+    preterm: ['宫压偏高，注意安胎防早产。', '宫压逼近临界，随时可能早产。'],
+    labor: ['宫压偏高，即将发动产程。', '宫压已达临界，下次推进就会发动。'],
+  };
+  return (tips[risk?.type] || tips.labor)[risk?.imminent ? 1 : 0];
+}
+/** 子宫图下方的警告：产程阻塞优先，其次是宫压危机；卵胎生缺乳躁动／相残危机另附一条提示 */
 function renderWombAlert(data) {
   const { obstruction, pressureRisk } = data.womb;
+  const alerts = [];
   if (obstruction) {
-    return `<div class="bs-bt-womb-alert" role="alert" title="${escapeHtml(obstruction.message)}">${escapeHtml(getWombObstructionLabel(obstruction, data.fetuses))}</div>`;
+    alerts.push(`<div class="bs-bt-womb-alert" role="alert" title="${escapeHtml(getWombObstructionTip(obstruction))}">${escapeHtml(getWombObstructionLabel(obstruction, data.fetuses))}</div>`);
+  } else if (pressureRisk) {
+    alerts.push(`<div class="bs-bt-womb-alert${pressureRisk.imminent ? ' is-imminent' : ''}" role="alert" title="${escapeHtml(getWombPressureTip(pressureRisk))}">${escapeHtml(getWombPressureLabel(pressureRisk))}</div>`);
   }
-  if (pressureRisk) {
-    return `<div class="bs-bt-womb-alert${pressureRisk.imminent ? ' is-imminent' : ''}" role="alert" title="${escapeHtml(pressureRisk.message)}">${escapeHtml(getWombPressureLabel(pressureRisk))}</div>`;
+  if (data.broodCrisis) {
+    alerts.push('<div class="bs-bt-womb-alert is-imminent" role="alert" title="有幼体缺乳见底，持续未缓解可能引发同胎相残，请尽快照料。">腹中幼体缺乳躁动，留意照料</div>');
   }
-  return '';
+  return alerts.join('');
 }
 
 const WOMB_CUE_LABELS = Object.freeze({
@@ -6522,7 +6585,7 @@ function renderPaternityClaimLine(item) {
   const latest = Array.isArray(item?.paternityClaims) ? item.paternityClaims.at(-1) : null;
   const mismatch = claimed !== String(item?.fathers || '').trim();
   const title = latest?.content ? ` title="${escapeHtml(`${latest.time ? `${latest.time}：` : ''}${latest.content}`)}"` : '';
-  return `<span class="bs-bt-womb-card-line"${title}>认定父亲：<span class="bs-bt-claim${mismatch ? ' is-mismatch' : ''}">${escapeHtml(claimed)}</span></span>`;
+  return `<div class="bs-bt-womb-kv"${title}><span class="bs-bt-womb-kv-label">认定</span><span class="bs-bt-womb-kv-value"><span class="bs-bt-claim${mismatch ? ' is-mismatch' : ''}">${escapeHtml(claimed)}</span></span></div>`;
 }
 
 /**
@@ -6563,24 +6626,20 @@ function renderFetusDerivedInheritanceLine(view) {
   const toward = view.direction !== 0 ? towardLabel(view.direction) : '';
   const crossed = Math.abs(progress) > threshold && Math.sign(progress) === view.direction;
   const daysText = view.wholeDaysToInherit === null
-    ? '两边拉平，停在原地'
+    ? '两边拉平，暂不移动'
     : crossed
-      ? `已越线，照目前方向${outcomeLabel(view.direction)}`
-      : `照目前速度约 ${view.wholeDaysToInherit} 天越线（${outcomeLabel(view.direction)}）`;
+      ? `已越线（${outcomeLabel(view.direction)}）`
+      : `约 ${view.wholeDaysToInherit} 天越线（${outcomeLabel(view.direction)}）`;
   const title = [
-    `衍生遗传：${label}（左为父方「${view.fatherDerivedType || '无'}」，右为母方「${view.motherDerivedType || '无'}」）`,
-    ...(flipping ? [`↺ 正被拉向${toward}`] : []),
-    `母方拉力 ${formatFixedDisplay(view.maternalPull, 2)}（亲密度 ${view.affinity}）`,
-    `父方拉力 ${formatFixedDisplay(view.paternalPull, 2)}（${view.father || '胎父'}契合度 ${Math.round((view.paternalFit || 0) * 100)}%）`,
-    ...(view.uncontestedPull > 0 ? [`含无竞争底力 ${formatFixedDisplay(view.uncontestedPull, 2)}`] : []),
+    `${label}${flipping ? `・↺ 拉向${toward}` : ''}`,
+    `拉力 父 ${formatFixedDisplay(view.paternalPull, 2)} ／ 母 ${formatFixedDisplay(view.maternalPull, 2)}`,
     daysText,
   ].join('\n');
-  // 一行：「衍生」＋双向条＋短结论，完整文字在提示。条以中间为 0：左边父方、右边母方，判定线 ±75 画成刻度
+  // 一行：「衍生」＋双向条＋短结论，整条共享一个热区；条以中间为 0：左父右母，判定线 ±75 画成刻度
   const fillLeft = progress < 0 ? 50 + (progress / 2) : 50;
   const fillWidth = Math.abs(progress) / 2;
-  // 条两端写双方的衍生类型（左父右母，没有就写「无」），结论只留数字，越线打勾；正被拉回另一方时条画成斜纹
   const brief = progress === 0 ? '未定' : Math.abs(progress) > threshold ? '✓' : String(Math.round(amount));
-  return `<span class="bs-bt-womb-card-line bs-bt-derived-line" title="${escapeHtml(title)}" aria-label="${escapeHtml(`衍生遗传：${label}`)}"><span class="bs-bt-derived-label">衍生</span><span class="bs-bt-derived-end" aria-hidden="true" title="父方衍生">${escapeHtml(view.fatherDerivedType || '无')}</span><span class="bs-bt-derived-bar${flipping ? ' is-flipping' : ''}" aria-hidden="true"><span class="bs-bt-derived-fill" style="left:${fillLeft}%;width:${fillWidth}%"></span><span class="bs-bt-derived-mark" style="left:${50 - threshold / 2}%"></span><span class="bs-bt-derived-mark is-center" style="left:50%"></span><span class="bs-bt-derived-mark" style="left:${50 + threshold / 2}%"></span></span><span class="bs-bt-derived-end" aria-hidden="true" title="母方衍生">${escapeHtml(view.motherDerivedType || '无')}</span><span class="bs-bt-derived-brief">${escapeHtml(brief)}</span></span>`;
+  return `<div class="bs-bt-womb-kv"><span class="bs-bt-womb-kv-label">衍生</span><span class="bs-bt-womb-kv-value bs-bt-derived-line" title="${escapeHtml(title)}" aria-label="${escapeHtml(`衍生遗传：${label}`)}"><span class="bs-bt-derived-end" aria-hidden="true">${escapeHtml(view.fatherDerivedType || '无')}</span><span class="bs-bt-derived-bar${flipping ? ' is-flipping' : ''}" aria-hidden="true"><span class="bs-bt-derived-fill" style="left:${fillLeft}%;width:${fillWidth}%"></span><span class="bs-bt-derived-mark" style="left:${50 - threshold / 2}%"></span><span class="bs-bt-derived-mark is-center" style="left:50%"></span><span class="bs-bt-derived-mark" style="left:${50 + threshold / 2}%"></span></span><span class="bs-bt-derived-end" aria-hidden="true">${escapeHtml(view.motherDerivedType || '无')}</span><span class="bs-bt-derived-brief">${escapeHtml(brief)}</span></span></div>`;
 }
 
 /**
@@ -6662,20 +6721,23 @@ function describeFetalHarmBreakdown(breakdown) {
   return `耐受：${describeFetalResilience(breakdown.factor) || '一般'}（疏忽与伤害 ${fmt(breakdown.factor)}＝体质 ${fmt(breakdown.maternal)}・精子品质 ${fmt(breakdown.quality)}・胎儿族 ${fmt(breakdown.species)}・核型${nucleus} ${fmt(breakdown.nucleus)}）`;
 }
 
-/** 缩图下方的健康小条：常驻在标题列，刻度与数值放在提示里；危急警告中加虚线外框 */
+/** 缩图下方的健康小条：外层加大触发热区，一般胎只留一行健康，偏强／偏脆或有守护才补一行 */
 function renderFetusHealthMeter(item) {
   if (item?.pendingImplantation) return '';
   const ratio = getFetalHealthRatio(item);
   const tier = getFetalHealthTier(item);
+  const score = formatFixedDisplay(Number(item?.health) || 0, 1);
+  const factor = Number(item?.harmBreakdown?.factor);
+  const resilienceWord = Number.isFinite(factor) ? describeFetalResilience(factor) : '';
+  const resilience = Number.isFinite(factor) && resilienceWord && resilienceWord !== '一般'
+    ? `胎儿韧性 ${resilienceWord}（受伤 ×${formatFixedDisplay(factor, 2)}）`
+    : '';
   const title = [
-    `健康：${tier.label}${item?.healthWarned ? '（危急警告中：下次周结算仍见底就会中断妊娠）' : ''}`,
-    `${formatFixedDisplay(Number(item?.health) || 0, 1)}／100`,
-    '需求照料与胎儿事件会增减；没人照料也没人疏忽时慢慢回到产前护理的目标',
-    describeFetalHarmBreakdown(item?.harmBreakdown),
-    `产前护理：${PRENATAL_CARE_LEVELS[item?.prenatalCare]?.label || '未察觉'}${item?.prenatalCareSet ? '' : '（预设：还没认定她知道怀孕）'}（每周往 ${formatFixedDisplay(Number(item?.careTarget ?? 45), 0)} 拉回两成）`,
-    item?.guardedBy ? `胎儿守护：父方${item.guardedBy}在场，健康每小时回复 2%，回到平稳为止` : '',
+    `健康 ${score}／100（${tier.label}）${item?.healthWarned ? '・危急警告中' : ''}`,
+    resilience,
+    item?.guardedBy ? `父方守护：${item.guardedBy}（每小时 +2%）` : '',
   ].filter(Boolean).join('\n');
-  return `<span class="bs-bt-fetal-health is-${escapeHtml(tier.key)}${item?.healthWarned ? ' is-warned' : ''}" role="img" title="${escapeHtml(title)}" aria-label="${escapeHtml(`健康：${tier.label}`)}"><span class="bs-bt-fetal-health-fill" style="width:${Math.round(ratio * 100)}%"></span></span>`;
+  return `<span class="bs-bt-fetal-health-hit" title="${escapeHtml(title)}"><span class="bs-bt-fetal-health is-${escapeHtml(tier.key)}${item?.healthWarned ? ' is-warned' : ''}" role="img" aria-label="${escapeHtml(`健康：${tier.label}`)}"><span class="bs-bt-fetal-health-fill" style="width:${Math.round(ratio * 100)}%"></span></span></span>`;
 }
 
 /** 每胎一个可折叠的段落：标题列（缩图、胎重、编号、性别、胎位）常驻，其余展开才看；胎教再折一层。先露胎的缩图换上醒目外框 */
@@ -6692,6 +6754,25 @@ function renderWombFetusCard(item, index, data) {
   // 百合妊娠（1.6.5）：fathers 是另一位母亲
   const summary = [`${item?.ovumFusion ? '另一位母亲 ' : ''}${item?.fathers || '未知'}`, formatRaceLabel(item?.fatherRace, item?.fatherDerivedType)].join(' · ');
   const sireAction = renderFetusSireAction(item);
+  const maxRow = Math.max(0, ...(data.fetuses || []).map((f) => (Number.isInteger(f?.wombRow) ? f.wombRow : 0)));
+  const rowBadge = Number.isInteger(item?.wombRow) && item.wombRow > 0 ? (maxRow >= 2 ? `第${item.wombRow + 1}排` : '后排') : '';
+  const crossRowChip = item?.crossRowSac
+    ? `${item?.organ?.kind === 'yolk' ? '同壳' : '同囊'}跨排→${item.wombRow > 0 ? '前排' : '后排'}`
+    : '';
+  const eggCount = !item?.pendingImplantation ? Math.max(0, Math.round(Number(item?.companionEggCount) || 0)) : 0;
+  const parentLabel = item?.ovumFusion ? '母方' : '父方';
+  const parentText = [item?.fathers || '未知', formatRaceLabel(item?.fatherRace, item?.fatherDerivedType)].filter(Boolean).join(' · ');
+  const statusChips = [];
+  if (item?.sizeLabel || item?.growthLabel || item?.supplyLabel) {
+    statusChips.push({ text: `份量 ${item?.sizeLabel || '适中'}`, warn: false });
+  }
+  if (item?.growthLabel) statusChips.push({ text: item.growthLabel, warn: true });
+  if (item?.supplyLabel) statusChips.push({ text: item.supplyLabel, warn: true });
+  if (eggCount > 0) statusChips.push({ text: `伴生卵 ${eggCount} 枚`, warn: false });
+  if (crossRowChip) statusChips.push({ text: crossRowChip, warn: false });
+  const statusRow = statusChips.length > 0
+    ? `<div class="bs-bt-fetus-tags bs-bt-womb-status-chips">${statusChips.map((chip) => `<span class="bs-bt-fetus-tag${chip.warn ? ' is-warn' : ''}">${escapeHtml(chip.text)}</span>`).join('')}</div>`
+    : '';
   return `<details class="bs-bt-womb-card" data-womb-fetus="${escapeHtml(id)}"${wombOpenFetuses.has(id) ? ' open' : ''}>
       <summary>
         <span class="bs-bt-womb-thumb-col">
@@ -6699,17 +6780,17 @@ function renderWombFetusCard(item, index, data) {
           <span class="bs-bt-womb-weight" title="胎重倍率">${escapeHtml(formatFixedDisplay(item?.weight, 2))}×</span>
           ${renderFetusHealthMeter(item)}
         </span>
-        <strong class="bs-bt-womb-card-title">胎儿${index + 1}<canvas class="bs-bt-womb-gender" width="8" height="8" data-womb-gender="${escapeHtml(gender)}" role="img" aria-label="${escapeHtml(`性别：${gender}`)}"></canvas>${escapeHtml(getPresentationWord(item?.tendencyAngle))}</strong>
+        <strong class="bs-bt-womb-card-title">胎儿${index + 1}<canvas class="bs-bt-womb-gender" width="8" height="8" data-womb-gender="${escapeHtml(gender)}" role="img" aria-label="${escapeHtml(`性别：${gender}`)}"></canvas>${escapeHtml(getPresentationWord(item?.tendencyAngle))}${rowBadge ? `<span class="bs-bt-womb-row-badge" title="位于后排，子宫图只画前排">${escapeHtml(rowBadge)}</span>` : ''}</strong>
       </summary>
       <div class="bs-bt-womb-card-body">
-        <span class="bs-bt-womb-card-line">${escapeHtml(summary)}${sireAction}</span>
+        ${renderWombKv(parentLabel, `${escapeHtml(parentText)}${sireAction}`)}
         ${renderPaternityClaimLine(item)}
-        <span class="bs-bt-womb-card-line">血脉：${escapeHtml(formatBloodlineLabel(item?.race, item?.bloodline, item?.bloodlineSource) || '未知')}</span>
+        ${renderWombKv('血脉', escapeHtml(formatBloodlineLabel(item?.race, item?.bloodline, item?.bloodlineSource) || '未知'))}
         ${renderFetusDerivedInheritanceLine(item?.derivedInheritance)}
-        ${describeBackSide(item) ? `<span class="bs-bt-womb-card-line">${escapeHtml(describeBackSide(item))}</span>` : ''}
+        ${describeBackSide(item) ? renderWombKv('胎位', escapeHtml(describeBackSide(item))) : ''}
         ${renderFetusOrganLine(item)}
-        ${[item?.sizeLabel, item?.growthLabel, item?.supplyLabel].some(Boolean) ? `<span class="bs-bt-womb-card-line">${escapeHtml(['份量 ' + (item?.sizeLabel || '适中'), item?.growthLabel, item?.supplyLabel].filter(Boolean).join('・'))}</span>` : ''}
-        ${item?.provider ? `<span class="bs-bt-womb-card-line">${escapeHtml(`遗传母方 ${item.provider}`)}</span>` : ''}
+        ${item?.provider ? renderWombKv('卵源', escapeHtml(item.provider)) : ''}
+        ${statusRow}
         ${renderFetusTagRow(item)}
         ${talents.length > 0 ? `<details class="bs-bt-womb-talents" data-womb-talents="${escapeHtml(id)}"${wombOpenTalents.has(id) ? ' open' : ''}><summary>胎教（${talents.length}）</summary><span class="bs-bt-womb-card-line">${escapeHtml(talents.map((talent) => { const level = Number(talent.level) || 0; return `${talent.name}(${level > 0 ? '+' : ''}${level})`; }).join('、'))}</span></details>` : ''}
       </div>
@@ -6755,8 +6836,11 @@ function renderWombSection(data, badge) {
   const replay = cue?.type && WOMB_CUE_LABELS[cue.type]
     ? `<button type="button" class="bs-bt-womb-replay" data-womb-replay="${escapeHtml(cue.type)}" aria-label="${escapeHtml(`重播最近的特写：${WOMB_CUE_LABELS[cue.type]}`)}" title="${escapeHtml(`重播：${WOMB_CUE_LABELS[cue.type]}`)}">${WOMB_REPLAY_SVG}</button>`
     : '';
+  const backRowCount = cards.filter((item) => Number.isInteger(item?.wombRow) && item.wombRow > 0).length;
+  const frontRowCount = cards.filter((item) => item?.wombRow === 0).length;
+  const cardsTitle = backRowCount > 0 ? `胎儿详细（前排 ${frontRowCount}／后排 ${backRowCount}）` : '胎儿详细';
   const panel = cards.length > 0
-    ? `<section id="bs-bt-womb-cards" class="bs-bt-womb-cards" role="region" aria-label="胎儿详细"${wombCardsOpen ? '' : ' hidden'}><h3>胎儿详细</h3>${cards.map((item, index) => renderWombFetusCard(item, index, data)).join('')}</section>`
+    ? `<section id="bs-bt-womb-cards" class="bs-bt-womb-cards" role="region" aria-label="胎儿详细"${wombCardsOpen ? '' : ' hidden'}><h3>${escapeHtml(cardsTitle)}</h3>${cards.map((item, index) => renderWombFetusCard(item, index, data)).join('')}</section>`
     : '';
   return `<div class="bs-bt-track-section bs-bt-womb-section">
       ${(Array.isArray(badge) ? badge.length > 0 : Boolean(badge)) ? `<div class="bs-bt-track-section-title">${renderTrackTitle('子宫', badge)}</div>` : ''}

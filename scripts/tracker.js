@@ -10,6 +10,7 @@ import { BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCat
 import { describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
+import { describeBroodCrisis, describeFetusMemoriesForTracker } from './tools.js';
 import { describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents, withoutDiaryReminder } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
@@ -1331,6 +1332,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       ...(amnion.uniform === null ? {} : { amnionDurability: amnion.uniform }),
       ...getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors, { metabolismImmune: Boolean(immune.metabolism), somaticBandPool: item?.profile?.somaticBandPool }),
       ...(fetalEventWindow ? { fetalEvents: fetalEventWindow } : {}),
+      ...(describeBroodCrisis(pregnant) ? { broodCrisis: describeBroodCrisis(pregnant) } : {}),
       // 待补写的镜头外胎儿事件（1.6.2）：数值已结算，追踪模型用 bsFetalEvent 给 routineId 补一句
       ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
       // 产前护理（文字）：没设定时是「未察觉」，有着床的胎儿才送
@@ -1352,6 +1354,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception, identicalSplit: _identicalSplit, drugBias: _drugBias,
           // 1.7.1：胎儿记忆先只记不送；敲器官冷却与头盆不称旗标不外露
           memories: _memories, knockReadyAt: _knockReadyAt, angleSeen: _angleSeen, cephalopelvic: _cephalopelvic,
+          // 1.7.2：宫内格位只送 positionText，带膜出生的暂存不外露
+          row: _row, lane: _lane, birthMembrane: _birthMembrane,
           ...visibleFetus
         } = fetus;
         const placenta = describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1);
@@ -1365,6 +1369,16 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           ...(growth ? { growth } : {}),
           ...(supply ? { supply } : {}),
           ...(placenta ? { placenta } : {}),
+          // 1.7.2：胎儿记忆送追蹤模型选互动对象与意图（白话、手足用角色已知的编号）
+          ...((() => {
+            const lines = describeFetusMemoriesForTracker(fetus, (embryoId) => {
+              const index = visibleFetuses.findIndex((other) => other.embryoId === embryoId);
+              return index >= 0 ? `第${index + 1}胎` : '';
+            });
+            // 大窩节流：五胎以上每胎只送强度最高的三条（未满五胎最多五条）；存档与注册不受影响
+            const kept = lines.slice(0, visibleFetuses.length >= 5 ? 3 : 5);
+            return kept.length ? { memories: kept } : {};
+          })()),
           ...(LABOR_STAGES.includes(String(base.stage || '')) && fetus.embryoId === pregnant.presentingEmbryoId ? { presenting: true } : {}),
           positionText: describeFetalPosition(pregnant, fetus),
           ...(fetus.pendingImplantation ? {} : { health: getFetalHealthTier(fetus).label }),

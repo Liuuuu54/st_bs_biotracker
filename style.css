@@ -6446,14 +6446,15 @@
   color: var(--bsbt-lcd-bg);
 }
 
-/* Sol 6 式：浮在子宫图上、按钮下方的紧凑面板 */
+/* Sol 6 式：浮在子宫图上、按钮下方的紧凑面板（撑满子宫区宽度，避免窄栏乱断句） */
 #bs-biotracker-settings .bs-bt-womb-cards {
   position: absolute;
-  top: 42px;
-  left: calc(50% - 96px + 6px);
+  top: 40px;
+  left: 4px;
+  right: 4px;
   z-index: 4;
-  width: 184px;
-  max-height: 200px;
+  width: auto;
+  max-height: 236px;
   overflow-x: hidden;
   overflow-y: auto;
   padding: 8px 10px;
@@ -6537,7 +6538,42 @@
 }
 
 #bs-biotracker-settings .bs-bt-womb-card-body {
-  padding: 4px 0 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 6px 2px 2px;
+  border-top: 1px dashed color-mix(in srgb, var(--bsbt-lcd-text) 24%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-womb-kv {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 6px;
+  align-items: baseline;
+  line-height: 1.45;
+}
+
+#bs-biotracker-settings .bs-bt-womb-kv-label {
+  font-size: 10px;
+  opacity: 0.62;
+  white-space: nowrap;
+}
+
+#bs-biotracker-settings .bs-bt-womb-kv-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-womb-status-chips {
+  margin-top: 2px;
+}
+
+#bs-biotracker-settings .bs-bt-fetus-tag.is-warn {
+  border-color: var(--bsbt-lcd-text);
+  background: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  font-weight: 600;
 }
 
 #bs-biotracker-settings .bs-bt-womb-thumb {
@@ -6552,6 +6588,17 @@
   align-items: center;
   gap: 4px;
   font-size: 12px;
+}
+
+#bs-biotracker-settings .bs-bt-womb-row-badge {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 400;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  opacity: 0.78;
 }
 
 #bs-biotracker-settings .bs-bt-womb-gender {
@@ -6571,7 +6618,10 @@
 #bs-biotracker-settings .bs-bt-derived-line {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  padding: 3px 0;
+  margin: -3px 0;
+  cursor: help;
 }
 
 #bs-biotracker-settings .bs-bt-derived-label,
@@ -6628,11 +6678,23 @@
 }
 
 /* 缩图下方的健康小条：和缩图同宽，常驻在标题列 */
+/* 健康条外层透明热区：把原本 4px 细缝放大到好触发的 15px 高度 */
+#bs-biotracker-settings .bs-bt-fetal-health-hit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 5px 2px;
+  margin: -3px -2px -4px;
+  box-sizing: border-box;
+  cursor: help;
+}
+
 #bs-biotracker-settings .bs-bt-fetal-health {
   position: relative;
   display: block;
   width: 32px;
-  height: 4px;
+  height: 5px;
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 22%, transparent);
   overflow: hidden;
@@ -6825,7 +6887,8 @@
 }
 
 /* holo 的萤幕底色是半透明，反白会看不见字；改用它选中项目的发光样式 */
-#bs-biotracker-settings.theme-holo .bs-bt-womb-alert {
+#bs-biotracker-settings.theme-holo .bs-bt-womb-alert,
+#bs-biotracker-settings.theme-holo .bs-bt-fetus-tag.is-warn {
   background: rgba(141, 247, 255, 0.18);
   color: #d9fdff;
   box-shadow:

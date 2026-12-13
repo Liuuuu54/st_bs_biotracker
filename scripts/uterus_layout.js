@@ -7,6 +7,7 @@ import { describeFetalPosition, getFetusGrowthShape, getLaborObstruction, getPre
 import { getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './sperm_store.js';
 import { getFetalGrowth } from './fetal_growth.js';
 import { isFetalForm } from './fetus_sprite.js';
+import { getFetusRow, getFetusSide, hasWombSlot, reconcileWombSlots } from './womb_space.js';
 import { deriveOrganShared, getNutrients, getOrganPosition, getSacId, getSupplyShare } from './nourishment.js';
 import {
   EMPTY_STAGES,
@@ -234,6 +235,25 @@ function spermStoreView(profile) {
   };
 }
 
+/**
+ * Z0 那一排、照左右（格位 side，再按 embryoId）排好；宫内所有胎（含未揭晓的）都占格，只画看得见的
+ */
+function pickFrontRow(allFetuses, occupants, presenting, gestating) {
+  if (!gestating || occupants.length === 0) return [];
+  const inWomb = allFetuses.filter((fetus) => fetus && !fetus.pendingImplantation
+    && !(fetus.nestedInEmbryoId && !fetus.nestedReleased && allFetuses.some((host) => host?.embryoId === fetus.nestedInEmbryoId)));
+  let slotOf = (fetus) => fetus;
+  if (!inWomb.every(hasWombSlot)) {
+    const copies = inWomb.map((fetus) => ({ ...fetus }));
+    reconcileWombSlots(copies, { sacOf: getSacId, pinned: new Set(presenting ? [copies[inWomb.indexOf(presenting)]].filter(Boolean) : []) });
+    const map = new Map(inWomb.map((fetus, i) => [fetus, copies[i]]));
+    slotOf = (fetus) => map.get(fetus) || fetus;
+  }
+  const front = occupants.filter((fetus) => fetus === presenting || getFetusRow(slotOf(fetus)) === 0);
+  front.sort((a, b) => (getFetusSide(slotOf(a)) - getFetusSide(slotOf(b))) || (finite(a.embryoId) - finite(b.embryoId)));
+  return front.slice(0, MAX_DRAWN_FETUSES);
+}
+
 export function computeUterusLayout(profile, options = {}) {
   const base = profile?.base || {};
   const pregnant = profile?.pregnant || {};
@@ -252,16 +272,11 @@ export function computeUterusLayout(profile, options = {}) {
     && visible.some((host) => host.embryoId === fetus.nestedInEmbryoId);
   const occupants = visible.filter((fetus) => !isEnclosed(fetus));
 
-  // 最多画 5 胎：先露胎优先，其余照左右顺序补满，画的时候维持原本的左右顺序
+  // 1.7.2：只画最靠宫颈的 Z0 那一排（一排最多 5 胎），左右照格位；还没格位的旧档在副本上补齐，不写回存档
   const showsPresenting = stage === '产兆前驱' || LABOR_STAGES.includes(stage);
   const presentingId = showsPresenting ? pregnant.presentingEmbryoId : null;
   const presenting = occupants.find((fetus) => fetus.embryoId === presentingId) || null;
-  const chosen = new Set(presenting ? [presenting] : []);
-  for (const fetus of occupants) {
-    if (chosen.size >= MAX_DRAWN_FETUSES) break;
-    chosen.add(fetus);
-  }
-  const drawn = occupants.filter((fetus) => chosen.has(fetus));
+  const drawn = pickFrontRow(allFetuses, occupants, presenting, gestating);
 
   const pressureCap = Math.max(1, finite(options.pressureCap, 50));
   const pressureRatio = clamp(finite(base.uterinePressure) / pressureCap, 0, 1);

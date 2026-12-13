@@ -7,6 +7,7 @@ import * as state from '../scripts/state.js';
 import { applyToolCall, getUterinePressureCap } from '../scripts/tools.js';
 import { buildTrackerPayload, getTrackerToolDefinitions } from '../scripts/tracker.js';
 import { buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
+import { areSacLinked, getFetusCell } from '../scripts/womb_space.js';
 
 const REAL_RANDOM = Math.random;
 afterEach(() => { Math.random = REAL_RANDOM; });
@@ -142,7 +143,7 @@ test('一直掷出「往下」时一天只降一格，停在子宫低位并通�
   assert.match(String(P(chatState).notify.secondly), /第1胎下降到子宫低位/);
 });
 
-test('左右换位只交换阵列位置，胎儿的身分与资料不变；不再发出「胚胎分布发生了变化」', () => {
+test('换位只交换宫内格位（1.7.2 起阵列顺序不动），胎儿的身分与资料不变；不再发出「胚胎分布发生了变化」', () => {
   const orders = new Set();
   for (let seed = 11; seed <= 20; seed += 1) {
     Math.random = seeded(seed);
@@ -150,8 +151,9 @@ test('左右换位只交换阵列位置，胎儿的身分与资料不变；不�
     const chatState = setup('孕中期', originals, { pregnantDays: 130, effectivePregnantDays: 130 });
     passDays(chatState, 10);
     const now = P(chatState).pregnant.fetuses;
-    orders.add(now.map((f) => f.embryoId).join(','));
-    assert.deepEqual(now.map((f) => f.embryoId).sort(), [1, 2, 3]);
+    orders.add(now.map((f) => `${f.embryoId}${getFetusCell(f)}`).join(','));
+    assert.deepEqual(now.map((f) => f.embryoId), [1, 2, 3], '阵列顺序不动');
+    assert.equal(new Set(now.map((f) => `${f.row}:${getFetusCell(f)}`)).size, 3, '一格一胎');
     for (const f of now) assert.equal(f.fathers, f.embryoId === 1 ? '父1' : (f.embryoId === 2 ? '乙' : '丙'));
     assert.doesNotMatch(JSON.stringify(P(chatState).notify), /胚胎分布发生了变化/);
   }
@@ -783,7 +785,7 @@ test('共用胎囊（同 sacId）的成员在阵列中必须相邻：被拆开�
   assert.deepEqual(P(chatState).pregnant.fetuses.map((f) => f.embryoId), [1, 3, 2, 4]);
 });
 
-test('左右换位以胎囊为单位：别的胎儿不会夹进同一胎囊中间，整个胎囊会一起搬', () => {
+test('换位以胎囊为单位：同囊两胎始终相连，整个胎囊能和旁边的胎儿换位', () => {
   const twin = { identicalGroup: 1, sacId: 1, tags: ['identical'] };
   const orders = new Set();
   for (let seed = 1; seed <= 30; seed += 1) {
@@ -791,12 +793,12 @@ test('左右换位以胎囊为单位：别的胎儿不会夹进同一胎囊中�
     const chatState = setup('孕中期', [fetus(1, twin), fetus(2, twin), fetus(3), fetus(4)], { pregnantDays: 130, effectivePregnantDays: 130 });
     for (let day = 0; day < 10; day += 1) {
       passDays(chatState, 1);
-      const ids = P(chatState).pregnant.fetuses.map((f) => f.embryoId);
-      assert.equal(Math.abs(ids.indexOf(1) - ids.indexOf(2)), 1, `胎囊被拆开：${ids.join(',')}`);
-      orders.add(ids.join(','));
+      const [a, b] = P(chatState).pregnant.fetuses;
+      assert.ok(areSacLinked(a, b), `胎囊被拆开：${getFetusCell(a)} ${getFetusCell(b)}`);
+      orders.add(P(chatState).pregnant.fetuses.map((f) => `${f.row}${getFetusCell(f)}`).join(','));
     }
   }
-  assert.ok([...orders].some((order) => order.indexOf('3') < order.indexOf('1')), '整个胎囊应能与旁边的胎儿换位');
+  assert.ok(orders.size > 2, '格位应有变化（含整个胎囊与旁边的胎儿换位）');
 });
 
 test('孕早期的胚胎不浮动，也不会发出「降到子宫低位」之类的位置通知', () => {

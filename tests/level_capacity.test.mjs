@@ -78,7 +78,10 @@ test('五胞胎孕中就开始摊开，但还没收到底', () => {
   touch(chatState);
   const [top] = perLevel(chatState);
   assert.ok(top < 5, '宫顶不再五胎全挤');
-  assert.ok(top > 2, `比孕晚的两胎宽松：宫顶 ${top} 胎`);
+  // 1.7.2 起一格一胎：宫顶只有 A、B 两格，五胎同一排时宫顶最多两胎，其余摊到宫中、低位
+  assert.ok(top <= 2, `宫顶 ${top} 胎`);
+  const fetuses = P(chatState).pregnant.fetuses;
+  assert.equal(new Set(fetuses.map((f) => `${f.row}:${f.lane}:${f.descentStage}`)).size, 5, '一格一胎');
 });
 
 test('大小悬殊时小的先被挪：两个小胎一起挤进低位，大胎独占宫中', () => {

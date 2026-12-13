@@ -104,7 +104,8 @@ export const ROSTER_NOTES = {
   雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；胎盘老化（钙化／部分剥离、供养很差）＋胎儿很小且明显迟缓；打瞌睡；衣着不足',
   玛格丽特: '产后恢复｜七种经历工具样本、产后妊娠纹、漏奶、产后宫缩；孕妇裙余裕；减重药生效中',
   噗露: '回归期｜史莱姆 器灵，胎内回归、撑满之痛；只有饰品',
-  萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵，其中三颗同卵挤在同一颗巨蛋里共吃一颗卵黄（生的时候整颗一起出来）；衣着未记录',
+  萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵（1.7.2 前排 5＋后排 3），其中三颗同卵挤在同一颗巨蛋里共吃一颗卵黄（生的时候整颗一起出来）；衣着未记录',
+  珊妮: '孕晚期｜1.7.2 卵胎生六胎综合（前排 5 胎＋后排 1 胎、跨排同壳双黄待破、已孵出幼体子宫乳不足、剩余伴生卵与相残危机警示条）',
 };
 
 export function buildRoster() {
@@ -480,6 +481,35 @@ export function buildRoster() {
           ...(index < 3 ? { identicalGroup: 501, tags: ['identical'], sacId: 501, supplyShare: [0.45, 0.35, 0.2][index] } : {}),
         })),
         nutrients: [organ(1, 'yolk', [501, 502, 503], { reserve: 0.9 })],
+      },
+    })),
+    // 1.7.2 卵胎生综合样本：六胎（前排 5＋后排 1）、已孵出缺乳＋剩余伴生卵＋相残危机警示＋跨排同壳双黄待破
+    珊妮: female('珊妮', merge(pregnancy('孕晚期', 28), {
+      bio: getRacePhysiologyProfile('兽耳族-猫'),
+      base: { age: 24, race: '兽耳族-猫', build: 45, bust: 52, hip: 56 },
+      pregnant: {
+        uterineMilk: {
+          settledTo: 224,
+          ratios: { 601: 0.82, 602: 0.56, 603: 0.34, 604: 0.48 },
+          crisis: { victim: 603, eater: 601, at: 224 * 1440 },
+        },
+        fetuses: [
+          fetus({ embryoId: 601, row: 0, lane: 0, descentStage: -3, fathers: '海德', fatherRace: '人鱼', race: '兽耳族-猫x人鱼', embryoType: '卵胎生', gender: '女', weight: 1.15, health: 58, amnionDurability: 0, companionEggCount: 2 }),
+          fetus({ embryoId: 602, row: 0, lane: 1, descentStage: -3, fathers: '海德', fatherRace: '人鱼', race: '兽耳族-猫x人鱼', embryoType: '卵胎生', gender: '男', weight: 0.95, health: 34, amnionDurability: 0, companionEggCount: 1 }),
+          fetus({ embryoId: 603, row: 0, lane: 0, descentStage: -2, fathers: '海德', fatherRace: '人鱼', race: '兽耳族-猫x人鱼', embryoType: '卵胎生', gender: '女', weight: 0.78, health: 8, healthWarned: true, amnionDurability: 0, companionEggCount: 0 }),
+          fetus({ embryoId: 604, row: 0, lane: 1, descentStage: -2, fathers: '海德', fatherRace: '人鱼', race: '兽耳族-猫x人鱼', embryoType: '卵胎生', gender: '男', weight: 0.9, health: 28, amnionDurability: 0, companionEggCount: 3 }),
+          // 605（前排）与 606（后排）：异卵跨排同壳双黄，605 卵黄已吃完在卵膜里等破壳
+          fetus({ embryoId: 605, row: 0, lane: 0, descentStage: -1, sacId: 605, fathers: '海德', fatherRace: '人鱼', race: '兽耳族-猫x人鱼', embryoType: '卵胎生', gender: '女', weight: 0.92, health: 42, amnionDurability: 100, companionEggCount: 2 }),
+          fetus({ embryoId: 606, row: 1, lane: 0, descentStage: -1, sacId: 605, fathers: '海德', fatherRace: '人鱼', race: '兽耳族-猫x人鱼', embryoType: '卵胎生', gender: '男', weight: 0.88, health: 52, amnionDurability: 100, companionEggCount: 4 }),
+        ],
+        nutrients: [
+          organ(1, 'yolk', [601], { state: 'depleted', reserve: 0, integrity: 0 }),
+          organ(2, 'yolk', [602], { state: 'depleted', reserve: 0, integrity: 0 }),
+          organ(3, 'yolk', [603], { state: 'depleted', reserve: 0, integrity: 0 }),
+          organ(4, 'yolk', [604], { state: 'depleted', reserve: 0, integrity: 0 }),
+          organ(5, 'yolk', [605], { state: 'active', reserve: 0, integrity: 0.75 }),
+          organ(6, 'yolk', [606], { state: 'active', reserve: 0.22, integrity: 0.75 }),
+        ],
       },
     })),
   };

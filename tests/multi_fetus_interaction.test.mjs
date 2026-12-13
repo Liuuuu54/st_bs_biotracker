@@ -48,7 +48,8 @@ const sibling = (chatState, interaction, extra = {}) => applyToolCall(chatState,
 test('crowded twins: a big turn can be blocked by the neighbor and then nothing changes', () => {
   // 足月双胎胎量 2 → 拥挤度 0.6，挡住机率 0.6 × 1/(1+1) = 0.3
   const chatState = setup([fetus(1, { tendencyAngle: 180 }), fetus(2, { tendencyAngle: 0, descentStage: -1 })]); // 孕晚双胎一高一低
-  const snapshot = () => JSON.stringify({ fetuses: F(chatState), vitality: P(chatState).base.vitality, notify: P(chatState).notify });
+  // 1.7.2 起第一次碰到胎儿会补上宫内格位（row/lane），那不算转身造成的变化
+  const snapshot = () => JSON.stringify({ fetuses: F(chatState).map(({ row, lane, ...rest }) => rest), vitality: P(chatState).base.vitality, notify: P(chatState).notify });
   const before = snapshot();
   rolls(0.29);
   const result = rotate(chatState, 0, 0);
@@ -125,10 +126,12 @@ test('sibling shoving can swap sides; snuggling changes nothing but the notice',
   let chatState = setup([fetus(1), fetus(2)]);
   rolls(0, 0.9);
   assert.equal(sibling(chatState, 'shove').applied, true);
-  assert.deepEqual(F(chatState).map((f) => f.embryoId), [2, 1], '换了左右');
+  // 1.7.2 起换位换的是宫内格位（lane），阵列顺序不动
+  assert.deepEqual(F(chatState).map((f) => f.lane), [1, 0], '换了左右');
+  assert.deepEqual(F(chatState).map((f) => f.embryoId), [1, 2]);
   assert.match(P(chatState).notify.secondly, /第2胎和第1胎推挤起来，两胎换了左右位置/, '用换位前的编号（第 2 胎是推的一方）');
 
-  chatState = setup([fetus(1, { descentStage: 0 }), fetus(2)]);
+  chatState = setup([fetus(1, { descentStage: 0 }), fetus(2, { descentStage: -1 })]); // H 只连 F、G
   rolls(0, 0.9);
   assert.equal(sibling(chatState, 'shove').applied, true);
   assert.deepEqual(F(chatState).map((f) => f.embryoId), [1, 2], '已入盆就挤不动');
@@ -136,7 +139,7 @@ test('sibling shoving can swap sides; snuggling changes nothing but the notice',
 
   chatState = setup([fetus(1, { tendencyAngle: 30 }), fetus(2, { tendencyAngle: 200, descentStage: -1 })]);
   // 1.7.1 起依偎记进胎儿记忆，其余不变
-  const plain = () => JSON.stringify(F(chatState).map(({ memories, ...rest }) => rest));
+  const plain = () => JSON.stringify(F(chatState).map(({ memories, row, lane, ...rest }) => rest));
   const before = plain();
   assert.equal(sibling(chatState, 'cuddle').applied, true);
   assert.equal(plain(), before);
@@ -144,7 +147,7 @@ test('sibling shoving can swap sides; snuggling changes nothing but the notice',
   assert.match(P(chatState).notify.secondly, /依偎在一起/);
 });
 
-test('sibling: fetusIndex picks the actor, otherFetusIndex the target; they need not be neighbors', () => {
+test('sibling: fetusIndex picks the actor, otherFetusIndex the target; they must touch in the womb', () => {
   const chatState = setup([fetus(1), fetus(2, { tendencyAngle: 100 }), fetus(3, { tendencyAngle: 200 })]);
   rolls(0, 0.2);
   const result = sibling(chatState, 'kick', { fetusIndex: 2, otherFetusIndex: 1 });
@@ -153,17 +156,16 @@ test('sibling: fetusIndex picks the actor, otherFetusIndex the target; they need
   assert.equal(F(chatState)[2].tendencyAngle, 200, '动手的一胎不动');
 
   const far = setup([fetus(1), fetus(2), fetus(3)]);
-  // 1.4.0 起不必相邻：三胎的两端也能互动；推挤隔着中间的胎时不换位
+  // 1.7.2 起要贴在一起（同排相邻格，或前后排同一格）：三胎排在 C、D、E，两端 C 与 E 隔着 D 碰不到
   rolls(0, 0.2);
   const across = sibling(far, 'kick', { fetusIndex: 0, otherFetusIndex: 2 });
-  assert.equal(across.applied, true, across.message);
-  assert.match(P(far).notify.secondly, /第1胎踢了第3胎一脚/);
-  assert.deepEqual(P(far).visualCue.fetuses, [1, 3]);
+  assert.equal(across.applied, false);
+  assert.match(across.message, /not next to each other/);
   const shoved = setup([fetus(1), fetus(2), fetus(3)]);
   rolls(0, 0.9);
-  assert.equal(sibling(shoved, 'shove', { fetusIndex: 0, otherFetusIndex: 2 }).applied, true);
-  assert.deepEqual(F(shoved).map((f) => f.embryoId), [1, 2, 3]);
-  assert.match(P(shoved).notify.secondly, /隔着中间的胎推挤了一阵，位置没变/);
+  const blocked = sibling(shoved, 'shove', { fetusIndex: 0, otherFetusIndex: 2 });
+  assert.equal(blocked.applied, false);
+  assert.match(blocked.message, /not next to each other/);
 
   const self = sibling(setup([fetus(1), fetus(2)]), 'cuddle', { fetusIndex: 0, otherFetusIndex: 0 });
   assert.equal(self.applied, false);

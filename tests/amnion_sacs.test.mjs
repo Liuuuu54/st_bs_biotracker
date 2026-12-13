@@ -70,8 +70,10 @@ test('孕中孕内胎破囊＝被宿主在宫内生出来：解绑但保留血�
   assert.equal(inner.amnionDurability, 0);
   assert.equal(inner.nestedReleased, true);
   assert.equal(inner.nestedInEmbryoId, 1, '血缘保留给族谱');
-  // 解绑后成了独立的一胎：低位已有宿主，孕晚起各层有容量，被挤到相邻的宫中
-  assert.equal(inner.descentStage, -2, '从宿主的位置就近安顿');
+  // 解绑后成了独立的一胎：1.7.2 起低位有 F、G 两格，就近落在宿主旁边那格
+  assert.equal(inner.descentStage, -1, '从宿主的位置就近安顿');
+  assert.equal(inner.row, host.row);
+  assert.notEqual(inner.lane, host.lane, '不和宿主挤同一格');
   assert.equal(P(chatState).base.stage, '产兆前驱', '内胎破囊不会发动产程');
 });
 
