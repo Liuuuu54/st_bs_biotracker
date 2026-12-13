@@ -44,7 +44,7 @@
 
 這個投影有兩個容易踩到的邊界。世界書排除／白名單處理後，會重新建立只含書名與通過篩選條目的物件；宿主原物件的 `originalData` 可能仍有被排除的完整條目，不能整包傳給模型。[世界書投影](../../scripts/state.js)。角色狀態則遞迴省略 `null`、空字串、空陣列與空物件，但保留 `outfit.mainItemId=null`，因為它表示「衣著未記錄」。只有妊娠相關階段才傳 `pregnantDescription`。[狀態投影](../../scripts/tracker.js)、[妊娠欄位條件](../../scripts/tracker.js)。
 
-1.7.1 起，追蹤 payload 的 `pregnant.fetuses` 按胎提供 `size`（胎重分級）、`growth`（相對受孕潛力的發育遲緩）與 `supply`（器官供給不足）。符合門檻才附標籤，待著床胚胎省略三欄。器官種類、位置、共用及狀態另外由 `placenta` 摘要提供。胎兒的 `memories`、`knockReadyAt`、`angleSeen`、`cephalopelvic` 與妊娠的 `familiarMinutes` 屬於內部存檔欄位，追蹤妊娠投影會省略。[每胎追蹤投影](../../scripts/tracker.js)、[標籤門檻](pregnancy-and-labor.md#追蹤標籤)。
+追蹤 payload 的 `pregnant.fetuses` 按胎提供 `size`（胎重分級）、`growth`（相對受孕潛力的發育遲緩）與 `supply`（供養狀況）。符合門檻才附標籤，待著床胚胎省略三欄。1.7.2 的卵胎生供養文字會提示在膜內等候或孵出後的子宮乳不足。器官種類、位置、共用及狀態另由 `placenta` 摘要提供。胎兒的 `row`、`lane`、`knockReadyAt`、`angleSeen`、`cephalopelvic` 和妊娠的 `familiarMinutes` 留在存檔。[每胎追蹤投影](../../scripts/tracker.js)、[標籤門檻](pregnancy-and-labor.md#追蹤標籤)。
 
 **與變數系統隔離（1.1.7）**：插件注入給主流的 `<bs_biotracker>` 狀態段是一段 JSON，變數系統的模型會把它當成自己的變數。MVU 會另外送一次額外解析：送出前（提示詞就緒或設定就緒時）若正在進行 MVU 額外解析，就把整段拿掉。[隔離](../../index.js)。小白 X 變數 2.0 由主流模型在回覆裡寫 `<state>`，無法從主流請求拿掉，改由注入裡的說明防範：這段不是 MVU、小白 X 或任何變數系統的變數，不得輸出變數更新。酒館本身的變數只由腳本與巨集寫入，不受影響。送給追蹤模型的近期訊息先去掉 MVU 的 `<UpdateVariable>`，小白 X 的變數模組載入時也去掉 `<state>`（這個標籤太通用，有些卡拿來做狀態欄，所以只在小白 X 載入時處理）。[去掉更新區塊](../../scripts/variable_isolation.js)。
 
@@ -56,6 +56,8 @@
 衣櫃與技能是可關閉的擴充系統，由系統頁的 `着衣系统`、`技能系统` 開關決定（預設開啟）。開啟時即使全員衣著未記錄，衣櫃工具與資料也照送，模型可直接換裝；關閉著衣系統時不送衣櫃工具、衣櫃說明與 wardrobe／outfit，關閉技能系統時不送技能工具、技能圖鑑、技能基準、技能說明與角色與胎兒的技能天賦。模型即使呼叫已關閉系統的工具也不執行。[開關](../../scripts/state.js)、[工具過濾](../../scripts/tracker.js)、[狀態投影](../../scripts/tracker.js)。
 
 ### 生殖狀態與提示投影
+
+1.7.2 的追蹤模型會收到各可見胎的白話 `memories`，手足用角色已知的「第 N 胎」稱呼。每胎最多送 5 條；可見胎數 ≥ 5，每胎只送強度最高的 3 條。這只裁切這次送出的文字，存檔仍保留對人 3 格、自身與宮內環境 2 格。相殘危機出現時，`pregnant.broodCrisis` 只提示腹中幼體缺乳躁動。[胎兒記憶投影](../../scripts/tracker.js)、[相殘危機](pregnancy-and-labor.md#同胞相殘危機)。
 
 每個角色的 `base.spermPool`（共池、卵門檻、隨機種子）與逐次接觸 `base.spermContacts` 保存在角色狀態；其中 `spermPool.segment` 是連續段的錨點、凍結來源、係數與首穿資料，存檔重載後從原段續算。建立追蹤 payload 與主流程提示時，深複製後刪除**整個池**及接觸歷史；匯總精源只保留敘事白名單，胎兒的公開審計只留顯示分鐘，孩子的受孕審計從日常提示省略。這項投影不修改保存中的池。[投影](../../scripts/tracker.js)。
 
@@ -90,6 +92,16 @@
 DeepSeek、Gemini 等服務會自動快取「從開頭起完全相同」的提示內容，命中的部分計價便宜得多。所以追蹤請求的順序是刻意排的（1.5.4）：系統提示詞只放同一個聊天裡不變的規則（今天的日期、優先角色的名字改放 payload），payload 先放工具定義、設定、藥物名錄、曆法本身與角色卡，接著是會隨關鍵字變的世界書，最後才是在場精方、角色狀態、今天（`calendar_today`）與最近對話。連續兩輪之間從開頭起相同的部分約 97%。角色卡的描述與世界書只送一份。[buildTrackerPayload](../../scripts/tracker.js)。
 
 ## 快照與宿主保存
+
+1.7.2 的存檔會記住這些妊娠資料，讀檔後接著原本的進度結算。
+
+| 欄位 | 保存內容 |
+|---|---|
+| 胎兒 `row`、`lane` | 子宮內的排與層內格位；舊存檔首次推進時補齊。 |
+| `pregnant.uterineMilk` | 供乳結算進度 `settledTo`、每胎供需比 `ratios`、敲壁六小時限額 `window`、相殘危機 `crisis`。 |
+| `pregnant.inletContest`、`pregnant.membraneWear` | 已結算的入盆爭奪與卵膜磨損節點，避免同一輪重擲或重扣。 |
+| `pregnant.pregnancyKey`、孩子的 `birthPregnancy` | 同一次妊娠的識別，用於對應手足記憶。 |
+| 孩子的 `birth.membrane`、`birth.yolkReserve` | 出生時的卵膜狀況與剩餘卵黃。 |
 
 快照與聊天訊息邊界綁定。回頭編輯訊息後，[對帳邏輯](../../scripts/tracker.js)會尋找仍吻合的最近快照，將狀態還原到該邊界再往前處理；不能假設會從最早一則訊息完整重跑。快照以差量為主，定期或差量過大時改存完整內容，修剪時保留可還原的基底。[快照記錄／還原](../../scripts/state.js)、[匹配](../../scripts/state.js)。
 
