@@ -4,9 +4,9 @@
 //   母体倾向 ＋ 每胎索取 → 本胎 α（只决定母体留多少）→ 体重（脂肪储备）→ 外溢到臀与胸
 //   胸部增长倾向 → 胸（荷尔蒙），臀部增长倾向 → 臀（骨盆变宽）：个人体质，与 α 无关
 // 每胎索取、本胎 α、孕期增量都即时算出、不存；只存基准、倾向，与产后待回落的那一份。
-import { getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile } from './race_config.js';
+import { getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile, getNormalLitterSize } from './race_config.js';
 import { getFetalGrowth } from './fetal_growth.js';
-import { DUE_DATE_DAYS, FIRST_TRIMESTER_END_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
+import { DUE_DATE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 
 export const BODY_BASE_DEFAULTS = Object.freeze({ build: 50, bust: 40, hip: 50 });
 export const BODY_BASE_MAX = 100;
@@ -56,6 +56,49 @@ function clamp(value, min, max, fallback) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(min, Math.min(max, num));
+}
+
+/**
+ * 这一胎是否已经被角色本人知道。异期胎在揭晓（妊娠期一半）之前，
+ * 提示词投影与追踪页都看不到它——它在状态里照常存在、照常发育、照常吃供养力，
+ * 所以模型会看到「负担莫名偏高」，那是伏笔而不是穿帮。完整变量页仍然看得到。
+ */
+export function isFetusKnownToCharacter(fetus) {
+  if (!fetus || typeof fetus !== 'object') return false;
+  if (fetus.pendingImplantation) return false;
+  if (!fetus.conceivedAtDays) return true;
+  return Boolean(fetus.revealed);
+}
+
+/** 多胎让产程更吃力：每多一胎分娩难度 +8% */
+export function getFetusCountBirthModifier(fetusCount) {
+  return 1 + ((Math.max(1, fetusCount) - 1) * 0.08);
+}
+
+// 结算传全部胎儿，主线只传可见成员。均从孕前耐受计算，避免叠加已结算的胎数折减。
+export function calculatePregnancyPhysiology(base, fetuses, originalBio) {
+  // 孕期取最长（最慢）那一胎：母体要怀到最慢的那胎长好，快的那胎只是多待。
+  // 胎儿大小按孕程进度计，不按实际天数，所以多待不会撑出异常巨大的胎儿。
+  let slowestGestation = GESTATION_SPEED_MAX;
+  let birthAccumulator = 0;
+
+  for (const fetus of fetuses) {
+    const raceProfile = getMergedRacePhysiologyProfile(fetus?.race, fetus?.bloodline) || {};
+    const gestationSpeed = clamp(raceProfile.gestationSpeciesSpeed, GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1.0);
+    slowestGestation = Math.min(slowestGestation, gestationSpeed);
+    birthAccumulator += clamp(raceProfile.birthDifficulty, 0.1, 100, 1.0);
+  }
+
+  const averageBirth = birthAccumulator / fetuses.length;
+  const fetusCountModifier = getFetusCountBirthModifier(fetuses.length);
+  // 胎数折减只算超过母亲那一族正常窝数的部分（1.7.1）：多产物种怀自己的正常窝数不算多胎负担；人类正常窝数 1，照旧从第 2 胎起扣
+  const normalLitter = Math.max(1, Math.round(getNormalLitterSize(base?.race, base?.bloodline)));
+  const toleranceCountModifier = Math.max(0.6, 1 - (Math.max(0, fetuses.length - normalLitter) * 0.04));
+  return {
+    gestationSpeciesSpeed: slowestGestation,
+    birthDifficulty: clamp(averageBirth * fetusCountModifier, 0.1, 100, originalBio.birthDifficulty),
+    breedTolerance: clamp(originalBio.breedTolerance * toleranceCountModifier, 0.1, 100, originalBio.breedTolerance),
+  };
 }
 
 function round(value, digits = 2) {

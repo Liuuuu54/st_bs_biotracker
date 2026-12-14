@@ -308,6 +308,7 @@ export function settleFetalHealthWeek(fetus, { at = null, target = FETAL_HEALTH_
 
 // 亲和与健康同一个做法：类别决定方向（亲近＋、疏离－；伤害－、照料＋），change 只看程度
 export const FETAL_EVENT_KINDS = Object.freeze({
+  shell: { group: 'shell', label: '转卵倾向' },
   bonding: { group: 'affinity', label: '母胎亲近', sign: 1 },
   estrangement: { group: 'affinity', label: '母胎疏离', sign: -1 },
   substance: { group: 'harm', label: '有害物质', sensitivity: 'toxic' },
@@ -570,6 +571,7 @@ function foldEmbryoTally(tally, event, embryoId) {
     }
   }
   if (group === 'care' && Number(effect.health) > 0) next.care += 1;
+  if (group === 'shell') next.shell = (next.shell || 0) + (Number(effect.shell) || 0);
   return next;
 }
 

@@ -417,12 +417,14 @@ test('chat state counting ignores empty stored keys', () => {
   assert.equal(state.isChatStateEffectivelyEmpty(populated), false);
 });
 
-test('tracker token budget defaults to 4096 and is clamped', () => {
+test('battery defaults to 8192, preserves saved budgets and clamps outliers', () => {
   resetGlobals();
   const ctx = { chatId: 'token-budget', extensionSettings: {}, saveSettingsDebounced() {} };
   globalThis.SillyTavern = { getContext: () => ctx };
   const settings = state.getSettings(ctx);
-  assert.equal(settings.trackerTokenBudget, 4096);
+  assert.equal(settings.trackerTokenBudget, 8192);
+  settings.trackerTokenBudget = 4096;
+  assert.equal(state.getSettings(ctx).trackerTokenBudget, 4096);
   settings.trackerTokenBudget = 999999;
   assert.equal(state.getSettings(ctx).trackerTokenBudget, 100000);
   assert.equal(settings.lukerMultiAgentManualOnly, true);

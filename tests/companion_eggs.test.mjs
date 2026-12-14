@@ -108,10 +108,12 @@ test('第二产程逐胎娩出：每胎只排出自己的伴生卵，不互相�
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
   const after = chatState.characters['孕母'].profile;
   // 触手怪分娩很快，一小时内可能两胎都生完；逐一核对各自带出的伴生卵
-  const first = after.children.find((child) => child.fathers === '甲');
+  const laid = after.hatchingEggs.flatMap(egg => egg.members);
+  assert.equal(after.children.length, 0);
+  const first = laid.find((child) => child.fathers === '甲');
   assert.equal(first.birthCompanionEggCount, 3);
   assert.match(String(after.notify.secondly), /同时排出3枚伴生卵/);
-  const second = after.children.find((child) => child.fathers === '乙') || after.pregnant.fetuses.find((fetus) => fetus.fathers === '乙');
+  const second = laid.find((child) => child.fathers === '乙') || after.pregnant.fetuses.find((fetus) => fetus.fathers === '乙');
   assert.equal(second.birthCompanionEggCount ?? second.companionEggCount, 7, '另一胎的伴生卵不被挪用');
 });
 

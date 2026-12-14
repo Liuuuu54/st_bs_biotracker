@@ -1,5 +1,5 @@
 import { describeProlapse } from './prolapse.js';
-import { describeCalendarForPrompt, describeCalendarStructure, describeCalendarToday, formatBirthday, getActiveCalendar, legalAge, toLocalYears } from './calendar.js';
+import { EARTH_YEAR_DAYS, describeCalendarForPrompt, describeCalendarStructure, describeCalendarToday, formatBirthday, getActiveCalendar, legalAge, toLocalYears } from './calendar.js';
 import { describeSheathOffset, normalizeSheathOffset } from './body_size.js';
 import { inferPendingPsychology } from './registry.js';
 import { findWorldInfoMissingFromSnapshot, resolveHostWorldInfo, stripExcludedFromSnapshot } from './worldinfo_resolve.js';
@@ -16,7 +16,7 @@ import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
-import { buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
+import { projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
@@ -24,7 +24,7 @@ import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
 import { DEFAULT_WEAR_STATE, sanitizeWearState } from './wardrobe_config.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
-import { describeBellySize, describePregnancyBurden, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
+import { calculatePregnancyPhysiology, describeBellySize, describePregnancyBurden, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
 import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
@@ -68,7 +68,7 @@ import {
   normalizeNarrativeStyle,
   normalizeAutoTrackEveryReplies,
 } from './state.js';
-import { OUTLET_LAYOUT_LABELS, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture } from './race_config.js';
+import { OUTLET_LAYOUT_LABELS, getMergedRacePhysiologyProfile, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture } from './race_config.js';
 import { describeOutletLook, describePouch } from './outlet_look.js';
 import { describeSpermStore } from './sperm_store.js';
 import { getPouchView } from './belly_pouch.js';
@@ -918,7 +918,8 @@ function localizeStateAges(state, calendar, nowMinutes = 0) {
   }
   return state;
 }
-function localizeSireAges(entries, calendar) {
+function localizeSireAges(entries, calendar, forMainFlow) {
+  if (forMainFlow) return entries.map(entry => entry?.age == null ? entry : { ...entry, age: narrativeAge(entry.age, calendar) });
   if (!calendar || !Array.isArray(entries)) return entries;
   return entries.map((entry) => (entry && entry.age !== undefined ? { ...entry, age: entry.age === null ? null : legalAge(Number(entry.age), calendar), ...(entry.bodyChangedAtAge !== undefined ? { bodyChangedAtAge: localYears(entry.bodyChangedAtAge, calendar) } : {}) } : entry));
 }
@@ -1053,8 +1054,32 @@ function getRecentDiaryEntries(profile, limit) {
   return profile.diary.slice(-limit);
 }
 
-function shouldSendPregnantState(base = {}, pregnant = {}) {
+// 主线逐胎资料不带种族，必须在原档上按可见成员另算。不能直接读已计入隐藏胎儿的 bio。
+function visiblePregnancyPhysiology(characters, stateView) {
+  const entries = [];
+  for (const [name, view] of Object.entries(stateView)) {
+    const stage = view?.profile?.base?.stage;
+    if (!view?.profile?.pregnant?.fetuses?.length || MENSTRUAL_STAGES.includes(stage)) continue;
+    const { profile, runtime } = characters[name];
+    const visible = profile.pregnant.fetuses.filter(isFetusKnownToCharacter);
+    if (!visible.length) continue;
+    // 无孕前快照的旧档可能已经扣过耐受，隐藏胎儿存在时不能倒用整窝数据。
+    const { base, pregnant } = profile;
+    const original = runtime?.originalPregnancyBio
+      ?? getMergedRacePhysiologyProfile(base.race, base.bloodline)
+      ?? { birthDifficulty: 1, breedTolerance: 1 };
+    entries.push([name, {
+      ...calculatePregnancyPhysiology(base, visible, original),
+      vitalityLevel: base.vitalityLevel,
+      deliveredCount: pregnant.deliveredCount,
+    }]);
+  }
+  return Object.fromEntries(entries);
+}
+
+function shouldSendPregnantState(base = {}, pregnant = {}, forMainFlow = false) {
   const stage = String(base.stage || '');
+  if (forMainFlow && MENSTRUAL_STAGES.includes(stage)) return false;
   const hasFetuses = Array.isArray(pregnant.fetuses) && pregnant.fetuses.length > 0;
   return hasFetuses
     || PREGNANCY_STAGES.includes(stage)
@@ -1210,17 +1235,17 @@ function describeFigureForPrompt(sourceProfile) {
   ].join('，');
 }
 
-function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '') {
+function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', forMainFlow = false) {
   const next = cloneValue(item);
   const profile = next?.profile || {};
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   const immune = profile.immune || {};
   const metabolism = profile.metabolism || {};
-  const sendPregnantState = shouldSendPregnantState(base, pregnant);
+  const inCycle = MENSTRUAL_STAGES.includes(String(base.stage || ''));
+  const sendPregnantState = shouldSendPregnantState(base, pregnant, forMainFlow);
 
   // 卵子品质（1.5.3）：与精方的 virility／condition 一样给文字；怀孕、产后不送（这时用不到）
-  const inCycle = MENSTRUAL_STAGES.includes(String(base.stage || ''));
   const fertility = inCycle ? describeFertility(base.eggQuality) : '';
   const cycleCondition = inCycle ? describeCycleCondition({ eggQuality: base.eggQuality, cycleEggQuality: base.cycleEggQuality, boosted: fertilityMultiplier(item.profile) > 1 }) : '';
   profile.base = {
@@ -1338,7 +1363,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       // 产前护理（文字）：没设定时是「未察觉」，有着床的胎儿才送
       // 还没设定时写明要做什么：实机验证时模型记了「确认怀孕」的认知却没附护理
       ...(visibleFetuses.some((fetus) => !fetus?.pendingImplantation)
-        ? { prenatalCare: pregnant.prenatalCare ? PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].label : '未察觉（还没设定；她一知道或相信自己怀孕，那条 cognition 必须附 prenatalCare）' }
+        ? { prenatalCare: pregnant.prenatalCare ? PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].label : forMainFlow ? '未察觉' : '未察觉（还没设定；她一知道或相信自己怀孕，那条 cognition 必须附 prenatalCare）' }
         : {}),
       fetuses: visibleFetuses.map((fetus) => {
         const {
@@ -1346,19 +1371,28 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           // 健康只送文字刻度，数值与见底旗标不外露
           health: _health, healthWarned: _healthWarned, healthWarnedAt: _healthWarnedAt, healthCollapsed: _healthCollapsed, spermQuality: _spermQuality,
           // 位置只送紧凑的文字摘要（positionText）；数值、解绑与阻塞旗标不外露
-          descentStage: _descentStage, nestedReleased: _nestedReleased, backSide: _backSide,
+          descentStage: _descentStage, nestedInEmbryoId: hostId, nestedReleased: _nestedReleased, backSide: _backSide,
           inletIntruder: _inletIntruder, shoulderDystocia: _shoulderDystocia, shoulderRelieved: _shoulderRelieved,
           // 产程经过只送文字（labor），时数不外露
           laborRecord: _laborRecord,
           // 供养器官（1.7.0）：编号、份额与胎重基准不外露，只送 placenta 白话
           nutrientId: _nutrientId, sacId: _sacId, supplyShare: _supplyShare, linkEfficiency: _linkEfficiency, weightAtConception: _weightAtConception, identicalSplit: _identicalSplit, drugBias: _drugBias,
-          // 1.7.1：胎儿记忆先只记不送；敲器官冷却与头盆不称旗标不外露
+          // 1.7.1：原始记忆不外露；敲器官冷却与头盆不称旗标不外露
           memories: _memories, knockReadyAt: _knockReadyAt, angleSeen: _angleSeen, cephalopelvic: _cephalopelvic,
           // 1.7.2：宫内格位只送 positionText，带膜出生的暂存不外露
           row: _row, lane: _lane, birthMembrane: _birthMembrane,
           ...visibleFetus
         } = fetus;
-        const placenta = describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1);
+        // 1.7.3：转卵储备、候选与临时判定都留在存档。追踪只需要已确定的结果。
+        stripFetalInternals(visibleFetus);
+        const hostOrder = hostId && !fetus.nestedReleased
+          ? visibleFetuses.findIndex(other => other.embryoId === hostId) + 1 : 0;
+        const decision = !forMainFlow && fetus.embryoType === '胎转卵生'
+          ? ({ egg: '已转卵', live: '已定生胎' })[fetus.shellFate] : '';
+        const placenta = [
+          decision,
+          describeFetusPlacenta(pregnant, fetus, (embryoId) => visibleFetuses.findIndex((other) => other.embryoId === embryoId) + 1),
+        ].filter(Boolean).join('，');
         const size = fetus.pendingImplantation ? '' : getFetalSizeTier(fetus.weight).label;
         const growth = fetus.pendingImplantation ? '' : getFetalGrowthLag(fetus).label;
         const supply = describeFetusSupply(profile, fetus);
@@ -1371,6 +1405,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           ...(placenta ? { placenta } : {}),
           // 1.7.2：胎儿记忆送追蹤模型选互动对象与意图（白话、手足用角色已知的编号）
           ...((() => {
+            if (forMainFlow) return {};
             const lines = describeFetusMemoriesForTracker(fetus, (embryoId) => {
               const index = visibleFetuses.findIndex((other) => other.embryoId === embryoId);
               return index >= 0 ? `第${index + 1}胎` : '';
@@ -1380,7 +1415,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
             return kept.length ? { memories: kept } : {};
           })()),
           ...(LABOR_STAGES.includes(String(base.stage || '')) && fetus.embryoId === pregnant.presentingEmbryoId ? { presenting: true } : {}),
-          positionText: describeFetalPosition(pregnant, fetus),
+          positionText: hostOrder ? `在第${hostOrder}胎体内` : describeFetalPosition(pregnant, fetus),
           ...(fetus.pendingImplantation ? {} : { health: getFetalHealthTier(fetus).label }),
           // 耐受只在明显偏离时送：顽强（强壮母体、高品质精子、强韧的胎儿族、雄核孽种）或脆弱
           ...(fetus.pendingImplantation || !describeFetalResilience(getFetalHarmFactor(profile, fetus)) ? {} : { resilience: describeFetalResilience(getFetalHarmFactor(profile, fetus)) }),
@@ -1501,7 +1536,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
     if (Object.keys(stale).length > 0) profile.staleDescriptionFields = stale;
   }
 
-  if (pregnant.noticeSample && base.isHere !== false) {
+  if (sendPregnantState && pregnant.noticeSample && base.isHere !== false) {
     // Existing gestational clocks include the LMP offset; natural cues use post-conception age.
     const age = Math.max(0, Number(pregnant.effectivePregnantDays) - (pregnant.noticeSample.obstetricOffsetDays ?? 14));
     const count = (pregnant.fetuses || []).filter((x) => !x.nestedInEmbryoId && !x.pendingImplantation).length;
@@ -1528,6 +1563,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
     if (typeof minute === 'number' && Number.isFinite(minute)) holder.pooledConception = { minute };
   }
   if (Array.isArray(profile.children)) profile.children = profile.children.map(projectChildForPrompt);
+  projectHatchingEggs(profile);
   delete profile.bio;
   // immune 只留 metabolism 与 crossSpecies：前者让 prompt 不发本人的需求与衍生需求说明，
   // 后者让异种精液的核型判定照免疫写
@@ -1573,14 +1609,14 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   return next;
 }
 
-function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true) {
+function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true, forMainFlow = false) {
   const profile = item?.profile || {};
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   const notify = profile.notify || {};
   const metabolismImmune = profile.immune?.metabolism === true;
   const hasFetuses = Array.isArray(pregnant.fetuses) && pregnant.fetuses.length > 0;
-  const sendPregnantState = shouldSendPregnantState(base, pregnant);
+  const sendPregnantState = shouldSendPregnantState(base, pregnant, forMainFlow);
   return {
     name: item?.name || '',
     initialized: Boolean(item?.initialized),
@@ -1747,11 +1783,28 @@ function filterNarrativeNeeds(levels, source, density) {
   }));
 }
 
+// 只格式化主线副本；从原始年龄取日龄，避免当地岁数四舍五入后丢失新生儿的天数。
+function narrativeAge(earthAge, calendar) {
+  if (earthAge == null || !Number.isFinite(Number(earthAge))) return earthAge;
+  const years = legalAge(earthAge, calendar);
+  if (years >= 1) return years;
+  const days = Math.floor(Number(earthAge) * EARTH_YEAR_DAYS + 1e-9);
+  if (days < 1) return '刚出生';
+  const months = Math.floor(toLocalYears(earthAge, calendar) * (calendar?.months?.length || 12) + 1e-9);
+  return months ? `${months}个月` : `${days}天`;
+}
+
 /** 一位角色的主线状态：view 是送出的那份（会被改写），source 是原始档案（拿上限） */
 function narrateProfileNumbers(view, source, density = 'balanced') {
   const base = view?.base;
   const raw = source?.base || {};
+  const calendar = getActiveCalendar();
+  if (Array.isArray(view.children)) {
+    view.children = view.children.map((child, index) => child?.age == null ? child
+      : { ...child, age: narrativeAge(source?.children?.[index]?.age ?? child.age, calendar) });
+  }
   if (base) {
+    if (base.age != null) base.age = narrativeAge(raw.age ?? base.age, calendar);
     const stage = String(raw.stage || base.stage || '');
     if (base.vitality !== undefined) base.vitality = tier(ratioOf(raw.vitality, getVitalityInitByLevel(raw.vitalityLevel)), VITALITY_TIERS);
     if (base.psyStress !== undefined) base.psyStress = tier(ratioOf(raw.psyStress, getPsyStressInitByLevel(raw.psyStressLevel) * 2), STRESS_TIERS);
@@ -1771,6 +1824,7 @@ function narrateProfileNumbers(view, source, density = 'balanced') {
   const pregnant = view.pregnant;
   if (pregnant && typeof pregnant === 'object') {
     delete pregnant.effectivePregnantDays;
+    delete pregnant.pendingOffscreen; // 仅供追踪补写镜头外事件
     if (pregnant.amnionDurability !== undefined) pregnant.amnionDurability = describeAmnion(pregnant.amnionDurability);
     if (pregnant.bellySize !== undefined) pregnant.bellySize = describeBellySize(pregnant.bellySize);
     if (pregnant.pushFatigue !== undefined) {
@@ -1787,6 +1841,12 @@ function narrateProfileNumbers(view, source, density = 'balanced') {
         if (fetus.affinity !== undefined) fetus.affinity = describeAffinity(fetus.affinity);
         if (fetus.amnionDurability !== undefined) fetus.amnionDurability = describeAmnion(fetus.amnionDurability);
         delete fetus.eggQuality;
+        // 血统的录入来源不参与叙事。父方单一种族已写在 fatherRace，混血比例仍保留。
+        delete fetus.bloodlineSource;
+        delete fetus.fatherBloodlineSource;
+        if (fetus.fatherRace && fetus.fatherBloodline?.[fetus.fatherRace] === 1
+          && Object.keys(fetus.fatherBloodline).length === 1) delete fetus.fatherBloodline;
+        if (fetus.conceivedAtDays === 0) delete fetus.conceivedAtDays;
         if (fetus.tendencyAngleText) delete fetus.tendencyAngle;
         if (!(Number(fetus.maternalDerivedTypeProgress) > 0)) delete fetus.maternalDerivedTypeProgress;
         else fetus.maternalDerivedTypeProgress = `${Math.round(Number(fetus.maternalDerivedTypeProgress) * 100)}%`;
@@ -1827,7 +1887,7 @@ function trimPaternityClaims(view) {
   return view;
 }
 
-function buildTrackerStateView(existingState, settings = null, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', swordOf = () => '') {
+function buildTrackerStateView(existingState, settings = null, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', swordOf = () => '', forMainFlow = false) {
   const characterCount = Object.keys(existingState || {}).length;
   const diaryLimit = getDiaryRecentLimit(settings, characterCount);
   const wardrobeOn = isWardrobeSystemEnabled(settings);
@@ -1835,8 +1895,8 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
   return Object.fromEntries(
     Object.entries(existingState).map(([name, item]) => {
       const view = item?.profile?.base?.isHere === false
-        ? buildOffscreenCharacterState(item, diaryLimit, wardrobeOn)
-        : buildPromptFacingCharacterState(item, diaryLimit, wardrobeOn, minutesPassed, reproductiveSettings, guardingSireOf);
+        ? buildOffscreenCharacterState(item, diaryLimit, wardrobeOn, forMainFlow)
+        : buildPromptFacingCharacterState(item, diaryLimit, wardrobeOn, minutesPassed, reproductiveSettings, guardingSireOf, forMainFlow);
       if (!diaryLimit && view?.profile?.notify) view.profile.notify = withoutDiaryReminder(view.profile.notify);
       // 扶她、孕夫自己的剑（1.6.0）：大小与外形，同名精方档案才有
       const sword = item?.profile?.base?.isHere === false ? '' : swordOf(name);
@@ -2034,6 +2094,17 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
   const payloadWorldBook = mainflowContextSnapshot ? null : filteredWorldBook;
   const diaryEnabled = getDiaryRecentLimit(settings, Object.keys(existingState || {}).length) > 0;
   const psychologyEnabled = hasBreedingPsychology(existingState);
+  const forMainFlow = reason === 'mainflow';
+  const minutes = Number(chatState.minutesPassed) || 0;
+  const stateView = localizeStateAges(buildTrackerStateView(
+    existingState, settings, minutes, chatState.reproductiveSettings,
+    fetus => getGuardingSire(chatState, fetus),
+    name => {
+      const sire = getSireRecord(chatState, name);
+      return sire ? describeSireSword(sire, minutes, existingState[name]?.profile?.base?.race || '人类', { detail: settings?.genitalDetail === true }) : '';
+    },
+    forMainFlow,
+  ), getActiveCalendar(), minutes);
   // 栏位顺序就是送出的顺序（1.5.4）：服务商的提示快取只认「从开头起完全相同」的那一段，
   // 所以同一个聊天里不变的放前面（工具定义、设定、角色卡），每轮会变的放最后（状态、今天、最近对话）
   const { description: _cardDescription, worldBook: _cardWorldBook, ...cardRest } = currentCharacter;
@@ -2059,8 +2130,9 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     ...(settings?.timeFlowEnabled === false ? { time_frozen: true } : {}),
     world_baseline_prompt: String(settings?.worldBaselinePrompt || '').trim(),
     // 叙事导演（1.6.2）：主线用的描写密度与这一楼的生理提示（上一轮追踪结束时算好）
-    ...(reason === 'mainflow' ? {
+    ...(forMainFlow ? {
       narrative_density: normalizeNarrativeDensity(settings?.narrativeDensity),
+      visible_pregnancy_physiology: visiblePregnancyPhysiology(existingState, stateView),
       ...(Array.isArray(chatState.narrativeCues) && chatState.narrativeCues.length ? { narrative_cues: [...chatState.narrativeCues] } : {}),
     } : {}),
     contraception_levels: contraceptionLevels(settings?.reproductiveSettings),
@@ -2090,8 +2162,10 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
       genitalDetail: settings?.genitalDetail === true,
       recentText: recentMessages.map((message) => message.text).join('\n'),
       guide: settings?.registryDescriptionGuides?.sireDescription ?? DEFAULT_REGISTRY_DESCRIPTION_GUIDES.sireDescription,
-    }), getActiveCalendar()),
-    existing_state: (reason === 'mainflow' ? (state, source) => narrateStateNumbers(state, source, normalizeNarrativeDensity(settings?.narrativeDensity)) : (state) => state)(localizeStateAges(buildTrackerStateView(existingState, settings, Number(chatState.minutesPassed) || 0, chatState.reproductiveSettings, (fetus) => getGuardingSire(chatState, fetus), (name) => (getSireRecord(chatState, name) ? describeSireSword(getSireRecord(chatState, name), Number(chatState.minutesPassed) || 0, existingState[name]?.profile?.base?.race || '人类', { detail: settings?.genitalDetail === true }) : '')), getActiveCalendar(), Number(chatState.minutesPassed) || 0), existingState),
+    }), getActiveCalendar(), forMainFlow),
+    existing_state: forMainFlow
+      ? narrateStateNumbers(stateView, existingState, normalizeNarrativeDensity(settings?.narrativeDensity))
+      : stateView,
     // 主线用：今天＋历法本身（主线提示词不在这里拼快取顺序）
     ...(getActiveCalendar() ? { calendar_note: describeCalendarForPrompt(getActiveCalendar(), Number(chatState.minutesPassed) || 0), calendar_today: describeCalendarToday(getActiveCalendar(), Number(chatState.minutesPassed) || 0) } : {}),
     recent_operation_results: (chatState.lastOperationLogs || []).filter((log) => (['bsAddSperm', 'bsAbortion'].includes(log.name) || (log.name === 'bsReproductiveIntervention' && String(log.message || '').includes('事后避孕'))) && Object.entries(existingState).some(([name, item]) => name === String(log.arguments?.female || '').trim() && item.profile?.base?.isHere !== false)).map(({ name, applied, message, arguments: args }) => ({ name, female: String(args?.female || '').trim(), applied, message })),

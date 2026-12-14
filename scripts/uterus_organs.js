@@ -170,72 +170,76 @@ function drawEggCrack(pen, cx, cy, rx, ry, integrity, C) {
 
 /** 依主題色表推導三類器官的獨立色票（均由主色盤派生，換主題也能保持辨識度） */
 export function organColors(P, mixColor) {
-  // 不定型組織：偏淡紫粉的半透明膠質色系，與暗紅胎盤、金橙卵黃明顯區隔
-  const blobBase = mixColor(P.fetus, P.water, 0.34);
+  // 傳統肉色盤保留原有色調；其餘主題使用專屬器官色，受壓閃爍另讀 P.signal。
+  const placenta = P.organPlacenta ?? P.blood;
+  const yolk = P.organYolk ?? P.signal;
+  const core = P.organCore ?? P.water;
+  const highlight = P.organHighlight ?? (P.organYolk ? P.shine : '#ffffff');
+  const blobBase = mixColor(P.fetus, core, P.organCore ? 0.78 : 0.34);
   const blobDeep = mixColor(blobBase, P.cavityDeep, 0.45);
   return {
-    // 1. 胎盤：厚實暗紅血肉＋深紅絨毛溝＋鮮紅動脈樹
-    placentaDeep: mixColor(P.blood, P.cavityDeep, 0.65),
-    placenta: mixColor(P.blood, P.ovaryHot, 0.32),
-    placentaMid: mixColor(P.blood, P.cavityDeep, 0.2),
-    placentaLight: mixColor(P.blood, P.wallLight, 0.5),
-    vessel: mixColor(P.blood, P.shine, 0.48),
-    vesselDark: mixColor(P.blood, P.cavityDeep, 0.78),
+    // 1. 胎盤：本體、絨毛溝與動脈樹
+    placentaDeep: mixColor(placenta, P.cavityDeep, 0.65),
+    placenta: P.organPlacenta ?? mixColor(placenta, P.ovaryHot, 0.32),
+    placentaMid: mixColor(placenta, P.cavityDeep, 0.2),
+    placentaLight: mixColor(placenta, P.wallLight, 0.5),
+    vessel: mixColor(placenta, P.shine, 0.48),
+    vesselDark: mixColor(placenta, P.cavityDeep, 0.78),
     // 低效率（褪色黯淡血肉＋暗血管）與低完整度（鈣化灰白斑點）
-    placentaDull: mixColor(P.blood, P.cavity, 0.52),
-    placentaDullEdge: mixColor(P.cavityDeep, P.blood, 0.45),
-    vesselDull: mixColor(P.blood, P.wallDark, 0.55),
-    calcify: mixColor(P.egg, '#ffffff', 0.35),
-    calcifyBright: mixColor(P.egg, '#ffffff', 0.72),
+    placentaDull: mixColor(placenta, P.cavity, 0.52),
+    placentaDullEdge: mixColor(P.cavityDeep, placenta, 0.45),
+    vesselDull: mixColor(placenta, P.wallDark, 0.55),
+    calcify: mixColor(P.egg, highlight, 0.35),
+    calcifyBright: mixColor(P.egg, highlight, 0.72),
     crack: mixColor(P.cavityDeep, P.eggShade, 0.28),
-    // 被擠佔（缺血暗紫灰紅）
-    compressed: mixColor(P.cavityDeep, P.blood, 0.24),
-    compressedDeep: mixColor(P.cavityDeep, '#0b0610', 0.38),
+    // 被擠佔時壓低明度
+    compressed: mixColor(P.cavityDeep, placenta, 0.24),
+    compressedDeep: mixColor(P.cavityDeep, P.frame, 0.38),
     compressedVessel: mixColor(P.cavityDeep, P.wallDark, 0.48),
 
-    // 活動臍帶：略帶血肉紅調，疊在淺肉色胎體前也不會隱形；受壓臍帶採缺氧暗紫藍色，與正常臍帶、胎體、宮腔皆高對比
-    cord: mixColor(P.fetus, P.blood, 0.28),
-    cordBright: mixColor(P.fetusLight, P.blood, 0.14),
-    cordShade: mixColor(P.blood, P.fetus, 0.52),
+    // 正常臍帶沿用胎盤色，受壓時取主題膜色與暗部色
+    cord: mixColor(P.fetus, placenta, 0.28),
+    cordBright: mixColor(P.fetusLight, placenta, 0.14),
+    cordShade: mixColor(placenta, P.fetus, 0.52),
     cordDim: mixColor(P.cavity, P.fetus, 0.44),
-    cordCompressed: mixColor(P.water, '#2b2468', 0.58),
-    cordCompressedShade: mixColor(P.cavityDeep, '#1c184c', 0.65),
+    cordCompressed: mixColor(P.water, P.wallDark, 0.58),
+    cordCompressedShade: mixColor(P.cavityDeep, P.frame, 0.65),
 
-    // 2. 卵黃：光滑金橙球囊＋暖橘暗邊＋白金點高光；另備「濃／稀」兩階表達共用不均衡（不與 reserve 大小相衝）
-    yolk: mixColor(P.signal, P.fetus, 0.22),
-    yolkGlow: mixColor(P.signal, P.shine, 0.34),
-    yolkLight: mixColor(P.signal, '#ffffff', 0.68),
-    yolkDark: mixColor(P.signal, P.blood, 0.44),
-    // 濃醇（強勢高份額）：深橘金飽滿
-    yolkRich: mixColor(P.signal, P.blood, 0.24),
-    yolkRichGlow: mixColor(P.signal, P.fetus, 0.08),
-    yolkRichLight: mixColor(P.signal, '#ffffff', 0.52),
-    yolkRichDark: mixColor(P.blood, P.signal, 0.42),
-    // 稀薄（弱勢低份額）：水淡偏白黃
-    yolkPale: mixColor(P.egg, P.signal, 0.28),
-    yolkPaleGlow: mixColor(P.egg, '#ffffff', 0.52),
-    yolkPaleLight: mixColor(P.egg, '#ffffff', 0.78),
-    yolkPaleDark: mixColor(P.eggShade, P.signal, 0.26),
+    // 2. 卵黃：主題色球囊＋暗邊＋點高光；另備「濃／稀」兩階表達共用不均衡（不與 reserve 大小相衝）
+    yolk: mixColor(yolk, P.fetus, 0.22),
+    yolkGlow: mixColor(yolk, P.shine, 0.34),
+    yolkLight: mixColor(yolk, highlight, 0.68),
+    yolkDark: mixColor(yolk, placenta, 0.44),
+    // 濃醇（強勢高份額）
+    yolkRich: mixColor(yolk, placenta, 0.24),
+    yolkRichGlow: mixColor(yolk, P.fetus, 0.08),
+    yolkRichLight: mixColor(yolk, highlight, 0.52),
+    yolkRichDark: mixColor(placenta, yolk, 0.42),
+    // 稀薄（弱勢低份額）
+    yolkPale: mixColor(P.egg, yolk, 0.28),
+    yolkPaleGlow: mixColor(P.egg, highlight, 0.52),
+    yolkPaleLight: mixColor(P.egg, highlight, 0.78),
+    yolkPaleDark: mixColor(P.eggShade, yolk, 0.26),
     yolkVestige: mixColor(P.cavity, P.eggShade, 0.5),
-    stalk: mixColor(P.signal, P.fetusLight, 0.45),
+    stalk: mixColor(yolk, P.fetusLight, 0.45),
 
     // 胎轉卵生過渡色與結晶殼
-    convertMid: mixColor(P.blood, P.signal, 0.46),
-    convertWarm: mixColor(P.blood, P.signal, 0.72),
+    convertMid: mixColor(placenta, yolk, 0.46),
+    convertWarm: mixColor(placenta, yolk, 0.72),
     eggShell: P.egg,
     eggShade: mixColor(P.egg, P.eggShade, 0.45),
-    eggShine: mixColor(P.egg, '#ffffff', 0.58),
+    eggShine: mixColor(P.egg, highlight, 0.58),
     lattice: mixColor(P.eggShade, P.water, 0.34),
     membrane: mixColor(P.water, P.cavity, 0.2),
 
-    // 3. 不定型組織：偏冷紫粉膠質星狀軟團／根鬚菌毯＋發亮營養核泡（與暗紅胎盤、金橙卵黃強烈區隔）
+    // 3. 不定型組織：膠質軟團、根鬚與發亮核泡
     amorphous: blobBase,
     amorphousShade: blobDeep,
     amorphousLight: mixColor(blobBase, P.shine, 0.54),
-    amorphousRim: mixColor(P.water, '#ffffff', 0.42),
-    amorphousNode: mixColor(P.shine, '#ffffff', 0.72),
-    amorphousRoot: mixColor(P.water, P.cavityDeep, 0.35),
-    amorphousStrand: mixColor(P.water, P.fetusLight, 0.45),
+    amorphousRim: mixColor(core, highlight, 0.42),
+    amorphousNode: mixColor(P.shine, highlight, 0.72),
+    amorphousRoot: mixColor(core, P.cavityDeep, 0.35),
+    amorphousStrand: mixColor(core, P.fetusLight, 0.45),
   };
 }
 
@@ -533,7 +537,7 @@ function drawPlacentaBody(hookCtx, organ, geom, C) {
   const veryLowEff = !compressed && efficiency < 0.48;
   const effBranches = compressed ? 3 : veryLowEff ? 2 : lowEff ? 4 : 6;
   const effLength = compressed ? 0.55 : veryLowEff ? 0.42 : lowEff ? 0.58 : 0.76;
-  const isTransitional = (organ.embryoIds || []).some((id) => fetusPositions?.get(id)?.fetus?.sprite?.type === '胎转卵生');
+  const isTransitional = (organ.embryoIds || []).some((id) => fetusPositions?.get(id)?.fetus?.embryoType === '胎转卵生');
 
   // 定案 A+B（面積部分）：依著床固定領地 organ.embryoIds 的份額算左右面積比例（不隨胎兒換位翻轉）
   let asymLeft = 1;
@@ -793,7 +797,7 @@ function drawPlacentaCords(hookCtx, organ, geom, C) {
 
   targets.forEach((pos, idx) => {
     const belly = getFetusBelly(pos);
-    const isTransitional = pos.fetus?.sprite?.type === '胎转卵生';
+    const isTransitional = pos.fetus?.embryoType === '胎转卵生';
     let ix = geom.insertX;
     let iy = geom.insertY;
     const count = targets.length;
@@ -1064,12 +1068,13 @@ function drawYolkSac(pen, cx, cy, r, stalkX, stalkY, C, {
 
 /** 計算同殼多黃／同殼同黃巨蛋的安全幾何（隨同窩他蛋收斂並夾緊在宮腔內，絕不被宮壁切平；供羊膜囊與巨蛋共用對齊） */
 export function getSharedEggGeom(organ, members, layout) {
-  const count = members.length;
+  // 壳的形状看已揭晓成员总数，中心与尺寸只取有投影坐标的成员。
+  const count = organ.embryoIds?.length || members.length;
   const m = getCavityMetrics(layout);
-  let cx = Math.round(members.reduce((s, item) => s + item.x, 0) / count);
-  let cy = Math.round(members.reduce((s, item) => s + item.y, 0) / count);
-  const avgSize = members.reduce((s, item) => s + item.fetus.size, 0) / count;
-  const hasOtherSiblings = (layout?.fetuses?.length || count) > count;
+  let cx = Math.round(members.reduce((s, item) => s + item.x, 0) / members.length);
+  let cy = Math.round(members.reduce((s, item) => s + item.y, 0) / members.length);
+  const avgSize = members.reduce((s, item) => s + item.fetus.size, 0) / members.length;
+  const hasOtherSiblings = (layout?.fetuses?.length || 0) > members.length;
   const crowdMult = hasOtherSiblings ? 0.72 : 1;
 
   const isDual = count === 2 && organ.shared === 'outer';
@@ -1112,7 +1117,7 @@ export function getSharedEggGeom(organ, members, layout) {
  */
 function drawSharedShellEgg(hookCtx, organ, members, C) {
   const { pen, P, layout, fetusPositions, tick = 0 } = hookCtx;
-  const count = members.length;
+  const count = organ.embryoIds.length;
   const first = members[0].fetus;
   const isLattice = first.sprite.type === '胎转卵生';
   const compressed = isEffectivelyCompressed(organ);
@@ -1266,7 +1271,7 @@ function drawYolkOrgan(hookCtx, organ, C, pass) {
   const compressor = resolveCompressor(organ, fetusPositions);
   const shares = organ.shares || null;
 
-  if (eggForm && members.length >= 2 && (organ.shared === 'outer' || organ.shared === 'all')) {
+  if (eggForm && organ.embryoIds.length >= 2 && (organ.shared === 'outer' || organ.shared === 'all')) {
     if (pass === 'before') {
       for (const m of members) skipFetusIds.add(m.fetus.embryoId);
     } else {

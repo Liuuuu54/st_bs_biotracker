@@ -22,6 +22,7 @@ import { CROSS_RACE_DIFFICULTY_MULTIPLIER, EMBRYO_TYPE_MISMATCH_MULTIPLIER, calc
 import { isRealisticWorld } from '../world_mode.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from '../diapause.js';
 import { getBaseRaceName } from '../race_config.js';
+import { calculatePregnancyPhysiology, isFetusKnownToCharacter } from '../maternal_body.js';
 import { getMainlinePlacentaNote } from '../nourishment.js';
 import { getActiveCalendar } from '../calendar.js';
 
@@ -219,7 +220,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- fetuses[*].chimera: 受精卵早期融合的嵌合资料，包含来源数量、父源、母源与融合前性别。没有融合时不出现。',
   '- fetuses[*].tags: 系统标注的胎儿来历标签（如 chimera/surrogacy/identical），由系统推导或在事件发生当下写入，只读，不要自行增删。本轮出现过的标签会在下方另行说明。',
   '- fetuses[*].identicalGroup: 同卵分裂的组别编号；带同一编号且 tags 含 identical 的胎儿由同一颗受精卵分裂而来。没有分裂时不出现。',
-  '- fetuses[*].nestedInEmbryoId: 孕中孕专用——这一胎套在体内哪一颗胎儿之中（指向该胎的内部编号）。它的母亲是那颗胎儿，父亲照常是精源；出生后两个孩子一起娩出，被套的那个的母亲就是同胎的另一个孩子。孕中孕藏得比一般异期胎更久，要到孕晚期才会出现在 fetuses 里。',
+  '- 孕中孕：positionText 写「在第N胎体内」时，N 是当前可见胎序，宿主胎儿是内胎的母亲。只写「在宿主胎儿体内」时不猜宿主身份。内胎随宿主娩出，释放后按实际胎位描述。',
   '- fetuses[*].conceivedAtDays: 异期复孕专用——这一胎受精或植入当下的 effectivePregnantDays。该胎自己的孕龄 = effectivePregnantDays 减去这个值，所以同腹胎儿的发育进度可能不同。一般妊娠不出现。',
   '- 异期复孕的胎儿在进入孕中期之前不会出现在 fetuses 里，也不计入 fetusesCount：角色本人还不知道自己怀了两胎。它在系统里照常发育、照常消耗供养力，所以在揭晓前你会看到供养负担与体感比胎数应有的更重——那是伏笔，可以据此写身体的异样，但不要直接写破「其实有两胎」。揭晓时系统会以 notify 告知。',
   '- fetuses[*].fatherRace: 父方种族字符串，已去除 [derived] 前缀，用于理解父源与 fatherDerivedType。',
@@ -240,9 +241,9 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- fetuses[*].tendencyAngle: 胎位角度，0/360=头位，180=臀位，90或270=横位，禁止反写；影响第二产程的难度。若 notify 发出难产警示，应优先考虑 bsChildbirth 手术产。',
   '- fetuses[*].tendencyAngleText: 系统额外附带的胎位文字说明，如 头位(头朝下)/臀位(臀部朝下)/横位/斜位。',
   '- fetuses[*].positionText: 这一胎在子宫里的深度，由系统的胎动与产程自动结算：顶到宫顶／宫中／子宫低位／入盆／进入产道／着冠／先露部已出；卡住时会写明（如 与另一胎在入口互锁、肩部卡住、在宿主胎儿体内）。描写胎儿位置、腹部下沉、入盆时须与它一致，不要自行改写。',
-  '- fetuses[*].placenta: 这一胎的胎盘（或不定型组织）长在哪、跟谁共用、分得多少、有没有被别的胎儿压住，由系统结算；「同羊膜囊」是几胎挤在同一个囊里。多胎时 placenta 写出各胎的胎盘位置与分配，可用来写胎儿之间争抢、挤占；单胎只在值得写进剧情时出现（前壁胎动较闷、低置、前置）。写「完全前置，不能顺产」时不能让她顺产，要生须用 bsChildbirth 手术产。',
+  '- fetuses[*].placenta: 这一胎的胎盘（或不定型共生核）长在哪、跟谁共用、分得多少、有没有被别的胎儿压住，由系统结算；「同羊膜囊」是几胎挤在同一个囊里。多胎时 placenta 写出各胎的胎盘位置与分配，可用来写胎儿之间争抢、挤占；单胎只在值得写进剧情时出现（前壁胎动较闷、低置、前置）。写「完全前置，不能顺产」时不能让她顺产，要生须用 bsChildbirth 手术产。',
   '- fetuses[*].size／growth／supply（1.7.1，系统结算，有才出现）：size 是这一胎相对母体的大小（偏大、巨大胎、超巨胎；偏小、很小、极小），一胎有两胎份量的超巨胎也是正当结果；growth 是比它自己该有的大小长得慢（发育偏缓、明显迟缓），天生小不算；supply 是胎盘供养跟不上（供养略差、偏弱、很差），多胎挤着本来就会略差。描写只写份量感与体感（沉、坠、顶得满、肚子不太见长），不写公斤数、百分比与医学名词。',
-  '- fetuses[*].backSideText: 胎背朝母体哪一侧（左前／右前／左后／右后；横位时写成朝上或朝下、偏前或偏后）。与胎位角度互相独立，由系统的胎动与产程结算；胎背朝后（枕后位）时胎儿的脸朝母体腹侧，真实分娩模式下产程较慢、较痛。描写胎动方向、胎背贴着哪一侧肚皮时须与它一致。卵生、胎转卵生出生时是蛋，没有这一项，也没有枕后位。',
+  '- fetuses[*].backSideText: 胎背朝母体哪一侧（左前／右前／左后／右后；横位时写成朝上或朝下、偏前或偏后）。与胎位角度互相独立，由系统的胎动与产程结算；胎背朝后（枕后位）时胎儿的脸朝母体腹侧，真实分娩模式下产程较慢、较痛。描写胎动方向、胎背贴着哪一侧肚皮时须与它一致。已成蛋者不按枕后位描写。',
   '- fetuses 的排列顺序是子宫里由左至右的相对位置，不代表出生顺序；正在下降或娩出的那一胎带 presenting=true。',
   '- fetuses[*].affinity: 母胎之間的親密度（-50～50），由 bsFetalEvent 的 bonding（亲近）、estrangement（疏离）改变，也会参与 derivedType 进展。',
   '- fetuses[*].maternalDerivedTypeProgress: 与母体(正)/父源(負)衍生同化的进度，范围 -100 到 100；系统按母胎亲密度（往母方）与母亲对胎父的身体熟悉度（往父方）拉锯推进，不要直接改。',
@@ -669,8 +670,8 @@ export function buildTrackerSystemPrompt(basePrompt = '', descriptionGuides = nu
       '- 若剧情明确显示某角色进入当前场景、开始参与当前互动或重新同行，调用 bsSetCharacterPresence，参数必须为 {"female":"角色名","isPresent":true}；明确离开、失联或转为幕外时才传 false。不要以 isHere 作为参数名，也不要无依据切换。',
     ].join('\n'));
   }
-  const embryoTypeLorePrompt = payload?.realistic_world === true ? '' : buildEmbryoTypeLorePrompt(payload || {});
-  if (embryoTypeLorePrompt) parts.push(embryoTypeLorePrompt);
+  const guidance = buildPregnancyGuidance(payload?.existing_state, { tracking: true, realistic: payload?.realistic_world });
+  if (guidance) parts.push(guidance);
   // 写实世界全是人类，没有依个体的物种；对方特别高大或矮小时仍可依工具说明传 maleBodySize
   if (payload?.realistic_world !== true) parts.push(buildBodySizeToolNote({ selection: payload?.race_catalog_selection || null }));
   const sireBlock = buildSireTrackerBlock(payload, descriptionGuides);
@@ -788,10 +789,15 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
   }
   if (profiles.some((profile) => profile.pregnant)) {
     lines.push(
-      '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小（平坦、微隆、明显隆起、浑圆、足月大小、硕大、巨大；产后会慢慢缩回）；burden 孕期对行动与体力的拖累（已照她的承载耐受算好，写走路、起身、干活、打斗吃不吃力以它为准，耐受高的可挺着孕肚照常奔波战斗）；allocation 这胎养分偏给谁；pain（在角色层）生殖疼痛与来源，标了痛即为爽时她把这些痛感受为快感（不因此加性欲）；fetalMovementFelt 她现在感觉不感觉得到胎动（看胎量，不看孕龄），false 时不写她感到胎动；laborPhase 产程内部阶段；laborPain 分娩疼痛 0-10，描写不得明显超过；amnionDurability 或胎儿上的 amnion 表示羊膜（完好、变薄、很薄、已破），已破即破水。',
-      '- pregnant.laborEffort / pushFatigue（产程中）：push 表示产妇正在用力、rest 表示停下来喘口气；第一产程用力是白费力气；pushFatigue 用力疲劳（还有余力、疲惫、力竭），力竭时越推越没效果，描写可体现喘息与脱力。',
-      '- fetuses 按子宫里由左到右排列，不代表出生顺序；presenting=true 是正在下降或娩出的那一胎。weight 胎儿个头（适中，或偏大、巨大胎、超巨胎、偏小、很小、极小；写着「生产时可能卡住」时，生产可能真的卡住，描写不要先替它卡住）；growth 有才出现，是这一胎比该有的小、长得慢（发育偏缓、明显迟缓）；affinity 母胎亲密度（亲近、略亲、一般、疏离、排斥）；health 胎儿健康（健壮／平稳／虚弱／危急），描写胎儿状况须一致，不写出刻度本身；resilience 顽强（很耐疏忽与伤害，可写母体挺着肚子照样奔波、胎儿稳如磐石）或脆弱（稍有闪失就会出事），没有就是一般；positionText、backSideText、tendencyAngleText 是胎位现况，描写须一致；placenta 是胎盘带来的后果（胎动较闷、前置不能顺产、某胎供养分得少），有才出现。',
+      '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小，产后渐缩；burden 已含承载耐受，行动吃力程度以它为准；allocation 养分偏向。角色层 pain 为生殖疼痛及来源，痛即为爽不增加性欲。fetalMovementFelt 依胎量判定，false 时不写她感到胎动。amnionDurability 或胎儿 amnion 为羊膜，已破即破水。',
+      '- laborPhase 产程阶段；laborPain 分娩疼痛 0-10，描写不得明显超过。',
+      ...(profiles.some(p => p.pregnant?.laborEffort || p.pregnant?.pushFatigue != null)
+        ? ['- pregnant.laborEffort / pushFatigue（产程中）：push 表示产妇正在用力、rest 表示停下来喘口气；第一产程用力是白费力气；pushFatigue 用力疲劳（还有余力、疲惫、力竭），力竭时越推越没效果，描写可体现喘息与脱力。'] : []),
+      '- fetuses 序号只指认本轮胎儿，不代表出生顺序或排数。presenting=true 正下降或娩出。weight 个头，「生产时可能卡住」仅为风险；growth 发育迟缓；affinity 母胎亲密度；health 按健康状况写，不报刻度；resilience 对疏忽与伤害的耐受，未列为一般。胎位遵循 positionText、backSideText、tendencyAngleText。placenta 为供养器官影响，须遵守顺产限制。',
     );
+  }
+  if (profiles.some(p => p.hatchingEggs)) {
+    lines.push('- hatchingEggs 是已娩出、尚未孵化的整蛋；同壳多胎共用一枚。本次产后恢复结束时由系统统一孵化。它们不在宫内，也未计入 children，不要重复描写分娩或自行判定孵化。');
   }
   if (profiles.some((profile) => profile.base?.stage === '胚前期')) {
     lines.push('- 胚前期：怀孕 5 周内，受精卵刚着床。没有孕吐、乳房胀痛、频尿等任何症状，肚子毫无变化，月经可能才刚迟到；除非验孕或世界观里的诊察手段，本人与旁人都察觉不到怀孕。胎儿性别还看不出来（fetuses 不带性别），不要写出性别。');
@@ -838,6 +844,31 @@ function buildCalendarBlock(note, forTracker) {
   ].join('\n');
 }
 
+// 仅在主线最终序列化时合并重复字段。保留每胎原顺序，稀疏字段仍带名称。
+function compactNarrativeFetuses(state) {
+  for (const item of Object.values(state)) {
+    const pregnant = item?.profile?.pregnant;
+    const rows = pregnant?.fetuses;
+    if (!Array.isArray(rows) || rows.length < 5 || !rows.every(row => row && typeof row === 'object')) continue;
+    const columns = Object.keys(rows[0]).filter(key => rows.every(row => Object.hasOwn(row, key) && row[key] != null));
+    const shared = columns.filter(key => rows.every(row => row[key] === rows[0][key]));
+    const fields = columns.filter(key => !shared.includes(key));
+    const table = {
+      ...(shared.length ? { 各胎共有: Object.fromEntries(shared.map(key => [key, rows[0][key]])) } : {}),
+      逐胎列名: [...fields, '其他'],
+      fetuses: rows.map(row => [
+        ...fields.map(key => row[key]),
+        Object.fromEntries(Object.entries(row).filter(([key]) => !columns.includes(key))),
+      ]),
+    };
+    if (JSON.stringify(table).length < JSON.stringify(rows).length) {
+      const { fetuses, ...summary } = pregnant;
+      item.profile.pregnant = { ...summary, ...table };
+    }
+  }
+  return state;
+}
+
 export function buildMainFlowStatePrompt(payload = {}) {
   const trackedState = payload?.existing_state && typeof payload.existing_state === 'object' ? payload.existing_state : {};
   const presentSires = (Array.isArray(payload?.registered_sires) ? payload.registered_sires : [])
@@ -846,10 +877,17 @@ export function buildMainFlowStatePrompt(payload = {}) {
   if (Object.keys(trackedState).length === 0) return '';
   const density = ['story', 'balanced', 'immersive'].includes(payload?.narrative_density) ? payload.narrative_density : 'balanced';
   const existingState = projectNarrativeState(trackedState, payload.recent_operation_results);
-  const racePhysiologyPrompt = payload?.realistic_world === true ? '' : buildRacePhysiologyPrompt(payload || {});
+  const visibleCounts = Object.values(existingState).map(item => item?.profile?.pregnant?.fetuses?.length || 0);
+  const largePregnancy = visibleCounts.some(count => count >= 5);
+  // 所有主线附加说明都从同一份可见状态生成，避免经由偏移、衍生或特殊来历泄露未着床胚胎。
+  const narrativePayload = { ...payload, existing_state: existingState };
+  const racePhysiologyPrompt = payload?.realistic_world === true ? '' : buildRacePhysiologyPrompt(narrativePayload, {
+    compact: visibleCounts.some(count => count > 0),
+    compactShifts: largePregnancy,
+  });
   // 特殊来历的胎儿只丢一串 tags 给主线模型，它无从判断该怎么写。
   // 与种族短叙述同规则：只解释本轮真的出现过的标签，没出现就不占 token。
-  const fetusTagLines = describeFetusTags(collectRelevantFetusTags(payload || {}));
+  const fetusTagLines = describeFetusTags(collectRelevantFetusTags(narrativePayload));
   const fetusTagBlock = fetusTagLines.length > 0
     ? ['', '[本轮出现的特殊胎儿来历]', ...fetusTagLines].join('\n')
     : '';
@@ -866,10 +904,12 @@ export function buildMainFlowStatePrompt(payload = {}) {
     '状态为只读；若剧情没有明确触发变化，不要编造与之冲突的生理、心理或关系变化。',
     '本段不是 MVU、小白 X 或任何变量系统的变量，由插件自行维护：不得对其中任何字段输出 UpdateVariable、JSONPatch、<state> 或其他变量更新。',
     '',
+    buildPregnancyGuidance(existingState, { cues: payload.narrative_cues, realistic: payload.realistic_world }),
     buildMainFlowFieldNotes(existingState, density),
+    ...(largePregnancy ? ['有逐胎列名时，fetuses 每行一胎，按列名读取并合并各胎共有信息。行号从1起，仅用于本轮指认。'] : []),
     '',
     '[当前已注册角色状态]',
-    serializeStateForPrompt(existingState),
+    serializeStateForPrompt(largePregnancy ? compactNarrativeFetuses(existingState) : existingState),
     ...(presentSires.length > 0 ? ['[在场精方]', '已建档的精方（精液提供者）；只读，描写须与描述一致。virility 是天生的精力与繁殖力，condition 是此刻的状态（存量、繁殖季、精力高峰；存量偏低时射精较稀、量较少），精液的稀稠多寡以 condition 为准；sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小）；没有这些栏代表一般、与体型相称。', serializeStateForPrompt(presentSires)] : []),
     ...(payload.recent_operation_results?.length ? ['[上轮已结算的生殖操作结果]', '可据此描写合理可见的后果（例如破套可能当场被发现），不要求本轮处理；这不是角色已知的事实，不得让角色无依据得知受孕、胎数或胎父，也不能自动写入认知。', serializeStateForPrompt(payload.recent_operation_results.map(({ name, applied, message }) => ({ name, applied, message })))] : []),
     fetusTagBlock,
@@ -902,6 +942,28 @@ export function buildMainFlowCueBlock(cuesInput, styleInput = '') {
   ].filter(Boolean).join('\n');
 }
 
+export function projectHatchingEggs(profile) {
+  if (typeof profile.hatchingEggs === 'string') return;
+  // 待孵蛋交接含原始记忆、编号与壳膜数值，提示只需要知道有几枚、各有几胎。
+  const eggs = profile.hatchingEggs;
+  if (Array.isArray(eggs) && eggs.length) {
+    const counts = eggs.map(egg => egg?.members?.length ? `${egg.members.length}胎` : '胎数未知');
+    profile.hatchingEggs = `待孵蛋${eggs.length}枚（${counts.join('、')}）`;
+  } else {
+    delete profile.hatchingEggs;
+  }
+}
+
+// 仅处理提示词副本。直接组装主线时也可能收到尚未投影的胎儿。
+export function stripFetalInternals(view) {
+  delete view.nestedInEmbryoId;
+  delete view.nestedReleased;
+  delete view.memories;
+  for (const key of Object.keys(view)) {
+    if (/^shell[A-Z]/.test(key)) delete view[key];
+  }
+}
+
 /**
  * 主线叙事看到的角色状态：避孕结果只在刚结算后的下一次叙事出现（之后仍保存在资料里，
  * 但不再每轮提醒）；notify 整栏拿掉，改由叙事导演给提示
@@ -915,6 +977,7 @@ export function projectNarrativeState(existingState = {}, recentResults = []) {
   return Object.fromEntries(Object.entries(existingState || {}).map(([name, item]) => {
     if (!item?.profile) return [name, item];
     const profile = { ...item.profile };
+    projectHatchingEggs(profile);
     // 点名过期字段是给追踪模型的，主线不需要
     delete profile.staleDescriptionFields;
     // 身材上次改变时的年龄只给追踪模型判断能不能用 bsGrowBody
@@ -932,8 +995,9 @@ export function projectNarrativeState(existingState = {}, recentResults = []) {
     if (Array.isArray(profile.pregnant?.fetuses)) {
       // 胚前期（5 周内）性腺还没分化，旁白拿不到性别；进孕早期才给
       const embryonic = profile.base?.stage === '胚前期';
-      profile.pregnant = { ...profile.pregnant, fetuses: profile.pregnant.fetuses.map((fetus) => {
-        let stripped = stripNarrativeHiddenTags(fetus);
+      profile.pregnant = { ...profile.pregnant, fetuses: profile.pregnant.fetuses.filter(isFetusKnownToCharacter).map((fetus) => {
+        let stripped = { ...stripNarrativeHiddenTags(fetus) };
+        stripFetalInternals(stripped);
         // 胎盘位置细节给追踪模型；主线只收会影响描写的后果（胎动较闷、前置不能顺产、分得少）
         if (stripped && typeof stripped === 'object' && stripped.placenta !== undefined) {
           const { placenta, ...rest } = stripped;
@@ -946,8 +1010,10 @@ export function projectNarrativeState(existingState = {}, recentResults = []) {
       }) };
     }
     if (Array.isArray(profile.children)) profile.children = profile.children.map(stripNarrativeHiddenTags);
-    if (profile.pregnant?.fetalEvents) {
-      const { fetalEvents: _fetalEvents, ...pregnant } = profile.pregnant;
+    if (profile.pregnant) {
+      const { fetalEvents: _fetalEvents, pendingOffscreen: _pending, ...pregnant } = profile.pregnant;
+      if (Array.isArray(pregnant.fetuses) && pregnant.fetusesCount != null) pregnant.fetusesCount = pregnant.fetuses.length;
+      if (pregnant.prenatalCare?.startsWith?.('未察觉（')) pregnant.prenatalCare = '未察觉';
       profile.pregnant = pregnant;
     }
     // notify 是写给追踪模型的（1.6.7）：主线要知道的事改由叙事导演给（「刚刚发生」「限制」等提示）
@@ -1181,7 +1247,7 @@ function formatNeedDuration(hours) {
  * 代谢步调（1.5.4）给模型与百科看：恒温、不水栖、不独居的就是人类，回传空字串省掉这一行。
  * 混血照血统加权；体型另乘系数（大的慢、小的快），这里不算进去。
  */
-export function getMetabolismPaceText(race, bloodline = null, tie = null) {
+export function getMetabolismPaceText(race, bloodline = null, tie = null, compact = false) {
   const pace = getMergedMetabolismPace(race || '', bloodline, null, null, tie);
   const keys = Object.keys(BASE_NEED_HOURS);
   const changed = keys.filter((key) => Math.abs((pace[key] ?? 1) - 1) >= 1e-6);
@@ -1191,6 +1257,7 @@ export function getMetabolismPaceText(race, bloodline = null, tie = null) {
   if (pace.type !== 'warm') traits.push(`${type.label}${type.hint ? `（${type.hint}）` : ''}`);
   if (pace.aquatic) traits.push('水栖，一直泡在水里，不太渴');
   if (pace.solitary) traits.push('天性独来独往，很少觉得寂寞');
+  if (compact && traits.length) return traits.join('；');
   const durations = changed.map((key) => `${PACE_LABELS[key]} ${formatNeedDuration(BASE_NEED_HOURS[key] / (pace[key] || 1))}`);
   return `${traits.length ? `${traits.join('；')}；` : ''}从零到满约：${durations.join('、')}（人类：饿 16 小时、渴 12 小时、尿 8 小时、便 36 小时、困 18 小时、伴 7 天；体型大的再慢一些、小的再快一些）。`;
 }
@@ -1475,10 +1542,19 @@ function describeDiapauseLore(race) {
   return `受精当下母体虚弱、压力大、饿或渴时，这族精方留下的胚胎常先睡上一到几个周期才着床，处境好就照常着床；${nature}`;
 }
 
-function buildSingleRacePhysiologyBlock(race, { growthDetail = false } = {}) {
+function buildSingleRacePhysiologyBlock(race, { growthDetail = false, compact = false } = {}) {
   const profile = getRacePhysiologyProfile(race);
   if (!profile) return '';
   const introductionLine = getRaceIntroductionLine(race);
+  if (compact) {
+    return [
+      `【${sanitizePromptText(race)}】${introductionLine || ''}`,
+      `周期${formatCycleWithDormancy(profile.menstrualLengthRatio, profile.dormancyDays, profile.seasonCycles)}，孕期${formatGestation(profile.gestationSpeciesSpeed)}，基准恢复${computePostpartumRecoveryDays({ recoveryCoefficient: profile.recoveryCoefficient })}天`,
+      `分娩难度${formatNumber(profile.birthDifficulty)}，承载耐受${formatNumber(profile.breedTolerance)}，胎量×${formatNumber(getFetalBulkRatioByRace(race))}，${FETAL_GROWTH_SHAPE_LABELS[getFetalGrowthShapeByRace(race)]}`,
+      `体型${getRaceCatalogBodyTag(race)}`, getMetabolismPaceText(race, null, null, true),
+      Number(profile.spermStorageDays) > 0 && formatSpermStorage(profile.spermStorageDays), describeDiapauseLore(race),
+    ].filter(Boolean).map(part => part.replace(/。$/, '')).join('。');
+  }
   return [
     `【${sanitizePromptText(race)}】`,
     introductionLine ? `- 物种短敘述: ${introductionLine}` : '',
@@ -1651,20 +1727,21 @@ function shouldSendRaceBlock(race, selection) {
   return race !== '人类' || isRaceInCatalogSelection(selection, '人类');
 }
 
-function buildRacePhysiologyLoreBlock(race, includeAverage = true, selection = null) {
+function buildRacePhysiologyLoreBlock(race, includeAverage = true, selection = null, compact = false) {
   const value = String(race || '').trim();
   if (!value) return '';
   const components = getRaceComponents(value);
   if (components.length === 0) return '';
   if (components.length === 1) {
     if (!shouldSendRaceBlock(components[0], selection)) return '';
-    return [`[种族生理补充设定]`, buildSingleRacePhysiologyBlock(components[0])].join('\n');
+    const block = buildSingleRacePhysiologyBlock(components[0], { compact });
+    return !block || compact ? block : '[种族生理补充设定]\n' + block;
   }
   return [
     '[种族生理补充设定]',
     `该角色为混血/复合种族：${components.map(sanitizePromptText).join(' x ')}`,
     '请同时理解各族生理参数，不要把混血直接脑补成单一物种。',
-    ...components.filter((part) => shouldSendRaceBlock(part, selection)).map((part) => buildSingleRacePhysiologyBlock(part)).filter(Boolean),
+    ...components.filter((part) => shouldSendRaceBlock(part, selection)).map((part) => buildSingleRacePhysiologyBlock(part, { compact })).filter(Boolean),
     includeAverage ? buildHybridAverageBlock(value) : '',
   ].join('\n\n');
 }
@@ -1756,7 +1833,7 @@ function buildSpermCalculationBlock(characterState) {
   return lines.join('\n\n');
 }
 
-function buildPregnancyShiftBlock(characterState) {
+function buildPregnancyShiftBlock(characterState, compactOwner = '', visibleShift = null) {
   const profile = characterState?.profile || {};
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
@@ -1768,46 +1845,29 @@ function buildPregnancyShiftBlock(characterState) {
   const motherProfile = getMergedRacePhysiologyProfile(motherRace, base.bloodline);
   if (!motherRace || !motherProfile) return '';
 
-  let gestationDaysAccumulator = 0;
-  let birthAccumulator = 0;
-
-  // 下面的累加与平均方式必须跟 tools.js 的妊娠偏移一致，否则提示词报的数值和实际推进对不上
-  for (const fetus of fetuses) {
-    const raceProfile = getMergedRacePhysiologyProfile(fetus?.race, fetus?.bloodline) || {};
-    // 妊娠取「天数平均」：胎重只影响胎儿自己的发育天数，不参与族速平均
-    const fetusGestationSpeed = Math.max(GESTATION_SPEED_MIN, Math.min(GESTATION_SPEED_MAX, Number(raceProfile?.gestationSpeciesSpeed) || 1.0));
-    gestationDaysAccumulator += 280 / fetusGestationSpeed;
-    // 分娩难度同样不按胎重加权
-    birthAccumulator += Math.max(0.1, Math.min(100, Number(raceProfile?.birthDifficulty) || 1.0));
-  }
-
-  const fetusCount = Math.max(1, fetuses.length);
-  const averageGestationDays = gestationDaysAccumulator / fetusCount;
-  const averageGestation = averageGestationDays > 0 ? 280 / averageGestationDays : 1.0;
-  const averageBirth = birthAccumulator / fetusCount;
-  const fetusCountModifier = 1 + ((fetuses.length - 1) * 0.08);
-  const toleranceCountModifier = Math.max(0.6, 1 - ((fetuses.length - 1) * 0.04));
-
   const baseGestationSpeciesSpeed = Math.max(GESTATION_SPEED_MIN, Math.min(GESTATION_SPEED_MAX, Number(motherProfile.gestationSpeciesSpeed) || 1.0));
   const baseBirthDifficulty = Math.max(0.1, Math.min(100, Number(motherProfile.birthDifficulty) || 1.0));
   const baseBreedTolerance = Math.max(0.1, Math.min(100, Number(motherProfile.breedTolerance) || 1.0));
 
-  // 妊娠速度与分娩难度完全由胎儿族决定，母体 base 不参与相乘（tools.js 同）；
-  // 只有承载耐受是在母体 base 上做偏移
-  const shiftedGestationSpeciesSpeed = Math.max(GESTATION_SPEED_MIN, Math.min(GESTATION_SPEED_MAX, averageGestation));
-  const shiftedBirthDifficulty = Math.max(0.1, Math.min(100, averageBirth * fetusCountModifier));
-  // 承载耐受只取母体自身 x 胎数修正（与 tools.js 同）：胎儿族的承载力不是母体的加成
-  const shiftedBreedTolerance = Math.max(0.1, Math.min(100, baseBreedTolerance * toleranceCountModifier));
+  // 正式主线在省略种族前已计算；直接预览追踪资料时只用可见血统还原种族，不能拿父族代替。
+  const {
+    gestationSpeciesSpeed: shiftedGestationSpeciesSpeed,
+    birthDifficulty: shiftedBirthDifficulty,
+    breedTolerance: shiftedBreedTolerance,
+  } = visibleShift ?? calculatePregnancyPhysiology(base, fetuses.map(fetus => {
+    if (fetus?.race || !fetus?.bloodline) return fetus;
+    return { ...fetus, race: Object.keys(fetus.bloodline).join('x') };
+  }), motherProfile);
   // 产后恢复按分娩当下计算（与 tools.js 同）：母体恢复系数 × 活力 × 经产 × 这次胎数
   const recoveryInput = {
     recoveryCoefficient: getRecoveryCoefficientByRace(motherRace, base.bloodline),
-    vitalityLevel: base.vitalityLevel,
+    vitalityLevel: visibleShift?.vitalityLevel ?? base.vitalityLevel,
     priorBirths: (Number(experience.naturalBirthExperience) || 0) + (Number(experience.surgicalBirthExperience) || 0),
   };
   const baseRecoveryDays = computePostpartumRecoveryDays({ ...recoveryInput, fetusCount: 1 });
   const shiftedRecoveryDays = computePostpartumRecoveryDays({
     ...recoveryInput,
-    fetusCount: fetuses.length + (Number(pregnant.deliveredCount) || 0),
+    fetusCount: fetuses.length + (Number(visibleShift?.deliveredCount ?? pregnant.deliveredCount) || 0),
   });
 
   const gestationBaseDays = 280 / baseGestationSpeciesSpeed;
@@ -1815,11 +1875,13 @@ function buildPregnancyShiftBlock(characterState) {
   const hasGestationShift = Math.abs(gestationShiftedDays - gestationBaseDays) >= 0.0001;
   const hasBirthShift = Math.abs(shiftedBirthDifficulty - baseBirthDifficulty) >= 0.0001;
   const hasRecoveryShift = Math.abs(shiftedRecoveryDays - baseRecoveryDays) >= 1;
-  if (!hasGestationShift && !hasBirthShift && !hasRecoveryShift) return '';
+  const hasToleranceShift = Math.abs(shiftedBreedTolerance - baseBreedTolerance) >= 0.0001;
+  if (!hasGestationShift && !hasBirthShift && !hasToleranceShift && !hasRecoveryShift) return '';
+  if (compactOwner) return `【${sanitizePromptText(compactOwner)}本次妊娠】孕期约${formatNumber(gestationShiftedDays)}天，分娩难度${formatNumber(shiftedBirthDifficulty)}，承载耐受${formatNumber(shiftedBreedTolerance)}，预计恢复${formatNumber(shiftedRecoveryDays)}天。`;
 
   return [
     '[妊娠生理偏移补充设定]',
-    '以下为系统在怀孕后依据胎儿种族、胎数与胎重，对母体生理参数产生的偏移结果。',
+    '以下为系统在怀孕后依据可见胎儿的种族和胎数估算的生理变化，孕期按发育最慢的一胎计算。',
     `- 母体种族: ${sanitizePromptText(motherRace)}`,
     `- 妊娠长度偏移: ${describeShift(gestationShiftedDays, gestationBaseDays, (value) => formatGestation(280 / value))}`,
     `- 分娩难度偏移: ${describeShift(shiftedBirthDifficulty, baseBirthDifficulty, (value) => `${formatNumber(value)}（${getBirthDifficultyText(value)}）`)}`,
@@ -1893,7 +1955,7 @@ function collectRelevantDerivedTypes(payload = {}, options = {}) {
   return found;
 }
 
-export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = true } = {}) {
+export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = true, compact = false, compactShifts = compact } = {}) {
   const races = collectRelevantRaces(payload, { includeExistingState: true, includeCurrentCharacter: false });
   const derivedTypes = collectRelevantDerivedTypes(payload, { includeExistingState: true, includeCurrentCharacter: false });
   // 同一种族与比例只出一块，列出用到它的角色：三胞胎或同一父源的多份精液不重复送整段参考
@@ -1911,7 +1973,7 @@ export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = t
     }
   }
   const weightedRaces = new Set([...weighted.values()].map(({ record }) => record.race));
-  const blocks = (includeAllRelevant ? races : races.slice(0, 1)).map((race) => buildRacePhysiologyLoreBlock(race, !weightedRaces.has(race), payload?.race_catalog_selection || null)).filter(Boolean);
+  const blocks = (includeAllRelevant ? races : races.slice(0, 1)).map((race) => buildRacePhysiologyLoreBlock(race, !weightedRaces.has(race), payload?.race_catalog_selection || null, compact)).filter(Boolean);
   const weightedBlocks = [...weighted.values()].map(({ record, owners }) => [
     `【${[...owners].map(sanitizePromptText).join('、')} / ${sanitizePromptText(record.race)}】`,
     buildHybridAverageBlock(record.race, record.bloodline, record),
@@ -1921,7 +1983,7 @@ export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = t
     ? Object.values(payload.existing_state).map((item) => buildSpermCalculationBlock(item)).filter(Boolean)
     : [];
   const pregnancyBlocks = payload?.existing_state && typeof payload.existing_state === 'object'
-    ? Object.values(payload.existing_state).map((item) => buildPregnancyShiftBlock(item)).filter(Boolean)
+    ? Object.entries(payload.existing_state).map(([owner, item]) => buildPregnancyShiftBlock(item, compactShifts ? owner : '', payload.visible_pregnancy_physiology?.[owner])).filter(Boolean)
     : [];
   if (blocks.length === 0 && derivedBlocks.length === 0 && spermBlocks.length === 0 && pregnancyBlocks.length === 0) return '';
   const growthDefinition = blocks.length + weightedBlocks.length > 0
@@ -1930,8 +1992,8 @@ export function buildRacePhysiologyPrompt(payload = {}, { includeAllRelevant = t
   return [
     '<bs_race>',
     '以下文本是项目内定义的种族生理设定，请视为高优先级规则。',
-    '这些设定用于帮助你理解角色的经期长度、妊娠长度、恢复时间、分娩难度、受精难度、多产性与性别比。',
-    COMPANION_EGGS_DEFINITION_PROMPT,
+    compact ? '' : '这些设定用于帮助你理解角色的经期长度、妊娠长度、恢复时间、分娩难度、受精难度、多产性与性别比。',
+    compact ? '以本次妊娠为准。难度、耐受和胎量以人类为1。伴生卵不发育，不计入胎数。' : COMPANION_EGGS_DEFINITION_PROMPT,
     growthDefinition,
     ...blocks,
     ...weightedBlocks,
@@ -1960,42 +2022,13 @@ export function buildRegistryRacePhysiologyPrompt(payload = {}, { selection = nu
   ].join('\n\n');
 }
 
+// 注册和百科共用各型说明。运行时只按本轮可见胎儿选取，不从亲属或种族反推。
 const EMBRYO_TYPE_REFERENCE = {
-  胎生: [
-    '胎生 (Viviparous)',
-    '-遵循常規哺乳類生理，未受精時子宮內膜脫落出血。表現為週期性的血液排出與腰腹墜脹，伴隨明顯的激素波動。',
-    '-胚胎依賴胎盤與母體循環交換營養；多胎妊娠時需注意絨毛膜與羊膜共用所引發的發育風險。',
-    '-新生兒出生時生理成熟度較低，極度脆弱，分娩後需母體長期的哺乳與照護方能存活。',
-    '-分娩難度高度取決於胎位；正位（頭位，tendencyAngle 0/360）最為順利，倒位（臀位，tendencyAngle 180）或橫位會導致產程大幅延長及風險遞增。',
-  ].join('\n'),
-  卵生: [
-    '卵生 (Oviparous)',
-    '-週期性排出未受精的「空卵」。由於卵生種族通常具備多產特徵，月經期會伴隨強烈的產道擴張感，排出多枚體積較小、無殼或薄殼的透明卵體。',
-    '-母體能量主要消耗於卵黃積累與蛋殼鈣化，而非胚胎本體的快速發育，孕期負擔隨結殼進度增加。',
-    '-產後母體即進入恢復期，卵體於體外獨立孵化且環境依賴性高；孵化後的幼體通常具備初步自立能力。',
-    '-對胚位要求較低，正位與倒位分娩難度基本一致，僅在卵體呈現長軸橫位時才會增加排出阻力。',
-  ].join('\n'),
-  卵胎生: [
-    '卵胎生 (Ovoviviparous)',
-    '-本質為退化的結卵過程。未受精的卵體結構極度脆弱，在通過產道排出時會因壓力而破碎，最終表現為排出大量透明、膠狀且高度黏稠的物質，而非單純血液。',
-    '-前期為卵黃供能發育，於孕晚期或臨盆前在宮內破卵；分娩出後即為可自由活動、具備狩獵或自立能力的幼體。',
-    '-宮內破卵後，幼體失去卵殼保護並在有限空間內產生競爭，多胎極易發生同胞相殘或吞噬弱者的現象。',
-    '-由於幼體活動度高且結構相對複雜，分娩前需極其精準的胚位校正，若位置偏移極易造成難產。',
-  ].join('\n'),
-  胎转卵生: [
-    '胎轉卵生 (Metoviviparous)',
-    '-子宮內膜不以血液形式脫落，而是高度凝聚成塊。排出物為半固體的肉質「卵囊」，排出時伴隨類似分娩的強烈收縮感。',
-    '-孕期經歷從胎盤供能到卵黃儲備的轉化，母體需消耗巨量能源以支應產後漫長的體外孵化需求。',
-    '-孕晚期因卵體巨大化且羊水相對枯竭，母體會產生劇烈的內部摩擦感與沈重墜脹感，分娩過程極其緩慢且耗費體力。',
-    '-因卵體接近球形，多軸向路徑皆可通適，但若重心偏離產道中軸線，將導致產力分散，增加排出難度。',
-  ].join('\n'),
-  不定型: [
-    '不定型 (Amorphous)',
-    '-無外部排泄表現。未受精的生殖能量或組織會在體內被重新吸收、轉化或降解，生理上不存在「月經」概念，僅表現為核心能量的週期性閃爍或體溫波動。',
-    '-不依賴傳統胎盤或卵黃，胚胎形態隨發育階段大幅扭曲或重組，呈現高度的物種特異性。',
-    '-多為構造體或靈體化生命，異種繁衍時存在極高的生殖隔離壁壘，受孕與著床過程極不穩定。',
-    '-胎位與產道適應性完全不可預測，分娩模式從「分裂」、「排泄」到「重構」皆有可能，無通用規律可循。',
-  ].join('\n'),
+  胎生: '胎生\n-胎盘供养，羊膜保护。共用胎盘可分配不均，不等于共用羊膜囊。前壁可能使胎动较闷，低置不等于完全前置。敲击或压迫可影响供养，按实际胎位、膜况与产程描写。',
+  卵生: '卵生\n-逐步积累卵黄并结壳。敲壳不等于破壳。外壳与内膜分开判定，失壳或成熟不足时直接出生，内膜完整可带膜。同壳多胎整枚娩出，按总重过产道。合格整蛋于产后恢复结束时孵化。',
+  卵胎生: '卵胎生\n-先耗卵黄，宫内破壳后靠子宫乳。敲壁可索乳或刺激宫缩，不保证催产。断供时可吃可及的伴生卵。未破壳早产可带膜出生，同壳按整枚通过产道，无须体外孵化。不得自行判定同胞相残，快进与幕外禁止发生。',
+  胎转卵生: '胎转卵生\n-蓄养型胎盘可增强供养。生胎或转卵依实际结算，转卵时机随生长需求和储备变化。离壁转卵后继承储备，以卵黄供养并结壳，按卵生方式娩出。锁定生胎后维持胎盘供养，临产不能自行改判。',
+  不定型: '不定型\n-共生核可漂移、扎根或寄附取养，跨排仍是同一颗核。合流与分裂改变供养关系，不改变胎数。溃散时供养受阻，健康可能下降，仍可重新凝聚。敲击可引起共鸣或反哺，结果以结算为准。',
 };
 
 const EMBRYO_TYPE_ORDER = ['胎生', '卵生', '卵胎生', '胎转卵生', '不定型'];
@@ -2039,17 +2072,95 @@ export function getRelevantEmbryoTypes(payload = {}) {
 
 export function buildEmbryoTypeLorePrompt(payload = {}, { includeAllIfEmpty = false } = {}) {
   const relevantTypes = getRelevantEmbryoTypes(payload);
+  if (relevantTypes.includes('胎转卵生')) pushEmbryoType(relevantTypes, '卵生');
   const finalTypes = relevantTypes.length > 0 ? relevantTypes : (includeAllIfEmpty ? EMBRYO_TYPE_ORDER : []);
   if (finalTypes.length === 0) return '';
+
   return [
     '[胚胎类型补充设定]',
-    '以下文本来自项目内的胚胎类型 lore，请将其视为高优先级设定。',
-    '当母体和胎兒父源种族涉及不同生殖体系时，需要同时参考多个胚胎类型文本；不要只保留单一类型。',
-    '例如人类母体怀有西方龙或东方龙胎儿时，应同时参考「胎生」与「胎转卵生」。',
-    '',
+    '逐胎按当前胚型和已结算状态描写，母体或父源种族不能替代胎儿胚型。',
     ...finalTypes.map((type) => EMBRYO_TYPE_REFERENCE[type]).filter(Boolean),
   ].join('\n');
 }
+
+// 主线传入已经过 projectNarrativeState 的资料，追踪传入追踪视图。
+// 只从可见状态和当轮通知选规则，不拼接事件原文、历史记忆或内部判定。
+function buildPregnancyGuidance(state, { tracking = false, cues = [], realistic = false } = {}) {
+  if (realistic) return '';
+  const types = new Set();
+  const situations = new Set();
+  // 同场角色可能同名前缀。先认领事件，再检查该角色可见的胚型。
+  const owners = Object.keys(state || {}).sort((a, b) => b.length - a.length);
+  const events = new Map(owners.map(owner => [owner, []]));
+  if (!tracking && Array.isArray(cues)) {
+    for (const line of cues) {
+      if (typeof line !== 'string' || !line.startsWith('刚刚发生：')) continue;
+      const text = line.slice('刚刚发生：'.length).trim();
+      const owner = owners.find(name => text.startsWith(name));
+      if (owner) events.get(owner).push(text.slice(owner.length));
+      else if (owners.length === 1) events.get(owners[0]).push(text);
+    }
+  }
+  let active = false;
+  let multiples = false;
+  for (const [owner, item] of Object.entries(state || {})) {
+    const { base, pregnant, notify } = item?.profile || {};
+    const stage = base?.stage;
+    if (!pregnant || MENSTRUAL_STAGES.includes(stage) || stage === '假孕期' || stage === '产后恢复') continue;
+    const rows = Array.isArray(pregnant.fetuses) ? pregnant.fetuses.filter(f => f && !f.pendingImplantation) : [];
+    const labor = stage === '产兆前驱' || LABOR_STAGES.includes(stage);
+    if (!rows.length && !labor && !PREGNANCY_STAGES.includes(stage)) continue;
+    active = true;
+    const local = new Set(rows.map(f => f.embryoType));
+    for (const type of local) types.add(type);
+    const notices = tracking ? [notify?.firstly, notify?.secondly].filter(Boolean) : events.get(owner);
+    const notice = notices.join(' ');
+    const eventFor = (pattern, ...allowed) => notices.some(text => {
+      const index = /腹中第(\d+)胎/.exec(text)?.[1];
+      return (!index || allowed.includes(rows[Number(index) - 1]?.embryoType)) && pattern.test(text);
+    });
+    const organs = rows.map(f => f.placenta).join(' ');
+    const signals = [organs, pregnant.movementCue, notice].join(' ');
+    const milk = rows.filter(f => f.embryoType === '卵胎生').map(f => [f.placenta, f.supply].join(' ')).join(' ');
+    const shell = rows.filter(f => ['卵生', '胎转卵生'].includes(f.embryoType)).map(f => [f.placenta, f.supply].join(' ')).join(' ');
+    if (rows.length > 1) {
+      multiples = true;
+      if (rows.length > 5 || labor || /跨排|换排|抢入盆|同羊膜囊|同壳/.test(signals)) situations.add('space');
+      if (!labor && /抢食|让食|抢乳|让乳|抢卵|求卵|分得少|供养被|被第\d+胎压住/.test(signals)) situations.add('sharing');
+    }
+    if (local.has('卵胎生') && (/卵黄已耗尽|卵膜里等|子宫乳/.test(milk) || eventFor(/索乳|顶着宫壁|子宫乳|抢乳|让乳/, '卵胎生'))) situations.add('milk');
+    const shellDamage = /失壳|壳裂|裂壳|蛋壳微裂|蛋壳龟裂|外壳已破|同壳/;
+    if ((local.has('卵生') || local.has('胎转卵生')) && (
+      shellDamage.test(shell) || /已转卵|结晶蛋/.test(shell)
+      || eventFor(shellDamage, '卵生', '胎转卵生')
+      || eventFor(/(?<!未)破壳(?!而出)|敲壳|壳里一下下敲/, '卵生', '胎转卵生'))) situations.add('shell');
+    if (local.has('不定型') && (
+      rows.some(f => f.embryoType === '不定型' && /寄附|合流|溃散|重新凝聚/.test(f.placenta))
+      || eventFor(/共生核|两处共鸣(?:合为|渐渐合在)|一处共鸣分成|共鸣分成了两处|那团共鸣挪开/, '不定型')
+    )) situations.add('core');
+    if (labor || rows.some(f => f.presenting) || /不能顺产/.test(organs)) situations.add('delivery');
+  }
+  if (!active) return '';
+  const details = Object.entries(PREGNANCY_SITUATIONS).filter(([key]) => situations.has(key)).map(([, text]) => text);
+  return [
+    '[妊娠共通规则]',
+    '逐胎按当前胚型与结算状态描写，不能从父母种族推定。供养共用母体总预算，个体所得随器官、位置和生长需求变化。健康、转型、破膜及出生由系统判定。',
+    multiples && '手足可因过往互动亲近或竞争，争宠由剧情发挥。共用预算不等于能互抢，伴生卵不占胎位、不计子女。',
+    tracking ? '只根据本轮证据调用可用工具，按返回结果记录，不重复结算。' : '只写角色能察觉的表现。规则仅说明可能性，不代表事件已发生，也不赋予角色先验知识。',
+    ...EMBRYO_TYPE_ORDER.filter(type => types.has(type)).map(type => EMBRYO_TYPE_REFERENCE[type]),
+    details.length && '[相关情境规则]',
+    ...details,
+  ].filter(Boolean).join('\n');
+}
+
+const PREGNANCY_SITUATIONS = {
+  space: '每排七格、最多五胎，相邻排可交换，同囊或同壳须保持连通。全宫只有一个中央骨盆入口，后排也可争入，前排不享有优先权。',
+  sharing: '让食或抢食须实际相邻且资源可用。跨胚型可争共享份额或可及的伴生卵，不能隔壳取食。压迫独立器官不直接转移养分。',
+  milk: '卵黄耗尽仍可能在膜内等待。破壳后先看乳量，再看可食的伴生卵。产兆前驱及产程只可吃自己的伴生卵。',
+  shell: '同壳只算一个分娩单位。敲壳可能损伤外壳，不能补充卵黄。外壳破裂不等于内膜破裂或妊娠失败。直接出生者不再进入待孵队列。',
+  core: '寄附不重复抽取养分。共鸣可能只是求援，也可能由胎儿反哺受损的核。重新凝聚并不保证吃饱，魔法或诅咒的表现依剧情决定。',
+  delivery: '按当前先露与产程推进。完全前置或共生核堵口时不能顺产，破膜不能绕过阻塞。产兆前驱及产程停止抢食和主动敲击。',
+};
 
 export function getEmbryoTypeReferenceText(embryoType) {
   return EMBRYO_TYPE_REFERENCE[String(embryoType || '').trim()] || '';

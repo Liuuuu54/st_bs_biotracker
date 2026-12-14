@@ -1,4 +1,5 @@
 import {
+  calculatePregnancyPhysiology, getFetusCountBirthModifier, isFetusKnownToCharacter,
   PSEUDO_PREGNANCY_PROGRESS_CAP, combineBody, computeBodyIncrements, decayPostpartumBody, getAllocationAlpha, getMaternalShare, getBellySizeTier, getBodyBaseline, getBuildText,
   getCupLabel, getHipText, hasHumanFigure, BELLY_SIZE_TIERS,
   getBodyProgress, getBulkDrive, getEarlyBodyRamp, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
@@ -158,9 +159,19 @@ import {
 } from './derived_transform.js';
 import { normalizeSpecialTools } from './world_mode.js';
 import { getFetalSizeTier } from './fetal_size.js';
-import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, applyShareFloor, getSupplyShare, getSupplyShareFloor, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganSupply, getShareWeight, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses, hatchYolkShell, getOrganPosition, createSeededRandom } from './nourishment.js';
-import { ROW_CAPACITY, areFetusesAdjacent, assignLaneAtLevel, canReachWallOrgan, getDeepestRow, getFetusCell, getFetusRow, getInletStrength, getPlaneDistanceToOrgan, getWombNeighbors, hasFreeCell, hasWombSlot, promoteAfterDelivery, reconcileWombSlots, resolveInletContest, trySwapFetuses } from './womb_space.js';
-import { getMembraneKnockChance, getMembraneKnockCost, WAITING_HEALTH_PER_DAY, YOLK_EPSILON, consumeYolk, getYolkDemand, distributeKnockMilk, distributeMilk, getActivityFactor, getAutonomousWallKnockChance, getBroodMultiplier, getEggHealthGain, getEggWeightGain, getForagingTier, getGrowthDemand, getKnockQuotaWindow, getMembraneBirthBonus, getMembranePassageLoad, getMilkCapacity, getMilkCompetition, getMilkDemand, getMilkExtensionFactor, getMilkHealthDelta, getMilkNutritionFactor, getMilkRatio, getMilkVitalityFactor, getMilkAdaptation, getMilkBasePool, getMembraneNodeWear, getMixedTermMultiplier, getOvoviviSignal, getPosttermFloor, getWallKnockEffect, scaleCooperativeKnocks, shouldEatCompanionEgg, KNOCK_MILK_QUOTA_SHARE, KNOCK_PRESSURE_QUOTA_SHARE } from './ovovivi.js';
+import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, applyShareFloor, getSupplyShare, getSupplyShareFloor, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganQuality, getOrganSupply, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, getUnitShellStart, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses, hatchYolkShell, getOrganPosition, createSeededRandom } from './nourishment.js';
+import { WOMB_CELLS, ROW_CAPACITY, areFetusesAdjacent, assignLaneAtLevel, canReachWallOrgan, countRows, getCavityRowCount, getDeepestRow, getFetusCell, getFetusRow, getInletDepthFactor, getInletStrength, getPelvicZ, getPlaneDistanceToOrgan, getWombNeighbors, hasFreeCell, hasWombSlot, promoteAfterDelivery, reconcileWombSlots, resolveInletRound, trySwapFetuses } from './womb_space.js';
+import {
+  getEggRoute, getShellStartDay, settleEggDeposition,
+  describeShell, getEggClockMultiplier, getEggPassageLoad, getNaturalShellRepair,
+  resolveEggBirthForm, buildHatchHandoff, isShellStarted, applyShellNodeWear, getEggPassageForm, resolveEggKnock, capEggKnockPressure, applyEggImpact, EGG_SIBLING_PUSH_DAMAGE, getDrugShellRepair, getOffscreenEggDamage, getEggDemand, getEggDepositionHealthDelta,
+} from './egg_development.js';
+import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
+import { getOrganStorageModifiers } from './placenta_conversion.js';
+import { getMaternalActivity, getCoreConversionFactor, calculateAmorphousLaborSignal,
+  calculateCoreDamage, getCoreState, resolveCervixSqueezeOff, getCoreWindowUsage, resolveCoreFusion, resolveCoreSplit, resolveCoreForcedDetach, resolveProdromalCoreYield, classifyCoreKnockAction, resolveCoreAssist, resolveCoreSummon, resolveCoreDrawResonance } from './symbiotic_core.js';
+import { allocateNourishment } from './nourishment_budget.js';
+import { getMembraneKnockChance, getMembraneKnockCost, WAITING_HEALTH_PER_DAY, YOLK_EPSILON, getYolkDemand, distributeKnockMilk, distributeMilk, getActivityFactor, getAutonomousWallKnockChance, getBroodMultiplier, getEggHealthGain, getEggWeightGain, getForagingTier, getGrowthDemand, getKnockQuotaWindow, getMembraneBirthBonus, getMembranePassageLoad, getMilkCapacity, getMilkCompetition, getMilkDemand, getMilkExtensionFactor, getMilkHealthDelta, getMilkNutritionFactor, getMilkRatio, getMilkVitalityFactor, getMilkAdaptation, getMembraneNodeWear, getMixedTermMultiplier, getOvoviviSignal, getPosttermFloor, getWallKnockEffect, scaleCooperativeKnocks, shouldEatCompanionEgg, KNOCK_MILK_QUOTA_SHARE, KNOCK_PRESSURE_QUOTA_SHARE } from './ovovivi.js';
 import { arbitrateIntents, canGiveFood, getDailyRivalryCap, getEggShareChance, getEggStealSuccess, getGiveChance, getMilkGiveAmount, getMilkStealAmount, getRivalryChance, getRivalryState, getStealSuccess, getStealWill, getAttack, shuffle as shuffleList } from './sibling_feed.js';
 export { TOOL_DEFINITIONS };
 
@@ -1180,22 +1191,12 @@ function getFetusEffectiveAge(pregnant, fetus) {
   return Math.max(0, shared - conceivedAt);
 }
 
+export { isFetusKnownToCharacter };
+
 /**
  * 已着床的胎儿。没有 pendingImplantation 旗标＝已着床，
  * 所以存量存档不必迁移。随机挑胎、胎教、母胎互动都只能挑这些。
  */
-/**
- * 这一胎是否已经被角色本人知道。异期胎在揭晓（妊娠期一半）之前，
- * 提示词投影与追踪页都看不到它——它在状态里照常存在、照常发育、照常吃供养力，
- * 所以模型会看到「负担莫名偏高」，那是伏笔而不是穿帮。完整变量页仍然看得到。
- */
-export function isFetusKnownToCharacter(fetus) {
-  if (!fetus || typeof fetus !== 'object') return false;
-  if (fetus.pendingImplantation) return false;
-  if (!fetus.conceivedAtDays) return true;
-  return Boolean(fetus.revealed);
-}
-
 function isImplantedFetus(fetus) {
   return Boolean(fetus) && !fetus.pendingImplantation;
 }
@@ -1301,6 +1302,7 @@ function mirrorBackSide(side) {
 /** 卵生、胎转卵生出生时是蛋：没有头、胎背、下巴与肩，胎背方位、枕后位与双胎互锁都不适用 */
 const SHELLED_AT_BIRTH_EMBRYO_TYPES = new Set(['卵生', '胎转卵生']);
 export function isShelledAtBirth(fetus) {
+  if (fetus?.embryoType === '胎转卵生' && fetus.shellFate !== 'egg' && (fetus.nutrientId || fetus.shellFate)) return false;
   return SHELLED_AT_BIRTH_EMBRYO_TYPES.has(String(fetus?.embryoType || '胎生'));
 }
 
@@ -1864,47 +1866,15 @@ function applyPregnancyPhysiology(profile, runtime) {
     breedTolerance: clampNumber(profile?.bio?.breedTolerance, 0.1, 100, 1.0),
   };
 
-  // 孕期取最长（最慢）那一胎：母体要怀到最慢的那胎长好，快的那胎只是多待。
-  // 胎儿大小按孕程进度计，不按实际天数，所以多待不会撑出异常巨大的胎儿。
-  let slowestGestation = GESTATION_SPEED_MAX;
-  let birthAccumulator = 0;
-
-  for (const fetus of fetuses) {
-    const raceProfile = getMergedRacePhysiologyProfile(fetus?.race, fetus?.bloodline) || {};
-    const gestationSpeed = clampNumber(raceProfile.gestationSpeciesSpeed, GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1.0);
-    slowestGestation = Math.min(slowestGestation, gestationSpeed);
-    birthAccumulator += clampNumber(raceProfile.birthDifficulty, 0.1, 100, 1.0);
-  }
-
-  const averageBirth = birthAccumulator / fetuses.length;
-  const fetusCountModifier = getFetusCountBirthModifier(fetuses.length);
-  // 胎数折减只算超过母亲那一族正常窝数的部分（1.7.1）：多产物种怀自己的正常窝数不算多胎负担；人类正常窝数 1，照旧从第 2 胎起扣
-  const normalLitter = Math.max(1, Math.round(getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline)));
-  const toleranceCountModifier = Math.max(0.6, 1 - (Math.max(0, fetuses.length - normalLitter) * 0.04));
-  const gestationModifierMultiplier = getGestationModifierMultiplier(profile);
-
-  const gestationEffectiveSpeed = clampNumber(slowestGestation * gestationModifierMultiplier, 0, GESTATION_SPEED_MAX, slowestGestation);
-  const birthDifficulty = clampNumber(averageBirth * fetusCountModifier, 0.1, 100, originalBio.birthDifficulty);
-  // 承载耐受只取母体自身 x 胎数修正：breedTolerance 描述「这具身体多能扛妊娠」，
-  // 是承载者的属性。此前还乘上胎儿族的 breedTolerance，等于把胎儿族的承载力
-  // 当成母体的加成——人类怀龙胎会变成十倍耐受，比怀人类胎还轻松，方向是反的。
-  // 跨种族的额外负担已由 getConceptionWeightRatio 换算成胎重，不该在这里再算一遍。
-  const breedTolerance = clampNumber(originalBio.breedTolerance * toleranceCountModifier, 0.1, 100, originalBio.breedTolerance);
-  // 产后恢复天数不在孕期推算：分娩／流产当下才由 settlePostpartumRecoveryDays 定下
-
+  const shift = calculatePregnancyPhysiology(profile.base, fetuses, originalBio);
+  const speed = shift.gestationSpeciesSpeed;
+  // 药效只影响实际推进速度，产后恢复天数在分娩或流产当下另算。
   profile.bio = {
     ...(profile.bio || {}),
-    gestationSpeciesSpeed: clampNumber(slowestGestation, GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1.0),
-    gestationEffectiveSpeed,
-    birthDifficulty,
-    breedTolerance,
+    ...shift,
+    gestationEffectiveSpeed: clampNumber(speed * getGestationModifierMultiplier(profile), 0, GESTATION_SPEED_MAX, speed),
   };
   return true;
-}
-
-/** 多胎让产程更吃力：每多一胎分娩难度 +8% */
-function getFetusCountBirthModifier(fetusCount) {
-  return 1 + ((Math.max(1, fetusCount) - 1) * 0.08);
 }
 
 /**
@@ -2107,12 +2077,13 @@ function isHeadDown(angle) {
  * 左右换位。同一胎囊（同卵共用）内的两胎可以互换；跨胎囊时整个胎囊一起搬，
  * 不会有别的胎儿夹进同一个胎囊中间。两边都得全员可自由活动、这一轮还没换过
  */
-function swapLateral(fetuses, fetus, other, movers, swapped) {
+function swapLateral(pregnant, fetus, other, movers, swapped) {
+  const fetuses = pregnant.fetuses;
   // 1.7.2：换的是三维格位（同排对调、跨排一进一退；同殼整颗、同囊维持连通），不再搬动阵列顺序
   ensureWombSlots(fetuses);
-  const involved = [...getShellMates(fetuses, fetus), ...getShellMates(fetuses, other)];
+  const involved = [...getShellMates(pregnant, fetus), ...getShellMates(pregnant, other)];
   if (involved.some((member) => swapped.has(member) || !movers.includes(member))) return false;
-  const result = trySwapFetuses(getWombOccupants(fetuses), fetus, other, getWombSwapOptions(fetuses));
+  const result = trySwapFetuses(getWombOccupants(fetuses), fetus, other, getWombSwapOptions(pregnant));
   if (!result.ok) return false;
   for (const member of result.moved) swapped.add(member);
   return true;
@@ -2184,11 +2155,11 @@ function stepFetalActivity(profile, stage, gestationSpeed) {
       const after = Math.max(DESCENT_TOP, Math.min(cap, before + intent.step));
       // 那一层挤不下就不动（孕晚起）
       if (after !== before && !canEnterLevel(profile, fetus, after)) continue;
-      if (after !== before && hasWombSlot(fetus) && !moveFetusToLevel(fetuses, fetus, after)) continue;
+      if (after !== before && hasWombSlot(fetus) && !moveFetusToLevel(profile.pregnant, fetus, after)) continue;
       fetus.descentStage = after;
       if (after !== before && (after === DESCENT_TOP || after === DESCENT_LOW)) events.push({ fetus, descentStage: after });
     } else {
-      swapLateral(fetuses, fetus, intent.with, movers, swapped);
+      swapLateral(profile.pregnant, fetus, intent.with, movers, swapped);
     }
   }
   return events;
@@ -2311,11 +2282,11 @@ function stepLaborFetalActivity(profile, stage) {
       const before = getDescentStage(fetus);
       const after = Math.max(DESCENT_TOP, Math.min(DESCENT_LOW, before + intent.step));
       if (after !== before && !canEnterLevel(profile, fetus, after)) continue;
-      if (after !== before && hasWombSlot(fetus) && !moveFetusToLevel(fetuses, fetus, after)) continue;
+      if (after !== before && hasWombSlot(fetus) && !moveFetusToLevel(profile.pregnant, fetus, after)) continue;
       fetus.descentStage = after;
       if (after !== before && (after === DESCENT_TOP || after === DESCENT_LOW)) events.push({ fetus, descentStage: after });
     } else {
-      swapLateral(fetuses, fetus, intent.with, movers, swapped);
+      swapLateral(profile.pregnant, fetus, intent.with, movers, swapped);
     }
   }
   for (const fetus of engaged) {
@@ -4548,11 +4519,37 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
 // - 经过器官（直接损失）：每胎切到的那块再乘自己器官的供给倍率（getOrganSupply）；打掉的不分给别胎。
 //   扣分（疏忽）时反过来除：器官差的那胎扣得更多。
 
-/** 整窝超容量的比例：已着床、不被包在别胎里的胎数 ÷ 母亲那一族的正常窝数 */
-function getLitterOverloadRatio(profile) {
-  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
-  const count = fetuses.filter((fetus) => !fetus?.pendingImplantation && !getEnclosingHost(fetus, fetuses)).length;
-  return count / Math.max(1, getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline));
+// 1.7.3 D：根据段首实际连结分配。只读快照，不建帐、不扣库存。
+export function getNourishmentSnapshot(profile, from = Number(profile?.pregnant?.effectivePregnantDays) || 0, days = 1) {
+  const pregnant = profile?.pregnant;
+  const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
+  const entries = [];
+  const milk = [];
+  const seen = new Set();
+  for (const fetus of fetuses) {
+    if (!isImplantedFetus(fetus) || getEnclosingHost(fetus, fetuses) || Number(fetus.conceivedAtDays) > from + 1e-9) continue;
+    const embryoId = Number(fetus.embryoId);
+    const organ = getOrganOfFetus(pregnant, fetus);
+    if (!organ || organ.state === 'detached' || !Number.isInteger(embryoId) || seen.has(embryoId)) continue;
+    seen.add(embryoId);
+    const entry = { embryoId, nutrientId: organ.id, supplyShare: fetus.supplyShare, route: organ.kind };
+    if (organ.kind === 'yolk') {
+      const age = getOwnDays(pregnant, fetus, from);
+      if (isHatchedInUtero(pregnant, fetus) && getDescentStage(fetus) < 1) {
+        entry.route = 'milk';
+        entry.demand = getBroodMilkDemand(profile, fetus, days, from + days / 2);
+        if (entry.demand > 0) milk.push({ fetus, demand: entry.demand });
+      } else {
+        entry.route = fetus.embryoType === '卵生' && organ.state === 'active'
+          ? getEggRoute({ ownDays: age, reserve: organ.reserve, shellLost: organ.integrity <= 0,
+            shellStart: getShellStartDay(getFetusGrowthShape(profile, fetus)) })
+          : 'reserve';
+      }
+    }
+    entries.push(entry);
+  }
+  const normalLitter = getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline);
+  return { ...allocateNourishment({ normalLitter, days, entries }), milk };
 }
 
 /** 追踪页与追踪提示的供养文字（1.7.1，不露小数）：器官供给倍率 0.9 以上不标 */
@@ -4565,20 +4562,35 @@ export function describeFetusSupply(profile, fetus) {
     return ratio >= 0.75 ? '子宫乳略少' : ratio >= 0.5 ? '子宫乳不够吃' : '子宫乳严重不足';
   }
   if (isWaitingInShell(profile?.pregnant, fetus)) return '卵黄已吃完，在卵膜里等着破出';
+  const organ = getOrganOfFetus(profile.pregnant, fetus);
+  if (organ?.kind === 'yolk' && !isOvoviviFetus(fetus)) {
+    const egg = getEggDetails(profile, getDeliveryUnit(profile.pregnant.fetuses, fetus, profile.pregnant));
+    return egg.integrity <= 0 ? '已失壳，靠内膜和剩余卵黄维持' : egg.stageLabel;
+  }
   const factor = getFetusSupplyFactor(profile, fetus);
   // 人类双胎光是超容量就 0.71（略差）、三胎 0.58（偏弱）
   return factor >= 0.9 ? '' : factor >= 0.7 ? '供养略差' : factor >= 0.5 ? '供养偏弱' : '供养很差';
 }
 
 /** 这一胎的器官供给倍率（1.7.1）；没有器官时 1。孕中孕的内胎吃宿主的，跟宿主同一个倍率 */
-function getFetusSupplyFactor(profile, fetus, overloadRatio = getLitterOverloadRatio(profile)) {
+function getFetusSupplyFactor(profile, fetus, budget = getNourishmentSnapshot(profile)) {
   const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
   const host = getEnclosingHost(fetus, fetuses);
-  return getOrganSupply(profile, host || fetus, undefined, { overloadRatio }).factor;
+  const target = host || fetus;
+  const shareFactor = budget.shareFactors.get(Number(target.embryoId));
+  const organ = getOrganOfFetus(profile.pregnant, target);
+  if (organ?.kind === 'amorphous') {
+    const { conversionFactor } = getCoreConversionFactor({ organ, fetusOrCell: target, maternalActivity: getCoreActivity(profile) });
+    return Math.max(0.001, (shareFactor ?? 1) * conversionFactor);
+  }
+  if (organ?.kind === 'placenta' && target.embryoType === '胎转卵生') {
+    return Math.max(0.3, placentaSupply(profile, target, organ, shareFactor).R);
+  }
+  return getOrganSupply(profile, target, organ, { shareFactor }).factor;
 }
 
 /**
- * 分配权重 = 自己的成长速度 × 共用器官的份额权重（1.7.1；原本乘胎儿的位置系数）。不乘胎重（大胎会越分越多、
+ * 分配权重取自身成长速度。组内分食已含在器官份额，不能再乘。分配不乘胎重（大胎会越分越多、
  * 把既有大小差不断放大），不乘种族承载差（跨种族负担在受精时已换算进胎重）。待着床的胚胎还没接上供养。
  */
 function getNutritionDemand(profile, fetus, effectivePregnantDays) {
@@ -4587,7 +4599,7 @@ function getNutritionDemand(profile, fetus, effectivePregnantDays) {
   if (isHatchedInUtero(profile?.pregnant, fetus) || isWaitingInShell(profile?.pregnant, fetus)) return 0;
   const ownAge = Math.max(0, effectivePregnantDays - clampNumber(fetus?.conceivedAtDays, 0, 9999, 0));
   if (ownAge <= 0) return 0;
-  return getFetalGrowthRate(ownAge, getFetusGrowthShape(profile, fetus)) * getShareWeight(fetus, getOrganOfFetus(profile?.pregnant, fetus));
+  return getFetalGrowthRate(ownAge, getFetusGrowthShape(profile, fetus));
 }
 
 /**
@@ -4608,11 +4620,13 @@ function addNutrition(profile, amount) {
   const alpha = getAllocationAlpha(profile);
   const allocation = amount > 0 ? getFetalGainAllocationFactor(alpha) : getFetalLossAllocationFactor(alpha);
   const health = amount * (amount > 0 ? FETAL_CARE_GAIN_SCALE : FETAL_CARE_LOSS_SCALE) * speed * allocation;
-  const overloadRatio = getLitterOverloadRatio(profile);
+  const budget = getNourishmentSnapshot(profile);
   for (let i = 0; i < fetuses.length; i += 1) {
     if (demands[i] <= 0) continue;
+    if (amount < 0 && (getOrganOfFetus(pregnant, fetuses[i])?.kind === 'amorphous'
+      || (fetuses[i].embryoType === '卵生' && budget.shareFactors.has(fetuses[i].embryoId)))) continue;
     normalizeFetalHealthFields(fetuses[i]);
-    const supply = getFetusSupplyFactor(profile, fetuses[i], overloadRatio);
+    const supply = getFetusSupplyFactor(profile, fetuses[i], budget);
     // 扣分另乘耐受系数（母体体质 × 胎儿顽强度），强壮的母体、高品质精子受孕的胎儿较耐疏忽
     const resilience = amount < 0 ? getFetalHarmFactor(profile, fetuses[i]) : 1;
     const organ = amount > 0 ? supply : 1 / supply;
@@ -4628,11 +4642,11 @@ function addNutrition(profile, amount) {
  * 每次结算的时刻（妊娠日历天数）按孕速往回推，给见底的搶救缓冲用。
  * 不在场时只往前推进度、不结算（离场没有照料也没有疏忽，回场时不追算）。
  */
-function syncFetalHealthWeeks(profile, isHere, startWeek = null) {
+function syncFetalHealthWeeks(profile, isHere, startWeek = null, throughDay = Number(profile?.pregnant?.effectivePregnantDays) || 0, netSupply = null) {
   const pregnant = profile?.pregnant;
   if (!pregnant || typeof pregnant !== 'object') return;
   const eff = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
-  const week = Math.floor(eff / 7);
+  const week = Math.floor(throughDay / 7);
   const stored = Number(pregnant.healthSettledWeek);
   const from = Number.isInteger(stored) ? stored : Number.isInteger(startWeek) ? Math.min(startWeek, week) : week;
   pregnant.healthSettledWeek = week;
@@ -4647,12 +4661,12 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null) {
     // 镜头外胎儿事件（1.6.2）：这一个孕周照产前护理抽几件，先结算再周结算
     applyRoutineFetalWeek(profile, k);
     agePlacentas(profile, k);
-    const overloadRatio = getLitterOverloadRatio(profile);
+    const budget = getNourishmentSnapshot(profile, k * 7);
     for (const fetus of fetuses) {
       if (!isImplantedFetus(fetus)) continue;
       normalizeFetalHealthFields(fetus);
       // 1.7.1：胎重照健康 × 器官供给长（胎盘功能差，照料再好也会发育偏缓）
-      settleFetalHealthWeek(fetus, { at, target, supply: getFetusSupplyFactor(profile, fetus, overloadRatio) });
+      settleFetalHealthWeek(fetus, { at, target, supply: netSupply?.get(fetus.embryoId) ?? getFetusSupplyFactor(profile, fetus, budget) });
     }
   }
   // 血脉排斥期间不判见底：危机结束时一次定生死（1.5.0）
@@ -4711,6 +4725,9 @@ export function applyRoutineFetalEffect(profile, kind, change, stage) {
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   const magnitude = getChangeMagnitude(change);
   const effects = {};
+  if (kind === 'overexertion' && routineFetalEventsEnabled) {
+    damageOrgansByStrain(profile, fetuses, fetuses.filter(isImplantedFetus), kind, magnitude, stage, strain, true);
+  }
   for (const fetus of fetuses.filter(isImplantedFetus)) {
     normalizeFetalHealthFields(fetus);
     const nested = getEnclosingHost(fetus, fetuses) ? FETAL_EVENT_NESTED_FACTOR : 1;
@@ -5457,50 +5474,64 @@ export function getLaborSignal(profile) {
   const all = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
   const fetuses = all.filter((fetus) => !fetus?.pendingImplantation && !getEnclosingHost(fetus, all));
   if (!fetuses.length) return null;
-  let signal = 0;
-  const counted = new Set();
-  for (const organ of getNutrients(pregnant)) {
-    if (!organ || organ.state === 'detached') continue;
-    const members = fetuses.filter((fetus) => organ.embryoIds?.includes(Number(fetus.embryoId)));
-    if (!members.length) continue;
-    for (const fetus of members) counted.add(fetus);
-    // 1.7.2：卵胎生每名幼体各算 1（不再按卵黄器官重算；孵出与否都算）
-    if (organ.kind === 'yolk' && members.every(isOvoviviFetus)) {
-      signal += members.length;
-      continue;
-    }
-    const output = organ.kind === 'yolk' ? 1
-      : clampNumber(organ.efficiency, 0, 2, 1) * clampNumber(organ.integrity, 0, 1, 1);
-    signal += output * Math.sqrt(members.length);
-  }
-  // 旧存档没有器官的胎各算一块正常胎盘
-  signal += fetuses.filter((fetus) => !counted.has(fetus)).length;
+  const { baseline, brood, eggs } = getLaborBranches(profile, fetuses);
+  const signal = baseline + brood.length + eggs.length;
   const ratio = signal / Math.max(1, getNormalLitterSize(profile?.base?.race, profile?.base?.bloodline));
-  const eggOnly = fetuses.every((fetus) => String(fetus?.embryoType || '') === '卵生');
+  const eggOnly = eggs.length > 0 && !brood.length && fetuses.every(f => getOrganOfFetus(pregnant, f)?.kind === 'yolk');
   const k = eggOnly ? LABOR_CLOCK_K_EGG : ratio > 1 ? LABOR_CLOCK_K_LARGE : LABOR_CLOCK_K_SMALL;
   return { ratio, k };
 }
 
-/**
- * 卵胎生幼体群成熟倍率（1.7.2）：个体讯号 A × G × H，取 0.75 × 平均 + 0.25 × 最大，与逾期下限取大；
- * 混合妊娠按各路原始讯号占比加权一次（胎盘路与 1.7.2 的蛋路倍率取 1）。只乘自然宫压增量，不进 getLaborClockShift
- */
+function getLaborBranches(profile, fetuses) {
+  const pregnant = profile.pregnant;
+  const brood = [], eggs = [];
+  const seen = new Set();
+  let baseline = 0;
+  for (const organ of getNutrients(pregnant)) {
+    if (organ.state === 'detached') continue;
+    const members = fetuses.filter(f => !seen.has(f) && organ.embryoIds.includes(Number(f.embryoId)));
+    if (!members.length) continue;
+    if (organ.kind === 'yolk') {
+      for (const fetus of members) {
+        if (seen.has(fetus)) continue;
+        if (isOvoviviFetus(fetus) || organ.state === 'depleted' || organ.integrity <= 0) {
+          brood.push(fetus);
+          seen.add(fetus);
+          continue;
+        }
+        const unit = getDeliveryUnit(fetuses, fetus, pregnant);
+        unit.forEach(member => seen.add(member));
+        const egg = getEggDetails(profile, unit);
+        eggs.push({ embryoId: fetus.embryoId, sacId: getSacId(fetus) || null, maturity: egg.maturity });
+      }
+      continue;
+    }
+    members.forEach(f => seen.add(f));
+    const output = clampNumber(organ.efficiency, 0, 2, 1) * clampNumber(organ.integrity, 0, 1, 1);
+    if (organ.kind === 'placenta') baseline += output * Math.sqrt(members.length);
+  }
+  baseline += calculateAmorphousLaborSignal({ organs: getNutrients(pregnant), fetuses }).signal;
+  baseline += fetuses.length - seen.size;
+  return { baseline, brood, eggs };
+}
+
+// 兼容旧调用名。按各路原始讯号加权，只修正自然宫压。
 export function getOvoviviTermMultiplier(profile) {
   const pregnant = profile?.pregnant;
   const all = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
-  const present = all.filter((fetus) => isImplantedFetus(fetus) && !getEnclosingHost(fetus, all));
-  const brood = present.filter(isOvoviviFetus);
-  if (!brood.length) return 1;
-  const signals = brood.map((fetus) => {
-    const organ = getOrganOfFetus(pregnant, fetus);
-    return getOvoviviSignal({
-      ownDays: getOwnDays(pregnant, fetus), shape: getFetusGrowthShape(profile, fetus),
-      hatched: isHatchedInUtero(pregnant, fetus), reserve: organ?.kind === 'yolk' ? Number(organ.reserve) || 0 : 0,
-    });
-  });
-  const multiplier = Math.max(getBroodMultiplier(signals), getPosttermFloor(Number(pregnant.effectivePregnantDays) || 0));
-  if (brood.length === present.length) return multiplier;
-  return getMixedTermMultiplier([{ signal: present.length - brood.length, multiplier: 1 }, { signal: brood.length, multiplier }]);
+  const present = all.filter(f => isImplantedFetus(f) && !getEnclosingHost(f, all));
+  if (!present.length) return 1;
+  const { baseline, brood, eggs } = getLaborBranches(profile, present);
+  const signals = brood.map(fetus => getOvoviviSignal({
+    ownDays: getOwnDays(pregnant, fetus), shape: getFetusGrowthShape(profile, fetus),
+    hatched: isHatchedInUtero(pregnant, fetus), reserve: Number(getOrganOfFetus(pregnant, fetus)?.reserve) || 0,
+  }));
+  const maternalDays = Number(pregnant.effectivePregnantDays) || 0;
+  return getMixedTermMultiplier([
+    { signal: baseline, multiplier: 1 },
+    { signal: brood.length, multiplier: Math.max(getBroodMultiplier(signals), getPosttermFloor(maternalDays)) },
+    getEggClockMultiplier({ eggs, maternalDays }),
+  ]);
 }
 
 /** 时钟比足月提前（负）或延后（正）几个有效日 */
@@ -6180,6 +6211,7 @@ function applyAdjustMetabolism(chatState, args) {
 }
 
 function clearPregnancyState(profile) {
+  delete profile.__routineCollect;
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   // 先结算身体：增量要用清掉前的孕程与胎儿
@@ -6198,6 +6230,7 @@ function clearPregnancyState(profile) {
   pregnant.deliveredCount = 0;
   delete pregnant.deliveredBulk;
   delete pregnant.deliveredNursing;
+  delete pregnant.deliveredMaxWeight;
   pregnant.extensionCount = 0;
   pregnant.extensionUntilDays = null;
   pregnant.presentingEmbryoId = null;
@@ -6221,6 +6254,7 @@ function clearPregnancyState(profile) {
   // 1.7.2：子宫乳帐本、入口竞争、薄膜磨损与这次妊娠的识别码随妊娠结束清掉
   delete pregnant.uterineMilk;
   delete pregnant.inletContest;
+  delete pregnant.inletPelvicZ;
   delete pregnant.membraneWear;
   delete pregnant.pregnancyKey;
   pregnant.blockage = null;
@@ -6231,114 +6265,186 @@ function clearPregnancyState(profile) {
   profile.pregnant = pregnant;
 }
 
+// 释放连结前冻结出生形式。手术产也走相同入口；交接资料不放在产后会清掉的 pregnant。
+function prepareEggBirths(profile, fetuses) {
+  const pregnant = profile.pregnant;
+  const done = new Set();
+  for (const f of fetuses) {
+    if (done.has(f) || f.eggBirth || !SHELLED_AT_BIRTH_EMBRYO_TYPES.has(f.embryoType)) continue;
+    const organ = getOrganOfFetus(pregnant, f);
+    if (!organ || organ.kind !== 'yolk') continue;
+    const unit = getDeliveryUnit(fetuses, f, pregnant);
+    const shell = getEggDetails(profile, unit);
+    const birth = resolveEggBirthForm({ ...shell, hatchedInUtero: organ.state === 'depleted' });
+    for (const member of unit) {
+      done.add(member);
+      member.eggBirth = birth;
+      if (birth.form === 'membrane') member.birthMembrane = { reserve: getOrganOfFetus(pregnant, member).reserve };
+    }
+    if (birth.form !== 'egg') continue;
+    const handoff = buildHatchHandoff({ ...shell, sacId: getSacId(f) || null, members: unit.map(member => ({
+      ...member, ownDays: getOwnDays(pregnant, member), reserve: getOrganOfFetus(pregnant, member).reserve,
+      memory: member.memories ? cloneValue(member.memories) : null,
+    })) });
+    handoff.members.forEach((m, index) => {
+      const { embryoType, fathers, race, gender, provider, bloodline } = unit[index];
+      Object.assign(m, { embryoType, fathers, race, gender, provider, bloodline, birthCompanionEggCount: getCompanionEggCount(unit[index]) });
+    });
+    unit[0].hatchHandoff = handoff;
+  }
+}
+
+function buildChildRecord(profile, fetus, { birthPregnancy, mode, order, total }) {
+  const motherDerivedType = profile.base?.derivedType ? String(profile.base.derivedType) : null;
+  const progress = clampNumber(fetus?.maternalDerivedTypeProgress, -100, 100, 0);
+  const fatherDerivedType = fetus?.fatherDerivedType ? String(fetus.fatherDerivedType) : null;
+  let childDerivedType = null;
+
+  if (progress > DERIVED_INHERITANCE_THRESHOLD && motherDerivedType) {
+    childDerivedType = motherDerivedType;
+  }
+  if (progress < -DERIVED_INHERITANCE_THRESHOLD && fatherDerivedType) {
+    childDerivedType = fatherDerivedType;
+  }
+
+  // 代孕／寄生：孩子不属于承载者，但先如实记下并标注 provider。
+  // 之前是直接 continue 跳过，孩子记录会凭空消失——承载者不得、提供者也没有。
+  // 之后由 transferProviderChildren 在拿得到 chatState 的层级转交给 provider。
+  const provider = fetus?.provider === null || fetus?.provider === undefined
+    ? null
+    : String(fetus.provider).trim() || null;
+  // 1.7.2 帶膜出生：每名幼体只补一次，已破膜者不补；手术产依实际取出时的膜况
+  const membrane = fetus.eggBirth?.form === 'egg' ? null : getMembraneBirth(profile.pregnant, fetus);
+  if (membrane) {
+    fetus.birthMembrane = membrane;
+    normalizeFetalHealthFields(fetus);
+    fetus.health = Math.min(100, (Number(fetus.health) || 0) + getMembraneBirthBonus(membrane.reserve));
+  }
+  return {
+    name: null,
+    fathers: String(fetus?.fathers || '未知'),
+    // 胎儿阶段的认定原样带到孩子；没认定过就是 null，与孩子既有的预设一致
+    selectedFather: fetus?.selectedFather ? String(fetus.selectedFather) : null,
+    ...(normalizePaternityClaims(fetus?.paternityClaims).length ? { paternityClaims: normalizePaternityClaims(fetus.paternityClaims) } : {}),
+    provider,
+    providerSources: Array.isArray(fetus?.providerSources) ? [...fetus.providerSources] : [],
+    chimera: fetus?.chimera ? cloneValue(fetus.chimera) : null,
+    tags: sanitizeFetusTagList(fetus?.tags),
+    identicalGroup: Number.isFinite(Number(fetus?.identicalGroup)) ? Number(fetus.identicalGroup) : null,
+    // 孕中孕：出生时把「宿主胎儿的 embryoId」换成宿主孩子的稳定 id。
+    // 产程是一胎一胎娩出的，宿主可能比被套的那胎晚出来，所以先记编号，
+    // 等两边都进了 children 再解析（linkNestedChildren）。
+    birthEmbryoId: Number.isFinite(Number(fetus?.embryoId)) ? Number(fetus.embryoId) : null,
+    ...(birthPregnancy ? { birthPregnancy } : {}),
+    ...(fetus?.paternalTie ? { paternalTie: true } : {}),
+    // 百合妊娠（1.6.5）：fathers 是另一位母亲
+    ...(fetus?.ovumFusion ? { ovumFusion: true } : {}),
+    nestedInEmbryoId: Number.isFinite(Number(fetus?.nestedInEmbryoId)) ? Number(fetus.nestedInEmbryoId) : null,
+    nestedInChildId: null,
+    gender: String(fetus?.gender || '未知'),
+    race: String(fetus?.race || '未知'),
+    ...getBloodlineInfo(fetus?.race || '未知', fetus?.bloodline, fetus?.bloodlineSource),
+    // 父系种族在胎儿上本来就有，此前分娩时被丢掉，血缘图便无从得知路人父亲的血统
+    fatherRace: fetus?.fatherRace ? String(fetus.fatherRace) : null,
+    fatherBloodline: fetus?.fatherBloodline ? cloneValue(fetus.fatherBloodline) : null,
+    fatherBloodlineSource: fetus?.fatherBloodlineSource || null,
+    fatherDerivedType: fetus?.fatherDerivedType ? String(fetus.fatherDerivedType) : null,
+    fatherBodySize: clampIndividualBodySize(fetus?.fatherBodySize),
+    derivedType: childDerivedType,
+    age: 0,
+    birthWeightRatio: clampNumber(fetus?.weight, 0.33, 3.0, 1.0),
+    // 伴生卵只留下出生背景；无论几枚，祖谱仍只新增这一名有效后代。
+    birthCompanionEggCount: getCompanionEggCount(fetus),
+    birthAffinity: clampNumber(fetus?.affinity, -50, 50, 0),
+    // 胎儿记忆（1.7.1）：对人 3 格＋自身与宫内 2 格，who 是手足的 embryoId（对照手足孩子纪录的 birthEmbryoId）、角色名、'self' 或 'womb'；不送提示词，注册时才给
+    ...(Array.isArray(fetus?.memories) && fetus.memories.length ? { fetalMemories: cloneValue(fetus.memories) } : {}),
+    // 胎儿事件堆在妊娠结束时清掉，孩子身上只留摘要（只是纪录，不影响孩子本身）
+    prenatalSummary: buildPrenatalSummary(profile.pregnant, fetus),
+    ...(() => {
+      const birth = buildBirthRecord(profile, fetus, {
+        mode,
+        order,
+        of: Number.isInteger(total) ? total : null,
+      });
+      const prenatalLog = buildPrenatalLogDraft(profile.pregnant, fetus, describeBirthRecord(birth), describeLivedMemories(fetus));
+      // 固定格式先存着，下一轮追踪后由纪录摘要整理改写（prenatalLogPending）
+      return { birth, ...(prenatalLog ? { prenatalLog, prenatalLogPending: true } : {}) };
+    })(),
+    talents: normalizeTalentList(fetus?.talents),
+  };
+}
+
+function hatchDeliveredEggs(profile, name, elapsedDays = 0) {
+  if (!Array.isArray(profile.hatchingEggs) || !profile.hatchingEggs.length) return;
+  const remaining = [];
+  const newborns = [];
+  for (const egg of profile.hatchingEggs) {
+    if (!Array.isArray(egg?.members) || !egg.members.length || !egg.members.every(m => m?.embryoId != null)) {
+      remaining.push(egg);
+      continue;
+    }
+    const birthPregnancy = egg.birthPregnancy || createChildId();
+    for (const member of egg.members) {
+      // 旧存档只有交接资料，不借用下一次妊娠的孕日或事件。
+      const record = member.childRecord ?? buildChildRecord(
+        { pregnant: { effectivePregnantDays: member.ownDays } },
+        { ...member, memories: member.memory, companionEggCount: member.birthCompanionEggCount, eggBirth: { form: 'egg' } },
+        { birthPregnancy, mode: egg.mode },
+      );
+      newborns.push({ ...record, id: createChildId(), age: elapsedDays / 365 });
+    }
+  }
+  if (!newborns.length) return;
+  const count = profile.hatchingEggs.length - remaining.length;
+  if (remaining.length) profile.hatchingEggs = remaining;
+  else delete profile.hatchingEggs;
+  profile.children = [...(profile.children || []), ...newborns];
+  linkNestedChildren(profile);
+  const message = `${name}的${count}枚蛋已孵化，${newborns.length}名幼体破壳而出`;
+  profile.notify.secondly = [profile.notify.secondly, message].filter(Boolean).join('；');
+  noteNarrativeEvent(profile, message);
+}
+
 function appendChildrenFromFetuses(profile, fetuses, { mode = 'natural', firstOrder = null, total = null } = {}) {
   // 1.7.2：同一次妊娠出生的孩子共用 birthPregnancy，注册时手足名字只在同一次妊娠里唯一对上才用
   const pregnant = profile.pregnant && typeof profile.pregnant === 'object' ? profile.pregnant : null;
   if (pregnant && !pregnant.pregnancyKey) pregnant.pregnancyKey = createChildId();
   const birthPregnancy = pregnant?.pregnancyKey || null;
+  prepareEggBirths(profile, fetuses);
   const children = Array.isArray(profile.children) ? profile.children.map((item) => ({ ...item })) : [];
-  let birthIndex = 0;
-  const base = profile.base || {};
-  const motherDerivedType = base.derivedType ? String(base.derivedType) : null;
+  // 整蛋先冻结出生资料，破壳时才分配子女 ID。每枚蛋只在首胎携带交接单。
+  const pending = new Map();
   for (const fetus of fetuses) {
-    const progress = clampNumber(fetus?.maternalDerivedTypeProgress, -100, 100, 0);
-    const fatherDerivedType = fetus?.fatherDerivedType ? String(fetus.fatherDerivedType) : null;
-    let childDerivedType = null;
-
-    if (progress > DERIVED_INHERITANCE_THRESHOLD && motherDerivedType) {
-      childDerivedType = motherDerivedType;
-    }
-    if (progress < -DERIVED_INHERITANCE_THRESHOLD && fatherDerivedType) {
-      childDerivedType = fatherDerivedType;
-    }
-
-    // 代孕／寄生：孩子不属于承载者，但先如实记下并标注 provider。
-    // 之前是直接 continue 跳过，孩子记录会凭空消失——承载者不得、提供者也没有。
-    // 之后由 transferProviderChildren 在拿得到 chatState 的层级转交给 provider。
-    const provider = fetus?.provider === null || fetus?.provider === undefined
-      ? null
-      : String(fetus.provider).trim() || null;
-    // 1.7.2 帶膜出生：每名幼体只补一次，已破膜者不补；手术产依实际取出时的膜况
-    const membrane = getMembraneBirth(profile.pregnant, fetus);
-    if (membrane) {
-      fetus.birthMembrane = membrane;
-      normalizeFetalHealthFields(fetus);
-      fetus.health = Math.min(100, (Number(fetus.health) || 0) + getMembraneBirthBonus(membrane.reserve));
-    }
-    children.push({
-      id: createChildId(),
-      name: null,
-      fathers: String(fetus?.fathers || '未知'),
-      // 胎儿阶段的认定原样带到孩子；没认定过就是 null，与孩子既有的预设一致
-      selectedFather: fetus?.selectedFather ? String(fetus.selectedFather) : null,
-      ...(normalizePaternityClaims(fetus?.paternityClaims).length ? { paternityClaims: normalizePaternityClaims(fetus.paternityClaims) } : {}),
-      provider,
-      providerSources: Array.isArray(fetus?.providerSources) ? [...fetus.providerSources] : [],
-      chimera: fetus?.chimera ? cloneValue(fetus.chimera) : null,
-      tags: sanitizeFetusTagList(fetus?.tags),
-      identicalGroup: Number.isFinite(Number(fetus?.identicalGroup)) ? Number(fetus.identicalGroup) : null,
-      // 孕中孕：出生时把「宿主胎儿的 embryoId」换成宿主孩子的稳定 id。
-      // 产程是一胎一胎娩出的，宿主可能比被套的那胎晚出来，所以先记编号，
-      // 等两边都进了 children 再解析（linkNestedChildren）。
-      birthEmbryoId: Number.isFinite(Number(fetus?.embryoId)) ? Number(fetus.embryoId) : null,
-      ...(birthPregnancy ? { birthPregnancy } : {}),
-      ...(fetus?.paternalTie ? { paternalTie: true } : {}),
-      // 百合妊娠（1.6.5）：fathers 是另一位母亲
-      ...(fetus?.ovumFusion ? { ovumFusion: true } : {}),
-      nestedInEmbryoId: Number.isFinite(Number(fetus?.nestedInEmbryoId)) ? Number(fetus.nestedInEmbryoId) : null,
-      nestedInChildId: null,
-      gender: String(fetus?.gender || '未知'),
-      race: String(fetus?.race || '未知'),
-      ...getBloodlineInfo(fetus?.race || '未知', fetus?.bloodline, fetus?.bloodlineSource),
-      // 父系种族在胎儿上本来就有，此前分娩时被丢掉，血缘图便无从得知路人父亲的血统
-      fatherRace: fetus?.fatherRace ? String(fetus.fatherRace) : null,
-      fatherBloodline: fetus?.fatherBloodline ? cloneValue(fetus.fatherBloodline) : null,
-      fatherBloodlineSource: fetus?.fatherBloodlineSource || null,
-      fatherDerivedType: fetus?.fatherDerivedType ? String(fetus.fatherDerivedType) : null,
-      fatherBodySize: clampIndividualBodySize(fetus?.fatherBodySize),
-      derivedType: childDerivedType,
-      age: 0,
-      birthWeightRatio: clampNumber(fetus?.weight, 0.33, 3.0, 1.0),
-      // 伴生卵只留下出生背景；无论几枚，祖谱仍只新增这一名有效后代。
-      birthCompanionEggCount: getCompanionEggCount(fetus),
-      birthAffinity: clampNumber(fetus?.affinity, -50, 50, 0),
-      // 胎儿记忆（1.7.1）：对人 3 格＋自身与宫内 2 格，who 是手足的 embryoId（对照手足孩子纪录的 birthEmbryoId）、角色名、'self' 或 'womb'；不送提示词，注册时才给
-      ...(Array.isArray(fetus?.memories) && fetus.memories.length ? { fetalMemories: cloneValue(fetus.memories) } : {}),
-      // 胎儿事件堆在妊娠结束时清掉，孩子身上只留摘要（只是纪录，不影响孩子本身）
-      prenatalSummary: buildPrenatalSummary(profile.pregnant, fetus),
-      ...(() => {
-        const birth = buildBirthRecord(profile, fetus, {
-          mode,
-          order: Number.isInteger(firstOrder) ? firstOrder + birthIndex : null,
-          of: Number.isInteger(total) ? total : null,
-        });
-        const prenatalLog = buildPrenatalLogDraft(profile.pregnant, fetus, describeBirthRecord(birth), describeLivedMemories(fetus));
-        // 固定格式先存着，下一轮追踪后由纪录摘要整理改写（prenatalLogPending）
-        return { birth, ...(prenatalLog ? { prenatalLog, prenatalLogPending: true } : {}) };
-      })(),
-      talents: normalizeTalentList(fetus?.talents),
-    });
-    birthIndex += 1;
+    if (fetus.eggBirth?.form !== 'egg' || !fetus.hatchHandoff) continue;
+    if (!Array.isArray(profile.hatchingEggs)) profile.hatchingEggs = [];
+    profile.hatchingEggs.push({ ...fetus.hatchHandoff, birthPregnancy, mode });
+    for (const member of fetus.hatchHandoff.members) pending.set(member.embryoId, member);
+  }
+  for (const [index, fetus] of fetuses.entries()) {
+    const order = Number.isInteger(firstOrder) ? firstOrder + index : null;
+    const record = buildChildRecord(profile, fetus, { birthPregnancy, mode, order, total });
+    const member = pending.get(fetus.embryoId);
+    if (member) member.childRecord = record;
+    else children.push({ id: createChildId(), ...record });
   }
   profile.children = children;
   linkNestedChildren(profile);
 }
 
-/**
- * 把孕中孕孩子的 nestedInEmbryoId 解析成宿主孩子的稳定 id。
- * embryoId 在同一母体内永不重用。
- */
+// 胚胎编号只在本次妊娠内有效。缺胎次或同次重号时，不凭年龄或数组顺序猜测。
+function uniqueBirthSibling(children, child, embryoId) {
+  if (!child?.birthPregnancy) return null;
+  const matches = children.filter(other => other !== child && other?.birthPregnancy === child.birthPregnancy
+    && other.birthEmbryoId === embryoId);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function linkNestedChildren(profile) {
   const children = Array.isArray(profile?.children) ? profile.children : [];
-  for (let index = children.length - 1; index >= 0; index -= 1) {
-    const child = children[index];
+  for (const child of children) {
     if (!child?.nestedInEmbryoId || child.nestedInChildId) continue;
-    for (let back = children.length - 1; back >= 0; back -= 1) {
-      if (back === index) continue;
-      if (children[back]?.birthEmbryoId !== child.nestedInEmbryoId) continue;
-      child.nestedInChildId = children[back].id || null;
-      break;
-    }
+    const host = uniqueBirthSibling(children, child, child.nestedInEmbryoId);
+    if (host?.id) child.nestedInChildId = host.id;
   }
 }
 
@@ -6417,6 +6523,9 @@ function applyChildbirthInternal(profile, female, isNatural) {
       total: deliveredBefore + remainingFetuses.length,
     });
   }
+  const eggCount = remainingFetuses.filter(f => f.hatchHandoff).length;
+  const childCount = remainingFetuses.filter(f => f.eggBirth?.form !== 'egg').length;
+  const birthSummary = [childCount ? childCount + '个孩子' : '', eggCount ? eggCount + '枚待孵化的蛋' : ''].filter(Boolean).join('和');
   const recoveryDays = settlePostpartumRecoveryDays(profile);
   clearPregnancyState(profile);
   if (runtime) restorePregnancyPhysiology(profile, runtime);
@@ -6431,8 +6540,8 @@ function applyChildbirthInternal(profile, female, isNatural) {
     firstly: `${female}进入了产后恢复`,
     secondly: remainingFetuses.length > 0
       ? (isNatural
-        ? `${female}自然分娩，生下了${remainingFetuses.length}个孩子${companionNote}`
-        : `${female}通过手术分娩，生下了${remainingFetuses.length}个孩子${companionNote}`)
+        ? `${female}自然分娩，生下了${birthSummary}${companionNote}`
+        : `${female}通过手术分娩，生下了${birthSummary}${companionNote}`)
       : (isNatural
         ? `${female}完成了自然分娩，进入产后恢复`
         : `${female}完成了手术分娩，进入产后恢复`),
@@ -6464,22 +6573,23 @@ function getWombOccupants(fetuses) {
 }
 
 /** 同殼（剛性，整颗平移）的成员：卵生系同 sacId 一颗蛋，含卵胎生未孵出的薄膜卵 */
-function getShellMates(fetuses, fetus) {
-  const unit = getDeliveryUnit(getWombOccupants(fetuses), fetus);
+function getShellMates(pregnant, fetus) {
+  const unit = getDeliveryUnit(getWombOccupants(pregnant.fetuses), fetus, pregnant);
   return unit.length > 1 ? unit : [fetus];
 }
 
 /** 同囊（柔性，交换后整组仍须连通）的成员：胎生系同 sacId；同殼的不算在这里 */
-function getSoftSacMates(fetuses, fetus) {
-  if (getShellMates(fetuses, fetus).length > 1) return [fetus];
+function getSoftSacMates(pregnant, fetus) {
+  if (getShellMates(pregnant, fetus).length > 1) return [fetus];
   const sac = getSacId(fetus);
-  return sac ? getWombOccupants(fetuses).filter((other) => getSacId(other) === sac) : [fetus];
+  return sac ? getWombOccupants(pregnant.fetuses).filter((other) => getSacId(other) === sac) : [fetus];
 }
 
 /** 单胎上下移一层：同殼（刚性）不单独上下；同囊（柔性）落脚后整组仍须连通 */
-function moveFetusToLevel(fetuses, fetus, level) {
-  if (getShellMates(fetuses, fetus).length > 1) return false;
-  return assignLaneAtLevel(getWombOccupants(fetuses), fetus, level, { group: getSoftSacMates(fetuses, fetus) });
+function moveFetusToLevel(pregnant, fetus, level) {
+  const fetuses = pregnant.fetuses;
+  if (getShellMates(pregnant, fetus).length > 1) return false;
+  return assignLaneAtLevel(getWombOccupants(fetuses), fetus, level, { group: getSoftSacMates(pregnant, fetus) });
 }
 
 /** 补齐格位（旧档第一次推进时迁移；之后读存好的位置）；pregnant 给了就把先露、前驱领头优先留在 Z0 */
@@ -6505,8 +6615,8 @@ function readWombSlots(fetuses) {
   return { occupants: copies, of: (fetus) => toCopy.get(fetus) || null, back: (copy) => toOriginal.get(copy) };
 }
 
-function getWombSwapOptions(fetuses, locked = new Set()) {
-  return { shellOf: (fetus) => getShellMates(fetuses, fetus), sacOf: (fetus) => getSoftSacMates(fetuses, fetus), locked };
+function getWombSwapOptions(pregnant, locked = new Set()) {
+  return { shellOf: (fetus) => getShellMates(pregnant, fetus), sacOf: (fetus) => getSoftSacMates(pregnant, fetus), locked };
 }
 
 // ── 下降阶段 ─────────────────────────────────────────
@@ -6542,7 +6652,7 @@ function getSpaceUnits(profile, active) {
   const total = [...bulks.values()].reduce((sum, value) => sum + value, 0);
   const units = [];
   for (const fetus of active) {
-    const members = getDeliveryUnit(active, fetus);
+    const members = getDeliveryUnit(active, fetus, profile.pregnant);
     if (members[0] !== fetus) continue;
     const bulk = members.reduce((sum, member) => sum + (bulks.get(member) || 0), 0);
     units.push({
@@ -6567,10 +6677,9 @@ function levelFits(units, unit, level, totalBulk) {
 /** 胎动往上或往下移一层前先问：那一层还有没有空间 */
 function canEnterLevel(profile, fetus, level) {
   const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
-  // 1.7.2：每格一胎，同排那一层要有空格；后排不能进入口
+  // 1.7.2：每格一胎，同排那一层要有空格。1.7.3 中央入口：各排 F、G 都能申请 H，入口由入盆竞争把关
   if (hasWombSlot(fetus)) {
     const occupants = getWombOccupants(fetuses);
-    if (level >= DESCENT_INLET && getFetusRow(fetus) !== 0) return false;
     if (level < DESCENT_INLET && level !== getDescentStage(fetus) && !hasFreeCell(occupants, getFetusRow(fetus), level, fetus)) return false;
   }
   if (!(level in LEVEL_CAPACITY_SHARE)) return true;
@@ -6703,7 +6812,7 @@ function noteLaborInjury(fetus, code) {
 /** 扣胎儿健康（上限的比例）；生蛋的改扣蛋壳，出生纪录记蛋壳受损 */
 function harmLaborFetus(fetus, ratio, pregnant = null) {
   if (!fetus || !(ratio > 0)) return 0;
-  if (isShelledAtBirth(fetus)) {
+  if (isShelledAtBirth(fetus) && !isHatchedInUtero(pregnant, fetus) && getOrganOfFetus(pregnant, fetus)?.kind !== 'placenta') {
     noteLaborComplication(fetus, 'shell_damaged');
     for (const organ of getShellOrgans(pregnant, fetus)) {
       organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) - ratio) * 1000) / 1000;
@@ -6790,7 +6899,7 @@ export function describeBirthRecord(birth) {
   const labor = describeLaborRecord(birth);
   const health = Number.isFinite(Number(birth.healthRatio)) ? `出生健康 ${Math.round(Number(birth.healthRatio) * 100)}%` : '';
   const membrane = birth.membrane ? `带膜出生${Number(birth.yolkReserve) > 0 ? '（卵黄还剩一些）' : ''}` : '';
-  return [order, weeks, BIRTH_MODE_LABELS[birth.mode] || '', membrane, labor, health].filter(Boolean).join('，');
+  return [order, weeks, BIRTH_MODE_LABELS[birth.mode] || '', birth.form === 'egg' ? '整蛋娩出' : '', membrane, labor, health].filter(Boolean).join('，');
 }
 
 /**
@@ -6802,7 +6911,7 @@ export function describeBirthNote(birth) {
   const term = BIRTH_TERM_LABELS[birth.term] || '';
   const mode = BIRTH_MODE_LABELS[birth.mode] || '';
   const order = Number.isInteger(birth.order) && Number.isInteger(birth.of) && birth.of > 1 ? `${birth.of} 胞胎中第 ${birth.order} 个出生` : '';
-  return [`${term}${mode}`, order].filter(Boolean).join('，');
+  return [`${term}${mode}`, birth.form === 'egg' ? '体外孵化' : '', order].filter(Boolean).join('，');
 }
 
 /** 出生纪录：生产方式、出生孕龄与早产／过期、第几个出生、并发症、产伤、出生健康 */
@@ -6821,6 +6930,7 @@ function buildBirthRecord(profile, fetus, { mode = 'natural', order = null, of =
     // 卡住的时数一并留着：出生纪录的文字要写出卡了多久
     ...(clampNumber(record.obstructedHours, 0, 9999, 0) > 0 ? { obstructedHours: Math.round(clampNumber(record.obstructedHours, 0, 9999, 0) * 100) / 100 } : {}),
     healthRatio: Math.round(getFetalHealthRatio(fetus) * 100) / 100,
+    ...(fetus?.eggBirth ? { embryoType: fetus.embryoType, form: fetus.eggBirth.form, eggReason: fetus.eggBirth.reason } : {}),
     ...(fetus?.birthMembrane ? { membrane: true, yolkReserve: Number(fetus.birthMembrane.reserve) || 0 } : {}),
   };
 }
@@ -6965,7 +7075,7 @@ export function getLaborObstruction(profile) {
     return {
       type: 'placenta_previa',
       embryoIds: candidate ? [candidate.embryoId] : [],
-      message: blocking.kind === 'amorphous' ? '组织沾粘堵住宫颈口，无法自然分娩' : '胎盘完全前置、堵住宫颈口，无法自然分娩',
+      message: blocking.kind === 'amorphous' ? '共生核扎根堵住宫颈口，无法自然分娩' : '胎盘完全前置、堵住宫颈口，无法自然分娩',
       hardBlock: true,
     };
   }
@@ -7042,13 +7152,31 @@ function pickDeepestFetus(fetuses) {
  */
 function getProdromalLead(profile, active) {
   const pregnant = profile.pregnant;
-  // 1.7.2：领头只在前排 Z0 里选；被换到后排就从 Z0 重选，保留前驱倒数
-  const front = active.filter((fetus) => getFetusRow(fetus) === 0);
-  const current = front.find((fetus) => fetus.embryoId === pregnant.prodromalLeadEmbryoId);
+  // 1.7.3 中央入口：各排都能产生领头，换排不取消领头、不重置倒数；
+  // 原领头不在了才重选：下降最深者，同深取离入口深度近的，再取 embryoId 小的
+  const current = active.find((fetus) => fetus.embryoId === pregnant.prodromalLeadEmbryoId);
   if (current) return current;
-  const lead = pickDeepestFetus(front.length ? front : active);
+  const lead = pickInletCandidate(active, getOpenPelvicZ(active));
   pregnant.prodromalLeadEmbryoId = lead ? lead.embryoId : null;
   return lead;
+}
+
+/** H 空着时这一轮的入口深度：按当时宫腔排数重新定中心（入盆以后读 pregnant.inletPelvicZ 的锁定值） */
+function getOpenPelvicZ(active) {
+  return getPelvicZ(getCavityRowCount(active));
+}
+
+/** 下降最深者；同深取原排离入口深度近的，再取 embryoId 小的（与阵列顺序无关）。单排时等同 pickDeepestFetus */
+function pickInletCandidate(fetuses, pelvicZ) {
+  if (fetuses.length === 0) return null;
+  const gap = (fetus) => Math.abs(getFetusRow(fetus) - pelvicZ);
+  return fetuses.reduce((best, fetus) => {
+    const depth = getDescentStage(fetus) - getDescentStage(best);
+    if (depth !== 0) return depth > 0 ? fetus : best;
+    const closer = gap(best) - gap(fetus);
+    if (Math.abs(closer) > 1e-9) return closer > 0 ? fetus : best;
+    return Number(fetus.embryoId) < Number(best.embryoId) ? fetus : best;
+  });
 }
 
 /**
@@ -7093,20 +7221,15 @@ function reconcileFetalDescent(profile) {
     active.push(fetus);
   }
 
-  // 1.7.2：格位（排、层内格）先补齐；后排不能进入口、当前驱领头或参与入口互锁
+  // 1.7.2：格位（排、层内格）先补齐。1.7.3 中央入口：各排 F、G 都能入盆、当前驱领头或参与互锁，
+  // 入盆后保留原排原格，不再强制换到 Z0
   ensureWombSlots(fetuses, pregnant);
-  for (const fetus of active) {
-    if (getFetusRow(fetus) > 0) {
-      fetus.descentStage = Math.min(fetus.descentStage, DESCENT_LOW);
-      delete fetus.inletIntruder;
-    }
-  }
   const presentingAtInlet = () => active.some((fetus) => fetus.descentStage >= DESCENT_INLET
     && (fetus.embryoId === pregnant.presentingEmbryoId || !pregnant.presentingEmbryoId));
 
   if (stage === '产兆前驱') {
     // 领头胎儿（暂定）的位置由前驱剩余时间推导，但最多到子宫低位；到了可以入盆的时候（过半），
-    // 由 Z0 的 F、G 一起竞争入口（多胎抢入盆），不再让原领头直接入盆
+    // 由各排 F、G 一起竞争中央入口（多胎抢入盆），不再让原领头直接入盆
     const lead = getProdromalLead(profile, active);
     const allowed = getProdromalLeadDescent(profile);
     const presentingFetus = active.find((fetus) => fetus.embryoId === pregnant.presentingEmbryoId && fetus.descentStage >= DESCENT_INLET);
@@ -7127,13 +7250,16 @@ function reconcileFetalDescent(profile) {
     if (allowed >= DESCENT_INLET && !presentingAtInlet()) settleInletContest(profile, active, { prodromal: true });
   } else if ((stage === '第一产程' || (stage === '第二产程' && pregnant.laborPhase === '间歇期'))
     && !active.some((fetus) => fetus.descentStage >= DESCENT_INLET)) {
-    // 第一产程没有胎儿在入口（例如前驱早段破水），或多胎间歇期上一胎刚出生时：Z0 的 F、G 竞争入口，
-    // 当轮必定决胜（不得卡住产程）；F、G 都空着才由前排最深的胎儿入盆。下一胎从入口开始下降，不继承上一胎的进度
+    // 第一产程没有胎儿在入口（例如前驱早段破水），或多胎间歇期上一胎刚出生时：各排 F、G 竞争中央入口，
+    // 当轮必定决胜（不得卡住产程）；各排 F、G 都空着才由最深的胎儿入盆（同深取离入口深度近的）。
+    // 下一胎从入口开始下降，不继承上一胎的进度
     if (!settleInletContest(profile, active, { prodromal: false })) {
-      const front = active.filter((fetus) => getFetusRow(fetus) === 0);
-      const pool = front.length ? front : active;
-      const deepest = pickDeepestFetus(realistic ? pool.filter((fetus) => !isHardTransverse(fetus)) : pool);
-      if (deepest) deepest.descentStage = DESCENT_INLET;
+      const pelvicZ = getOpenPelvicZ(active);
+      const deepest = pickInletCandidate(realistic ? active.filter((fetus) => !isHardTransverse(fetus)) : active, pelvicZ);
+      if (deepest) {
+        deepest.descentStage = DESCENT_INLET;
+        pregnant.inletPelvicZ = pelvicZ;
+      }
     }
   }
 
@@ -7190,20 +7316,23 @@ function reconcileFetalDescent(profile) {
   if (stage === '第二产程' && presenting && !presenting.shoulderDystocia) {
     const obstruction = getLaborObstruction(profile);
     const inletBlocked = obstruction && obstruction.type !== 'shoulder_dystocia';
+    if (!inletBlocked && presenting.descentStage <= DESCENT_INLET && PUSH_PHASES.has(pregnant.laborPhase)) {
+      squeezeCervicalCores(profile, presenting);
+    }
     if (pregnant.laborPhase === '胎体下降' && !inletBlocked) presenting.descentStage = Math.max(presenting.descentStage, 1);
     if (pregnant.laborPhase === '胎体娩出' && !inletBlocked) presenting.descentStage = Math.max(presenting.descentStage, 2);
   }
 
-  // 孕晚起各层有容量：多胎不会全挤在宫顶。入口竞争期间保留 Z0 低位并排的两胎（判胜负前不把较小的推回宫中）
+  // 孕晚起各层有容量：多胎不会全挤在宫顶。入口竞争期间保留各排低位并排的候选（判胜负前不把较小的推回宫中）
   const fixed = new Set([presenting, active.find((fetus) => fetus.embryoId === pregnant.prodromalLeadEmbryoId)].filter(Boolean));
   if (OBSTRUCTION_STAGES.includes(stage)) {
-    for (const fetus of active) if (getFetusRow(fetus) === 0 && fetus.descentStage === DESCENT_LOW) fixed.add(fetus);
+    for (const fetus of active) if (fetus.descentStage === DESCENT_LOW) fixed.add(fetus);
   }
   settleLevelCapacity(profile, active, fixed);
 
   // 同一颗蛋（带壳出生、同 sacId）是一个物理单位：整组跟着领头的位置（先露在组里就照先露，否则照最深的）
   for (const fetus of active) {
-    const unit = getDeliveryUnit(active, fetus);
+    const unit = getDeliveryUnit(active, fetus, profile.pregnant);
     if (unit.length < 2 || unit[0] !== fetus) continue;
     const lead = unit.find((member) => member === presenting) || pickDeepestFetus(unit);
     for (const member of unit) {
@@ -7217,11 +7346,27 @@ function reconcileFetalDescent(profile) {
     if (host && !fetus.pendingImplantation) fetus.descentStage = getDescentStage(host);
   }
   ensureWombSlots(fetuses, pregnant);
+  syncInletLock(pregnant, active);
   wearLaborMembranes(profile);
 }
 
-// ── 多胎抢入盆（1.7.2）────────────────────────────────
-// 只看 Z0 的 F、G。母体亲合度与手足记忆只给模型决定搶先或退讓的意图，不进胜负公式。
+/**
+ * 1.7.3：入口深度锁定到入盆者退出或娩出为止；H 与产道都空了就解除，下一轮按当时排数重新定中心。
+ * 旧档（或除错工具直接放进入口）缺锁定值时，按入盆者原排在内的当时排数补一次，之后读档、重画都不重算。
+ */
+function syncInletLock(pregnant, active) {
+  if (!active.some((fetus) => getDescentStage(fetus) >= DESCENT_INLET)) {
+    delete pregnant.inletPelvicZ;
+    return;
+  }
+  if (typeof pregnant.inletPelvicZ !== 'number' || !Number.isFinite(pregnant.inletPelvicZ)) {
+    pregnant.inletPelvicZ = getPelvicZ(countRows(active));
+  }
+}
+
+// ── 多胎抢入盆（1.7.2；1.7.3 中央入口）─────────────────
+// 各排 F、G 都能申请唯一的 H，H 位于中央深度 pelvicZ = (R − 1) / 2，竞争力多乘深度倍率 D。
+// 母体亲合度与手足记忆只给模型决定搶先或退讓的意图，不进胜负公式。
 // 同一轮（同一个故事小时）重算、读档、重画都读同一份结果，不重掷、不重扣。
 const INLET_TIE_VITALITY = 2;
 
@@ -7241,62 +7386,79 @@ function getInletPresentation(fetus, unit, pregnant) {
   return 'oblique';
 }
 
-/** 一个竞争单位的入盆竞争力（同殼整颗：胎重取总和、健康与活动取平均） */
-function getInletUnitStrength(profile, unit, leadId) {
+/** 一个竞争单位的入盆竞争力（同殼整颗：胎重取总和、健康与活动取平均）；depth 为先露端原排的深度倍率 */
+function getInletUnitStrength(profile, unit, leadId, depth = 1) {
   const pregnant = profile.pregnant || {};
   const day = Math.floor(clampNumber(pregnant.pregnantDays, 0, 99999, 0));
   const options = { storyDay: day, effectiveDays: Number(pregnant.effectivePregnantDays) || 0 };
   const weight = unit.reduce((sum, fetus) => sum + clampNumber(fetus.weight, 0.33, 3, 1), 0);
   const health = unit.reduce((sum, fetus) => sum + clampNumber(fetus.health, 0, 100, 50), 0) / unit.length;
   const activity = unit.reduce((sum, fetus) => sum + getActivityFactor(getFetalDailyActivity(fetus, options)), 0) / unit.length;
-  return getInletStrength({ weight, activity, health, presentation: getInletPresentation(unit[0], unit, pregnant), isLead: unit.some((fetus) => fetus.embryoId === leadId) });
+  return getInletStrength({ weight, activity, health, presentation: getInletPresentation(unit[0], unit, pregnant), isLead: unit.some((fetus) => fetus.embryoId === leadId), depth });
+}
+
+/** 竞争单位的身分：成员里最小的 embryoId（与阵列顺序无关） */
+function getInletUnitId(unit) {
+  return Math.min(...unit.map((fetus) => Number(fetus.embryoId) || 0));
 }
 
 /**
- * H 空着时收齐 Z0 F、G 的下降意图：只有一个合格单位就直接入盆；两个都合格才竞争。
- * 产兆前驱允许僵持（维持并排、H 仍空、扣母体活力、双方记一次推挤）；正式产程当轮决胜。
- * 回传是否有单位入盆。
+ * H 空着时收齐各排 F、G 的下降意图（按分娩单位去重）：只有一个合格单位就直接入盆；两个以上同轮竞争。
+ * 同囊（柔性）各自竞争；同殼（刚性）整颗只竞争一次，以先露端（低位成员里离入口深度最近者）的原排算一次 D。
+ * 三个以上单位按 E^γ / Σ E^γ 一次抽出胜者；僵持只看竞争力最高的两个单位。
+ * 产兆前驱允许僵持（维持并排、H 仍空、扣母体活力、僵持的两单位记一次推挤）；正式产程当轮决胜。
+ * 入盆时锁定本轮 pelvicZ（pregnant.inletPelvicZ），胜者保留原排原格。回传是否有单位入盆。
  */
 function settleInletContest(profile, active, { prodromal = false } = {}) {
   const pregnant = profile.pregnant;
   if (profile?.base?.isHere !== false && getCervixBlockingOrgan(pregnant)) return false;
+  if (getCavityRowCount(active) === 0) return false;
   const realistic = isRealisticLabor(profile);
+  const pelvicZ = getOpenPelvicZ(active);
+  const gap = (fetus) => Math.abs(getFetusRow(fetus) - pelvicZ);
   const units = [];
   const seen = new Set();
   for (const fetus of active) {
-    if (seen.has(fetus) || getFetusRow(fetus) !== 0 || fetus.descentStage !== DESCENT_LOW) continue;
-    const unit = getDeliveryUnit(active, fetus).filter((member) => active.includes(member));
-    for (const member of unit) seen.add(member);
-    if (realistic && unit.some(isHardTransverse)) continue;
-    // 同殼整颗只由 Z0 低位的先露端申请
-    units.push(unit);
+    if (seen.has(fetus) || fetus.descentStage !== DESCENT_LOW) continue;
+    const members = getDeliveryUnit(active, fetus, profile.pregnant).filter((member) => active.includes(member));
+    for (const member of members) seen.add(member);
+    if (realistic && members.some(isHardTransverse)) continue;
+    // 同殼整颗只由低位的先露端申请一次；先露端取离入口深度最近者，同距取 embryoId 小的
+    const head = members.filter((member) => member.descentStage === DESCENT_LOW)
+      .sort((a, b) => gap(a) - gap(b) || Number(a.embryoId) - Number(b.embryoId))[0] || fetus;
+    units.push({ members, head, id: getInletUnitId(members), depth: getInletDepthFactor(getFetusRow(head), pelvicZ) });
   }
   if (units.length === 0) return false;
   const enter = (unit) => {
-    for (const member of unit) member.descentStage = DESCENT_INLET;
-    pregnant.presentingEmbryoId = unit[0].embryoId;
-    if (prodromal) pregnant.prodromalLeadEmbryoId = unit[0].embryoId;
+    for (const member of unit.members) member.descentStage = DESCENT_INLET;
+    pregnant.presentingEmbryoId = unit.head.embryoId;
+    if (prodromal) pregnant.prodromalLeadEmbryoId = unit.head.embryoId;
+    pregnant.inletPelvicZ = pelvicZ;
     return true;
   };
   if (units.length === 1) return enter(units[0]);
-  // 不依阵列顺序、左右格或编号先到先得：两单位照 embryoId 排好再交给决定性乱数
-  const [first, second] = units.slice(0, 2).sort((a, b) => a[0].embryoId - b[0].embryoId);
-  const key = `${getInletRoundKey(profile)}:${first[0].embryoId}/${second[0].embryoId}`;
+  // 不依阵列顺序、排号、左右格或编号先到先得：单位照身分排好再交给决定性乱数（顺序只决定乱数对应到谁）
+  units.sort((a, b) => a.id - b.id);
+  const key = `${getInletRoundKey(profile)}:${units.map((unit) => unit.id).join('/')}`;
   const cached = pregnant.inletContest && pregnant.inletContest.key === key ? pregnant.inletContest : null;
   let result = cached;
   if (!result) {
     const leadId = pregnant.prodromalLeadEmbryoId;
-    const e1 = getInletUnitStrength(profile, first, leadId);
-    const e2 = getInletUnitStrength(profile, second, leadId);
+    const strengths = units.map((unit) => getInletUnitStrength(profile, unit.members, leadId, unit.depth));
     const cap = Math.max(1, getUterinePressureCap(profile));
     const u = clampNumber(profile?.base?.uterinePressure, 0, cap, 0) / cap;
-    const outcome = resolveInletContest(e1, e2, { u, prodromal, random: createSeededRandom(`inlet:${key}`) });
-    result = { key, tie: outcome.tie, winner: outcome.winner === null ? null : (outcome.winner === 0 ? first : second)[0].embryoId };
+    const outcome = resolveInletRound(strengths, { u, prodromal, random: createSeededRandom(`inlet:${key}`) });
+    result = { key, tie: outcome.tie, winner: outcome.winner === null ? null : units[outcome.winner].id, pelvicZ };
+    if (outcome.pair) result.pair = outcome.pair.map((index) => units[index].id);
     pregnant.inletContest = result;
-    if (result.tie) applyInletStalemate(profile, first[0], second[0]);
+    if (result.tie) {
+      const [a, b] = outcome.pair.map((index) => units[index].head);
+      applyInletStalemate(profile, a, b);
+    }
   }
   if (result.tie) return false;
-  return enter(result.winner === first[0].embryoId ? first : second);
+  const winner = units.find((unit) => unit.id === result.winner || unit.members.some((member) => member.embryoId === result.winner));
+  return winner ? enter(winner) : false;
 }
 
 /** 僵持：扣母体活力 2 × 耐受承受係数（不扣胎儿），双方各记一次推挤；体感提示节流到这一轮一次 */
@@ -7398,6 +7560,14 @@ function getSacOfFetus(pregnant, fetus) {
   return getAmnionSacs(pregnant).find((sac) => sac.members.includes(fetus)) || null;
 }
 
+// 助产和急产只强制破普通胎囊。卵膜由产程节点磨损，出生形式按当下壳膜判定。
+function ruptureDeliverySacs(profile, sacs) {
+  const intact = sacs.filter(sac => sac && getSacDurability(sac) > 0
+    && !sac.members.some(f => getOrganOfFetus(profile.pregnant, f)?.kind === 'yolk'));
+  for (const sac of intact) setSacDurability(sac, 0);
+  cueRupture(profile, intact);
+}
+
 /** 缺值的胎儿补成完整胎囊；同卵组若数值不一致，以较破的那个为准同步 */
 function ensureAmnionMetadata(pregnant) {
   for (const fetus of Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : []) {
@@ -7462,7 +7632,7 @@ function distributeAmnionWear(sacs, total, floor = -100) {
 
 /**
  * 产程中的羊膜磨损与强制破膜。
- * - forceRupture：scope='presenting' 只破当前先露胎囊（快速娩出），'all' 破全部（第三产程收尾）。
+ * - forceRupture：scope='presenting' 只破先露普通胎囊（快速娩出），'all' 破全部普通胎囊（第三产程收尾）。
  * - 第一产程：总扣量按下降位置分给全部胎囊；第二产程只磨先露胎囊。
  */
 function applyLaborAmnionWear(profile, female, options = {}) {
@@ -7471,10 +7641,7 @@ function applyLaborAmnionWear(profile, female, options = {}) {
   const presentingSac = getSacOfFetus(pregnant, getPresentingFetus(pregnant));
 
   if (options.forceRupture) {
-    const targets = options.scope === 'all' ? getAmnionSacs(pregnant) : [presentingSac].filter(Boolean);
-    const intact = targets.filter((sac) => getSacDurability(sac) > 0);
-    for (const sac of intact) setSacDurability(sac, 0);
-    cueRupture(profile, intact);
+    ruptureDeliverySacs(profile, options.scope === 'all' ? getAmnionSacs(pregnant) : [presentingSac]);
     profile.pregnant = pregnant;
     return false;
   }
@@ -7576,7 +7743,7 @@ function selectPresentingFetus(pregnant) {
 // ── 1.7.2 整颗蛋的产道胎重、薄膜卵通过与帶膜出生 ─────────
 /** 这一胎的卵膜还完整（卵胎生未孵出，或在产道里才破膜、暂留同组）：回传整组卵黄器官 */
 function getIntactMembraneOrgans(pregnant, unit) {
-  if (!unit.length || !unit.every(isOvoviviFetus)) return [];
+  if (!unit.length) return [];
   const organs = [...new Set(unit.map((fetus) => getOrganOfFetus(pregnant, fetus)).filter((organ) => organ?.kind === 'yolk'))];
   return organs.length && organs.every((organ) => organ.state === 'active') ? organs : [];
 }
@@ -7585,10 +7752,26 @@ function getIntactMembraneOrgans(pregnant, unit) {
  * 产道负担用的胎重：同一颗蛋（同殼、按 embryoId 去重）＝每胎当前胎重总和，不截回单胎上限 3、不回写个体；
  * 卵膜完整的薄膜卵再乘 (0.70 + 0.15 × integrity)。其余照先露胎自己的胎重
  */
-function getCanalLoad(pregnant, fetus = getPresentingFetus(pregnant)) {
+// 只使用真实卵黄连结；同殼多黄按成员平摊存量、整殼只计算一次成熟度。
+export function getEggDetails(profile, unit, day = profile.pregnant.effectivePregnantDays) {
+  const organs = unit.map(f => getOrganOfFetus(profile.pregnant, f));
+  const ownDays = getOwnDays(profile.pregnant, unit[0], day);
+  const shellStart = getUnitShellStart(profile.pregnant, unit, f => getFetusGrowthShape(profile, f));
+  const avgReserve = organs.reduce((sum, o) => sum + (Number(o?.reserve) || 0), 0) / unit.length;
+  const integrity = Math.min(...organs.map(o => clampNumber(o?.integrity, 0, 1, 1)));
+  const amnionDurability = Math.min(...unit.map(f => clampNumber(f.amnionDurability, 0, 100, 100)));
+  const shell = { ownDays, shellStart, avgReserve, integrity, amnionDurability };
+  return { ...shell, ...describeShell(shell), started: isShellStarted(ownDays, shellStart) };
+}
+
+function getCanalLoad(profile, fetus = getPresentingFetus(profile.pregnant)) {
+  const pregnant = profile.pregnant;
   if (!fetus) return 1;
   const all = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
-  const unit = [...new Map(getDeliveryUnit(all, fetus).map((member) => [member.embryoId, member])).values()];
+  const unit = [...new Map(getDeliveryUnit(all, fetus, pregnant).map((member) => [member.embryoId, member])).values()];
+  if (!isOvoviviFetus(fetus) && getOrganOfFetus(pregnant, fetus)?.kind === 'yolk' && !isHatchedInUtero(pregnant, fetus)) {
+    return getEggPassageLoad({ ...getEggDetails(profile, unit), weights: unit.map(f => fetusWeightOf(f)) });
+  }
   if (unit.length < 2 && !getIntactMembraneOrgans(pregnant, unit).length) return fetusWeightOf(fetus);
   const total = unit.reduce((sum, member) => sum + fetusWeightOf(member), 0);
   const organs = getIntactMembraneOrgans(pregnant, unit);
@@ -7607,9 +7790,9 @@ function wearLaborMembranes(profile) {
   const stage = String(profile?.base?.stage || '');
   if (!pregnant || !(stage === '产兆前驱' || LABOR_STAGES.includes(stage))) return;
   const lead = getPresentingFetus(pregnant);
-  if (!lead || !isOvoviviFetus(lead)) return;
+  if (!lead || getOrganOfFetus(pregnant, lead)?.kind !== 'yolk') return;
   const all = pregnant.fetuses;
-  const unit = getDeliveryUnit(all, lead);
+  const unit = getDeliveryUnit(all, lead, pregnant);
   const organs = getIntactMembraneOrgans(pregnant, unit);
   if (!organs.length || isHatchedInUtero(pregnant, lead)) return;
   const descent = getDescentStage(lead);
@@ -7628,9 +7811,20 @@ function wearLaborMembranes(profile) {
   for (const node of MEMBRANE_NODE_ORDER) {
     if (!reached[node] || done.has(node)) continue;
     done.add(node);
-    const integrity = Math.min(...organs.map((organ) => clampNumber(organ.integrity, 0, 1, 1)));
+    const native = isOvoviviFetus(lead);
+    if (!native) {
+      const shell = getEggDetails(profile, unit);
+      if (getEggPassageForm(shell) === 'shell') {
+        const wear = applyShellNodeWear({ node, totalWeight: total, pressureRatio, integrity: shell.integrity });
+        for (const organ of organs) organ.integrity = wear.integrity;
+        continue;
+      }
+    }
+    const integrity = native ? Math.min(...organs.map(o => o.integrity))
+      : Math.min(...unit.map(f => clampNumber(f.amnionDurability, 0, 100, 100))) / 100;
     const next = Math.round(Math.max(0, integrity - getMembraneNodeWear(node, total, pressureRatio)) * 1e6) / 1e6;
-    for (const organ of organs) organ.integrity = next;
+    if (native) for (const organ of organs) organ.integrity = next;
+    else for (const member of unit) member.amnionDurability = next * 100;
     if (next > 0) continue;
     if (descent >= 1) {
       // 已整组进入产道：卵黄归零、胎膜破，但保留同组（sacId）到一起娩出，不退回宫内、不拆成多次
@@ -7670,13 +7864,15 @@ function getMembraneBirth(pregnant, fetus) {
  * 同一颗蛋里的其他胎（带壳出生、同 sacId）与仍包在体内的孕中孕内胎（胎囊没破）在同一次娩出里一起生下来。
  * 回传这次娩出的全部胎儿，先露胎排第一、同蛋的接着、内胎最后；没有可娩出的回传空阵列。
  */
-function removePresentingFetus(pregnant) {
+function removePresentingFetus(profile) {
+  const pregnant = profile.pregnant;
   const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
   const baby = selectPresentingFetus(pregnant);
   if (!baby) return [];
-  const unit = [baby, ...getDeliveryUnit(fetuses, baby).filter((fetus) => fetus !== baby)];
+  const unit = [baby, ...getDeliveryUnit(fetuses, baby, pregnant).filter((fetus) => fetus !== baby)];
   const enclosed = fetuses.filter((fetus) => unit.includes(getEnclosingHost(fetus, fetuses)));
   const born = [...unit, ...enclosed];
+  prepareEggBirths(profile, unit);
   // 1.7.2：带膜出生要在器官释放前记下剩余卵黄；这一组的磨膜纪录随娩出清掉
   for (const fetus of born) {
     const membrane = getMembraneBirth(pregnant, fetus);
@@ -7691,10 +7887,12 @@ function removePresentingFetus(pregnant) {
   pregnant.fetuses = fetuses.filter((fetus) => !born.includes(fetus));
   pregnant.fetusesCount = pregnant.fetuses.length;
   // 1.7.2：真正娩出才释出名额，由后排逐排递补（一次每胎最多前移一排，不继承入口或先露权）
-  promoteAfterDelivery(getWombOccupants(pregnant.fetuses), getWombSwapOptions(pregnant.fetuses));
+  promoteAfterDelivery(getWombOccupants(pregnant.fetuses), getWombSwapOptions(pregnant));
   // 产后恢复要按「这次一共生了几胎」算，逐胎娩出的要先记下来
   pregnant.deliveredCount = clampNumber(pregnant.deliveredCount, 0, 99, 0) + born.length;
   pregnant.presentingEmbryoId = null;
+  // 1.7.3：先完成递补与撤排，入口才解除锁定；下一轮按当时排数重新定中心
+  if (!pregnant.fetuses.some((fetus) => getDescentStage(fetus) >= DESCENT_INLET)) delete pregnant.inletPelvicZ;
   return born;
 }
 
@@ -7740,7 +7938,7 @@ function birthOrderOf(pregnant, born) {
 function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth = false } = {}) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
-  const born = removePresentingFetus(pregnant);
+  const born = removePresentingFetus(profile);
   if (born.length === 0) return false;
   const father = String(born[0]?.fathers || '未知');
   const gender = String(born[0]?.gender || '未知');
@@ -7757,18 +7955,18 @@ function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth =
     profile.notify = {
       ...notify,
       firstly: `${female}进入了第三产程·${organs ? '供养器官娩出' : '产后观察'}`,
-      secondly: `${lead}${female}生下了${father}的孩子，性别为${gender}${enclosedNote}，${organs ? `正在娩出${organs}` : '没有胎盘要另外娩出'}`,
+      secondly: `${lead}${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : father + '的孩子，性别为' + gender}${enclosedNote}，${organs ? `正在娩出${organs}` : '没有胎盘要另外娩出'}`,
     };
-    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了一个孩子（${gender}）${enclosedNote}${organs ? `，${organs}还没出来` : ''}`);
+    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}${organs ? `，${organs}还没出来` : ''}`);
   } else {
     beginLaborPhase(pregnant, '间歇期', pregnant.laborBirthNumber);
     updateLaborPain(profile, '第二产程', '间歇期', 0);
     profile.notify = {
       ...notify,
       firstly: `${female}进入了第二产程·第${pregnant.laborBirthNumber}胎后间歇期`,
-      secondly: `${lead}${female}生下了${father}的孩子，性别为${gender}${enclosedNote}，仍有${remaining.length}胎待产`,
+      secondly: `${lead}${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : father + '的孩子，性别为' + gender}${enclosedNote}，仍有${remaining.length}胎待产`,
     };
-    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了一个孩子（${gender}）${enclosedNote}，肚子里还有${remaining.length}胎`);
+    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}，肚子里还有${remaining.length}胎`);
   }
   noteProlapseWorsened(profile, female, prolapseBefore);
   return true;
@@ -7868,9 +8066,30 @@ function knowsPregnancy(profile) {
   return Boolean(profile?.pregnant?.prenatalCare);
 }
 
+// 同轮可能有多颗核。只描述新判定，偏侧未退让不代表完全堵塞。
+function describeCoreYield(decisions) {
+  const rolled = decisions.filter(d => d.rolled);
+  if (!rolled.length) return '';
+  const parts = [];
+  if (rolled.some(d => d.yielded)) parts.push('宫颈口的共生核松开根须，向一旁让开，下腹的牵扯感随之一松');
+  if (rolled.some(d => d.stillBlockingH)) parts.push('共生核仍牢牢扎根，堵住宫颈口，不能顺产');
+  else if (rolled.some(d => !d.yielded)) parts.push('宫颈口旁的共生核仍未松动，宫缩时一侧隐隐发紧');
+  return parts.join('；');
+}
+
 function enterProdromalStage(profile, female, stage, message, { cue = true } = {}) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
+  const cores = getNutrients(pregnant).filter(o => o.kind === 'amorphous');
+  const yieldResult = resolveProdromalCoreYield({ organs: cores, maternalActivity: getCoreActivity(profile),
+    alreadyRolledOrganIds: cores.filter(o => o.yieldChecked).map(o => o.id) });
+  const yieldNote = describeCoreYield(yieldResult.decisions);
+  for (const decision of yieldResult.decisions) {
+    if (!decision.rolled) continue;
+    const core = cores.find(o => o.id === decision.organId);
+    core.yieldChecked = true;
+    if (decision.yielded) core.position = decision.positionAfter;
+  }
   base.stage = '产兆前驱';
   base.days = 0;
   pregnant.laborHours = 0;
@@ -7890,13 +8109,18 @@ function enterProdromalStage(profile, female, stage, message, { cue = true } = {
   profile.notify = {
     ...(profile.notify || {}),
     firstly: `${female}进入了产兆前驱`,
-    secondly: message,
+    secondly: yieldNote ? `${message}；${yieldNote}` : message,
   };
   if (cue) {
-    noteNarrativeEvent(profile, knowsPregnancy(profile)
-      ? `${female}开始出现分娩前兆：肚子一阵阵发紧、往下坠，宫缩还不规律`
-      : `${female}的肚子一阵阵发紧、往下坠，她不明白是怎么回事`);
+    const aware = knowsPregnancy(profile);
+    const onset = aware ? `${female}开始出现分娩前兆：肚子一阵阵发紧、往下坠，宫缩还不规律`
+      : `${female}的肚子一阵阵发紧、往下坠，她不明白是怎么回事`;
+    // 尚未知孕时保留体感，不把器官身份或分娩方式写进她的认知。
+    const felt = yieldResult.decisions.some(d => d.rolled && d.yielded)
+      ? '下腹深处像有什么松开了' : '下腹深处那股牵扯感一直没有松开';
+    noteNarrativeEvent(profile, yieldNote ? `${onset}；${aware ? yieldNote : felt}` : onset);
   }
+  return yieldNote;
 }
 
 const EXTENSION_AMNION_REGEN_PER_DAY = 5;
@@ -7925,7 +8149,15 @@ function regenerateMedicatedAmnion(profile, tick) {
   const protection = amnionProtection(profile);
   if (days <= 0 || !protection) return;
   for (const organ of getNutrients(profile?.pregnant)) {
-    if (organ.kind === 'yolk' || organ.state !== 'active') continue;
+    if (organ.kind === 'yolk' && organ.state === 'active') {
+      const f = profile.pregnant.fetuses.find(f => organ.embryoIds.includes(f.embryoId));
+      if (f && !isOvoviviFetus(f)) {
+        const { started } = getEggDetails(profile, getDeliveryUnit(profile.pregnant.fetuses, f, profile.pregnant));
+        organ.integrity = getDrugShellRepair({ integrity: organ.integrity, started, days, repairPerDay: protection.repairPerDay }).integrity;
+      }
+      continue;
+    }
+    if (organ.kind !== 'placenta' || organ.state !== 'active') continue;
     organ.integrity = Math.round(Math.min(1, clampNumber(organ.integrity, 0, 1, 1) + protection.repairPerDay * days) * 1000) / 1000;
   }
   for (const sac of getAmnionSacs(profile?.pregnant)) {
@@ -8219,7 +8451,7 @@ function resolveSecondPhaseHours(profile, phase) {
   const firstFetus = getPresentingFetus(profile?.pregnant);
   const fetalAngle = Number.isFinite(Number(firstFetus?.tendencyAngle)) ? wrapAngle(firstFetus.tendencyAngle) : 0;
   const positionDifficulty = firstFetus ? calculatePositionDifficulty(fetalAngle, firstFetus) : 1;
-  const fetalWeight = firstFetus ? getCanalLoad(profile?.pregnant, firstFetus) : 1;
+  const fetalWeight = firstFetus ? getCanalLoad(profile, firstFetus) : 1;
   const total = resolveLaborStageHours('第二产程', 1, birthDifficulty) * positionDifficulty * fetalWeight;
   return total * (phase === '胎体娩出' ? 0.4 : 0.6);
 }
@@ -8297,7 +8529,7 @@ function updateLaborPain(profile, stage, phase, progress = 0, obstruction = fals
   const pushingNow = effortMode && getLaborEffort(pregnant, stage, phase) === 'push';
   if (isPushingPhase(stage, phase)) {
     // 大胎下降与娩出更痛：2 倍胎重 +1、3 倍 +2，小胎稍微轻松
-    const weight = getCanalLoad(pregnant);
+    const weight = getCanalLoad(profile);
     pain += clampNumber(weight - 1, -0.5, 2, 0);
     // 下降与娩出时停下来不用力稍微缓和，宫缩照样痛；其他阶段本来就是歇着，不减
     if (!pushingNow) pain -= 1;
@@ -8509,7 +8741,7 @@ function getPushEfficiency(fatigue) {
 }
 
 function getPushFatigueRate(profile) {
-  const weight = getCanalLoad(profile?.pregnant);
+  const weight = getCanalLoad(profile);
   return PUSH_FATIGUE_PER_HOUR * (weight ** 1.5);
 }
 
@@ -8731,7 +8963,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       let father = '未知';
       let gender = '未知';
       let enclosedNote = '';
-      const born = removePresentingFetus(pregnant);
+      const born = removePresentingFetus(profile);
       if (born.length > 0) {
         father = String(born[0]?.fathers || '未知');
         gender = String(born[0]?.gender || '未知');
@@ -8747,17 +8979,20 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
         profile.notify = {
           ...notify,
           firstly: `${female}进入了第三产程`,
-          secondly: `${female}产程突然加速，生下了${father}的孩子，性别为${gender}${enclosedNote}，${organs ? `正在娩出${organs}` : '没有胎盘要另外娩出'}`,
+          secondly: `${female}产程突然加速，生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : father + '的孩子，性别为' + gender}${enclosedNote}，${organs ? `正在娩出${organs}` : '没有胎盘要另外娩出'}`,
         };
-        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了一个孩子（${gender}）${enclosedNote}${organs ? `，${organs}还没出来` : ''}`);
+        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}${organs ? `，${organs}还没出来` : ''}`);
       } else {
+        // 急产省去间歇时间，但仍须在递补后让各排低位重选先露，再锁定下一胎。
+        beginLaborPhase(pregnant, '间歇期', pregnant.laborBirthNumber);
+        reconcileFetalDescent(profile);
         beginLaborPhase(pregnant, '胎体下降', clampNumber(pregnant.laborBirthNumber, 1, 99, 1) + 1);
         updateLaborPain(profile, '第二产程', '胎体下降', 0);
         profile.notify = {
           ...notify,
-          secondly: `${female}产程突然加速，生下了${father}的孩子，性别为${gender}${enclosedNote}，仍有${remaining.length}胎待产`,
+          secondly: `${female}产程突然加速，生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : father + '的孩子，性别为' + gender}${enclosedNote}，仍有${remaining.length}胎待产`,
         };
-        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了一个孩子（${gender}）${enclosedNote}，肚子里还有${remaining.length}胎`);
+        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}，肚子里还有${remaining.length}胎`);
       }
       return done(base.stage !== stage);
     }
@@ -8796,7 +9031,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       const firstFetus = presentingFetus;
       const fetalAngle = Number.isFinite(Number(firstFetus?.tendencyAngle)) ? wrapAngle(firstFetus.tendencyAngle) : 0;
       const positionDifficulty = calculatePositionDifficulty(fetalAngle, firstFetus);
-      const fetalWeight = getCanalLoad(pregnant, firstFetus);
+      const fetalWeight = getCanalLoad(profile, firstFetus);
       notify.secondly = phase === '间歇期'
         ? `${female}正在第${pregnant.laborBirthNumber}胎娩出后的间歇期${describeLaborEffort(pregnant, stage, phase, effortNote)}`
         : `${female}正处于第${pregnant.laborBirthNumber}胎的${phase}，胚位${fetalAngle.toFixed(1)}°，难度${positionDifficulty.toFixed(2)}，胎重${fetalWeight.toFixed(2)}，进度${pregnant.effectiveLaborHours.toFixed(2)}/${threshold.toFixed(2)}小时${describeLaborEffort(pregnant, stage, phase, effortNote)}`;
@@ -9374,6 +9609,11 @@ function applyChildbirth(chatState, args) {
   if (natural && ['胚前期', '孕早期', '孕中期'].includes(childbirthStage)) {
     return { applied: false, message: `bsChildbirth skipped for ${female}: ${childbirthStage}不能自然分娩；胎儿娩出属于流产。` };
   }
+  const blocking = natural && getCervixBlockingOrgan(profile.pregnant);
+  if (blocking) {
+    const reason = blocking.kind === 'amorphous' ? '共生核扎根堵住宫颈口' : '胎盘完全前置';
+    return { applied: false, message: `bsChildbirth skipped for ${female}: ${reason}，无法自然分娩，需手术产（mode=surgical）。` };
+  }
 
   profile.__runtimeRef = next.runtime || {};
   applyChildbirthInternal(profile, female, natural);
@@ -9441,7 +9681,7 @@ function shiftProdromalTime(profile, female, deltaHours) {
 // 通过检查就必定成功；难度完全由检查条件与活力门槛表现。
 // 托高是跟宫缩对抗，要母体撑得住：活力不足就拒绝，状态完全不变。
 const ASSIST_PAIN_BOOST_CAP = 5;
-const ASSIST_ACTIONS = Object.freeze(['rotate', 'lift', 'descend', 'rupture', 'extract', 'push', 'rest', 'sibling', 'tighten', 'knock', 'devour']);
+const ASSIST_ACTIONS = Object.freeze(['rotate', 'lift', 'descend', 'rupture', 'extract', 'push', 'rest', 'sibling', 'tighten', 'knock', 'core', 'devour']);
 /** 假宫缩最早出现的有效孕龄（20 周） */
 /** 各动作的瞬时痛感（产程相关阶段）；孕期改为心理压力 × 2 */
 const ASSIST_PAIN = Object.freeze({ lift: 2, descend: 1.5, rotate: 2, extract: 3, rupture: 0.5 });
@@ -9755,6 +9995,7 @@ function applyAssistFetalPosition(chatState, args) {
   if (bySelf && action === 'extract') return skip('a fetus cannot pull itself out; extract needs an assistant.');
   if (action === 'push' || action === 'rest') return applyLaborEffortSwitch(character, female, action, bySelf, skip);
   if (action === 'tighten') return applyFalseContraction(character, female, skip);
+  if (action === 'core') return applyCoreInteraction(chatState, character, female, args, skip);
   if (action === 'knock') return applyOrganKnock(chatState, character, female, args, skip);
   if (action === 'devour') return applyBroodDevour(chatState, character, female, skip);
   if (action === 'sibling') {
@@ -9875,12 +10116,7 @@ function applyAssistFetalPosition(chatState, args) {
     if (target.embryoId !== pregnant.presentingEmbryoId || depth < 1) {
       return skip('only the fetus currently descending in the birth canal (presenting, stage 1 or deeper) can be extracted.');
     }
-    // 胎囊未破时先在同一次操作中破掉（同卵共囊一起）
-    const sac = getSacOfFetus(pregnant, target);
-    if (sac && getSacDurability(sac) > 0) {
-      setSacDurability(sac, 0);
-      cueRupture(profile, [sac]);
-    }
+    ruptureDeliverySacs(profile, [getSacOfFetus(pregnant, target)]);
     applyAssistStrain(profile, action);
     // 肩难产被拉出：记成助产，扣一次健康，少数留下产伤（不指定部位）。其余 extract 多半是同步剧情里已自己生下的那一胎，照自然产记
     if (target.shoulderDystocia) {
@@ -10376,20 +10612,40 @@ function endRejectionCrisis(profile, female, minutesPassed = 0) {
 
 /** 外力打到这几胎的供养器官：只扣 integrity，同一块只扣一次，孕中孕内胎算宿主的；1.7.1 只管胎盘与不定型（卵黄系的殼与膜留给 1.7.2／1.7.3） */
 const STRAIN_ORGAN_KINDS = new Set(['placenta', 'amorphous']);
-function damageOrgansByStrain(pregnant, fetuses, struck, kind, magnitude, stage, strain) {
+function damageOrgansByStrain(profile, fetuses, struck, kind, magnitude, stage, strain, routine = false) {
+  const pregnant = profile.pregnant;
   const damage = {};
   const cost = (ORGAN_STRAIN_DAMAGE[kind]?.[magnitude] || 0) * getFetalEventSensitivity(kind, stage) * strain;
   if (!(cost > 0)) return damage;
   const seen = new Set();
+  const injuredCores = [];
   for (const fetus of struck) {
     const organ = getOrganOfFetus(pregnant, getEnclosingHost(fetus, fetuses) || fetus);
-    if (!organ || seen.has(organ) || organ.state !== 'active' || !STRAIN_ORGAN_KINDS.has(organ.kind)) continue;
+    if (!organ || seen.has(organ) || organ.state !== 'active') continue;
+    if (organ.kind === 'yolk' && !isOvoviviFetus(fetus)) {
+      const shell = getEggDetails(profile, getDeliveryUnit(fetuses, fetus, pregnant));
+      for (const item of getShellOrgans(pregnant, fetus)) {
+        seen.add(item);
+        const baseDamage = routine ? getOffscreenEggDamage({ base: cost, preScaled: true, care: getPrenatalCareKey(pregnant) }) : cost;
+        const hit = applyEggImpact({ damage: baseDamage, reserve: item.reserve, integrity: shell.integrity, started: shell.started });
+        item.reserve = hit.reserve;
+        item.integrity = hit.integrity;
+        if (hit.integrityLost > 0) damage[item.id] = -hit.integrityLost;
+      }
+      continue;
+    }
+    if (!STRAIN_ORGAN_KINDS.has(organ.kind) || (routine && organ.kind === 'placenta')) continue;
     seen.add(organ);
     const before = clampNumber(organ.integrity, 0, 1, 1);
-    organ.integrity = Math.round(Math.max(0, before - cost) * 1000) / 1000;
+    const loss = organ.kind === 'amorphous' ? calculateCoreDamage({ organ, baseDamage: cost, eventKind: kind, isRoutine: routine, careKey: getPrenatalCareKey(pregnant) }).damage
+      : cost * getOrganStorageModifiers(fetuses.filter(f => organ.embryoIds.includes(f.embryoId)).map(f => f.shellReserve ?? 0)).trauma;
+    organ.integrity = Math.round(Math.max(0, before - loss) * 1000) / 1000;
     const applied = Math.round((organ.integrity - before) * 1000) / 1000;
     if (applied) damage[String(organ.id)] = applied;
+    if (applied < 0 && organ.kind === 'amorphous' && kind === 'trauma' && magnitude === 'severe') injuredCores.push(organ);
   }
+  // 整次打击结算完才分裂，避免同一次外伤再命中新核。
+  for (const core of injuredCores) attemptCoreChange(profile, core, null, wombClockMinutes, 'severe_trauma');
   return damage;
 }
 
@@ -10439,6 +10695,10 @@ function applyFetalEvent(chatState, args, source = '') {
     targets = implanted;
   }
 
+  if (kind === 'shell') {
+    targets = targets.filter(f => f.embryoType === '胎转卵生' && !f.shellFate && getOwnDays(pregnant, f) < 98);
+    if (!targets.length) return skip('no undecided conversion candidate before day 98.');
+  }
   // 延产期的胎儿被关得太久，对母体的情绪更敏感：亲和波动与每日上限加倍
   const extended = stage === '延产期';
   const magnitude = getChangeMagnitude(change);
@@ -10458,6 +10718,10 @@ function applyFetalEvent(chatState, args, source = '') {
       && Number(event.storyDayIndex) === today && event.effects?.[id]);
     if (sameToday) {
       blocked.push(fetus);
+      continue;
+    }
+    if (kind === 'shell') {
+      effects[id] = { shell: change.endsWith('_increase') ? 0.15 : -0.15 };
       continue;
     }
     const decay = meta.group === 'harm' ? 1 : 1 / (1 + countRecentFetalEvents(events, id, kind, minutesPassed));
@@ -10514,7 +10778,7 @@ function applyFetalEvent(chatState, args, source = '') {
   }
   // 外力剩下的打到供养器官（只扣 integrity）；同一天同类已结算的胎不再算
   const organs = meta.group === 'harm' && !allOrNone && Object.keys(effects).length > 0
-    ? damageOrgansByStrain(pregnant, fetuses, targets.filter((fetus) => !blocked.includes(fetus)), kind, magnitude, stage, strain)
+    ? damageOrgansByStrain(profile, fetuses, targets.filter((fetus) => !blocked.includes(fetus)), kind, magnitude, stage, strain)
     : {};
   const organHit = Object.keys(organs).length > 0;
 
@@ -10550,6 +10814,8 @@ function applyFetalEvent(chatState, args, source = '') {
   let summary = '';
   if (!counted) {
     summary = '';
+  } else if (kind === 'shell') {
+    summary = targetText + '的转卵倾向受到影响';
   } else if (meta.group === 'affinity') {
     summary = `${female}与${targetText}${meta.sign > 0 ? '更亲近了' : '疏远了'}（${describeFetalEventMagnitude(change)}）`;
   } else if (allOrNone) {
@@ -10879,8 +11145,8 @@ function applyPooledPregnancyBatch(profile, tick, plan, runtime, isHere, name, n
   const pregnancy = (stage) => PREGNANCY_STAGES.includes(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage);
   const active = pooledSpanTick(tick, plan.spans, runtime, pregnancy);
   if (active.deltaMinutes <= 0) return;
+  settleNourishmentSpan(profile, plan.spans.find(span => pregnancy(span.stage))?.effectiveDaysStart, isHere, healthStartWeek);
   releaseExpiredCompressions(profile, Number(tick.nowMinutes) || 0);
-  settleOvoviviBrood(profile);
   sampleFetalLife(profile, tick, active.deltaMinutes, isHere);
   syncFetalHealthWeeks(profile, isHere, healthStartWeek);
   updateFetalEnergyDrain(profile);
@@ -11107,6 +11373,14 @@ function applyTimeToCharacter(character, tick) {
     // 同一 tick 写下的提示（异期胎揭晓、难产警示）不能被阶段提示盖掉；已含阶段提示就不重复
     firstly: stageChanged ? mergeStageNotice(`${next.name}进入了${stage}`, notify.firstly || currentNotify.firstly) : currentNotify.firstly || '',
   };
+  if (profile.hatchingEggs?.length) {
+    const exit = plan.transitions.find(t => t.from === '产后恢复');
+    if (exit) hatchDeliveredEggs(profile, next.name, Math.max(0, tick.nowMinutes - exit.atMinute) / 1440);
+    // 旧档可能已过恢复期。产程中先娩出的蛋仍须等整次分娩结束。
+    else if (character.profile?.hatchingEggs?.length && oldStage !== '产后恢复' && !LABOR_STAGES.includes(oldStage)) {
+      hatchDeliveredEggs(profile, next.name, deltaDays);
+    }
+  }
   // 照周期来的月经（1.6.7）：从周期里的其他阶段进月经期才算；流产转成的月经在 applyFetalHealthCrisis 另给
   if (stage === '月经期' && oldStage !== '月经期' && MENSTRUAL_STAGES.includes(oldStage)) noteNarrativeEvent(profile, `${next.name}的月经来了`);
   const finalCooldown = profile.cooldown || cooldown;
@@ -11118,7 +11392,8 @@ function applyTimeToCharacter(character, tick) {
     siblingInteractionUsed: tick.passedHours > 0 ? false : Boolean(cooldown.siblingInteractionUsed),
   };
   accrueNutritionBurst(profile, tick.deltaMinutes);
-  finalizeRoutineFetalEvents(profile, tick);
+  // 数值已经逐周入账，叙事记录在同一次推进结束时合并。
+  if (tick.finishRoutine) finalizeRoutineFetalEvents(profile, { ...tick, deltaMinutes: tick.routineMinutes });
   reconcileFetalDescent(profile);
   updateAdvisoryNotify(profile, next.name);
   if (tick.passedDays > 0 && tick.diaryEnabled) {
@@ -11284,26 +11559,20 @@ function mergeCarriedNotifies(chatState, carried) {
   }
 }
 
-// 分娩发动只在每次推进的结尾判一次：一口气跳几十天，宫压早在中途就满了也要到结尾才发动，
-// 等于免费延产（1.7.1 前单胎从 37 周跳 80 天会到 48 周才生）。所以有人到了孕晚期（时钟可能提前发动）起，
-// 推进切成每段最多一天，跟模型一天一天推一样：过门槛隔天示警、再隔天发动，剩下的时间照产程走
+// 宫内位置、器官、自主敲击及母体状态都会影响下一天。整段推进后补抽几天的行为
+// 会拿最后一天的快照回算，也会错过中途发动。已有妊娠时按故事日推进，供养仍按有效孕日切段。
 const ONSET_STEP_MINUTES = 1440;
-const ONSET_WATCH_START_DAYS = PREGNANCY_STAGE_DAYS.胚前期 + PREGNANCY_STAGE_DAYS.孕早期 + PREGNANCY_STAGE_DAYS.孕中期;
 
-/** 下一段最多推几分钟：没人会在这段里进入可发动的孕期时一次推完 */
 function nextOnsetStepMinutes(chatState, remaining) {
-  let step = remaining;
+  if (remaining <= ONSET_STEP_MINUTES) return remaining;
   for (const character of Object.values(chatState.characters || {})) {
     const profile = character?.profile;
-    const stage = String(profile?.base?.stage || '');
+    const stage = profile?.base?.stage;
     if (!profile || String(profile.base?.wombReturnHost || '').trim()) continue;
     if (!PREGNANCY_STAGES.includes(stage) || stage === '延产期') continue;
-    const speed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
-    if (!(speed > 0)) continue;
-    const lead = Math.max(0, ONSET_WATCH_START_DAYS - clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0)) / speed * 1440;
-    step = Math.min(step, Math.max(ONSET_STEP_MINUTES, Math.ceil(lead)));
+    if (getGestationEffectiveSpeed(profile) > 0) return ONSET_STEP_MINUTES;
   }
-  return step;
+  return remaining;
 }
 
 function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
@@ -11313,10 +11582,21 @@ function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
   while (remaining > 0) {
     const step = Math.min(remaining, nextOnsetStepMinutes(chatState, remaining));
     const carried = result ? snapshotNotifies(chatState) : null;
-    result = passTimeMinutes(chatState, step, diaryEnabled);
+    result = passTimeMinutes(chatState, step, diaryEnabled, remaining === step, totalMinutes);
     if (carried) mergeCarriedNotifies(chatState, carried);
     pooledEvents.push(...(result.conceptionEvents || []));
     remaining -= step;
+    if (remaining > 0) {
+      syncAllNutritionBurst(chatState);
+      for (const character of Object.values(chatState.characters || {})) {
+        const profile = character?.profile;
+        if (!profile?.pregnant?.fetuses?.length) continue;
+        clearStaleRejectionCrisis(profile);
+        reconcilePregnancyAfterTool(profile, chatState.reproductiveSettings);
+        syncEmbryoCounter(profile.pregnant);
+        ensureAmnionMetadata(profile.pregnant);
+      }
+    }
   }
   return { applied: true,
     conceptionEvents: pooledEvents,
@@ -11325,7 +11605,7 @@ function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
   };
 }
 
-function passTimeMinutes(chatState, totalMinutes, diaryEnabled) {
+function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, routineMinutes) {
   const dueBodyTransforms = [];
   const pooledEvents = [];
 
@@ -11358,6 +11638,8 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled) {
     tick.nowMinutes = Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes;
     tick.reproductiveSettings = chatState.reproductiveSettings;
     tick.diaryEnabled = diaryEnabled;
+    tick.finishRoutine = finishRoutine;
+    tick.routineMinutes = routineMinutes;
     tick.parentTalentsOf = (male) => getParentTalents(chatState, male);
     tick.guardingSireOf = (fetus) => getGuardingSire(chatState, fetus);
     tick.presentCompanionsOf = () => listPresentCompanions(chatState, name);
@@ -12678,10 +12960,16 @@ function applyReproductiveIntervention(chatState, args) {
   }
   const now = Math.max(0, Number(chatState.minutesPassed) || 0);
   const world = normalizeReproductiveSettings(chatState.reproductiveSettings);
+  const skipAmnion = LABOR_STAGES.includes(character?.profile?.base?.stage)
+    && entries.some(entry => entry.effect === 'amnion');
+  if (skipAmnion) {
+    entries = entries.filter(entry => entry.effect !== 'amnion');
+    if (!entries.length) return skip('已进入产程，保胎药已无效。');
+  }
   // 名录里的药：天数照名录，模型不能自己改（与效果、强度同一个规矩）；名录空着才看模型给的天数
   const fromCatalog = Boolean(drugName && findDrug(catalog, drugName));
   const explicitMinutes = fromCatalog ? 0 : (Number(args?.days) || 0) * 1440 + (Number(args?.hours) || 0) * 60;
-  const done = [];
+  const done = skipAmnion ? ['已进入产程，保胎效果无效'] : [];
   const minutesOf = (meta) => (explicitMinutes > 0 ? explicitMinutes : (Number(drugDays) || meta.days || 1) * 1440);
   for (const entry of entries) {
     const meta = REPRO_EFFECTS[entry.effect];
@@ -12979,8 +13267,11 @@ function applySetMenstrualPhases(chatState, args) {
     ...notify,
     firstly: `${female}进入了${stage}`,
   };
+  const hatch = currentStage === '产后恢复' && stage !== currentStage && profile.hatchingEggs?.length;
+  if (hatch) hatchDeliveredEggs(profile, female);
   next.profile = profile;
   chatState.characters[female] = syncCharacterStageFromProfile(next);
+  if (hatch) transferProviderChildren(chatState);
   return { applied: true, message: `bsSetMenstrualPhases applied to ${female}.` };
 }
 
@@ -13528,9 +13819,8 @@ function applyDebugSetProdromal(chatState, args) {
 
   const progressPercent = clampNumber(args?.progressPercent, 0, 100, 0);
   const enteringProdromal = stage !== '产兆前驱';
-  if (enteringProdromal) {
-    enterProdromalStage(profile, female, stage, `${female}已通过调试进入产兆前驱`, { cue: false });
-  }
+  const yieldNote = enteringProdromal
+    ? enterProdromalStage(profile, female, stage, `${female}已通过调试进入产兆前驱`, { cue: false }) : '';
 
   const initialHours = getProdromalInitialHours(profile);
   pregnant.prodromalRemainingHours = initialHours * (1 - (progressPercent / 100));
@@ -13539,7 +13829,7 @@ function applyDebugSetProdromal(chatState, args) {
   profile.notify = {
     ...(profile.notify || {}),
     firstly: enteringProdromal ? `${female}进入了产兆前驱` : '',
-    secondly: `${female}的产兆前驱调试进度设为${Math.round(progressPercent)}%，剩余约${Math.ceil(pregnant.prodromalRemainingHours)}小时`,
+    secondly: `${female}的产兆前驱调试进度设为${Math.round(progressPercent)}%，剩余约${Math.ceil(pregnant.prodromalRemainingHours)}小时${yieldNote ? '；' + yieldNote : ''}`,
   };
 
   next.profile = profile;
@@ -13595,7 +13885,8 @@ export function applyToolCall(chatState, call, { diaryEnabled = true } = {}) {
   }
   const args = resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments));
   const target = chatState.characters?.[String(args?.female || '').trim()];
-  const guarded = ['bsRecordExperience', 'bsAddSperm', 'bsAbortion'].includes(call?.name) && call?.sourceId && target;
+  const guarded = call?.sourceId && target && (['bsRecordExperience', 'bsAddSperm', 'bsAbortion'].includes(call?.name)
+    || (call?.name === 'bsAssistFetalPosition' && args.action === 'core'));
   const previous = guarded && (target.profile.reproductiveOperations || []).find((x) => x.source === call.sourceId);
   if (previous) return { ...previous.result, applied: false, unchanged: true, message: `重复来源：${previous.result.message}` };
   // 植入潜伏的胚体（sleepDays 1.6.4、wakeOnTransform 1.6.5）不算植入妊娠：先睡着，醒来时才照阶段决定
@@ -13620,15 +13911,20 @@ export function applyToolCall(chatState, call, { diaryEnabled = true } = {}) {
   for (const character of Object.values(chatState?.characters || {})) {
     const pregnant = character?.profile?.pregnant;
     if (!pregnant || typeof pregnant !== 'object') continue;
-    ensureNaturalNoticeSample(character.profile, chatState.reproductiveSettings);
-    releaseRupturedNestedFetuses(pregnant);
-    // 供养器官（1.7.0）：新胎补器官与 sacId、移除的胎拔掉、共用份额归一；要在收拢胎囊（reconcileFetalDescent）之前
-    reconcileNourishment(character.profile);
-    reconcilePresentingReference(pregnant);
-    reconcileFetalDescent(character.profile);
-    ensureBackSideMetadata(pregnant);
+    reconcilePregnancyAfterTool(character.profile, chatState.reproductiveSettings);
   }
   return result;
+}
+
+// 工具调用及快进的日间边界共用相同的器官与空间整理顺序。
+function reconcilePregnancyAfterTool(profile, settings) {
+  const pregnant = profile.pregnant;
+  ensureNaturalNoticeSample(profile, settings);
+  releaseRupturedNestedFetuses(pregnant);
+  reconcileNourishment(profile);
+  reconcilePresentingReference(pregnant);
+  reconcileFetalDescent(profile);
+  ensureBackSideMetadata(pregnant);
 }
 
 function dispatchToolCall(chatState, call, diaryEnabled) {
@@ -13982,19 +14278,14 @@ const FETAL_MEMORY_TEXT = Object.freeze({
 
 /**
  * 孩子纪录里的胎儿记忆写成白话：只在注册孩子角色时给，平常不送提示词。
- * 手足的 who 是 embryoId，对照母亲 children 的 birthEmbryoId；编号每胎重用，取年龄最接近（同一胎）、再取排得最近的那名
+ * 手足姓名只取同次妊娠可唯一确认的孩子。
  */
 export function describeFetalMemories(children, childIndex) {
   const child = Array.isArray(children) ? children[childIndex] : null;
   const memories = (Array.isArray(child?.fetalMemories) ? child.fetalMemories : [])
     .filter((item) => item && typeof item === 'object' && Object.hasOwn(FETAL_MEMORY_TEXT, item.kind) && item.who !== 'mother');
-  // 只在同一次妊娠（birthPregnancy；旧档没有时退回同龄）里唯一对上、且已命名才用名字；其余一律「同胎手足」，不猜、不露编号
   const siblingName = (embryoId) => {
-    const samePregnancy = (other) => (child.birthPregnancy || other?.birthPregnancy
-      ? Boolean(child.birthPregnancy) && other?.birthPregnancy === child.birthPregnancy
-      : (Number(other?.age) || 0) === (Number(child.age) || 0));
-    const matches = children.filter((other, index) => index !== childIndex && other?.birthEmbryoId === embryoId && samePregnancy(other));
-    const name = matches.length === 1 ? String(matches[0]?.name || '').trim() : '';
+    const name = String(uniqueBirthSibling(children, child, embryoId)?.name || '').trim();
     return name ? `同胎的${name}` : '同胎手足';
   };
   return memories
@@ -14143,7 +14434,148 @@ function loosenCompressionsInSleep(profile) {
   }
 }
 
-/** 手足互动对器官的影响与记忆；回传补在通知后面的体感文字 */
+/** 共生核当日共鸣与结构变更账。 */
+function recordCoreEvent(pregnant, now, event) {
+  const ledger = getUterineMilkLedger(pregnant);
+  const storyDay = Math.floor(now / 1440);
+  ledger.coreEvents = (ledger.coreEvents || []).filter(e => e.storyDay === storyDay);
+  ledger.coreEvents.push({ ...event, storyDay, windowId: getKnockQuotaWindow(now) });
+}
+
+// 只在先露实际通过入口的边界判定。深度进入 1 后，重画、读档和着冠均不重掷。
+function squeezeCervicalCores(profile, presenting) {
+  const pregnant = profile.pregnant;
+  const unit = getDeliveryUnit(pregnant.fetuses, presenting, pregnant);
+  const actorForce = getInletUnitStrength(profile, unit, presenting.embryoId);
+  for (const organ of getNutrients(pregnant)) {
+    if (organ.kind !== 'amorphous' || organ.state !== 'active' || organ.position?.height !== 0) continue;
+    const result = resolveCervixSqueezeOff({ organ, actorForce, maternalActivity: getCoreActivity(profile) });
+    if (!result.squeezedOff) continue;
+    organ.position = result.nextPosition;
+    organ.integrity = result.integrityAfter;
+    if (result.clearCompressed) releaseCompression(organ);
+  }
+}
+
+// 两个呼唤者必须位于同一游离核投影的相反方向。深度不影响平面方向。
+function oppositeCoreCalls(first, second, position) {
+  const vector = f => {
+    const cell = WOMB_CELLS[getFetusCell(f)];
+    return [cell.side - position.side, cell.level - position.height];
+  };
+  const [x, y] = vector(first);
+  const [u, v] = vector(second);
+  return x * u + y * v < 0;
+}
+
+function applyCoreInteraction(chatState, character, female, args, skip) {
+  const trigger = args.coreEvent;
+  const fusion = trigger === 'joint_call' || trigger === 'story_fusion';
+  const calling = trigger === 'joint_call' || trigger === 'opposite_summon';
+  if (!fusion && !['voluntary_separation', 'opposite_summon', 'story_interference'].includes(trigger)) {
+    return skip('unknown coreEvent.');
+  }
+  const next = cloneValue(character);
+  const profile = next.profile;
+  const pregnant = profile?.pregnant;
+  const fetuses = pregnant?.fetuses || [];
+  const now = Number(chatState.minutesPassed) || 0;
+  const actor = resolveVisibleFetus(fetuses, args.fetusIndex);
+  const other = resolveVisibleFetus(fetuses, args.otherFetusIndex);
+  const pair = fusion || calling;
+  if (!actor || (pair && (!other || actor === other)) || (!pair && args.otherFetusIndex != null)) {
+    return skip('invalid core participants.');
+  }
+  const participants = pair ? [actor, other] : [actor];
+  if (participants.some(f => !isImplantedFetus(f) || f.embryoType !== '不定型' || getEnclosingHost(f, fetuses))) {
+    return skip('only linked, implanted core members may participate.');
+  }
+  const first = getOrganOfFetus(pregnant, actor);
+  const second = pair ? getOrganOfFetus(pregnant, other) : null;
+  if (!first || (pair && (!second || (first !== second) !== fusion))) return skip('incompatible core links.');
+  if (calling) {
+    if (isFirstTrimesterStage(profile.base.stage) || participants.some(f => f.knockReadyAt > now)) {
+      return skip('core call unavailable during early pregnancy or cooldown.');
+    }
+    for (const core of new Set([first, second])) {
+      const { remaining } = getCoreWindowUsage(pregnant.uterineMilk?.coreEvents, {
+        windowId: getKnockQuotaWindow(now), organId: core.id, memberIds: core.embryoIds,
+      });
+      if (getCoreState(core) !== 'free' || !remaining.summonSteps) return skip('core unavailable for summoning.');
+    }
+    if (!fusion && !oppositeCoreCalls(actor, other, first.position)) return skip('calls are not opposed.');
+  }
+  const proposer = trigger === 'voluntary_separation' ? actor.embryoId : null;
+  const outcome = attemptCoreChange(profile, first, fusion ? second : null, now, trigger, proposer);
+  if (!outcome) return skip('core event ineligible or already resolved.');
+  if (calling) {
+    // 各核在本窗各用一次召唤。合流后沿成员回溯，两次呼唤不会额外移动核。
+    for (const core of new Set([first, second])) {
+      recordCoreEvent(pregnant, now, { type: 'summon', steps: 1, organId: core.id, memberIds: [...core.embryoIds] });
+    }
+    for (const f of participants) f.knockReadyAt = now + randomInt(KNOCK_COOLDOWN_MIN_HOURS, KNOCK_COOLDOWN_MAX_HOURS) * 60;
+  }
+  const summary = outcome === 'miss' ? '共鸣渐渐平息，共生核维持原状'
+    : fusion ? '两处共鸣合为一处' : '一处共鸣分成两处';
+  profile.notify = { ...profile.notify, secondly: summary };
+  noteNarrativeEvent(profile, `${female}腹中${summary}`);
+  chatState.characters[female] = next;
+  return { applied: true, message: 'bsAssistFetalPosition core ' + female + '。' + summary };
+}
+
+// 一个明确事件只有一次机会。失败只记尝试，不占用成功变更的当日限额。
+function attemptCoreChange(profile, first, second, now, trigger, proposerId, snapshot = null) {
+  const pregnant = profile.pregnant;
+  const structure = {
+    storyDay: Math.floor(now / 1440), windowId: getKnockQuotaWindow(now),
+    stage: profile.base.stage, sameDayEvents: pregnant.uterineMilk?.coreEvents || [],
+  };
+  if (!PREGNANCY_STAGES.includes(structure.stage)) return false;
+  const involved = second ? [first, second] : [first];
+  const idsBefore = involved.flatMap(o => o.embryoIds);
+  if (involved.some(o => o.kind !== 'amorphous' || o.state !== 'active' || !pregnant.nutrients.includes(o))
+    || idsBefore.length !== new Set(idsBefore).size) return false;
+  const eventKey = [now, trigger, ...idsBefore.slice().sort((a, b) => a - b)].join(':');
+  if (structure.sameDayEvents.some(e => e.eventKey === eventKey)) return false;
+  const members = o => pregnant.fetuses.filter(f => o.embryoIds.includes(f.embryoId))
+    .map(f => ({ ...f, ratio: getFetusSupplyFactor(profile, f) / getFetusDemand(profile, f) }));
+  const a = snapshot ?? members(first);
+  const b = second ? members(second) : [];
+  if (a.length + b.length !== idsBefore.length || [...a, ...b].some(f =>
+    f.embryoType !== '不定型' || !isImplantedFetus(f) || getEnclosingHost(f, pregnant.fetuses))) return false;
+  // 当窗已并入别核的旧编号仍用于追溯额度，不分给无关的新核。
+  const reservedIds = structure.sameDayEvents.filter(e => e.windowId === structure.windowId)
+    .flatMap(e => e.fromOrganIds || []);
+  const result = second
+    ? resolveCoreFusion({ ...structure, coreA: first, coreB: second, membersA: a,
+      membersB: b, maternalActivity: getCoreActivity(profile) })
+    : resolveCoreSplit({ ...structure, organ: first, members: a, triggers: [trigger],
+      proposerId, nextOrganId: Math.max(...reservedIds, ...pregnant.nutrients.map(o => o.id)) + 1 });
+  if (!result.fused && !result.split) {
+    if (result.reason !== 'roll_failed') return false;
+    // 失败的合流没有建立连结，不能让额度追踪把两个独立核并池。
+    recordCoreEvent(pregnant, now, { type: 'core_attempt', trigger, eventKey });
+    return 'miss';
+  }
+  const replacements = result.fused ? [result.mergedOrgan] : result.organs;
+  const ids = replacements.flatMap(o => o.embryoIds);
+  const expected = new Set([...first.embryoIds, ...(second?.embryoIds || [])]);
+  if (ids.length !== expected.size || ids.some(id => !expected.delete(id))) return false;
+  const byId = new Map(pregnant.fetuses.map(f => [f.embryoId, f]));
+  if (result.memberUpdates.length !== ids.length || new Set(result.memberUpdates.map(u => u.embryoId)).size !== ids.length
+    || result.memberUpdates.some(u => !byId.has(u.embryoId)
+      || !replacements.some(o => o.id === u.nutrientId && o.embryoIds.includes(u.embryoId)))) return false;
+  pregnant.nutrients = pregnant.nutrients.filter(o => o !== first && o !== second).concat(replacements);
+  for (const update of result.memberUpdates) {
+    const f = byId.get(update.embryoId);
+    f.nutrientId = update.nutrientId;
+    if (update.clearSupplyShare) delete f.supplyShare;
+    else f.supplyShare = update.supplyShare;
+  }
+  recordCoreEvent(pregnant, now, { ...result.eventRecord, trigger, eventKey });
+  return true;
+}
+
 function settleSiblingRivalry(profile, fetuses, actor, target, interaction, now, adjacent) {
   const memo = { kick: ['kicked', 'kickedBy'], shove: ['shoved', 'shovedBy'], cuddle: ['cuddled', 'cuddled'] }[interaction];
   recordFetalMemory(profile, actor, target.embryoId, memo[0], now);
@@ -14152,6 +14584,14 @@ function settleSiblingRivalry(profile, fetuses, actor, target, interaction, now,
   const pregnant = profile.pregnant;
   const actorOrgan = getOrganOfFetus(pregnant, actor);
   const targetOrgan = getOrganOfFetus(pregnant, target);
+  if (adjacent && actorOrgan?.kind === 'amorphous' && targetOrgan?.kind === 'amorphous') {
+    if (interaction === 'cuddle' && actorOrgan !== targetOrgan && attemptCoreChange(profile, actorOrgan, targetOrgan, now, 'cuddle') === true) {
+      return '，两处共鸣渐渐合在一起';
+    }
+    if (interaction === 'shove' && actorOrgan === targetOrgan && getBroodActivityLevel(profile, actor) === 3) {
+      if (attemptCoreChange(profile, actorOrgan, null, now, 'strong_shove', actor.embryoId) === true) return '，共鸣分成了两处';
+    }
+  }
   if (actorOrgan && actorOrgan === targetOrgan) {
     if (interaction === 'cuddle') {
       evenSupplyShare(actorOrgan, fetuses, actor, target);
@@ -14172,6 +14612,27 @@ function settleSiblingRivalry(profile, fetuses, actor, target, interaction, now,
     return '，被压住的那一侧松了开来';
   }
   if (!adjacent || !targetOrgan || targetOrgan.state !== 'active' || targetOrgan.compressedBy) return '';
+  if (targetOrgan.kind === 'yolk' && !isOvoviviFetus(target)) {
+    const unit = getDeliveryUnit(fetuses, target, pregnant);
+    const shell = getEggDetails(profile, unit);
+    if (shell.integrity <= 0) return '';
+    const strong = getBroodActivityLevel(profile, actor) === 3;
+    const damage = strong ? EGG_SIBLING_PUSH_DAMAGE.strong : EGG_SIBLING_PUSH_DAMAGE.push;
+    for (const item of getShellOrgans(pregnant, target)) {
+      const hit = applyEggImpact({ damage, reserve: item.reserve, integrity: shell.integrity, started: shell.started });
+      item.reserve = hit.reserve;
+      item.integrity = hit.integrity;
+    }
+    return shell.started ? '，挤到了旁边的蛋壳' : '，旁边的卵膜受了挤压';
+  }
+  if (targetOrgan.kind === 'amorphous') {
+    const { F } = getRivalryState({ weight: actor.weight, health: actor.health, level: getBroodActivityLevel(profile, actor) });
+    const pushed = resolveCoreForcedDetach({ organ: targetOrgan, actor, actorForce: F, maternalActivity: getCoreActivity(profile) });
+    if (!pushed.ok) return '';
+    targetOrgan.position = pushed.nextPosition;
+    targetOrgan.integrity = pushed.integrityAfter;
+    if (!pushed.compressedBy) return '，那团共鸣挪开了一点';
+  }
   targetOrgan.compressedBy = actor.embryoId;
   targetOrgan.compressedUntil = now + randomInt(COMPRESSION_MIN_HOURS, COMPRESSION_MAX_HOURS) * 60;
   recordFetalMemory(profile, actor, target.embryoId, 'pressing', now);
@@ -14182,10 +14643,12 @@ function settleSiblingRivalry(profile, fetuses, actor, target, interaction, now,
 /** 敲器官的方式：胎盘与不定型＝向母体多讨一份；卵胎生的卵黄＝吃得快；卵生系（含胎转卵生）的蛋壳＝只伤不补 */
 function getKnockMode(fetus, organ, pregnant = null) {
   // 1.7.2：宫内孵出的卵胎生改敲宫壁（索乳／催产）；同殼多黄自己的卵黄见底、殼还完整时敲卵膜
-  if (isOvoviviFetus(fetus) && pregnant && isHatchedInUtero(pregnant, fetus)) return 'wall';
+  if (pregnant && isHatchedInUtero(pregnant, fetus)) return 'wall';
+  if (organ?.kind === 'amorphous') return 'core';
   if (organ?.kind !== 'yolk') return 'draw';
-  if (!isOvoviviFetus(fetus)) return 'shell';
-  return pregnant && isWaitingInShell(pregnant, fetus) ? 'membrane' : 'yolk';
+  if (pregnant && isWaitingInShell(pregnant, fetus)) return 'membrane';
+  if (!isOvoviviFetus(fetus)) return organ.integrity <= 0 ? 'lost' : 'shell';
+  return 'yolk';
 }
 
 /**
@@ -14211,12 +14674,24 @@ function getOrganKnockBlocker(profile, fetus, fetuses, now) {
   const organ = getOrganOfFetus(profile?.pregnant, fetus);
   const mode = getKnockMode(fetus, organ, profile?.pregnant);
   if (mode === 'wall') return getWallKnockBlocker(profile, fetus, fetuses, now);
+  if (mode === 'lost') return 'the outer shell has already broken.';
   if (!organ || organ.state !== 'active') return 'that fetus has no working organ to knock on.';
+  if (mode === 'core') {
+    const result = classifyCoreKnockAction({ organ, actor: fetus, stage: profile.base.stage, nowMinutes: now, knockReadyAt: fetus.knockReadyAt });
+    if (!result.ok) return 'core resonance unavailable: ' + result.blocker;
+    const preview = planCoreKnock(profile, fetus, organ, result.action, now, () => 0.5);
+    return preview.executed ? '' : 'core resonance has no available gain or remaining quota.';
+  }
   if (!isOrganWithinReach(fetuses, fetus, organ, profile?.pregnant)) return 'that fetus lies too far from its organ to reach it.';
   if (Number(fetus.knockReadyAt) > now) return 'that fetus knocked on its organ recently; wait a few story hours.';
+  if (mode === 'shell') {
+    const { branch, reason } = planShellKnock(profile, fetus, organ, 0.5);
+    return branch === 'blocked' ? 'egg knock unavailable: ' + reason : '';
+  }
   // 敲卵膜：健康还撑得住（≥ 40）照样守 0.4 停手线；久等跌破 40 就不再停手，促成整殼提前破膜
   if (mode === 'membrane') {
-    return (Number(fetus.health) || 0) >= 40 && clampNumber(organ.integrity, 0, 1, 1) < KNOCK_MIN_INTEGRITY
+    const membrane = isOvoviviFetus(fetus) ? organ.integrity : clampNumber(fetus.amnionDurability, 0, 100, 100) / 100;
+    return (Number(fetus.health) || 0) >= 40 && membrane < KNOCK_MIN_INTEGRITY
       ? 'the membrane is already thin; the fetus stops knocking on it for now.' : '';
   }
   if (clampNumber(organ.integrity, 0, 1, 1) < KNOCK_MIN_INTEGRITY) return 'the organ is too worn; the fetus stops knocking on it.';
@@ -14313,12 +14788,14 @@ function knockOvoviviMembrane(profile, fetus, now) {
   const pregnant = profile.pregnant;
   const shell = getOvoviviShell(pregnant, fetus);
   const organs = [...new Set(shell.map((member) => getOrganOfFetus(pregnant, member)).filter((organ) => organ?.kind === 'yolk'))];
-  const worst = Math.min(...organs.map((organ) => clampNumber(organ.integrity, 0, 1, 1)));
+  const membranes = isOvoviviFetus(fetus) ? organs : shell.map(f => ({ integrity: clampNumber(f.amnionDurability, 0, 100, 100) / 100 }));
+  const worst = Math.min(...membranes.map(o => o.integrity));
   // 强效固膜撑住（整殼卵黄都见底）时，饿急（健康 < 40）的胎儿敲得更狠
   const drained = organs.every((organ) => !(Number(organ.reserve) > YOLK_EPSILON));
-  const cost = getMembraneKnockCost({ strongHold: drained && isStrongMembraneHold(profile, organs, now), health: fetus.health });
+  const cost = getMembraneKnockCost({ strongHold: drained && isStrongMembraneHold(profile, membranes, now), health: fetus.health });
   const next = Math.round(Math.max(0, worst - cost) * 1e6) / 1e6;
-  for (const organ of organs) organ.integrity = next;
+  if (isOvoviviFetus(fetus)) for (const organ of organs) organ.integrity = next;
+  else for (const member of shell) member.amnionDurability = next * 100;
   fetus.knockReadyAt = now + randomInt(KNOCK_COOLDOWN_MIN_HOURS, KNOCK_COOLDOWN_MAX_HOURS) * 60;
   recordFetalMemory(profile, fetus, 'self', 'knockedOrgan', now);
   if (next <= 0) hatchOvoviviShell(profile, shell, now);
@@ -14329,6 +14806,57 @@ function describeKnockCraving(profile) {
   if (!isMetabolismExempt(profile, 'food')) return '胃里跟着空了起来，口也干了';
   const fluxName = String(getDerivedTypeFluxProfile(profile.base.derivedType)?.fluxName || '').trim();
   return fluxName ? `对${fluxName}的渴求跟着涌了上来` : '身子跟着发虚';
+}
+
+function planShellKnock(profile, fetus, organ, u) {
+  const pregnant = profile.pregnant;
+  const unit = getDeliveryUnit(pregnant.fetuses, fetus, pregnant);
+  return resolveEggKnock({ ...getEggDetails(profile, unit), reserve: organ.reserve,
+    pressureCap: getUterinePressureCap(profile), u, extensionLocked: profile.base.stage === '延产期' });
+}
+
+function commitShellKnock(profile, fetus, organ, now) {
+  const pregnant = profile.pregnant;
+  const result = planShellKnock(profile, fetus, organ, Math.random());
+  if (result.branch === 'blocked') return;
+  organ.reserve = result.reserve;
+  for (const item of getShellOrgans(pregnant, fetus)) item.integrity = result.integrity;
+  if (result.health > 0) setFetusHealthPoints(fetus, (Number(fetus.health) || 0) + result.health);
+  if (result.pressure > 0) {
+    const ledger = getUterineMilkLedger(pregnant);
+    const key = Math.floor(now / 1440) + '|' + getKnockQuotaWindow(now % 1440);
+    if (ledger.window?.key !== key) ledger.window = { key, milk: 0, pressure: 0 };
+    const window = ledger.window;
+    const id = getSacId(fetus) ? 's' + getSacId(fetus) : 'e' + fetus.embryoId;
+    window.eggs ??= {};
+    const pressureCap = getUterinePressureCap(profile);
+    const [request] = capEggKnockPressure([result.pressure], { pressureCap, used: window.eggs[id] || 0 });
+    const gain = Math.min(request, Math.max(0, pressureCap * KNOCK_PRESSURE_QUOTA_SHARE - window.pressure));
+    window.eggs[id] = (window.eggs[id] || 0) + gain;
+    window.pressure += gain;
+    profile.base.uterinePressure = Math.min(pressureCap, (Number(profile.base.uterinePressure) || 0) + gain);
+  }
+  return result.branch === 'yolk' ? 'yolk' : 'shell';
+}
+
+function planCoreKnock(profile, actor, organ, action, now, random) {
+  const key = getKnockQuotaWindow(now);
+  const { remaining } = getCoreWindowUsage(profile.pregnant.uterineMilk?.coreEvents, {
+    windowId: key, organId: organ.id, memberIds: organ.embryoIds,
+  });
+  if (action === 'assist') {
+    const result = resolveCoreAssist({ organ, actor, maternalActivity: getCoreActivity(profile),
+      remainingAssistQuota: remaining.assistGain });
+    return { ...result, event: { type: 'assist', amount: result.integrityGain || 0 } };
+  }
+  if (action === 'summon') {
+    const result = resolveCoreSummon({ organ, members: profile.pregnant.fetuses.filter(f => organ.embryoIds.includes(f.embryoId)),
+      summonerIds: [actor.embryoId], remainingSummonSteps: remaining.summonSteps, random });
+    return { ...result, event: { type: 'summon', steps: result.stepsUsed } };
+  }
+  const result = resolveCoreDrawResonance({ organ, requests: [{ embryoId: actor.embryoId, health: actor.health,
+    fetusDemand: getFetusDemand(profile, actor) }], remainingDrawQuota: remaining.drawLoss });
+  return { ...result, ...result.allocations[0], event: { type: 'draw', amount: result.totalLoss } };
 }
 
 /** 敲一次（getOrganKnockBlocker 已放行）：器官磨损、进冷却、记进胎儿记忆；回传方式 */
@@ -14343,10 +14871,28 @@ function performOrganKnock(profile, fetus, fetuses, now) {
     knockOvoviviMembrane(profile, fetus, now);
     return mode;
   }
-  organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) - KNOCK_INTEGRITY_COST) * 1000) / 1000;
   fetus.knockReadyAt = now + randomInt(KNOCK_COOLDOWN_MIN_HOURS, KNOCK_COOLDOWN_MAX_HOURS) * 60;
   recordFetalMemory(profile, fetus, 'self', 'knockedOrgan', now);
-  if (mode === 'shell') return mode;
+  if (mode === 'shell') return commitShellKnock(profile, fetus, organ, now);
+  if (mode === 'core') {
+    const { action, state } = classifyCoreKnockAction({ organ, actor: fetus, stage: profile.base.stage, nowMinutes: now });
+    const result = planCoreKnock(profile, fetus, organ, action, now, Math.random);
+    if (result.executed) {
+      recordCoreEvent(profile.pregnant, now, { ...result.event, organId: organ.id, memberIds: [...organ.embryoIds] });
+      if (result.positionAfter) organ.position = result.positionAfter;
+      if (Number.isFinite(result.integrityAfter)) organ.integrity = result.integrityAfter;
+      if (Number.isFinite(result.healthAfter)) setFetusHealthPoints(fetus, result.healthAfter);
+      if (result.maternalNeedCost > 0) {
+        if (isMetabolismExempt(profile, 'food')) driftDerivedFlux(profile, result.maternalNeedCost);
+        else for (const key of ['food', 'thirst']) raiseNeed(profile, key, result.maternalNeedCost);
+      }
+    }
+    if (result.pleaOnly) return 'core_plea';
+    if (result.recoveredFromCollapse) return 'core_recovered';
+    if (result.integrityGain > 0) return state === 'collapsed' ? 'core_repair' : 'core_assist';
+    return 'core';
+  }
+  organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) - KNOCK_INTEGRITY_COST) * 1000) / 1000;
   normalizeFetalHealthFields(fetus);
   const demand = clampNumber(getFetusDemand(profile, fetus), 0.25, 4, 1);
   addFetalHealth(fetus, KNOCK_HEALTH * demand);
@@ -14363,8 +14909,8 @@ function performOrganKnock(profile, fetus, fetuses, now) {
 
 /**
  * bsAssistFetalPosition action=knock：胎儿敲自己的供养器官（像拍贩卖机）。
- * 胎盘与不定型：胎儿健康＋（乘这一胎的索取）、母体食意上升、共用器官顺手挪份额；
- * 卵胎生敲卵黄：健康＋、卵黄存量多耗一点，母亲不会因此饿；卵生系敲蛋壳：只磨损不补。
+ * 胎盘按份额取养。共生核依距离与完整度分流到召唤、协助或取养。
+ * 卵胎生敲卵黄：健康＋、卵黄存量多耗一点，母亲不会因此饿；卵生系依成熟度敲卵黄、试壳或催产。
  * 器官完整度每次 −0.02，低于 0.4 就不敲了；每胎冷却 6～12 故事小时；要够得到自己的器官；
  * 孕早期、产兆前驱与产程中不敲
  */
@@ -14384,7 +14930,14 @@ function applyOrganKnock(chatState, character, female, args, skip) {
   addReproPainBoost(profile, REPRO_PAIN_KICK, '胎动');
   const visible = fetuses.filter(isFetusKnownToCharacter);
   const who = `${female}腹中第${visible.indexOf(fetus) + 1}胎`;
-  const summary = mode === 'draw'
+  const coreText = {
+    core_plea: '已无力回补共生核，只能轻轻颤动着求援，隔着肚皮几乎摸不到',
+    core_repair: '吃力地分出一点生机，牵住快要散尽的共生核，下腹传来一阵细弱的拉扯感',
+    core_assist: '分出一点生机回补虚弱的共生核，下腹传来一阵细弱的牵引',
+    core_recovered: '分出一点生机，散开的共生核重新凝聚，下腹又传来清晰的共鸣',
+    core: '呼唤共生核，下腹传来一阵共鸣',
+  };
+  const summary = coreText[mode] ? who + coreText[mode] : mode === 'draw'
     ? `${who}一下下顶着自己那块，下腹被扯得发紧，${describeKnockCraving(profile)}`
     : mode === 'wall'
       ? `${who}一下下顶着宫壁，下腹一阵阵发紧，${describeKnockCraving(profile)}`
@@ -14688,6 +15241,12 @@ function getKnockMotive(profile, fetus) {
 const OVOVIVI_TYPE = '卵胎生';
 const isOvoviviFetus = (fetus) => String(fetus?.embryoType || '') === OVOVIVI_TYPE;
 
+function usesBroodRoute(pregnant, fetus) {
+  if (isOvoviviFetus(fetus)) return true;
+  const organ = getOrganOfFetus(pregnant, fetus);
+  return organ?.kind === 'yolk' && (organ.state === 'depleted' || organ.integrity <= 0);
+}
+
 function getUterineMilkLedger(pregnant) {
   const ledger = pregnant.uterineMilk && typeof pregnant.uterineMilk === 'object' ? pregnant.uterineMilk : {};
   if (!ledger.ratios || typeof ledger.ratios !== 'object') ledger.ratios = {};
@@ -14701,20 +15260,21 @@ function getOwnDays(pregnant, fetus, maternalDays = Number(pregnant?.effectivePr
 
 // 逐日切段时当段对应的故事分钟（快进跨好几天时各天各用当天的活动档）；平常就是现在
 let broodClockMinutes = null;
+let broodEffectiveDays = null;
 
 /** 当天的活动档（与胎动、鏡頭外事件同一个故事日结果） */
 function getBroodActivityLevel(profile, fetus) {
   const stressCap = Math.max(1, getPsyStressInitByLevel(profile.base?.psyStressLevel) * 2);
   return getFetalDailyActivity(fetus, {
     storyDay: Math.floor((broodClockMinutes ?? wombClockMinutes) / 1440),
-    effectiveDays: Number(profile.pregnant?.effectivePregnantDays) || 0,
+    effectiveDays: broodEffectiveDays ?? (Number(profile.pregnant?.effectivePregnantDays) || 0),
     stressRatio: clampNumber(profile.base?.psyStress, 0, stressCap, 0) / stressCap,
   });
 }
 
 /** 自己的卵黄见底、整殼还完整（同殼多黄先见底，或强效固膜撑住）：在卵膜里等破殼 */
 function isWaitingInShell(pregnant, fetus) {
-  if (!isOvoviviFetus(fetus)) return false;
+  if (!usesBroodRoute(pregnant, fetus)) return false;
   const organ = getOrganOfFetus(pregnant, fetus);
   return organ?.kind === 'yolk' && organ.state === 'active' && !(Number(organ.reserve) > YOLK_EPSILON);
 }
@@ -14730,7 +15290,7 @@ function getMilkFedFetuses(pregnant) {
 function getOvoviviShell(pregnant, fetus) {
   const all = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
   const sac = getSacId(fetus);
-  return sac ? all.filter((other) => isOvoviviFetus(other) && getSacId(other) === sac) : [fetus];
+  return sac ? all.filter((other) => usesBroodRoute(pregnant, other) && getSacId(other) === sac) : [fetus];
 }
 
 /** 整颗卵孵出：先按实际同殼成员互记 sharedShell，再清 sacId、卵黄归零、胎膜一起破（不算母亲破水） */
@@ -14744,6 +15304,16 @@ function hatchOvoviviShell(profile, members, at) {
 }
 
 /** 母体每段供乳能力 K（营养 × 活力 × 延产，夹 0.25～1.35） */
+export function getCoreActivity(profile) {
+  const base = profile.base || {};
+  const cap = Math.max(1, getVitalityInitByLevel(base.vitalityLevel));
+  return getMaternalActivity({
+    vitalityRatio: clampNumber(base.vitality, 0, 9999, cap) / cap,
+    nutritionLevel: getMaternalSupplyNeedLevel(profile), psyStress: base.psyStress ?? 0,
+    psyStressCap: Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2),
+  });
+}
+
 function getMaternalMilkCapacity(profile) {
   const base = profile.base || {};
   const vitalityCap = Math.max(1, getVitalityInitByLevel(base.vitalityLevel));
@@ -14793,71 +15363,105 @@ function isStrongMembraneHold(profile, organs, at) {
   return Math.min(...organs.map((organ) => clampNumber(organ.integrity, 0, 1, 1))) > 0.5;
 }
 
-/** 卵黄这一段：只扣还没孵出的卵胎生；见底的整殼一起孵出，同殼多黄先见底的（或强效固膜撑住的）在殼里等 */
-function settleYolkSpan(profile, from, to, at) {
+// 段内所有成员均处于同一个自身有效日及故事日，需求为常数，耗尽点可直接求得。
+function planYolkSpan(profile, from, limit) {
   const pregnant = profile.pregnant;
-  const all = pregnant.fetuses;
+  const drains = [];
+  let end = limit;
   for (const organ of getNutrients(pregnant)) {
     if (organ.kind !== 'yolk' || organ.state !== 'active' || !(Number(organ.reserve) > YOLK_EPSILON)) continue;
-    const members = all.filter((fetus) => organ.embryoIds?.includes(Number(fetus.embryoId)) && isImplantedFetus(fetus));
-    if (!members.length || !members.every(isOvoviviFetus)) continue;
-    const factorsOf = (fetus) => ({
-      shape: getFetusGrowthShape(profile, fetus), embryoType: OVOVIVI_TYPE, weight: fetus.weight,
-      activity: getActivityFactor(getBroodActivityLevel(profile, fetus)),
-    });
-    if (members.length === 1) {
-      const [fetus] = members;
-      organ.reserve = consumeYolk(organ.reserve, getOwnDays(pregnant, fetus, from), getOwnDays(pregnant, fetus, to), factorsOf(fetus)).reserve;
-    } else {
-      // 同殼同黄：每段只扣一次，扣量为成员需求的算术平均；份额只影响各胎所得
-      const need = members.reduce((sum, fetus) => sum + getYolkDemand(getOwnDays(pregnant, fetus, from), getOwnDays(pregnant, fetus, to), factorsOf(fetus)), 0) / members.length;
-      const left = Number(organ.reserve) - need;
-      organ.reserve = left <= YOLK_EPSILON ? 0 : left;
+    const members = pregnant.fetuses.filter(f => organ.embryoIds.includes(Number(f.embryoId)) && isImplantedFetus(f));
+    if (!members.length || !members.every(f => usesBroodRoute(pregnant, f)) || members.some(f => Number(f.conceivedAtDays) > from + 1e-9)) continue;
+    let rate = 0;
+    for (const fetus of members) {
+      const own = getOwnDays(pregnant, fetus, from);
+      const age = Math.floor(own + 1e-9);
+      end = Math.min(end, from + age + 1 - own);
+      rate += getYolkDemand(age, age + 1, {
+        shape: getFetusGrowthShape(profile, fetus), embryoType: OVOVIVI_TYPE, weight: fetus.weight,
+        activity: getActivityFactor(getBroodActivityLevel(profile, fetus)),
+      });
+    }
+    rate /= members.length;
+    if (rate > 0) {
+      end = Math.min(end, from + Number(organ.reserve) / rate);
+      drains.push({ organ, rate });
     }
   }
+  return { drains, end };
+}
+
+// 同黄只建一笔沉积计划，先找到全窝最早储满点，切段后再统一写回。
+function planEggDeposits(profile, from, limit, budget) {
+  const pregnant = profile.pregnant;
+  const deposits = [];
+  let end = limit;
+  for (const organ of getNutrients(pregnant)) {
+    if (organ.kind !== 'yolk' || organ.state !== 'active' || organ.integrity <= 0) continue;
+    const members = pregnant.fetuses.filter(f => f.embryoType === '卵生' && organ.embryoIds.includes(f.embryoId)
+      && budget.shareFactors.has(f.embryoId)).map(f => ({
+      embryoId: f.embryoId, ownDays: getOwnDays(pregnant, f, from), days: limit - from,
+      shape: getFetusGrowthShape(profile, f), quality: getOrganQuality(f), shareFactor: budget.shareFactors.get(f.embryoId),
+    }));
+    if (!members.length) continue;
+    const result = settleEggDeposition({ reserve: organ.reserve, members, care: getPrenatalCareKey(pregnant) });
+    if (result.fullAt > 1e-9) end = Math.min(end, from + result.fullAt);
+    deposits.push({ organ, reserve: result.reserve, members });
+  }
+  return { end, deposits };
+}
+
+function repairEggs(profile, from, days) {
+  const pregnant = profile.pregnant;
+  const seen = new Set();
+  for (const fetus of pregnant.fetuses) {
+    if (seen.has(fetus) || isOvoviviFetus(fetus) || getOrganOfFetus(pregnant, fetus)?.kind !== 'yolk'
+      || usesBroodRoute(pregnant, fetus)) continue;
+    const unit = getDeliveryUnit(pregnant.fetuses, fetus, pregnant);
+    unit.forEach(f => seen.add(f));
+    const shell = getEggDetails(profile, unit, from);
+    if (!shell.started || shell.integrity >= 1) continue;
+    const result = getNaturalShellRepair({ ...shell, days, care: getPrenatalCareKey(pregnant),
+      inLabor: LABOR_STAGES.includes(profile.base.stage) || profile.base.stage === '产兆前驱' });
+    for (const member of unit) getOrganOfFetus(pregnant, member).integrity = result.integrity;
+  }
+}
+
+function resolveHatching(profile, at) {
+  const pregnant = profile.pregnant;
+  const all = pregnant.fetuses;
   // 破殼检查：整殼的卵黄都见底（自然），或卵膜完整度／胎膜耐久归零（提前破膜）
   const seen = new Set();
   for (const fetus of all) {
-    if (!isOvoviviFetus(fetus) || !isImplantedFetus(fetus) || seen.has(fetus) || isHatchedInUtero(pregnant, fetus)) continue;
+    if (!usesBroodRoute(pregnant, fetus) || !isImplantedFetus(fetus) || seen.has(fetus) || isHatchedInUtero(pregnant, fetus)) continue;
     const shell = getOvoviviShell(pregnant, fetus);
     shell.forEach((member) => seen.add(member));
     const organs = [...new Set(shell.map((member) => getOrganOfFetus(pregnant, member)).filter((organ) => organ?.kind === 'yolk'))];
     if (!organs.length) continue;
     const drained = organs.every((organ) => !(Number(organ.reserve) > YOLK_EPSILON));
-    const broken = organs.some((organ) => clampNumber(organ.integrity, 0, 1, 1) <= 0)
+    const broken = (isOvoviviFetus(fetus) && organs.some((organ) => clampNumber(organ.integrity, 0, 1, 1) <= 0))
       || shell.some((member) => Number(member.amnionDurability) <= 0);
     // 强效固膜生效且整殼完整度 > 0.5：卵黄见底也不自然溶膜，转入殼内待破；停药或失效后下个结算点照常破殼
-    const held = drained && !broken && isStrongMembraneHold(profile, organs, at);
+    const membranes = isOvoviviFetus(fetus) ? organs : shell.map(member => ({
+      integrity: clampNumber(member.amnionDurability, 0, 100, 100) / 100,
+    }));
+    const held = drained && !broken && isStrongMembraneHold(profile, membranes, at);
     if (broken || (drained && !held)) hatchOvoviviShell(profile, shell, at);
-    else {
-      for (const member of shell) {
-        if (isWaitingInShell(pregnant, member)) setFetusHealthPoints(member, (Number(member.health) || 0) + WAITING_HEALTH_PER_DAY * (to - from));
-      }
-    }
   }
 }
 
-/** 子宫乳这一段：全部幼体共用一池，先固定各胎的胎重、活动、健康再一起分 */
-function settleMilkSpan(profile, from, to) {
-  const pregnant = profile.pregnant;
-  const ledger = getUterineMilkLedger(pregnant);
-  const fed = getMilkFedFetuses(pregnant);
-  if (!fed.length) {
-    ledger.ratios = {};
-    return;
-  }
-  const days = to - from;
-  // 基础池：超出正常胎数后按 √(L0 × N) 代偿，封顶 2.5 × L0
-  const pool = getMilkBasePool(getNormalLitterSize(profile.base?.race, profile.base?.bloodline), fed.length);
-  const supply = pool * getMaternalMilkCapacity(profile) * days;
-  const entries = fed.map((fetus) => ({
-    demand: getBroodMilkDemand(profile, fetus, days, (from + to) / 2),
+/** 快照已扣除其他器官占用的额度，乳养只乘一次母体供乳倍率。 */
+function settleMilkSpan(profile, budget, days) {
+  const ledger = getUterineMilkLedger(profile.pregnant);
+  const supply = budget.milkBudget * getMaternalMilkCapacity(profile);
+  const entries = budget.milk.map(({ fetus, demand }) => ({
+    demand,
     competition: getMilkCompetition({ weight: fetus.weight, activity: getActivityFactor(getBroodActivityLevel(profile, fetus)), health: fetus.health }),
     adapt: getFetusMilkAdapt(profile, fetus),
   }));
   const got = distributeMilk(entries, supply);
   const ratios = {};
-  fed.forEach((fetus, i) => {
+  budget.milk.forEach(({ fetus }, i) => {
     const ratio = getMilkRatio(got[i], entries[i].demand, entries[i].adapt);
     if (ratio === null) return;
     ratios[fetus.embryoId] = Math.round(ratio * 10000) / 10000;
@@ -14952,42 +15556,111 @@ function settleCompanionEggs(profile, at, competitive) {
 }
 
 /**
- * 每次时间推进：按有效孕日界切段，卵黄 → 破殼 → 子宫乳 → 日界补食。
+ * D：按事件边界同步分配，处理转移和收支，段尾转换后再重建下一段。
  * 卵黄与乳养都看各胎自身有效孕日；重复呼叫、存读档不重扣（settledTo）
  */
-function settleOvoviviBrood(profile) {
+function settleNourishmentSpan(profile, spanStart, isHere, healthStartWeek) {
   const pregnant = profile.pregnant;
   const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
-  if (!fetuses.some(isOvoviviFetus)) {
+  if (!fetuses.some(f => isOvoviviFetus(f) || f.embryoType === '卵生' || f.embryoType === '胎转卵生' || f.embryoType === '不定型')) {
     if (pregnant && pregnant.uterineMilk) delete pregnant.uterineMilk;
     return;
   }
   const ledger = getUterineMilkLedger(pregnant);
   const eff = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
-  const settled = Number(ledger.settledTo);
+  const settled = Number(ledger.settledTo ?? spanStart);
   if (!Number.isFinite(settled) || settled > eff + 1e-9) {
     ledger.settledTo = eff;
     return;
   }
   const stage = String(profile.base?.stage || '');
   const competitive = !(stage === '产兆前驱' || LABOR_STAGES.includes(stage));
-  let cursor = settled;
+  let cursor = Math.max(0, settled, Number(spanStart) || 0);
   // 有效孕日换回故事分钟：孕速只换算一次，各段用自己那天的活动档与日界
   const speed = Math.max(1e-6, clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1));
-  const minutesAt = (day) => Math.max(0, wombClockMinutes - ((eff - day) / speed) * 1440);
-  // 跨日快进逐日处理；一次推进最多结算两年份的有效孕日，防异常存档卡死
+  const minutesAt = (day) => wombClockMinutes - ((eff - day) / speed) * 1440;
+  // 到期先解壳，段尾新孵出的幼体自下一段取乳。药效和活动按故事时间切段。
   try {
-    for (let guard = 0; cursor < eff - 1e-9 && guard < 800; guard += 1) {
-      const end = Math.min(eff, Math.floor(cursor + 1e-9) + 1);
+    if (cursor < eff - 1e-9) resolveHatching(profile, minutesAt(cursor));
+    while (cursor < eff - 1e-9) {
+      const startMinute = minutesAt(cursor);
+      const midnight = (Math.floor((startMinute + 1e-7) / 1440) + 1) * 1440;
+      const hold = getActiveReproEffect(profile, 'amnion', startMinute + 1e-7);
+      releaseExpiredCompressions(profile, startMinute + 1e-7);
+      const expiries = getNutrients(pregnant).filter(o => o.compressedBy && o.compressedUntil > startMinute + 1e-7)
+        .map(o => o.compressedUntil);
+      const boundary = Math.min(midnight, hold?.untilMinutes ?? Infinity, ...expiries);
+      let limit = Math.min(eff, Math.floor(cursor + 1e-9) + 1,
+        cursor + (boundary - startMinute) * speed / 1440);
+      broodClockMinutes = startMinute + 1e-7;
+      broodEffectiveDays = cursor;
+      for (const f of fetuses) {
+        const start = Number(f.conceivedAtDays) || 0;
+        const boundaryDay = start > cursor + 1e-9 ? start : start + Math.floor(cursor - start + 1e-9) + 1;
+        limit = Math.min(limit, boundaryDay);
+      }
+      const { end: yolkEnd, drains } = planYolkSpan(profile, cursor, limit);
+      const ctx = {
+        maternalActivity: getCoreActivity(profile), speed, inLabor: !competitive,
+        medRepairPerDay: amnionProtection(profile, startMinute + 1e-7)?.repairPerDay ?? 0,
+        ownDays: f => getOwnDays(pregnant, f, cursor), shape: f => getFetusGrowthShape(profile, f),
+        eggDetails: unit => getEggDetails(profile, unit, cursor), activity: f => getBroodActivityLevel(profile, f),
+      };
+      let end = yolkEnd, budget, deposits, plan;
+      // 缩段重算不抽签，候选决定只在真正到达边界时写回。
+      for (;;) {
+        ctx.days = end - cursor;
+        budget = getNourishmentSnapshot(profile, cursor, ctx.days);
+        const eggs = planEggDeposits(profile, cursor, end, budget);
+        deposits = eggs.deposits;
+        plan = planOrganSpan(profile, budget, ctx);
+        const next = Math.min(eggs.end, cursor + plan.elapsed);
+        if (next >= end - 1e-9) break;
+        end = next;
+        if (end <= cursor + 1e-9) break;
+      }
+      if (end <= cursor + 1e-9 && plan.conversions.some(p => p.result.event && p.result.elapsed <= 1e-9)) {
+        commitConversions(profile, { conversions: plan.conversions.filter(p => p.result.event && p.result.elapsed <= 1e-9) });
+        continue;
+      }
+      if (!(end > cursor)) throw new Error('Nourishment span failed to advance');
       const at = minutesAt(end);
-      broodClockMinutes = minutesAt((cursor + end) / 2);
-      settleYolkSpan(profile, cursor, end, at);
-      settleMilkSpan(profile, cursor, end);
+      const days = end - cursor;
+      settleMilkSpan(profile, budget, days);
+      repairEggs(profile, cursor, days);
+      for (const deposit of deposits) {
+        deposit.organ.reserve = deposit.reserve;
+        for (const m of deposit.members) {
+          const f = fetuses.find(item => item.embryoId === m.embryoId);
+          const demand = getEggDemand(Math.floor(m.ownDays) + 0.5, m.shape);
+          const delta = getEggDepositionHealthDelta({ supply: m.shareFactor, demand, days });
+          if (delta) setFetusHealthPoints(f, (Number(f.health) || 0) + delta);
+        }
+      }
+      for (const fetus of fetuses) {
+        if (isWaitingInShell(pregnant, fetus)) setFetusHealthPoints(fetus, (Number(fetus.health) || 0) + WAITING_HEALTH_PER_DAY * days);
+      }
+      for (const { organ, rate } of drains) {
+        const left = Number(organ.reserve) - rate * days;
+        organ.reserve = left <= YOLK_EPSILON ? 0 : left;
+      }
+      ctx.midnight = Math.abs(at - midnight) < 1e-6;
+      ctx.randomForCore = organ => createSeededRandom('core:' + organ.id + ':' + Math.floor(at / 1440));
+      ctx.splitImbalancedCore = (organ, members) =>
+        attemptCoreChange(profile, organ, null, at, 'supply_imbalance', null, members) === true;
+      commitCoreSpan(profile, plan, ctx);
       if (Math.abs(end - Math.round(end)) < 1e-9) settleCompanionEggs(profile, at, competitive);
+      if (Math.abs(end / 7 - Math.round(end / 7)) < 1e-10) {
+        syncFetalHealthWeeks(profile, isHere, healthStartWeek, Math.round(end), plan.netSupply);
+      }
+      resolveHatching(profile, at + 1e-7);
+      commitConversions(profile, plan);
       cursor = end;
+      ledger.settledTo = cursor;
     }
   } finally {
     broodClockMinutes = null;
+    broodEffectiveDays = null;
   }
   ledger.settledTo = eff;
   recheckBroodCrisis(profile);
@@ -15055,7 +15728,7 @@ function applyBroodDevour(chatState, character, female, skip) {
   releaseDeliveredFetuses(pregnant, [victim]);
   pregnant.fetuses = pregnant.fetuses.filter((fetus) => fetus !== victim);
   pregnant.fetusesCount = pregnant.fetuses.length;
-  promoteAfterDelivery(getWombOccupants(pregnant.fetuses), getWombSwapOptions(pregnant.fetuses));
+  promoteAfterDelivery(getWombOccupants(pregnant.fetuses), getWombSwapOptions(pregnant));
   delete pregnant.uterineMilk.crisis;
   delete pregnant.uterineMilk.ratios[victim.embryoId];
   updateFetalEnergyDrain(profile);
@@ -15154,7 +15827,7 @@ function applySiblingInteraction(chatState, character, female, args, skip) {
     // 1.7.2：只有三维相邻的两胎会换位（同排对调、跨排一进一退）；不挨着的推挤不换位
     const apart = !adjacentBefore;
     const crossRow = getFetusRow(actor) !== getFetusRow(target);
-    const swappedNow = !apart && swapLateral(fetuses, actor, target, movers, new Set());
+    const swappedNow = !apart && swapLateral(profile.pregnant, actor, target, movers, new Set());
     summary = swappedNow
       ? `${female}腹中${actorName}和${targetName}推挤起来，两胎换了${crossRow ? '前后' : '左右'}位置`
       : apart

@@ -849,9 +849,9 @@
   padding: 8px 12px;
   border-bottom: 2px solid currentColor;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-size: var(--bsbt-header-font-size);
   flex: 0 0 auto;
   min-width: 0;
@@ -864,6 +864,7 @@
 }
 
 #bs-biotracker-settings #bs-bt-time {
+  max-width: 100%;
   justify-self: start;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -871,6 +872,7 @@
 }
 
 #bs-biotracker-settings #bs-bt-title {
+  max-width: 100%;
   justify-self: center;
   text-align: center;
   overflow: hidden;
@@ -2221,6 +2223,45 @@
 }
 
 /* 血缘列：「共 N 名子女」不折行，族谱按钮让出宽度 */
+#bs-biotracker-settings .bs-bt-hatching-eggs ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#bs-biotracker-settings .bs-bt-hatching-eggs li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-hatching-eggs li > span:nth-child(2) {
+  text-wrap: balance;
+}
+
+#bs-biotracker-settings .bs-bt-hatching-eggs li + li {
+  border-top: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-egg-index {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-index::before {
+  content: '';
+  width: 10px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 50% 50% 48% 48% / 62% 62% 38% 38%;
+  background: radial-gradient(circle at 40% 64%, currentColor 1.5px, transparent 2px);
+}
+
 #bs-biotracker-settings .bs-bt-track-lineage-row {
   align-items: center;
 }
@@ -6297,6 +6338,29 @@
 }
 
 /* ── 子宫像素图与胎儿卡 ─────────────────────────────── */
+@media (max-width: 360px) {
+  #bs-biotracker-settings .bs-bt-screen-header {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: min(11px, var(--bsbt-header-font-size));
+  }
+
+  #bs-biotracker-settings .bs-bt-womb-section {
+    padding: 4px 2px;
+  }
+
+  #bs-biotracker-settings .bs-bt-womb-section .bs-bt-track-title-badge {
+    padding-inline: 4px;
+    white-space: normal;
+  }
+
+  #bs-biotracker-settings .bs-bt-womb-alert {
+    margin-top: 6px;
+    padding: 2px 8px;
+    font-size: min(12px, var(--bsbt-content-font-size));
+  }
+}
+
 #bs-biotracker-settings .bs-bt-womb {
   position: relative;
   display: flex;

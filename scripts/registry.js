@@ -602,37 +602,7 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
   const payloadGlobalWorldbooks = await getFilteredGlobalWorldbooks(ctx, settings, recentMessages);
   // 附加知识书（charLore.extraBooks）与主世界书分离，旧版只读主书会漏掉
   const payloadAdditionalWorldbooks = await getCharacterAdditionalWorldbooksForRegistry(ctx, settings, recentMessages);
-  const sourceChild = options.sourceChildContext
-    ? {
-      mother: options.sourceChildContext.motherName,
-      childIndex: options.sourceChildContext.childIndex,
-      name: options.sourceChildContext.child?.name ?? null,
-      fathers: options.sourceChildContext.child?.fathers ?? null,
-      fatherBodySize: options.sourceChildContext.child?.fatherBodySize ?? null,
-      gender: options.sourceChildContext.child?.gender ?? null,
-      race: options.sourceChildContext.child?.race ?? null,
-      derivedType: options.sourceChildContext.child?.derivedType ?? null,
-      age: options.sourceChildContext.child?.age ?? null,
-      birthWeightRatio: options.sourceChildContext.child?.birthWeightRatio ?? null,
-      birthCompanionEggCount: options.sourceChildContext.child?.birthCompanionEggCount ?? null,
-      birthAffinity: options.sourceChildContext.child?.birthAffinity ?? null,
-      // 1.4.2：出生纪录与孕期 log，让出生背景能写进角色设定
-      birth: options.sourceChildContext.child?.birth ? describeBirthRecord(options.sourceChildContext.child.birth) : null,
-      prenatalLog: clipSourceText(options.sourceChildContext.child?.prenatalLog, SOURCE_CHILD_LOG_CHARS),
-      // 1.7.1：以下平常不送提示词（只留姓名、种族、父亲、出生概况这些常驻），注册时才给
-      ...buildSourceChildMaterials(chatState, options.sourceChildContext),
-      // 父母：注册时一律参考，不管在不在场
-      parents: buildSourceChildParents(chatState, options.sourceChildContext),
-      talents: normalizeTalentList(options.sourceChildContext.child?.talents).map((talent) => {
-        const definition = resolveSkillDefinition(chatState.skillCatalog, talent.skillId);
-        return {
-          ...talent,
-          name: definition?.name || `未知技能 #${talent.skillId}`,
-          description: definition?.description || '',
-        };
-      }),
-    }
-    : null;
+  const sourceChild = buildRegistrySourceChild(chatState, options.sourceChildContext);
   let existingState = chatState.characters[targetName] || null;
   if (existingState?.profile && !isDiarySystemEnabled(settings)) {
     const { diary: _diary, notify, ...profile } = existingState.profile;
@@ -2205,6 +2175,39 @@ export function pickPregnancyDiary(chatState, motherName, child) {
     result.push({ time: String(entry.dateLabel || entry.time || ''), content });
   }
   return result;
+}
+
+export function buildRegistrySourceChild(chatState, context) {
+  if (!context) return null;
+  return {
+    mother: context.motherName,
+    childIndex: context.childIndex,
+    name: context.child?.name ?? null,
+    fathers: context.child?.fathers ?? null,
+    fatherBodySize: context.child?.fatherBodySize ?? null,
+    gender: context.child?.gender ?? null,
+    race: context.child?.race ?? null,
+    derivedType: context.child?.derivedType ?? null,
+    age: context.child?.age ?? null,
+    birthWeightRatio: context.child?.birthWeightRatio ?? null,
+    birthCompanionEggCount: context.child?.birthCompanionEggCount ?? null,
+    birthAffinity: context.child?.birthAffinity ?? null,
+    // 1.4.2：出生纪录与孕期 log，让出生背景能写进角色设定
+    birth: context.child?.birth ? describeBirthRecord(context.child.birth) : null,
+    prenatalLog: clipSourceText(context.child?.prenatalLog, SOURCE_CHILD_LOG_CHARS),
+    // 1.7.1：以下平常不送提示词（只留姓名、种族、父亲、出生概况这些常驻），注册时才给
+    ...buildSourceChildMaterials(chatState, context),
+    // 父母：注册时一律参考，不管在不在场
+    parents: buildSourceChildParents(chatState, context),
+    talents: normalizeTalentList(context.child?.talents).map((talent) => {
+      const definition = resolveSkillDefinition(chatState.skillCatalog, talent.skillId);
+      return {
+        ...talent,
+        name: definition?.name || `未知技能 #${talent.skillId}`,
+        description: definition?.description || '',
+      };
+    }),
+  };
 }
 
 function buildSourceChildMaterials(chatState, context) {

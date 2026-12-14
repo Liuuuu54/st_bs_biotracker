@@ -5,6 +5,7 @@ import test from 'node:test';
 import * as state from '../scripts/state.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { applyToolCall, updateNarrativeCues } from '../scripts/tools.js';
+import { buildMainFlowStatePrompt } from '../scripts/prompts/rules.js';
 import { buildMainFlowPrompt, buildTrackerPayload } from '../scripts/tracker.js';
 
 function setup(characters) {
@@ -264,4 +265,239 @@ test('情压在初始值（上限一半）读作平稳', () => {
   const narrated = JSON.parse(buildMainFlowPrompt(ctx, settings).match(/\[当前已注册角色状态\]\n(.+)/)[1].split('<\/').join('</'))['乙'].profile;
   assert.equal(narrated.base.psyStress, '平稳');
   assert.equal(narrated.base.vitality, '精力充沛');
+});
+
+test('1.7.3 提示：转卵候选与储备双端隐藏，已决结果及手足记忆供追踪使用', () => {
+  const { ctx, settings, chatState } = setup([['甲', '孕中期', p => {
+    p.pregnant = { pregnantDays: 160, effectivePregnantDays: 160, fetusesCount: 3,
+      fetalEvents: [{ origin: 'routine', pending: true, id: 32, time: '今天', kind: 'rest', content: '镜头外休息' }],
+      fetuses: ['candidate', 'egg', 'live'].map((shellFate, i) => ({
+        embryoType: '胎转卵生', embryoId: i + 1, talents: [], health: 50, weight: 1, conceivedAtDays: 0,
+        shellFate, shellReserve: 0.290664428410767, shellEventBonus: 0.12345, shellDecidedAt: 140,
+        memories: i ? [] : [{ who: 2, kind: 'kicked', count: 1, lastAt: 0 }],
+      })) };
+  }]]);
+  const source = chatState.characters['甲'].profile.pregnant;
+  const before = structuredClone(source.fetuses);
+  const main = buildMainFlowPrompt(ctx, settings);
+  const tracker = buildTrackerPayload(ctx, settings);
+  for (const text of [main, JSON.stringify(tracker)]) {
+    assert.doesNotMatch(text, /shell(?:Reserve|Fate|EventBonus|DecidedAt)|candidate|0\.290664428410767/);
+  }
+  const tracked = tracker.existing_state['甲'].profile.pregnant;
+  assert.equal(tracked.pendingOffscreen[0].routineId, 32);
+  assert.match(tracked.prenatalCare, /cognition 必须附 prenatalCare/);
+  assert.match(tracked.fetuses[0].memories.join(''), /第2胎/);
+  assert.doesNotMatch(tracked.fetuses[0].placenta || '', /已转卵|已定生胎/);
+  assert.match(tracked.fetuses[1].placenta, /已转卵/);
+  assert.match(tracked.fetuses[2].placenta, /已定生胎/);
+  assert.match(main, /"prenatalCare":\s*"未察觉"/);
+  assert.doesNotMatch(main, /cognition 必须附|pendingOffscreen|routineId|"memories"|踢过第2胎|已转卵|已定生胎/);
+  assert.deepEqual(source.fetuses, before);
+  source.prenatalCare = 'normal';
+  assert.match(buildMainFlowPrompt(ctx, settings), /"prenatalCare":\s*"一般"/);
+});
+
+test('1.7.3 提示：待孵蛋只送枚数与每枚胎数，保留存档交接资料', () => {
+  const { ctx, settings, chatState } = setup([['乙', '产后观察', p => {
+    p.hatchingEggs = [{ shellMaturity: 0.984321, members: [
+      { embryoId: 2, memory: [{ who: '记忆哨兵' }], reserve: 0.347812 },
+      { embryoId: 3, memory: null },
+    ] }];
+  }]]);
+  const eggs = chatState.characters['乙'].profile.hatchingEggs;
+  const before = structuredClone(eggs);
+  for (const text of [buildMainFlowPrompt(ctx, settings), JSON.stringify(buildTrackerPayload(ctx, settings))]) {
+    assert.doesNotMatch(text, /shellMaturity|记忆哨兵|0\.347812/);
+    assert.match(text, /待孵蛋1枚（2胎）/);
+  }
+  assert.deepEqual(chatState.characters['乙'].profile.hatchingEggs, before);
+});
+
+test('DEF-03 孕中孕只指向可见胎序，宿主隐藏或释放后不暴露内部编号', () => {
+  for (const mode of ['visible', 'hidden', 'released']) {
+    const { ctx, settings, chatState } = setup([['甲', '孕晚期', p => {
+      p.pregnant = { pregnantDays: 230, effectivePregnantDays: 230, fetusesCount: 3, fetuses: [
+        { embryoId: 81, conceivedAtDays: 20 },
+        { embryoId: 95173, conceivedAtDays: mode === 'hidden' ? 30 : 0 },
+        { embryoId: 99, nestedInEmbryoId: 95173, nestedReleased: mode === 'released', revealed: true, conceivedAtDays: 60 },
+      ] };
+    }]]);
+    const tracker = buildTrackerPayload(ctx, settings);
+    const main = buildMainFlowPrompt(ctx, settings);
+    assert.doesNotMatch(main + JSON.stringify(tracker), /nestedInEmbryoId|95173/);
+    for (const text of [main, JSON.stringify(tracker.existing_state)]) {
+      if (mode === 'visible') assert.match(text, /在第1胎体内/);
+      else assert.doesNotMatch(text, /在第[0-9]+胎体内/);
+    }
+    assert.equal(chatState.characters['甲'].profile.pregnant.fetuses[2].nestedInEmbryoId, 95173);
+  }
+});
+
+test('DEF-03 直接生成主线也隐藏追踪专用资料，不改原始对象', async () => {
+  const { projectNarrativeState } = await import('../scripts/prompts/rules.js');
+  const source = { A: { profile: {
+    pregnant: { prenatalCare: '未察觉（那条 cognition 必须附 prenatalCare）', pendingOffscreen: [{routineId:7}],
+      fetuses: [{ nestedInEmbryoId: 99, shellFate:'candidate', shellReserve:0.5123, memories:['记忆哨兵'] }] },
+    hatchingEggs: [{ shellMaturity:0.87, members:[{memory:['记忆哨兵']}] }],
+  } } };
+  const original = structuredClone(source);
+  const view = projectNarrativeState(source);
+  assert.doesNotMatch(JSON.stringify(view), /nestedInEmbryoId|shellFate|shellReserve|shellMaturity|记忆哨兵|pendingOffscreen|cognition/);
+  assert.equal(view.A.profile.pregnant.prenatalCare, '未察觉');
+  assert.deepEqual(source, original);
+});
+
+test('叙事体验：主线年龄按整岁和婴儿日月龄显示，不修改记录或追踪年龄', () => {
+  const ages = [0,1/365,65/365,2.71428];
+  const {ctx,settings} = setup([['甲','产后观察', p => {
+    p.base.age = 29.00312785388132;
+    p.children = ages.map((age,i)=>({age,name:'子'+i}));
+  }]]);
+  const main = buildMainFlowPrompt(ctx,settings);
+  const profile = JSON.parse(main.match(/\[当前已注册角色状态\]\n(.+)/)[1])['甲'].profile;
+  assert.equal(profile.base.age,29);
+  assert.deepEqual(profile.children.map(c=>c.age),['刚出生','1天','2个月',2]);
+  const tracked = buildTrackerPayload(ctx,settings).existing_state['甲'].profile;
+  assert.equal(tracked.base.age,29.00312785388132);
+  assert.deepEqual(tracked.children.map(c=>c.age),ages);
+});
+
+test('叙事体验：保留混血比例与共生核阻塞，纯种父方和待孵蛋不重复列细节', () => {
+  const {ctx,settings}=setup([['甲','孕晚期',p=>{
+    p.pregnant={pregnantDays:245,effectivePregnantDays:245,fetusesCount:2,
+      fetuses:[{embryoId:1,embryoType:'不定型',nutrientId:1,fatherRace:'人类',fatherBloodline:{人类:1},fatherBloodlineSource:'pure',conceivedAtDays:0},
+        {embryoId:2,embryoType:'胎生',fatherRace:'人类x精灵',fatherBloodline:{人类:0.5,精灵:0.5},conceivedAtDays:10,revealed:true}],
+      nutrients:[{id:1,kind:'amorphous',state:'active',embryoIds:[1],integrity:1,position:{face:'posterior',height:0,side:0}}]};
+    p.hatchingEggs=[{members:[{race:'鸟人'},{race:'鸟人'}]}];
+  }]]);
+  const main=buildMainFlowPrompt(ctx,settings);
+  assert.match(main,/尚未孵化/);
+  const p=JSON.parse(main.match(/\[当前已注册角色状态\]\n(.+)/)[1])['甲'].profile;
+  const [pure,mixed]=p.pregnant.fetuses;
+  assert.match(pure.placenta,/共生核堵住宫颈口，不能顺产/);
+  assert.equal(pure.fatherRace,'人类');
+  assert.equal(pure.fatherBloodline,undefined);
+  assert.equal(pure.conceivedAtDays,undefined);
+  assert.deepEqual(mixed.fatherBloodline,{人类:0.5,精灵:0.5});
+  assert.equal(mixed.conceivedAtDays,10);
+  assert.equal(p.hatchingEggs,'待孵蛋1枚（2胎）');
+  assert.deepEqual(buildTrackerPayload(ctx,settings).existing_state['甲'].profile.pregnant.fetuses[0].fatherBloodline,{人类:1});
+});
+
+function pregnancyRows(count) {
+  return Array.from({length:count}, (_,i) => ({
+    embryoId:i+1, race:i===0?'西方龙':'人类', embryoType:i===0?'胎转卵生':'胎生',
+    fatherRace:i===0?'西方龙':'人类', fathers:'甲父', gender:'女', conceivedAtDays:0,
+    weight:1, health:80, amnionDurability:100, tags:[], tendencyAngle:0,
+  }));
+}
+
+test('RC-01 未着床的胎数、种族和特殊来历不进入主线附加说明，追踪仍看得到', () => {
+  const {ctx,settings,chatState}=setup([['乙','卵泡期',p=>{
+    const fetuses=pregnancyRows(3);
+    fetuses[0].tags=['identical'];
+    Object.assign(p.pregnant,{fetuses,fetusesCount:3});
+  }]]);
+  assert.equal(buildTrackerPayload(ctx,settings).existing_state.乙.profile.pregnant.fetuses.length,3);
+  assert.equal(buildTrackerPayload(ctx,settings,'mainflow').existing_state.乙.profile.pregnant,undefined);
+  const single=buildMainFlowPrompt(ctx,settings);
+  assert.doesNotMatch(single,/妊娠生理偏移补充设定|本轮出现的特殊胎儿来历|西方龙|本次妊娠】/);
+  const other=state.createDefaultFemaleState('丙');
+  other.initialized=true;
+  other.profile.base.stage='孕中期';
+  other.profile.pregnant.fetuses=pregnancyRows(6).slice(1);
+  chatState.characters.丙=other;
+  const main=buildMainFlowPrompt(ctx,settings);
+  assert.match(main,/丙本次妊娠】/);
+  assert.doesNotMatch(main,/乙本次妊娠】|本轮出现的特殊胎儿来历|西方龙/);
+  state.getChatState(ctx,settings).characters.乙.profile.base.isHere=false;
+  assert.equal(buildTrackerPayload(ctx,settings,'mainflow').existing_state.乙.profile.pregnant,undefined);
+  assert.equal(buildTrackerPayload(ctx,settings).existing_state.乙.profile.pregnant.fetusesCount,3);
+});
+
+for (const count of [2,5,11]) test('RC-02 跨种孕期与引擎一致 '+count,()=>{
+  const {ctx,settings,chatState}=setup([['甲','孕中期',p=>{
+    Object.assign(p.bio,{gestationSpeciesSpeed:1,birthDifficulty:1,breedTolerance:1.25});
+    Object.assign(p.pregnant,{pregnantDays:120,effectivePregnantDays:120,fetuses:pregnancyRows(count),fetusesCount:count});
+  }]]);
+  assert.ok(applyToolCall(chatState,{name:'bsPassedTime',arguments:{hour:1}}).applied);
+  const {bio}=chatState.characters.甲.profile;
+  const main=buildMainFlowPrompt(ctx,settings);
+  assert.equal(280/bio.gestationSpeciesSpeed,1120);
+  const birth=Number(bio.birthDifficulty.toFixed(2)), tolerance=Number(bio.breedTolerance.toFixed(2));
+  if(count>=5) assert.ok(main.includes(`孕期约1120天，分娩难度${birth}，承载耐受${tolerance}，`));
+  else {
+    assert.match(main,/妊娠长度偏移: 1120天/);
+    assert.ok(main.includes('分娩难度偏移: '+birth+'（'));
+    assert.ok(main.includes('承载耐受偏移: '+tolerance+'（'));
+  }
+});
+
+test('RC-01/02 隐藏慢胎与待着床胎不影响可见偏移，揭晓后才参与',()=>{
+  const {ctx,settings,chatState}=setup([['甲','孕中期',p=>{
+    const fetuses=pregnancyRows(6);
+    Object.assign(fetuses[0],{conceivedAtDays:40,revealed:false});
+    fetuses.push({...fetuses[0],embryoId:7,pendingImplantation:true});
+    Object.assign(p.pregnant,{pregnantDays:120,effectivePregnantDays:120,fetuses,fetusesCount:7});
+  }]]);
+  assert.ok(applyToolCall(chatState,{name:'bsPassedTime',arguments:{minute:1}}).applied);
+  const p=chatState.characters.甲.profile;
+  const slow=p.pregnant.fetuses.find(f=>f.embryoId===1);
+  slow.revealed=false;
+  assert.equal(280/p.bio.gestationSpeciesSpeed,1120);
+  assert.match(buildMainFlowPrompt(ctx,settings),/甲本次妊娠】孕期约280天，分娩难度1\.32，/);
+  const current=state.getChatState(ctx,settings).characters.甲.profile.pregnant.fetuses;
+  assert.ok(current.some(f=>f.pendingImplantation));
+  current.find(f=>f.embryoId===1).revealed=true;
+  assert.match(buildMainFlowPrompt(ctx,settings),/甲本次妊娠】孕期约1120天，分娩难度2\.1，/);
+});
+
+test('RC-02 多产物种按正常窝数起算耐受，不受快进重复折减', () => {
+  const {ctx, settings, chatState} = setup([['甲','孕中期', p => {
+    Object.assign(p.base, {race:'史萊姆', bloodline:{'史萊姆':1}});
+    Object.assign(p.bio, {breedTolerance:2});
+    Object.assign(p.pregnant, {pregnantDays:120, effectivePregnantDays:120, fetuses:pregnancyRows(5), fetusesCount:5});
+  }]]);
+  for (const hour of [1,24]) {
+    assert.ok(applyToolCall(chatState,{name:'bsPassedTime',arguments:{hour}}).applied);
+    assert.equal(chatState.characters.甲.profile.bio.breedTolerance,1.84);
+    assert.match(buildMainFlowPrompt(ctx,settings), /承载耐受1\.84，/);
+  }
+});
+
+test('RC-01 真实受精后尚未着床，主线不报偏移，着床后恢复说明', () => {
+  const {ctx,settings,chatState}=setup([['乙','卵泡期',p=>{
+    Object.assign(p.base,{days:3,eggs:3,vitality:100,bodySize:4,race:'人类'});
+    p.bio.identicalProbability=0;
+    p.cooldown.naturalOvulationUsed=true;
+    p.immune.metabolism=true;
+    enablePooledConception(p.base,0,{seed:'native-event-tools'});
+    for (const egg of p.base.spermPool.eggs) egg.threshold=egg.remainingHazard=0.01;
+  }]]);
+  for (const action of ['insert','deposit']) {
+    const r=applyToolCall(chatState,{name:'bsAddSperm',arguments:{female:'乙',male:'A',race:'人类',action,amount:action==='deposit'?100:0}});
+    assert.ok(r.applied,r.message);
+  }
+  assert.ok(applyToolCall(chatState,{name:'bsPassedTime',arguments:{hour:12}}).applied);
+  assert.equal(chatState.characters.乙.profile.pregnant.fetuses.length,3);
+  assert.doesNotMatch(buildMainFlowPrompt(ctx,settings),/妊娠生理偏移补充设定|妊娠共通规则|"fetuses"/);
+  assert.ok(applyToolCall(chatState,{name:'bsPassedTime',arguments:{day:8}}).applied);
+  assert.match(buildMainFlowPrompt(ctx,settings),/妊娠生理偏移补充设定/);
+});
+
+test('RC-02 追踪资料预览从可见血统还原种族，混血比例与主线相同', () => {
+  const {ctx,settings,chatState}=setup([['甲','孕中期',p=>{
+    const fetuses=pregnancyRows(5);
+    Object.assign(fetuses[0],{race:'西方龙x人类',bloodline:{西方龙:0.8,人类:0.2}});
+    Object.assign(p.pregnant,{pregnantDays:120,effectivePregnantDays:120,fetuses,fetusesCount:5});
+  }]]);
+  assert.ok(applyToolCall(chatState,{name:'bsPassedTime',arguments:{minute:1}}).applied);
+  const manual=buildTrackerPayload(ctx,settings);
+  const before=structuredClone(manual.existing_state);
+  const summary=text=>text.split('\n').find(line=>line.startsWith('【甲本次妊娠】'));
+  const expected=summary(buildMainFlowPrompt(ctx,settings));
+  assert.ok(expected && !expected.includes('孕期约280天'));
+  assert.equal(summary(buildMainFlowStatePrompt(manual)),expected);
+  assert.deepEqual(manual.existing_state,before);
 });

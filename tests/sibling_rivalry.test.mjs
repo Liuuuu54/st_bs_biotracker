@@ -208,7 +208,7 @@ test('敲器官要够得到：胎儿在左格 C，贴在右缘的胎盘够不到
 });
 
 const MID = { stage: '孕中期', days: 150 }; // 卵胎生到孕晚期卵黄就吃完了
-test('卵胎生敲卵黄吃得快、母亲不饿；卵生敲蛋壳只伤不补；卵黄见底就敲不出来', () => {
+test('卵胎生敲卵黄吃得快、母亲不饿；卵生按结壳进度分流；卵黄见底就敲不出来', () => {
   Math.random = () => 0;
   const yolk = (over = {}) => ({ id: 1, kind: 'yolk', embryoIds: [1], state: 'active', integrity: 1, reserve: 0.5, ...over });
   const ovo = setup([fetus(1, { nutrientId: 1, embryoType: '卵胎生' })], [yolk()], MID);
@@ -221,10 +221,15 @@ test('卵胎生敲卵黄吃得快、母亲不饿；卵生敲蛋壳只伤不补�
   assert.ok(!(P(ovo).metabolism.food > 0), '母亲不会因此饿');
   const egg = setup([fetus(1, { nutrientId: 1, embryoType: '卵生' })], [yolk()], MID);
   assert.equal(knock(egg, 0).applied, true);
-  assert.equal(P(egg).pregnant.fetuses[0].health, 50, '敲壳不补');
-  assert.equal(organs(egg)[0].integrity, 0.98);
-  assert.equal(organs(egg)[0].reserve, 0.5);
-  assert.match(P(egg).notify.secondly, /壳里/);
+  assert.equal(P(egg).pregnant.fetuses[0].health, 51.5, '未结壳先取卵黄');
+  assert.equal(organs(egg)[0].integrity, 1);
+  assert.equal(organs(egg)[0].reserve, 0.48);
+  const probe = setup([fetus(1, { nutrientId: 1, embryoType: '卵生' })], [yolk()], { days: 226 });
+  assert.equal(knock(probe, 0).applied, true);
+  assert.equal(P(probe).pregnant.fetuses[0].health, 50, '试壳不补');
+  assert.equal(organs(probe)[0].integrity, 0.9975);
+  assert.equal(organs(probe)[0].reserve, 0.5);
+  assert.match(P(probe).notify.secondly, /壳里/);
   const empty = setup([fetus(1, { nutrientId: 1, embryoType: '卵胎生' })], [yolk({ reserve: 0.05 })], MID);
   assert.match(knock(empty, 0).message, /used up/);
 });
@@ -328,4 +333,21 @@ test('胎儿记忆出生后也不送提示词；注册孩子时写成白话，�
   assert.ok(sent.every((child) => !('fetalMemories' in child)));
   assert.equal(P(chatState).children[1].fetalMemories.length, 4, '存档照留');
   assert.deepEqual(describeFetalMemories(P(chatState).children, 1), ['认得甲的存在（约 5 天）', '被同胎手足踢过（约 3 天）', '被挤得很紧']);
+});
+test('手足推挤按结壳阶段只扣一项，失壳后使用薄膜图块', async () => {
+  const { getFetusSpriteSpec } = await import('../scripts/uterus_layout.js');
+  Math.random = () => 0.99;
+  for (const days of [150, 240]) {
+    const chat = setup([fetus(1, { nutrientId: 1 }), fetus(2, { nutrientId: 2, embryoType: '卵生' })],
+      [placenta(1, [1]), { id: 2, kind: 'yolk', embryoIds: [2], state: 'active', integrity: 1, reserve: 0.5 }], { days });
+    sibling(chat, 'shove');
+    const egg = organs(chat).find(o => o.id === 2);
+    assert.equal(egg.integrity, days === 150 ? 1 : 0.99);
+    assert.equal(egg.reserve, days === 150 ? 0.4985 : 0.5);
+    egg.integrity = 0;
+    const pregnant = P(chat).pregnant;
+    const target = pregnant.fetuses.find(f => f.embryoId === 2);
+    assert.equal(getFetusSpriteSpec(target, days, pregnant).type, '卵胎生');
+    assert.equal(target.embryoType, '卵生');
+  }
 });

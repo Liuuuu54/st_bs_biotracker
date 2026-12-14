@@ -90,6 +90,7 @@ function pickThemeHue(theme) {
 const THEME_WOMB_PALETTES = Object.freeze({
   // 修仙：玉器。深绿碧玉的宫壁、羊脂白玉的胎儿、金镶玉的膜，经血用朱砂
   cultivation: {
+    organs: ['#42896f', '#eac25e', '#86d9bf'],
     bg: '#10261f', void: '#0a1a15', tick: '#4db6ac',
     flesh: ['#245842', '#4f8f6f', '#94c7a6'], cavity: ['#173a30', '#0e271f'],
     fetus: ['#e6ecd6', '#f6f7ec', '#ffffff'], egg: ['#dfe8cf', '#86ad93'],
@@ -97,6 +98,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 奇幻：羊皮卷手抄本。皮革与棕红墨的宫壁、羊皮纸的胎儿、金箔的膜
   fantasy: {
+    organs: ['#a24932', '#e5b44d', '#9cba9b'],
     bg: '#2b1d14', void: '#1a110b', tick: '#c9a25a',
     flesh: ['#5e2a20', '#9c4a36', '#d4886a'], cavity: ['#3a2619', '#26170e'],
     fetus: ['#f2e2bf', '#fbf1d9', '#fffaf0'], egg: ['#efdcb2', '#8b6a3e'],
@@ -104,6 +106,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 埃及（赛博 2077）：黄蓝霓虹。金黄的宫壁、青色发光的胎儿与膜、深海军蓝的宫腔；警示改桃红，免得撞宫壁的黄
   'cyber-egypt': {
+    organs: ['#c69a29', '#ffdf58', '#00ddec'],
     bg: '#06121f', void: '#030a12', tick: '#00f2ff',
     flesh: ['#7a5a00', '#d4af37', '#fce94f'], cavity: ['#0a2238', '#051626'],
     fetus: ['#7ff6ff', '#d8feff', '#ffffff'], egg: ['#d4f8ff', '#2e8fa3'],
@@ -111,6 +114,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 樱花（翻盖机）：粉白软绵绵。淡粉的背景与宫腔、白胎儿配粉色阴影、玫瑰色的眼睛，整体低对比
   sakura: {
+    organs: ['#da598c', '#f58f75', '#ad73c9'],
     bg: '#fff0f5', void: '#ffe1eb', tick: '#f48fb1',
     flesh: ['#ec7fa6', '#f7b3cb', '#fde1eb'], cavity: ['#f8c6d7', '#f2afc6'],
     fetus: ['#fffafc', '#ffffff', '#ffffff'], egg: ['#fff5f9', '#f3a2bf'],
@@ -118,6 +122,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 全息：青色投影，膜带洋红的虹彩
   holo: {
+    organs: ['#178dc2', '#8df7ff', '#dc83f9'],
     bg: '#020d18', void: '#010710', tick: '#4adfff',
     flesh: ['#0a5a7a', '#1fa8d0', '#7fe8ff'], cavity: ['#04213a', '#021428'],
     fetus: ['#c8fbff', '#f2feff', '#ffffff'], egg: ['#bff6ff', '#3a8fb0'],
@@ -125,6 +130,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 哥特：中二吸血鬼。黑底、血红天鹅绒的宫壁、苍白象牙的胎儿、红眼睛、银紫的膜
   gothic: {
+    organs: ['#ae1c3b', '#e5bfa1', '#b097c5'],
     bg: '#0d0508', void: '#060204', tick: '#8f3f4b',
     flesh: ['#4a0d1a', '#8b1a2e', '#c43a4e'], cavity: ['#1a0610', '#0c0308'],
     fetus: ['#e9dde8', '#fbf4f7', '#ffffff'], egg: ['#e8dde6', '#6b2a44'],
@@ -132,6 +138,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 蒸汽：黄铜机械。红铜的宫壁、黄铜象牙的胎儿、铜绿的膜
   steampunk: {
+    organs: ['#bd6837', '#eab04f', '#4ab49b'],
     bg: '#1d1510', void: '#120c08', tick: '#d1a85a',
     flesh: ['#5a2e18', '#a0552b', '#d98a4e'], cavity: ['#2a1c12', '#1a110b'],
     fetus: ['#f0d9a8', '#fbeccb', '#fff6e0'], egg: ['#e8cf9a', '#8a6a2d'],
@@ -139,6 +146,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 克系：触手。章鱼紫的宫壁、深渊青黑的宫腔、病态骨白偏绿的胎儿、生物萤光青的膜，经血是紫色体液
   eldritch: {
+    organs: ['#94569a', '#b2d789', '#4de0cb'],
     bg: '#070b0a', void: '#030605', tick: '#68d6c2',
     flesh: ['#3b2240', '#6e3f78', '#b27ab8'], cavity: ['#0e2422', '#081614'],
     fetus: ['#cfe3c8', '#e9f5e2', '#f7fff2'], egg: ['#b9d8c6', '#3b5e57'],
@@ -146,6 +154,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   },
   // 水墨：宣纸底、淡墨的宫腔、浓墨的宫壁，警示用朱砂；另外画完再做一次笔触处理（飞白与晕染）
   ink: {
+    organs: ['#565c57', '#9d8e72', '#849992'],
     bg: '#f3ead8', void: '#e6dbc4', tick: '#1f2522',
     flesh: ['#1f2522', '#4b514c', '#8a8d86'], cavity: ['#dcd3bf', '#cbc2ab'],
     fetus: ['#faf6ec', '#ffffff', '#ffffff'], egg: ['#f6f0e2', '#8a8d86'],
@@ -154,6 +163,7 @@ const THEME_WOMB_PALETTES = Object.freeze({
   // 建构：苏联构成主义海报，单色。米色海报底、黑宫腔、黑灰的宫壁、米白胎儿，大块平涂；红只留给经血与警示
   // （2026-11-15：原本宫壁是红的，整颗子宫红通通的看起来吓人）
   constructivism: {
+    organs: ['#777367', '#e4d9bb', '#aaa79e'],
     bg: '#e2dccb', void: '#cfc7b2', tick: '#141414',
     flesh: ['#141414', '#4a473f', '#8a8577'], cavity: ['#2a2a2a', '#141414'],
     fetus: ['#ece3cf', '#f7f1e3', '#ffffff'], egg: ['#ece3cf', '#8a8577'],
@@ -163,10 +173,13 @@ const THEME_WOMB_PALETTES = Object.freeze({
 
 /** 从主题锚点推出整组色盘 */
 function themedPalette(spec) {
+  // 胎盘、卵黄、共生核分别取主题主色、次色与对照色。经血和警示保留独立用途。
+  const [organPlacenta, organYolk, organCore] = spec.organs;
   const [fleshDark, flesh, fleshLight] = spec.flesh;
   const [cavity, cavityDeep] = spec.cavity;
   const [fetus, fetusLight, shine] = spec.fetus;
   return {
+    organPlacenta, organYolk, organCore,
     bg: spec.bg,
     void: spec.void,
     tick: spec.tick,
@@ -226,6 +239,11 @@ function rampPalette(hue) {
     const t = Math.max(0, Math.min(1, (luminance(color) - 0.06) / 0.86));
     palette[key] = t < 0.5 ? mixColor(dark, mid, t / 0.5) : mixColor(mid, light, (t - 0.5) / 0.5);
   }
+  // 单色屏按亮度分层，卵黄不借用保留原色的警示黄。
+  palette.organPlacenta = palette.wall;
+  palette.organYolk = palette.wallLight;
+  palette.organHighlight = palette.waterLight;
+  palette.organCore = palette.water;
   palette.bg = toBrightness(base, 46);
   palette.void = toBrightness(base, 26);
   palette.tick = toBrightness(base, 120);
@@ -1332,7 +1350,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       if (!organ || organ.state === 'delivered' || organ.kind !== 'yolk') continue;
       if (organ.shared !== 'outer' && organ.shared !== 'all') continue;
       const members = (organ.embryoIds || []).map((id) => fetusPositions.get(id)).filter(Boolean);
-      if (members.length < 2) continue;
+      if (!members.length || organ.embryoIds.length < 2) continue;
       if (isFetalForm(members[0].fetus.sprite.type, members[0].fetus.sprite.stage)) continue;
       const eggGeom = getSharedEggGeom(organ, members, layout);
       for (const m of members) sharedEggByEmbryo.set(m.fetus.embryoId, eggGeom);
@@ -1344,7 +1362,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       // 胎转卵生孕晚的羊膜已硬化、贴在卵上（画在卵里），没有羊水囊可画
       const fluid = members.some((item) => hasFluidSac(item.sprite.type, item.sprite.stage));
       if (fluid) {
-        const eggGeom = members.length >= 2 ? sharedEggByEmbryo.get(members[0].embryoId) : null;
+        const eggGeom = sharedEggByEmbryo.get(members[0]?.embryoId);
         const geom = eggGeom
           ? { cx: eggGeom.cx, cy: eggGeom.cy, rx: eggGeom.rx + 2, ry: Math.max(eggGeom.ryTop, eggGeom.ryBot) + 2 }
           : bubbleGeometry(members, breaths);

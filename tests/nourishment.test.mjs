@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
+import { planOrganSpan, commitConversions } from '../scripts/nourishment_span.js';
 import * as state from '../scripts/state.js';
-import { applyToolCall } from '../scripts/tools.js';
+import { applyToolCall, getNourishmentSnapshot } from '../scripts/tools.js';
 import { migrateCharacters } from '../scripts/state_migration.js';
 import {
-  MAX_IDENTICAL_SPLIT, buildSplitTree, createSeededRandom, describeFetusPlacenta, getMainlinePlacentaNote,
+  MAX_IDENTICAL_SPLIT, buildSplitTree, createSeededRandom, describeOrganForTracker, describeFetusPlacenta, getMainlinePlacentaNote,
   getOrganOfFetus, getPlacentaHeight, getPreviaGrade, getThirdStageOrgans, hatchYolkShell, reconcileNourishment, releaseDeliveredFetuses,
 } from '../scripts/nourishment.js';
 
@@ -176,6 +177,8 @@ test('娩出：卵黄与带壳出生的器官跟着走；胎盘留到第三产�
     profile.pregnant.fetuses = profile.pregnant.fetuses.filter((f) => f !== baby);
     releaseDeliveredFetuses(profile.pregnant, [baby]);
   };
+  // 旧档实际已经转卵的成员才带着卵黄离开。
+  Object.assign(getOrganOfFetus(profile.pregnant, crystalBaby), { kind: 'yolk', reserve: 0.6 });
   take(eggBaby);
   take(crystalBaby);
   assert.equal(profile.pregnant.nutrients.length, 1);
@@ -213,7 +216,7 @@ function laboring(embryoType, fetuses = [fetus(1, { embryoType, descentStage: 1 
 const profile = (chatState) => chatState.characters.A.profile;
 const pass = (chatState) => applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 0.1 } });
 const deliverOne = (chatState, maxSteps = 80) => {
-  for (let step = 0; step < maxSteps && profile(chatState).children.length === 0; step += 1) pass(chatState);
+  for (let step = 0; step < maxSteps && profile(chatState).children.length === 0 && !profile(chatState).hatchingEggs?.length; step += 1) pass(chatState);
   return profile(chatState);
 };
 
@@ -233,7 +236,9 @@ test('胎生：生完进入第三产程・供养器官娩出，胎盘排出后�
 test('卵生：蛋连卵黄一起出来，第三产程直接产后观察，不会卡在供养器官娩出', () => {
   Math.random = () => 0.99;
   const P = deliverOne(laboring('卵生'));
-  assert.equal(P.children.length, 1);
+  assert.equal(P.children.length, 0);
+  assert.equal(P.hatchingEggs.length, 1);
+  assert.equal(P.hatchingEggs[0].members.length, 1);
   assert.equal(P.base.stage, '第三产程');
   assert.equal(P.pregnant.laborPhase, '产后观察');
   assert.equal(P.pregnant.nutrients, undefined);
@@ -273,11 +278,14 @@ test('同一颗蛋（卵生同 sacId）是一个分娩单位：整组一起下�
   assert.ok(shell.every((f) => f.descentStage === shell[0].descentStage), '同蛋成员位置一致');
   // 1.7.2：整颗蛋的产道胎重是三胎总和（不截回 3），第二产程跟着拉长
   const P = deliverOne(chatState, 400);
-  assert.equal(P.children.length, 3, '整颗蛋三胎一次产出');
+  assert.equal(P.hatchingEggs.length, 1);
+  assert.equal(P.hatchingEggs[0].members.length, 3, '整颗蛋三胎一次产出');
+  assert.equal(P.children.length, 0);
   assert.equal(P.base.stage, '第二产程');
   assert.match(String(P.notify.secondly), /同一颗蛋里还有/);
-  for (let step = 0; step < 80 && profile(chatState).children.length < 4; step += 1) pass(chatState);
-  assert.equal(profile(chatState).children.length, 4);
+  for (let step = 0; step < 80 && profile(chatState).hatchingEggs.length < 2; step += 1) pass(chatState);
+  assert.deepEqual(profile(chatState).hatchingEggs.map(e => e.members.length), [3, 1]);
+  assert.equal(profile(chatState).children.length, 0);
   assert.equal(profile(chatState).base.stage, '第三产程');
   assert.equal(profile(chatState).pregnant.laborPhase, '产后观察');
 });
@@ -333,7 +341,7 @@ test('卵胎生：孕晚不再定时破壳（1.7.2 改看卵黄耗尽）；孵�
   assert.equal(JSON.stringify(profile), snapshot);
 });
 
-test('孕晚：胎转卵生整块胎盘统一转壳；同羊膜囊并成一颗蛋，各自羊膜囊各成一颗', () => {
+test('胎转卵生：读档不按孕龄强制转换，达标后同囊共蛋、独立囊各成一颗', () => {
   // 中期分裂后再晚期分裂：1 块胎盘，第 2、3 胎同囊
   let calls = 0;
   const seq = [0.5, 0, 0.99, 0];
@@ -343,7 +351,13 @@ test('孕晚：胎转卵生整块胎盘统一转壳；同羊膜囊并成一颗�
   assert.equal(profile.pregnant.nutrients[0].kind, 'placenta');
   assert.deepEqual(profile.pregnant.fetuses.map((f) => f.sacId ?? 0), [0, 2, 2]);
   profile.base.stage = '孕晚期';
-  profile.pregnant.effectivePregnantDays = 200;
+  profile.pregnant.effectivePregnantDays = 196;
+  for (const f of profile.pregnant.fetuses) Object.assign(f, { shellFate: 'candidate', shellReserve: 0.9 });
+  reconcileNourishment(profile);
+  assert.equal(profile.pregnant.nutrients[0].kind, 'placenta');
+  const budget = getNourishmentSnapshot(profile);
+  const plan = planOrganSpan(profile, budget, { days: 1, ownDays: () => 196, shape: () => 'valley' });
+  commitConversions(profile, plan);
   reconcileNourishment(profile);
   const { nutrients, fetuses } = profile.pregnant;
   assert.equal(nutrients.length, 2);
@@ -627,4 +641,55 @@ test('部分前置不挡；离场时照其他硬阻塞放行', async () => {
   profile(chatState).pregnant.nutrients[0].position = { side: 0, height: 0, face: 'anterior' };
   profile(chatState).base.isHere = false;
   assert.equal(getLaborObstruction(profile(chatState)), null);
+});
+
+test('DEF-04 卵膜与硬壳按本胎孕龄、转卵时点和实际器官分档', () => {
+  const f = { embryoId: 1, nutrientId: 1, embryoType: '卵生', conceivedAtDays: 40 };
+  const o = { id: 1, kind: 'yolk', embryoIds: [1], integrity: 0.6 };
+  const p = { effectivePregnantDays: 210, fetuses: [f], nutrients: [o] };
+  const tags = () => describeOrganForTracker(p, f, id => id).tags;
+  assert.deepEqual(tags(), ['卵膜变薄']);
+  p.effectivePregnantDays = 260;
+  assert.deepEqual(tags(), ['蛋壳微裂']);
+  f.embryoType = '卵胎生';
+  assert.deepEqual(tags(), ['卵膜变薄']);
+  o.integrity = 0.3;
+  assert.deepEqual(tags(), ['卵膜受损']);
+  o.integrity = 0;
+  assert.deepEqual(tags(), ['卵膜已破']);
+  o.state = 'depleted';
+  assert.deepEqual(tags(), ['卵黄已耗尽']);
+  Object.assign(o, {state:'active', shellStart:220, integrity:0.3});
+  f.embryoType = '胎转卵生';
+  assert.deepEqual(tags(), ['卵膜受损']);
+  p.effectivePregnantDays++;
+  assert.deepEqual(tags(), ['蛋壳龟裂']);
+  o.integrity = 0;
+  assert.deepEqual(tags(), ['外壳已破']);
+});
+
+test('DEF-05 隐藏手足与未释放内胎不改变单胎描述，揭晓后按可见编号共用', () => {
+  const f = { embryoId: 8, nutrientId: 1, sacId: 2 };
+  const mate = { embryoId: 9, nutrientId: 1, sacId: 2, conceivedAtDays: 10 };
+  const inner = { embryoId: 10, nestedInEmbryoId: 8 };
+  const o = { id: 1, kind: 'placenta', embryoIds: [8,9], position: {side:0,height:-3,face:'posterior'} };
+  const p = { effectivePregnantDays: 210, fetuses: [f,mate,inner], nutrients: [o] };
+  const order = id => id === 8 ? 1 : id === 10 ? 2 : mate.revealed ? 3 : 0;
+  assert.equal(describeFetusPlacenta(p, f, order), '');
+  const egg = { embryoId: 11, embryoType: '卵生' };
+  p.fetuses.push(egg);
+  assert.equal(describeFetusPlacenta(p, f, id => id === 11 ? 3 : order(id)), '');
+  p.fetuses.pop();
+  inner.nestedReleased = true;
+  assert.match(describeFetusPlacenta(p, f, order), /自己一块/);
+  o.kind = 'yolk';
+  const sharing = () => describeOrganForTracker(p, f, order).sharing;
+  assert.equal(sharing(), '自己一份');
+  mate.revealed = true;
+  assert.equal(sharing(), '与第3胎同壳同黄');
+  o.embryoIds = [8];
+  mate.nutrientId = 2;
+  assert.equal(sharing(), '与第3胎同壳，各自一颗卵黄');
+  mate.revealed = false;
+  assert.equal(sharing(), '自己一份');
 });

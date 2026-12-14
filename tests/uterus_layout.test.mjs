@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { reconcileWombSlots } from '../scripts/womb_space.js';
 import test from 'node:test';
 
+import { getSharedEggGeom } from '../scripts/uterus_organs.js';
 import { computeUterusLayout, MAX_DRAWN_FETUSES, quantizeAngle, wombRadius } from '../scripts/uterus_layout.js';
 
 const fetus = (embryoId, over = {}) => ({
@@ -318,4 +319,66 @@ test('宫顶、宫中、低位画出来的高低一定分得开：同层错开�
     }
   }
   assert.equal(checked, 3 * (9 + 27 + 81 + 243));
+});
+
+test('DEF-02 蓄养型胎盘保留胚型，胎儿本身仍使用胎生图块', () => {
+  const p = profile('孕中期', [fetus(1, {embryoType:'胎转卵生',nutrientId:1})], {pregnant:{
+    nutrients:[{id:1,kind:'placenta',embryoIds:[1],state:'active',position:{face:'anterior',side:1,height:-2}}]
+  }});
+  const item = computeUterusLayout(p).fetuses[0];
+  assert.equal(item.embryoType, '胎转卵生');
+  assert.equal(item.sprite.type, '胎生');
+});
+
+test('DEF-06 跨排双黄共用一个投影，未揭晓与全后排不画第二颗卵黄', () => {
+  const group = [1,2].map((id,i) => fetus(id,{embryoType:'卵生',nutrientId:id,row:i,lane:0,sacId:9}));
+  const nutrients = group.map(f => ({id:f.embryoId,kind:'yolk',embryoIds:[f.embryoId],state:'active',integrity:1,reserve:0.8}));
+  const p = profile('孕晚期',group,{days:240,pregnant:{nutrients}});
+  const layout = computeUterusLayout(p);
+  assert.equal(layout.fetuses.length,1);
+  assert.equal(layout.organs.length,1);
+  const [egg] = layout.organs;
+  assert.deepEqual(egg.embryoIds,[1,2]);
+  const [item] = layout.fetuses;
+  const geom = getSharedEggGeom(egg,[{x:item.x,y:item.y,fetus:item}],layout);
+  assert.equal(geom.isDual,true);
+  assert.equal(geom.cx,layout.womb.cx);
+  group[1].conceivedAtDays = 10;
+  const single = computeUterusLayout(p).organs[0];
+  assert.deepEqual(single.embryoIds,[1]);
+  assert.equal(single.shared,'none');
+  group[0].row = 2;
+  assert.equal(computeUterusLayout(p).organs.length,0);
+});
+
+test('DEF-06/08 后排进入 H 不改 Z0 的五胎坐标；互锁左右分开，解除后居中', () => {
+  const group = [1,2,3,4,5].map((id,i)=>fetus(id,{row:0,lane:i,descentStage:i<2?-3:-2}));
+  const a = fetus(6,{row:1,lane:0,descentStage:-1,tendencyAngle:180});
+  const b = fetus(7,{row:2,lane:0,descentStage:-1,tendencyAngle:0});
+  const p = profile('第一产程',[...group,a,b],{days:270,pregnant:{presentingEmbryoId:6}});
+  p.immune.realisticLabor=true;
+  const front = l=>l.fetuses.filter(f=>f.embryoId<=5).map(f=>[f.x,f.y,f.squeeze]);
+  const before = computeUterusLayout(p);
+  a.descentStage=0;
+  const single = computeUterusLayout(p);
+  assert.deepEqual(single.womb,before.womb);
+  assert.deepEqual(front(single),front(before));
+  b.descentStage=0;
+  b.inletIntruder=true;
+  const locked=computeUterusLayout(p);
+  assert.equal(locked.obstruction?.type,'twin_lock');
+  const [left,right]=locked.fetuses.filter(f=>f.descent===0).sort((a,b)=>a.x-b.x);
+  assert.ok(left.x < locked.womb.cx && right.x > locked.womb.cx);
+  assert.equal(left.x + right.x, locked.womb.cx*2);
+  assert.deepEqual(front(locked),front(before));
+  b.descentStage=-1;
+  delete b.inletIntruder;
+  assert.equal(computeUterusLayout(p).fetuses.find(f=>f.embryoId===6).x,locked.womb.cx);
+});
+
+test('DEF-08 只有后排可见时摘要仍报告在宫胎数', () => {
+  const layout = computeUterusLayout(profile('孕中期',[fetus(1,{row:1,lane:0})]));
+  assert.equal(layout.hiddenCount,1);
+  assert.match(layout.summary,/1 胎/);
+  assert.doesNotMatch(layout.summary,/没有胎儿/);
 });

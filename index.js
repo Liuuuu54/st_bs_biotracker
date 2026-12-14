@@ -124,7 +124,7 @@ import {
   listActiveSymptomBadges,
 } from './scripts/tools.js';
 import { applyToolCall, describeBroodCrisis, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
-import { HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
+import { getStageLimit, HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeOrganForTracker, getSacId, reconcileNourishment } from './scripts/nourishment.js';
 import { getFetusRow, hasWombSlot, reconcileWombSlots } from './scripts/womb_space.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './scripts/fetal_size.js';
@@ -219,6 +219,7 @@ import {
   inheritChatStateFromMatchingChat,
   isChatStateEffectivelyEmpty,
   getResolvedCharacter,
+  DEFAULT_SETTINGS,
   getSettings,
   getWorldbookEntryDisplayName,
   hydrateChatStateFromHost,
@@ -2526,12 +2527,14 @@ const MAINFLOW_PROMPT_TOKEN_COUNT_CACHE_KEY = '__bs_biotracker_mainflow_prompt_t
 
 function estimateTokens(text) {
   const value = String(text || '');
-  let cjk = 0;
+  // 用主线中英混排样本校准。JSON 分隔符和数字比连续英文键名更耗 token。
+  let units = 0;
   for (const char of value) {
-    if (/[぀-ヿ㐀-鿿豈-﫿]/u.test(char)) cjk += 1;
+    if (char.codePointAt(0) > 127) units += 89;
+    else if (/[a-zA-Z]/.test(char)) units += 29;
+    else units += 49;
   }
-  const other = Math.max(0, value.length - cjk);
-  return Math.ceil((cjk * 0.75 + other * 0.25) * 1.12);
+  return Math.ceil(units / 100);
 }
 
 function formatTokenEstimate(value, approximate = true) {
@@ -2554,11 +2557,12 @@ function queueHostTokenCount(input, settings) {
   const tokenizer = getHostTokenCounter();
   if (!tokenizer) return;
   globalThis[MAINFLOW_PROMPT_TOKEN_COUNT_CACHE_KEY] = { ...existing, pendingKey: input.key };
-  Promise.resolve(tokenizer.count.call(tokenizer.owner, input.text))
+  Promise.resolve().then(() => tokenizer.count.call(tokenizer.owner, input.text))
     .then((count) => {
       const tokenCount = Number(count);
       const current = globalThis[MAINFLOW_PROMPT_TOKEN_COUNT_CACHE_KEY] || {};
-      if (!Number.isFinite(tokenCount) || tokenCount < 0) throw new Error('invalid host token count');
+      if (current.pendingKey !== input.key) return;
+      if (!Number.isFinite(tokenCount) || tokenCount < 1) throw new Error('invalid host token count');
       globalThis[MAINFLOW_PROMPT_TOKEN_COUNT_CACHE_KEY] = {
         ...current,
         key: input.key,
@@ -2570,8 +2574,9 @@ function queueHostTokenCount(input, settings) {
       updateSignalIndicator(settings);
     })
     .catch((error) => {
-      console.warn('[BS BioTracker] host token count failed; using local estimate', error);
       const current = globalThis[MAINFLOW_PROMPT_TOKEN_COUNT_CACHE_KEY] || {};
+      if (current.pendingKey !== input.key) return;
+      console.warn('[BS BioTracker] host token count failed; using local estimate', error);
       globalThis[MAINFLOW_PROMPT_TOKEN_COUNT_CACHE_KEY] = {
         ...current,
         key: input.key,
@@ -2588,7 +2593,7 @@ function updateBatteryIndicator(settings = null) {
   const icons = document.getElementById('bs-bt-status-icons');
   const fill = document.getElementById('bs-bt-battery-fill');
   if (!icons || !fill) return;
-  const budget = Math.max(500, Math.floor(Number(settings?.trackerTokenBudget) || 4096));
+  const budget = Math.max(500, Math.floor(Number(settings?.trackerTokenBudget) || DEFAULT_SETTINGS.trackerTokenBudget));
   const injected = globalThis[MAINFLOW_PROMPT_TOKEN_INPUT_KEY];
   const input = {
     text: String(injected?.prompt || ''),
@@ -2606,7 +2611,7 @@ function updateBatteryIndicator(settings = null) {
   fill.setAttribute('width', String(width));
   icons.dataset.batteryState = usageRatio >= 1 ? 'critical' : usageRatio >= 0.75 ? 'low' : usageRatio >= 0.45 ? 'mid' : 'high';
   const tooltipText = input.text
-    ? `BioTracker 主流注入 ${formatTokenEstimate(tokenCount, source !== 'host tokenizer')} / ${budget.toLocaleString()} token（${source}）；仅作注意力预算警示`
+    ? `BioTracker 主流注入 ${formatTokenEstimate(tokenCount, source !== 'host tokenizer')} / ${budget.toLocaleString()} token（${source === 'host tokenizer' ? '宿主计数' : '本地估算，按 o200k_base 校准，其他分词器可能偏高或偏低'}）；仅作注意力预算警示`
     : `尚无追踪请求；注意力预算 ${budget.toLocaleString()} token`;
   icons.setAttribute('aria-label', tooltipText);
   icons.dataset.tooltip = tooltipText;
@@ -5847,7 +5852,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         const allFetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
         const isEnclosed = (fetus) => Boolean(fetus?.nestedInEmbryoId && !fetus.nestedReleased
           && allFetuses.some((host) => host?.embryoId === fetus.nestedInEmbryoId));
-        const inWomb = allFetuses.filter((fetus) => fetus && !fetus.pendingImplantation && !isEnclosed(fetus));
+        const inWomb = allFetuses.filter((fetus) => isFetusKnownToCharacter(fetus) && !isEnclosed(fetus));
         let rowOf = (fetus) => getFetusRow(fetus);
         if (inWomb.length > 0 && !inWomb.every(hasWombSlot)) {
           const copies = inWomb.map((fetus) => ({ ...fetus }));
@@ -5870,14 +5875,15 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
           return {
             ...fetus,
             // 供养器官（1.7.0）：哪一种、长在哪、跟谁共用、状态标签（不露小数）
-            organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1),
+            organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1, other => getFetusGrowthShape(profile, other)),
             // 1.7.1：份量标签、发育偏缓、供养
             sizeLabel: getFetalSizeTier(fetus.weight).label,
             growthLabel: getFetalGrowthLag(fetus).label,
             supplyLabel: describeFetusSupply(profile, fetus),
             // 1.7.2：三维排位（供后排与跨排同壳标示）与孕期剩余伴生卵数
             wombRow,
-            crossRowSac: Boolean(!fetus.pendingImplantation && !enclosed && sac && (sacRows.get(sac)?.size || 0) > 1),
+            sharedRows: wombRow === null || !sac ? [] : [...(sacRows.get(sac) || [])]
+              .filter(row => row !== wombRow).sort((a,b) => a - b),
             companionEggCount: !fetus.pendingImplantation ? Math.max(0, Math.round(Number(fetus.companionEggCount) || 0)) : 0,
             derivedInheritance: buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking),
             harmBreakdown: getFetalHarmBreakdown(profile, fetus),
@@ -5997,6 +6003,15 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         ['流产', `${Number(experience.miscarriageExperience) || 0}次`],
         ['堕胎', `${Number(experience.abortionExperience) || 0}次`],
       ],
+      // 只取展示所需信息。整枚蛋保留一行，不并入已出生子女。
+      hatchTiming: stage === '产后恢复'
+        ? `恢复结束破壳 · 约剩 ${Math.ceil(Math.max(0, getStageLimit(profile, stage) - (Number(profile.base.days) || 0)))} 天`
+        : LABOR_STAGES.includes(stage) ? '分娩后开始孵化，产后恢复结束时破壳' : '下次推进时间时自动破壳',
+      hatchingEggs: (Array.isArray(profile.hatchingEggs) ? profile.hatchingEggs : []).map(egg => {
+        const members = Array.isArray(egg?.members) ? egg.members : [];
+        const races = [...new Set(members.map(member => String(member?.race || '').trim()).filter(Boolean))];
+        return { count: members.length, races };
+      }),
       children: Array.isArray(profile.children) ? profile.children.map((child) => ({
         ...child,
         talents: (Array.isArray(child?.talents) ? child.talents : []).map(enrichTalent),
@@ -6479,6 +6494,7 @@ let wombRenderer = null;
 let wombCanvas = null;
 let wombTheme = '';
 let wombThemeColors = {};
+let wombCardsOwner = '';
 let wombCardsOpen = false;
 // 外阴分页（1.6.0）：子宫图那一格可以切到外阴正面，两张画布同尺寸
 let vulvaCanvas = null;
@@ -6489,6 +6505,18 @@ let wombCardsScrollTop = 0;
 let wombThumbEmote = null;
 const wombOpenFetuses = new Set();
 const wombOpenTalents = new Set();
+
+// 角色间可能复用胎儿编号。只在聊天或角色切换时清空，同一角色刷新保留阅读位置。
+function selectWombCardsOwner(owner) {
+  if (wombCardsOwner === owner) return;
+  wombCardsOwner = owner;
+  wombCardsOpen = false;
+  wombCardsScrollTop = 0;
+  wombOpenFetuses.clear();
+  wombOpenTalents.clear();
+  wombThumbEmote = null;
+}
+
 const WOMB_SEEN_CUE_KEY = 'bs-bt-womb-seen-cue';
 const WOMB_EMOTE_FRAME_MS = 120;
 const WOMB_MAGNIFIER_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 1h5v2H4zM2 3h2v6H2zM9 3h2v6H9zM4 9h5v2H4zM9 9h2v2H9zM11 11h2v2h-2zM13 13h3v3h-3z"/></svg>';
@@ -6755,9 +6783,12 @@ function renderWombFetusCard(item, index, data) {
   const summary = [`${item?.ovumFusion ? '另一位母亲 ' : ''}${item?.fathers || '未知'}`, formatRaceLabel(item?.fatherRace, item?.fatherDerivedType)].join(' · ');
   const sireAction = renderFetusSireAction(item);
   const maxRow = Math.max(0, ...(data.fetuses || []).map((f) => (Number.isInteger(f?.wombRow) ? f.wombRow : 0)));
-  const rowBadge = Number.isInteger(item?.wombRow) && item.wombRow > 0 ? (maxRow >= 2 ? `第${item.wombRow + 1}排` : '后排') : '';
-  const crossRowChip = item?.crossRowSac
-    ? `${item?.organ?.kind === 'yolk' ? '同壳' : '同囊'}跨排→${item.wombRow > 0 ? '前排' : '后排'}`
+  const rowName = row => maxRow >= 2 ? `第${row + 1}排` : row ? '后排' : '前排';
+  const inPassage = Number.isInteger(item.wombRow) && item.descentStage >= 0 && item.descentStage != null;
+  const rowBadge = inPassage ? (item.descentStage > 0 ? '产道' : '入口 H') : item.wombRow > 0 ? rowName(item.wombRow) : '';
+  const rowTip = inPassage ? `来自${rowName(item.wombRow)}，已投影到子宫图` : '位于后排，宫腔只画前排';
+  const crossRowChip = item.sharedRows?.length
+    ? `${item?.organ?.kind === 'yolk' ? '同壳' : '同囊'}跨排→${item.sharedRows.map(rowName).join('、')}`
     : '';
   const eggCount = !item?.pendingImplantation ? Math.max(0, Math.round(Number(item?.companionEggCount) || 0)) : 0;
   const parentLabel = item?.ovumFusion ? '母方' : '父方';
@@ -6780,7 +6811,7 @@ function renderWombFetusCard(item, index, data) {
           <span class="bs-bt-womb-weight" title="胎重倍率">${escapeHtml(formatFixedDisplay(item?.weight, 2))}×</span>
           ${renderFetusHealthMeter(item)}
         </span>
-        <strong class="bs-bt-womb-card-title">胎儿${index + 1}<canvas class="bs-bt-womb-gender" width="8" height="8" data-womb-gender="${escapeHtml(gender)}" role="img" aria-label="${escapeHtml(`性别：${gender}`)}"></canvas>${escapeHtml(getPresentationWord(item?.tendencyAngle))}${rowBadge ? `<span class="bs-bt-womb-row-badge" title="位于后排，子宫图只画前排">${escapeHtml(rowBadge)}</span>` : ''}</strong>
+        <strong class="bs-bt-womb-card-title">胎儿${index + 1}<canvas class="bs-bt-womb-gender" width="8" height="8" data-womb-gender="${escapeHtml(gender)}" role="img" aria-label="${escapeHtml(`性别：${gender}`)}"></canvas>${escapeHtml(getPresentationWord(item?.tendencyAngle))}${rowBadge ? `<span class="bs-bt-womb-row-badge" title="${escapeHtml(rowTip)}">${escapeHtml(rowBadge)}</span>` : ''}</strong>
       </summary>
       <div class="bs-bt-womb-card-body">
         ${renderWombKv(parentLabel, `${escapeHtml(parentText)}${sireAction}`)}
@@ -6836,9 +6867,16 @@ function renderWombSection(data, badge) {
   const replay = cue?.type && WOMB_CUE_LABELS[cue.type]
     ? `<button type="button" class="bs-bt-womb-replay" data-womb-replay="${escapeHtml(cue.type)}" aria-label="${escapeHtml(`重播最近的特写：${WOMB_CUE_LABELS[cue.type]}`)}" title="${escapeHtml(`重播：${WOMB_CUE_LABELS[cue.type]}`)}">${WOMB_REPLAY_SVG}</button>`
     : '';
-  const backRowCount = cards.filter((item) => Number.isInteger(item?.wombRow) && item.wombRow > 0).length;
-  const frontRowCount = cards.filter((item) => item?.wombRow === 0).length;
-  const cardsTitle = backRowCount > 0 ? `胎儿详细（前排 ${frontRowCount}／后排 ${backRowCount}）` : '胎儿详细';
+  const rows = new Map();
+  for (const item of cards) {
+    if (!Number.isInteger(item.wombRow)) continue;
+    const key = item.descentStage != null && item.descentStage >= 0 ? '入口／产道' : item.wombRow;
+    rows.set(key, (rows.get(key) || 0) + 1);
+  }
+  const rowCounts = [...rows.keys()].filter(Number.isInteger).sort((a,b) => a - b)
+    .map(row => `${row ? `第${row + 1}排` : '前排'} ${rows.get(row)}`);
+  if (rows.has('入口／产道')) rowCounts.push(`入口／产道 ${rows.get('入口／产道')}`);
+  const cardsTitle = rowCounts.length && !(rows.size === 1 && rows.has(0)) ? `胎儿详细（${rowCounts.join('、')}）` : '胎儿详细';
   const panel = cards.length > 0
     ? `<section id="bs-bt-womb-cards" class="bs-bt-womb-cards" role="region" aria-label="胎儿详细"${wombCardsOpen ? '' : ' hidden'}><h3>${escapeHtml(cardsTitle)}</h3>${cards.map((item, index) => renderWombFetusCard(item, index, data)).join('')}</section>`
     : '';
@@ -6899,10 +6937,10 @@ function drawWombThumb(node, emote = null) {
  * 所以每一帧都重新找当下那张缩图来画，播完再画回原样
  */
 function playWombThumbEmote(embryoId, affinity) {
-  wombThumbEmote = { embryoId: String(embryoId), band: getAffinityBand(affinity), start: performance.now() };
+  const current = { embryoId: String(embryoId), band: getAffinityBand(affinity), start: performance.now() };
+  wombThumbEmote = current;
   const step = () => {
-    const current = wombThumbEmote;
-    if (!current) return;
+    if (wombThumbEmote !== current) return;
     const node = document.querySelector(`[data-womb-fetus="${CSS.escape(current.embryoId)}"] canvas.bs-bt-womb-thumb`);
     const t = (performance.now() - current.start) / EMOTE_MS;
     if (t >= 1) {
@@ -7320,7 +7358,7 @@ function mountWombView(ctx, content, viewModel) {
   const panel = host.querySelector('#bs-bt-womb-cards');
   if (panel) {
     panel.scrollTop = wombCardsScrollTop;
-    panel.addEventListener('scroll', () => { wombCardsScrollTop = panel.scrollTop; });
+    panel.addEventListener('scroll', () => { if (panel.isConnected) wombCardsScrollTop = panel.scrollTop; });
     panel.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       setWombCardsOpen(host, false);
@@ -7328,11 +7366,45 @@ function mountWombView(ctx, content, viewModel) {
     });
   }
   const remember = (set, key) => (event) => {
+    if (!event.currentTarget.isConnected) return;
     if (event.currentTarget.open) set.add(key);
     else set.delete(key);
   };
   host.querySelectorAll('[data-womb-fetus]').forEach((node) => node.addEventListener('toggle', remember(wombOpenFetuses, node.dataset.wombFetus)));
   host.querySelectorAll('[data-womb-talents]').forEach((node) => node.addEventListener('toggle', remember(wombOpenTalents, node.dataset.wombTalents)));
+}
+
+// 只在进入妊娠页时移动内层滚动区，轮询刷新不打断阅读；连同子宫图下方的阻塞／宫压警语一并露全。
+function revealWombOnEntry(resizing = false) {
+  requestAnimationFrame(() => {
+    const viewport = document.getElementById('bs-bt-viewport');
+    const host = viewport?.querySelector('#bs-bt-view-track-char.is-active [data-womb-host]');
+    if (!host?.offsetHeight) return;
+    const area = viewport.getBoundingClientRect();
+    const box = host.getBoundingClientRect();
+    if (resizing && (box.top < area.top || box.top >= area.bottom)) return;
+    const section = host.closest('.bs-bt-womb-section');
+    const alerts = section
+      ? [...section.querySelectorAll('.bs-bt-womb-alert')].filter((node) => node.offsetHeight > 0)
+      : [];
+    const targetBottom = alerts.reduce(
+      (max, node) => Math.max(max, node.getBoundingClientRect().bottom),
+      box.bottom,
+    );
+    const scale = area.height / viewport.offsetHeight || 1;
+    const topMargin = 6 * scale;
+    const bottomMargin = (alerts.length ? 10 : 6) * scale;
+    const needDown = targetBottom - (area.bottom - bottomMargin);
+    const needUp = box.top - (area.top + topMargin);
+    const delta = needDown > 0
+      ? needDown
+      : needUp < 0
+        ? Math.max(needUp, needDown)
+        : 0;
+    if (Math.abs(delta) < 0.5) return;
+    const step = delta > 0 ? Math.ceil(delta / scale) : Math.floor(delta / scale);
+    if (step) viewport.scrollTop += step;
+  });
 }
 
 function renderTrackPregnancy(viewModel) {
@@ -7585,6 +7657,21 @@ function renderTrackIntimacySection(viewModel) {
     </div>`;
 }
 
+function renderHatchingEggs(eggs, timing) {
+  if (!eggs?.length) return '';
+  const total = eggs.every(egg => egg.count) ? eggs.reduce((sum, egg) => sum + egg.count, 0) : 0;
+  const badge = `${eggs.length} 枚${total ? ` · 共 ${total} 胎` : ''}`;
+  return `<section class="bs-bt-track-section bs-bt-hatching-eggs" aria-label="待孵蛋">
+    <div class="bs-bt-track-section-title">${renderTrackTitle('待孵蛋', badge)}</div>
+    <div>${escapeHtml(timing)}</div>
+    <ol>${eggs.map(({count, races}, i) => `<li>
+      <span class="bs-bt-egg-index">第 ${i + 1} 枚</span>
+      <span>${escapeHtml(races.join('、') || '种族未记录')}</span>
+      <strong>${count > 1 ? '同壳 ' : ''}${count ? `${count} 胎` : '胎数未记录'}</strong>
+    </li>`).join('')}</ol>
+  </section>`;
+}
+
 function renderTrackExperience(viewModel) {
   return `
     <div class="bs-bt-track-section">
@@ -7598,6 +7685,7 @@ function renderTrackExperience(viewModel) {
       .join('')}
       </div>
     </div>
+    ${renderHatchingEggs(viewModel.experience.hatchingEggs, viewModel.experience.hatchTiming)}
     ${renderTrackIntimacySection(viewModel)}
     ${renderTrackSkillSection(viewModel)}
     ${renderTrackLineageEntry(viewModel)}
@@ -7611,9 +7699,8 @@ function renderTrackExperience(viewModel) {
 function renderTrackLineageEntry(viewModel) {
   const children = Array.isArray(viewModel?.experience?.children) ? viewModel.experience.children : [];
   const name = String(viewModel?.name || '').trim();
-  const summary = children.length > 0
-    ? `共 ${children.length} 名子女`
-    : '暂无子女记录';
+  const summary = children.length ? `共 ${children.length} 名子女`
+    : viewModel?.experience?.hatchingEggs?.length ? '待孵蛋尚未计入子女' : '暂无子女记录';
   return `
     <div class="bs-bt-track-section">
       <div class="bs-bt-track-section-title">血缘</div>
@@ -10177,6 +10264,7 @@ function renderStatusPanel(ctx) {
   }
 
   if (characters.length === 0) {
+    selectWombCardsOwner('');
     selectedTrackName = '';
     if (content) { content.innerHTML = ''; trackContentRenderCache.delete(content); }
     if (selectedTrackKind === 'sire') appendSireTrackEntries(ctx, list, chatState);
@@ -10213,6 +10301,7 @@ function renderStatusPanel(ctx) {
   });
 
   if (!selectedTrackName) {
+    selectWombCardsOwner('');
     content.innerHTML = '';
     trackContentRenderCache.delete(content);
     return;
@@ -10221,6 +10310,7 @@ function renderStatusPanel(ctx) {
   const current = characters.find((item) => item.name === selectedTrackName);
   const viewModel = buildTrackCharacterViewModel(current, Number(chatState.minutesPassed) || 0, chatState);
   const owner = JSON.stringify([getChatKey(ctx), selectedTrackName]);
+  selectWombCardsOwner(owner);
   const viewKey = JSON.stringify([owner, selectedTrackSubpage]);
   // 扶她（1.5.1）：概览接上精方那份（精子品质、剑、季节），不必再去精方页
   viewModel.futaSireHtml = selectedTrackSubpage === 'overview' ? renderFutaSireSection(chatState, selectedTrackName) : '';
@@ -11867,6 +11957,7 @@ function setView(view) {
     const content = document.getElementById('bs-bt-track-content');
     const timeline = content?.querySelector('.bs-bt-cognition-timeline[data-cognition-restore-pending]');
     if (timeline) restoreCognitionTimeline(content, timeline.dataset.cognitionOwner);
+    if (selectedTrackSubpage === 'pregnancy') revealWombOnEntry();
   }
   if (next === 'help') {
     const viewport = document.getElementById('bs-bt-viewport');
@@ -12536,7 +12627,8 @@ function updateMainFlowPrompt(ctx) {
   syncSymptomFlavorIdentity(getChatState(ctx, settings));
   // 总开关关掉时连状态都不注入；写空字串把先前注入的清掉
   const prompt = settings.enabled ? buildMainFlowPrompt(ctx, settings) : '';
-  globalThis[MAINFLOW_PROMPT_TOKEN_INPUT_KEY] = { capturedAt: Date.now(), prompt };
+  const previousCapture = globalThis[MAINFLOW_PROMPT_TOKEN_INPUT_KEY]?.capturedAt || 0;
+  globalThis[MAINFLOW_PROMPT_TOKEN_INPUT_KEY] = { capturedAt: Math.max(Date.now(), previousCapture + 1), prompt };
   try {
     ctx.setExtensionPrompt?.(MAINFLOW_PROMPT_KEY, prompt, 1, Math.max(2, Number(settings.contextSize) || 12), false);
     ctx.setExtensionPrompt?.(MAINFLOW_CUE_KEY, settings.enabled ? buildMainFlowCuePrompt(ctx, settings) : '', 1, 1, false);
@@ -12580,7 +12672,7 @@ function readSettingsFromForm(ctx) {
     : (apiTimeoutSec <= 0 ? 0 : Math.max(1, Math.min(1800, Math.floor(apiTimeoutSec))) * 1000);
   settings.contextSize = Math.max(2, Number(getValue('bs-bt-context-size')) || 12);
   settings.mainflowCopyCharLimit = normalizeMainflowCopyCharLimit(getValue('bs-bt-mainflow-copy-char-limit'));
-  settings.trackerTokenBudget = Math.max(500, Math.min(100000, Math.floor(Number(getValue('bs-bt-tracker-token-budget')) || 4096)));
+  settings.trackerTokenBudget = Math.max(500, Math.min(100000, Math.floor(Number(getValue('bs-bt-tracker-token-budget')) || DEFAULT_SETTINGS.trackerTokenBudget)));
   settings.lukerMultiAgentManualOnly = Boolean(document.getElementById('bs-bt-luker-multi-agent-manual-only')?.checked);
   settings.wombAnimation = Boolean(document.getElementById('bs-bt-womb-animation')?.checked);
   settings.genitalDetail = Boolean(document.getElementById('bs-bt-genital-detail')?.checked);
@@ -12628,22 +12720,25 @@ function closeModal() {
 function clampModalPosition(left, top, dialog) {
   const width = dialog?.offsetWidth || 420;
   const height = dialog?.offsetHeight || 540;
-  const maxLeft = Math.max(MODAL_EDGE_GAP, window.innerWidth - width - MODAL_EDGE_GAP);
-  const maxTop = Math.max(MODAL_EDGE_GAP, window.innerHeight - height - MODAL_EDGE_GAP);
+  const gapX = Math.min(MODAL_EDGE_GAP, Math.max(0, (window.innerWidth - width) / 2));
+  const gapY = Math.min(MODAL_EDGE_GAP, Math.max(0, (window.innerHeight - height) / 2));
   return {
-    left: Math.max(MODAL_EDGE_GAP, Math.min(left, maxLeft)),
-    top: Math.max(MODAL_EDGE_GAP, Math.min(top, maxTop)),
+    left: Math.max(gapX, Math.min(left, window.innerWidth - width - gapX)),
+    top: Math.max(gapY, Math.min(top, window.innerHeight - height - gapY)),
   };
 }
 
-function setModalPosition(modal, left, top) {
+function setModalPosition(modal, left, top, dragged = false) {
   const dialog = modal?.querySelector('.bs-bt-modal__dialog');
   if (!modal || !dialog) return;
   const next = clampModalPosition(left, top, dialog);
   dialog.style.left = `${next.left}px`;
   dialog.style.top = `${next.top}px`;
-  modal.dataset.left = String(next.left);
-  modal.dataset.top = String(next.top);
+  // 缩窄视窗只限制当前坐标，不能覆盖桌机拖动位置。
+  if (dragged) {
+    modal.dataset.left = String(next.left);
+    modal.dataset.top = String(next.top);
+  }
   modal.dataset.positioned = 'true';
 }
 
@@ -12722,7 +12817,7 @@ function initDraggableModal(modal) {
 
   const onPointerMove = (event) => {
     if (!dragState) return;
-    setModalPosition(modal, event.clientX - dragState.offsetX, event.clientY - dragState.offsetY);
+    setModalPosition(modal, event.clientX - dragState.offsetX, event.clientY - dragState.offsetY, true);
   };
 
   const onPointerUp = () => {
@@ -12745,7 +12840,10 @@ function initDraggableModal(modal) {
 
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
-  window.addEventListener('resize', () => ensureModalPosition(modal));
+  window.addEventListener('resize', () => {
+    ensureModalPosition(modal);
+    if (selectedTrackSubpage === 'pregnancy') revealWombOnEntry(true);
+  });
   modal.dataset.dragReady = 'true';
 }
 
@@ -13192,6 +13290,7 @@ async function ensureModal(ctx) {
       if (!TRACK_SUBPAGES.includes(nextTab)) return;
       selectedTrackSubpage = nextTab;
       renderStatusPanel(ctx);
+      if (nextTab === 'pregnancy') revealWombOnEntry();
     }),
   );
   document.querySelectorAll('#bs-bt-full-state-tabs [data-full-state-tab]').forEach((node) =>
@@ -14756,6 +14855,7 @@ function installThemedTooltips() {
     tip.style.top = `${Math.round(top)}px`;
   };
   const show = (el, root) => {
+    if (el.matches('[data-womb-cards-toggle][aria-expanded=true]')) return hide();
     const text = textOf(el);
     if (!text) return hide();
     const style = getComputedStyle(root);
@@ -14788,6 +14888,7 @@ function installThemedTooltips() {
   document.addEventListener('focusout', () => hide());
   // 触控没有悬停：点一下非按钮的元素显示，再点一次或点别处收起；按钮照常执行，不弹泡泡
   document.addEventListener('click', (event) => {
+    if (event.target.closest?.('[data-womb-cards-toggle]')) return hide();
     if (!lastPointerWasTouch) return;
     const target = targetOf(event.target);
     if (!target || target.el.matches(THEMED_TIP_INTERACTIVE) || target.el.closest(THEMED_TIP_INTERACTIVE)) {

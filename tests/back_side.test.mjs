@@ -191,12 +191,14 @@ test('卵生、胎转卵生出生时是蛋：没有胎背描写、不受枕后�
     const run = (backSide) => {
       const chatState = labor({ backSide });
       P(chatState).pregnant.fetuses[0].embryoType = embryoType;
+      if (embryoType === '胎转卵生') P(chatState).pregnant.fetuses[0].shellFate = 'egg';
       applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 30 } });
       return P(chatState).pregnant;
     };
     assert.equal(run('右后').effectiveLaborHours, run('右前').effectiveLaborHours, embryoType);
     const chatState = labor({ backSide: '右后' });
     P(chatState).pregnant.fetuses[0].embryoType = embryoType;
+    if (embryoType === '胎转卵生') P(chatState).pregnant.fetuses[0].shellFate = 'egg';
     const result = assist(chatState, { backSide: '右前' });
     assert.equal(result.applied, false, embryoType);
     assert.match(result.message, /egg/);

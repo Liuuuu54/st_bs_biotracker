@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getUterusPalette } from '../scripts/uterus_render.js';
+import { organColors } from '../scripts/uterus_organs.js';
+import { getUterusPalette, mixColor } from '../scripts/uterus_render.js';
 
 const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 const sum = (hex) => rgb(hex).reduce((a, v) => a + v, 0);
@@ -71,4 +72,43 @@ test('iPhone 维持肉色；认不得、近乎黑白的主题用灰阶；没给�
   const [xr, xg, xb] = rgb(getUterusPalette({ name: 'unknown', screen: '#dddddd', text: '#222222', border: '#555555' }).fetus);
   assert.ok(Math.max(xr, xg, xb) - Math.min(xr, xg, xb) <= 6);
   assert.equal(getUterusPalette({}).fetus, '#f8ae96');
+});
+
+test('供养器官：单色屏跟随背光，压迫、转卵和高光也不串色', () => {
+  const themes = [
+    [THEMES.retro, 1], [THEMES.wasteland, 1],
+    [{ name: 'retro', screen: '#2ad4f0', text: '#03262f' }, 2],
+    [{ name: 'retro', screen: '#f0a83a', text: '#2b1a04' }, 0],
+    [{ name: 'wasteland', screen: '#0d120a', text: '#ffb000' }, 0],
+    [{ name: 'wasteland', screen: '#0b0d0f', text: '#e4eef0', border: '#3d4421' }, null],
+  ];
+  for (const [theme, channel] of themes) {
+    const p = getUterusPalette(theme);
+    const c = organColors(p, mixColor);
+    for (const [key, hex] of Object.entries(c)) {
+      const values = rgb(hex);
+      const ok = channel === null ? Math.max(...values)-Math.min(...values) <= 6
+        : values[channel] === Math.max(...values);
+      assert.ok(ok, theme.name + ' ' + key + ' ' + hex);
+    }
+    assert.ok(sum(c.yolkRich) < sum(c.yolk) && sum(c.yolk) < sum(c.yolkPale));
+    assert.ok(sum(c.eggShine) > sum(c.eggShell));
+    assert.ok(sum(c.cordCompressed) < sum(c.cord));
+    assert.equal(p.signal, '#ffe27d', '压迫警示保留独立颜色');
+  }
+});
+
+test('专属主题：胎盘、卵黄、共生核独立配色，警示与血色不污染日常器官', () => {
+  const themes = ['cultivation','fantasy','cyber-egypt','sakura','holo','gothic','steampunk','eldritch','ink','constructivism'];
+  const palettes = themes.map(name => {
+    const p = getUterusPalette({name});
+    const c = organColors(p,mixColor);
+    assert.deepEqual(c,organColors({...p,signal:'#00ff00',blood:'#0000ff'},mixColor),name);
+    assert.equal(new Set([c.placenta,c.yolk,c.amorphous]).size,3,name);
+    assert.ok(Object.values(c).every(hex => /^#[0-9a-f]{6}$/i.test(hex)),name);
+    return c;
+  });
+  for (const key of ['placenta','yolk','amorphous']) {
+    assert.equal(new Set(palettes.map(c=>c[key])).size,themes.length);
+  }
 });

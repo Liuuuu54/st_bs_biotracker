@@ -1,15 +1,19 @@
-// 三维子宫空间（1.7.2）：每排七格（A～G，2-3-2）、每排最多五胎，全宫唯一骨盆入口 H（只接 Z0 的 F、G）。
+// 三维子宫空间（1.7.2）：每排七格（A～G，2-3-2）、每排最多五胎，全宫唯一骨盆入口 H。
+// 1.7.3 中央骨盆入口：H 位于中央深度 pelvicZ = (R − 1) / 2（R 为宫腔排数），各排 F、G 都能直接申请。
 // 纯资料模组：不碰 DOM、不依赖 tools.js。胎儿只存 row（前排 0 往后递增）与 lane（层内横向格位），
 // 高度沿用 descentStage；A～G 由高度与 lane 推得。器官不存排号，接触时才投影到七格平面。
 //
 //    A   B       −3  宫顶      side −1 / +1
 //  C   D   E     −2  宫中      side −2 / 0 / +2
 //    F   G       −1  子宫低位  side −1 / +1
-//      H          0  骨盆入口  side 0（只在 Z0）
+//      H          0  骨盆入口  side 0（全宫一个，位于中央深度）
+//
+// 入盆与产道里的胎儿保留原排 row 与原低位格 lane（F 或 G），供退出复归与娩出递补；
+// H、产道不占 A～G 也不占每排五胎名额。仍在 H（0）时原格保留为退回位置，别人不能占。
 //
 // 排内相邻：同层左右、跨层位置重叠（A、F 接 C、D；B、G 接 D、E；F、G 接 H）。
-// 跨排只接前后相邻排的同一格（H 不跨排）。同囊／同殼的连通另外允许相邻排的同格或平面相邻一格（斜接），
-// 斜接只用来判组内连通，不扩大一般推挤、抢食或敲器官的距离。
+// H 只接它原排的 F、G（下降路径不增加一般接触），跨排只接前后相邻排的同一格（H 不跨排）。
+// 同囊／同殼的连通另外允许相邻排的同格或平面相邻一格（斜接），斜接只用来判组内连通，不扩大一般推挤、抢食或敲器官的距离。
 
 export const ROW_CAPACITY = 5;
 
@@ -54,9 +58,25 @@ export function getDescentLevel(fetus) {
   return Number.isFinite(value) ? Math.max(-3, Math.min(3, value)) : -2;
 }
 
-/** 已入盆或在产道：位置由产程管，固定在 Z0、不占七格 */
+/** 已入盆或在产道：位置由产程管，不占七格与每排名额（row、lane 保留原排原格） */
 export function isPastInlet(fetus) {
   return getDescentLevel(fetus) >= 0;
+}
+
+/** 已进产道（≥1）：不再计入宫腔深度，也不再参与宫内互动 */
+export function isInBirthCanal(fetus) {
+  return getDescentLevel(fetus) >= 1;
+}
+
+/** 入盆胎儿的原低位格（F 或 G）：退出时回到这里；旧档没有原格时退回 F */
+export function getInletOriginCell(fetus) {
+  const lane = Number(fetus?.lane);
+  return LEVEL_CELLS[-1][isInt(lane) && lane >= 0 && lane < 2 ? lane : 0];
+}
+
+/** 停在 H（0）的胎儿保留着原格：回传 `row:cell`，其余回传空字串 */
+function reservedKeyOf(fetus) {
+  return getDescentLevel(fetus) === 0 ? `${getFetusRow(fetus)}:${getInletOriginCell(fetus)}` : '';
 }
 
 export function getFetusRow(fetus) {
@@ -111,13 +131,17 @@ export function getPlaneDistance(a, b) {
   return Infinity;
 }
 
-/** 一般三维相邻：同排七格相邻，或相邻排同一格（H 不跨排）。产道里（≥1）的不再参与宫内互动 */
+/**
+ * 一般三维相邻：同排七格相邻，或相邻排同一格（H 不跨排）。产道里（≥1）的不再参与宫内互动。
+ * H 只有一个：两胎同卡 H（互锁）一定相邻；H 与低位只接入盆者原排的 F、G。
+ */
 export function areFetusesAdjacent(a, b) {
   if (!a || !b || a === b) return false;
   if (getDescentLevel(a) >= 1 || getDescentLevel(b) >= 1) return false;
   const [ra, rb] = [getFetusRow(a), getFetusRow(b)];
   const [ca, cb] = [getFetusCell(a), getFetusCell(b)];
-  if (ra === rb) return ca === 'H' && cb === 'H' ? true : arePlaneAdjacent(ca, cb);
+  if (ca === 'H' && cb === 'H') return true;
+  if (ra === rb) return arePlaneAdjacent(ca, cb);
   return Math.abs(ra - rb) === 1 && ca === cb && ca !== 'H';
 }
 
@@ -152,13 +176,35 @@ export function getWombNeighbors(occupants, fetus) {
   return occupants.filter((other) => areFetusesAdjacent(fetus, other));
 }
 
-/** 最深仍有胎儿的排号（只有一排时 0） */
+/** 最深仍有胎儿的排号（只有一排时 0）；进了产道的不再计入宫腔深度 */
 export function getDeepestRow(occupants) {
-  return occupants.reduce((max, fetus) => Math.max(max, getFetusRow(fetus)), 0);
+  return occupants.reduce((max, fetus) => (isInBirthCanal(fetus) ? max : Math.max(max, getFetusRow(fetus))), 0);
 }
 
 export function countRows(occupants) {
-  return occupants.length ? getDeepestRow(occupants) + 1 : 0;
+  return occupants.some((fetus) => !isInBirthCanal(fetus)) ? getDeepestRow(occupants) + 1 : 0;
+}
+
+// ── 中央骨盆入口（1.7.3）─────────────────────────────
+
+/** 宫腔排数 R：只数还在宫腔（低于入口）的胎儿；宫腔已空回传 0 */
+export function getCavityRowCount(occupants) {
+  const inside = (Array.isArray(occupants) ? occupants : []).filter((fetus) => !isPastInlet(fetus));
+  return inside.length ? inside.reduce((max, fetus) => Math.max(max, getFetusRow(fetus)), 0) + 1 : 0;
+}
+
+/** 入口深度 pelvicZ = (R − 1) / 2：一至五排依序 0、0.5、1、1.5、2；允许半格 */
+export function getPelvicZ(rowCount) {
+  const rows = Math.max(1, Math.floor(Number(rowCount) || 0));
+  return (rows - 1) / 2;
+}
+
+export const INLET_DEPTH_COEFF = 0.35;
+
+/** 深度倍率 D = 1 / (1 + 0.35 × |Z − pelvicZ|)；单排为 1 */
+export function getInletDepthFactor(row, pelvicZ) {
+  const gap = Math.abs((Number(row) || 0) - (Number(pelvicZ) || 0));
+  return 1 / (1 + INLET_DEPTH_COEFF * gap);
 }
 
 /** 器官位置投影到七格平面：取同高度、左右最接近的格（可能落在两格之间） */
@@ -221,7 +267,7 @@ function freeCellsAt(taken, row, level, near = []) {
 }
 
 /**
- * 维持格位不变量（就地修改，可重复呼叫）：每格一胎、每排最多五胎、入盆以后只在 Z0。
+ * 维持格位不变量（就地修改，可重复呼叫）：每格一胎、每排最多五胎；入盆以后保留原排原格、不占名额。
  * - 已有合法格位的照旧（冲突时 embryoId 小的保留），重画、读档、阵列反序都不改位置。
  * - 第一次（全部没有格位）当成旧档迁移：已入盆与 pinned（先露、前驱领头）先放 Z0，
  *   再照原阵列顺序、原高度逐排排；同囊／同殼的成员相邻摆放。
@@ -242,10 +288,13 @@ export function reconcileWombSlots(occupants, { pinned = new Set(), sacOf = () =
   };
   const placed = new Set();
 
-  // 入盆以后（含互锁、产道）固定在 Z0 的 H，照样占 Z0 名额
-  for (const fetus of [...occupants].sort(embryoOrder)) {
-    if (!isPastInlet(fetus)) continue;
-    occupy(fetus, 0, 'H');
+  // 1.7.3：入盆以后（含互锁、产道）保留原排原格，不占七格与每排名额；旧档缺原排时沿用旧制 Z0
+  const inletFetuses = [...occupants].sort(embryoOrder).filter(isPastInlet);
+  for (const fetus of inletFetuses) {
+    if (!hasWombSlot(fetus)) {
+      fetus.row = 0;
+      fetus.lane = 0;
+    }
     placed.add(fetus);
   }
 
@@ -257,6 +306,19 @@ export function reconcileWombSlots(occupants, { pinned = new Set(), sacOf = () =
       if (taken.has(slotKey(row, cell)) || count(row) >= ROW_CAPACITY) continue;
       occupy(fetus, row, cell);
       placed.add(fetus);
+    }
+  }
+
+  // 停在 H 的胎儿保留原低位格当退回位置，补新来的胎儿时不摆进去；原格已有人就不保留
+  // （不挤走别人、也不改留别格），退出时再找空格。旧档迁移没有可靠的原格，这一轮不保留，其余胎儿照旧制摆
+  const reserved = new Set();
+  if (!legacy) {
+    for (const fetus of inletFetuses) {
+      if (getDescentLevel(fetus) !== 0) continue;
+      const key = slotKey(getFetusRow(fetus), getInletOriginCell(fetus));
+      if (taken.has(key)) continue;
+      taken.set(key, fetus);
+      reserved.add(key);
     }
   }
 
@@ -313,8 +375,10 @@ export function reconcileWombSlots(occupants, { pinned = new Set(), sacOf = () =
     }
     for (const group of rows.values()) {
       const level = getDescentLevel(group[0]);
-      const cells = LEVEL_CELLS[level];
-      // 一胎居中（宫中 D）；多胎照原阵列顺序连续摆，原本左右相邻的迁移后仍相邻
+      const row = getFetusRow(group[0]);
+      const open = LEVEL_CELLS[level].filter((cell) => !reserved.has(slotKey(row, cell)));
+      const cells = open.length >= group.length ? open : LEVEL_CELLS[level];
+      // 一胎居中（宫中 D）；多胎照原阵列顺序连续摆，原本左右相邻的迁移后仍相邻；入盆者保留的原格不摆
       const spread = group.length === 1 ? [cells[Math.floor((cells.length - 1) / 2)]] : cells.slice(0, group.length);
       const inOrder = [...group].sort((a, b) => occupants.indexOf(a) - occupants.indexOf(b));
       inOrder.forEach((fetus, i) => setSlot(fetus, getFetusRow(fetus), spread[i]));
@@ -323,25 +387,33 @@ export function reconcileWombSlots(occupants, { pinned = new Set(), sacOf = () =
   return before !== occupants.map((fetus) => `${fetus.row}:${fetus.lane}:${fetus.descentStage}`).join('|');
 }
 
-/** 这一排这一层还有没有空格（不算 self 自己占的） */
+/** 这格有没有人：宫内胎儿本人，或停在 H 的胎儿保留的原格 */
+function isCellHeld(occupants, row, cell, ignore = []) {
+  const key = slotKey(row, cell);
+  return occupants.some((other) => !ignore.includes(other) && (isPastInlet(other)
+    ? reservedKeyOf(other) === key
+    : getFetusRow(other) === row && getFetusCell(other) === cell));
+}
+
+/** 这一排这一层还有没有空格（不算 self 自己占的）；入口 H 由入盆竞争把关，不看排 */
 export function hasFreeCell(occupants, row, level, self = null) {
-  if (level >= 0) return row === 0;
-  return LEVEL_CELLS[level].some((cell) => !occupants.some((other) => other !== self && !isPastInlet(other)
-    && getFetusRow(other) === row && getFetusCell(other) === cell));
+  if (level >= 0) return true;
+  return LEVEL_CELLS[level].some((cell) => !isCellHeld(occupants, row, cell, [self]));
 }
 
 /** 胎儿换层后补一个同排空格（照偏好）；没空格回传 false，不改 */
 export function assignLaneAtLevel(occupants, fetus, level, { group = null } = {}) {
   if (level >= 0) {
-    fetus.row = 0;
-    fetus.lane = 0;
+    // 入盆、产道：保留原排原格（退出复归与递补用），只改高度
     fetus.descentStage = level;
     return true;
   }
   const row = getFetusRow(fetus);
   const taken = new Map();
   for (const other of occupants) {
-    if (other !== fetus && !isPastInlet(other) && getFetusRow(other) === row) taken.set(slotKey(row, getFetusCell(other)), other);
+    if (other === fetus) continue;
+    if (!isPastInlet(other) && getFetusRow(other) === row) taken.set(slotKey(row, getFetusCell(other)), other);
+    else if (reservedKeyOf(other).startsWith(`${row}:`)) taken.set(reservedKeyOf(other), other);
   }
   const free = freeCellsAt(taken, row, level, [getFetusCell(fetus)]);
   if (!free.length) return false;
@@ -374,15 +446,13 @@ function restore(fetus, saved) {
 
 function validateLayout(occupants, { rigid = [], soft = [], shapes = new Map() } = {}) {
   const counts = new Map();
-  const seen = new Set();
+  // 停在 H 的胎儿保留的原格算有人：交换不能换进去
+  const seen = new Set(occupants.map(reservedKeyOf).filter(Boolean));
   for (const fetus of occupants) {
+    if (isPastInlet(fetus)) continue; // H、产道不占七格与每排名额
     const row = getFetusRow(fetus);
     counts.set(row, (counts.get(row) || 0) + 1);
     if ((counts.get(row) || 0) > ROW_CAPACITY) return 'row is full';
-    if (isPastInlet(fetus)) {
-      if (row !== 0) return 'inlet only at the front row';
-      continue;
-    }
     const key = slotKey(row, getFetusCell(fetus));
     if (seen.has(key)) return 'cell clash';
     seen.add(key);
@@ -479,9 +549,9 @@ export function promoteAfterDelivery(occupants, { shellOf = (f) => [f], sacOf = 
   const maxRow = getDeepestRow(occupants);
   for (let row = 1; row <= maxRow; row += 1) {
     const front = row - 1;
-    const countOf = (r) => occupants.filter((fetus) => getFetusRow(fetus) === r).length;
-    const freeAt = (r, cell, ignore = []) => !occupants.some((fetus) => !ignore.includes(fetus) && !isPastInlet(fetus)
-      && getFetusRow(fetus) === r && getFetusCell(fetus) === cell);
+    // 1.7.3：H、产道不占名额；停在 H 的胎儿保留的原格不能被递补占走
+    const countOf = (r) => occupants.filter((fetus) => !isPastInlet(fetus) && getFetusRow(fetus) === r).length;
+    const freeAt = (r, cell, ignore = []) => !isCellHeld(occupants, r, cell, ignore);
     const candidates = occupants.filter((fetus) => getFetusRow(fetus) === row && !done.has(fetus) && !isPastInlet(fetus) && !locked.has(fetus))
       .sort((x, y) => getDescentLevel(y) - getDescentLevel(x) || embryoOrder(x, y));
     for (const fetus of candidates) {
@@ -534,13 +604,17 @@ export const INLET_TIE_MAX = 0.45;
 
 const clampTo = (value, min, max) => Math.max(min, Math.min(max, value));
 
-/** 入盆竞争力 E = W × 活动倍率 × V × P × B（单位＝独立胎、同囊各自、同殼整颗） */
-export function getInletStrength({ weight = 1, activity = 1, health = 50, presentation = 'head', isLead = false } = {}) {
+/**
+ * 入盆竞争力 E = W × 活动倍率 × V × P × B × D（单位＝独立胎、同囊各自、同殼整颗）。
+ * depth 为深度倍率 D（见 getInletDepthFactor），单排或省略时为 1。
+ */
+export function getInletStrength({ weight = 1, activity = 1, health = 50, presentation = 'head', isLead = false, depth = 1 } = {}) {
   const W = clampTo(Math.sqrt(Math.max(0, Number(weight) || 0)), 0.6, 1.8);
   const V = clampTo((Number(health) || 0) / 40, 0.25, 1);
   const P = INLET_PRESENTATION_FACTOR[presentation] ?? 1;
   const B = isLead ? INLET_LEAD_BONUS : 1;
-  return W * (Number(activity) || 1) * V * P * B;
+  const D = Number.isFinite(Number(depth)) && Number(depth) > 0 ? Number(depth) : 1;
+  return W * (Number(activity) || 1) * V * P * B * D;
 }
 
 /** 单位 1 的胜率与僵持机率；u 为宫压比，prodromal 只有产兆前驱允许僵持 */
@@ -560,4 +634,85 @@ export function resolveInletContest(e1, e2, { u = 0, prodromal = false, random =
   const odds = getInletOdds(e1, e2, { u, prodromal });
   if (random() < odds.tie) return { ...odds, tie: true, winner: null, pTie: odds.tie };
   return { ...odds, pTie: odds.tie, tie: false, winner: random() < odds.win ? 0 : 1 };
+}
+
+// ── 多方同轮（1.7.3 中央入口）────────────────────────
+// 三个以上单位同轮：各自 E^γ / Σ E^γ 一次抽出胜者，不逐对淘汰；15%～85% 限幅用于两者竞争，多方只套单一单位 85% 上限。
+// 僵持只看竞争力最高的两个单位（同分等机率选），只有这一对记推挤、整轮最多扣一次母体活力。
+// 呼叫端把单位照稳定的身分（例如最小 embryoId）排好再传入；机率与单位顺序无关，顺序只决定乱数对应到谁。
+
+const SAME_STRENGTH = (a, b) => Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(a), Math.abs(b));
+
+/** 竞争力最高的两个单位的所有可能组合（同分时可能不止一组）：回传 [[i, j], ...]，i、j 照传入顺序 */
+function getTopPairs(strengths) {
+  const order = strengths.map((value, index) => ({ value, index })).sort((a, b) => b.value - a.value || a.index - b.index);
+  const top = order[0].value;
+  const firsts = order.filter((item) => SAME_STRENGTH(item.value, top));
+  if (firsts.length >= 2) {
+    const pairs = [];
+    for (let i = 0; i < firsts.length; i += 1) for (let j = i + 1; j < firsts.length; j += 1) pairs.push([firsts[i].index, firsts[j].index]);
+    return pairs;
+  }
+  const second = order[1].value;
+  return order.filter((item) => item !== firsts[0] && SAME_STRENGTH(item.value, second)).map((item) => [firsts[0].index, item.index]);
+}
+
+/**
+ * 一轮入盆的机率（不掷骰）：probs 为各单位胜率（总和为 1），tie 为僵持机率，pairs 为可能记僵持的最高两单位。
+ * 一个单位：必胜；两个单位：沿用 getInletOdds（含 15%～85% 限幅）；三个以上：E^γ / Σ E^γ，单一单位最多 85%。
+ */
+export function getInletRoundOdds(strengths, { u = 0, prodromal = false } = {}) {
+  const list = (Array.isArray(strengths) ? strengths : []).map((value) => Math.max(1e-9, Number(value) || 0));
+  if (list.length === 0) return { probs: [], tie: 0, pairs: [], gamma: 1 };
+  if (list.length === 1) return { probs: [1], tie: 0, pairs: [], gamma: 1 + 0.8 * clampTo(Number(u) || 0, 0, 1) };
+  if (list.length === 2) {
+    const odds = getInletOdds(list[0], list[1], { u, prodromal });
+    return { probs: [odds.win, 1 - odds.win], tie: odds.tie, pairs: [[0, 1]], gamma: odds.gamma };
+  }
+  const gamma = 1 + 0.8 * clampTo(Number(u) || 0, 0, 1);
+  const powered = list.map((value) => value ** gamma);
+  const total = powered.reduce((sum, value) => sum + value, 0);
+  const pairs = getTopPairs(list);
+  const [i, j] = pairs[0];
+  const tie = getInletOdds(list[i], list[j], { u, prodromal }).tie;
+  return { probs: capInletWinShare(powered.map((value) => value / total)), tie, pairs, gamma };
+}
+
+/**
+ * 多方的单一单位上限（2026-12-14 定案）：任一单位胜率最多 85%，超出部分按其余单位原比例分回，总和仍为 1。
+ * 与两方限幅衔接：加入弱势第三方不会让最强者的胜率超过两方时的上限。多方不设 15% 下限。
+ */
+function capInletWinShare(probs) {
+  const top = probs.indexOf(Math.max(...probs));
+  if (probs[top] <= INLET_WIN_MAX) return probs;
+  const rest = 1 - probs[top];
+  const share = 1 - INLET_WIN_MAX;
+  return probs.map((p, i) => (i === top ? INLET_WIN_MAX : (rest > 0 ? p * (share / rest) : share / (probs.length - 1))));
+}
+
+/**
+ * 结算一轮（任意单位数）：回传 { tie, winner（索引或 null）, pair（记僵持的两单位索引）, probs, pTie }。
+ * 两个单位时乱数用法与 resolveInletContest 完全相同（先掷僵持、再掷胜负），单排旧结果不变。
+ * 三个以上：同分要选最高两单位时才多掷一次，接着掷僵持，最后依累积机率抽出唯一胜者。
+ */
+export function resolveInletRound(strengths, { u = 0, prodromal = false, random = Math.random } = {}) {
+  const odds = getInletRoundOdds(strengths, { u, prodromal });
+  const n = odds.probs.length;
+  if (n === 0) return { ...odds, tie: false, winner: null, pair: null, pTie: 0 };
+  if (n === 1) return { ...odds, tie: false, winner: 0, pair: null, pTie: 0 };
+  let pair = odds.pairs[0];
+  if (n > 2 && odds.pairs.length > 1) pair = odds.pairs[Math.min(odds.pairs.length - 1, Math.floor(random() * odds.pairs.length))];
+  if (random() < odds.tie) return { ...odds, tie: true, winner: null, pair, pTie: odds.tie };
+  const roll = random();
+  if (n === 2) return { ...odds, tie: false, winner: roll < odds.probs[0] ? 0 : 1, pair, pTie: odds.tie };
+  let acc = 0;
+  let winner = n - 1;
+  for (let index = 0; index < n; index += 1) {
+    acc += odds.probs[index];
+    if (roll < acc) {
+      winner = index;
+      break;
+    }
+  }
+  return { ...odds, tie: false, winner, pair, pTie: odds.tie };
 }

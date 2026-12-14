@@ -328,7 +328,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // 追踪周期：每 N 条 AI 回复自动追踪一次（1 = 每条回复后都追踪）
   autoTrackEveryReplies: 1,
   mainflowCopyCharLimit: 400000,
-  trackerTokenBudget: 4096,
+  trackerTokenBudget: 8192,
   wombAnimation: true,
   // 生殖器细节（1.6.0）：外阴分页、处女膜、外口与剑外形的提示词、肛交／双穴／3P 与剑锁住。预设关，系统页打开才有
   genitalDetail: false,

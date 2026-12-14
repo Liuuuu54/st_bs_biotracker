@@ -616,7 +616,8 @@ test('双胎互锁：臀位先露胎在入口，头位、胎重相近、宫压�
 test('蛋没有下巴可勾：卵生或胎转卵生的双胎不会互锁', () => {
   for (const embryoType of ['卵生', '胎转卵生']) {
     Math.random = () => 0;
-    const chatState = crowdingSetup({ embryoType }, { embryoType });
+    const egg = embryoType === '胎转卵生' ? { embryoType, shellFate: 'egg' } : { embryoType };
+    const chatState = crowdingSetup(egg, egg);
     passHours(chatState, 3);
     assert.ok(P(chatState).pregnant.fetuses.every((f) => !f.inletIntruder), embryoType);
     assert.doesNotMatch(String(P(chatState).notify.firstly), /互锁/, embryoType);
@@ -717,7 +718,10 @@ for (const [label, over, base, realistic] of [
     const chatState = shoulderSetup(over, base);
     P(chatState).immune.realisticLabor = realistic;
     passHours(chatState, 2);
-    assert.equal(P(chatState).children.length, 1);
+    if (over.embryoType === '卵生') {
+      assert.equal(P(chatState).hatchingEggs.length, 1);
+      assert.equal(P(chatState).children.length, 0);
+    } else assert.equal(P(chatState).children.length, 1);
   });
 }
 
