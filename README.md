@@ -2,9 +2,9 @@
 
 ![芭絲特查看 BS BioTracker PDA 的品牌插畫](assets/branding/bs-biotracker-cover.png)
 
-BS BioTracker 是用於角色扮演的生理狀態追蹤擴充，目前開發版本為 **v1.7.3**。它會根據對話更新角色狀態，並讓角色的生理週期、妊娠、需求與時間流逝持續影響故事。
+BS BioTracker 是用於角色扮演的生理狀態追蹤擴充，目前開發版本為 **v1.7.4**。它會根據對話更新角色狀態，並讓角色的生理週期、妊娠、需求與時間流逝持續影響故事。
 
-本版整合五種胚型的供養與分娩，所有深度的胎兒都能競爭中央骨盆入口。完整娩出的合格蛋會在產後恢復結束時孵化。詳見[更新紀錄](Changelog.md#v173)與[妊娠及分娩機制](docs/mechanics/pregnancy-and-labor.md#五胚型共同供養)。
+本版擴編內建種族至 151 種並補齊對應七巧板圖標與外陰像素預設，新增 9 組世界觀名錄與配套藥單快捷、百科族名覆蓋，並整理系統與百科的摺疊抽屜介面。詳見[更新紀錄](Changelog.md#v174)。
 
 支援 SillyTavern、TauriTavern、Luker；已知測試版本為 SillyTavern `1.19.0`、TauriTavern `2.5.1`、Luker `2.10.0`。
 
