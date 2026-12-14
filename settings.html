@@ -1542,12 +1542,25 @@
                   <button id="bs-bt-world-baseline-save" class="menu_button" type="button">保存世界基准</button>
                   <button id="bs-bt-card-baseline-reset" class="menu_button" type="button" hidden>清除卡片基准覆盖</button>
                   <button id="bs-bt-race-catalog-select-all" class="menu_button" type="button">全部收录</button>
+                  <button id="bs-bt-race-catalog-clear-all" class="menu_button" type="button">清空全部</button>
                 </div>
               </div>
 
               <div class="settings_section">
                 <div id="bs-bt-world-baseline-source" class="bs-bt-inline-status"></div>
                 <div class="bs-bt-status-title">提示词名录 <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/settings-and-encyclopedia.md#世界基準與提示詞名錄" target="_blank" rel="noopener noreferrer" title="提示词名录说明" aria-label="提示词名录说明">?</a></div>
+                <div class="bs-bt-preset-bar" id="bs-bt-world-preset-bar">
+                  <div class="bs-bt-preset-bar__controls">
+                    <select id="bs-bt-world-preset-select" class="text_pole" aria-label="世界观预设"></select>
+                    <button id="bs-bt-world-preset-apply" class="menu_button" type="button">套用预设</button>
+                    <button id="bs-bt-world-preset-append" class="menu_button" type="button">＋追加</button>
+                  </div>
+                  <label class="bs-bt-preset-sync-drugs">
+                    <input id="bs-bt-world-preset-with-drugs" type="checkbox" checked />
+                    <span>同时套用对应药单</span>
+                  </label>
+                  <div id="bs-bt-world-preset-hint" class="bs-bt-inline-status"></div>
+                </div>
                 <div id="bs-bt-catalog-checklist" class="bs-bt-catalog-checklist"></div>
               </div>
             </div>
@@ -1641,6 +1654,14 @@
                   <button id="bs-bt-drug-generate" class="menu_button" type="button">从角色卡拟定</button>
                 </div>
                 <div id="bs-bt-drug-generate-status" class="bs-bt-inline-status" hidden></div>
+                <div class="bs-bt-preset-bar" id="bs-bt-drug-preset-bar">
+                  <div class="bs-bt-preset-bar__controls">
+                    <select id="bs-bt-drug-preset-select" class="text_pole" aria-label="世界观药单预设"></select>
+                    <button id="bs-bt-drug-preset-apply" class="menu_button" type="button">套用药单</button>
+                    <button id="bs-bt-drug-preset-append" class="menu_button" type="button">＋追加</button>
+                  </div>
+                  <div id="bs-bt-drug-preset-hint" class="bs-bt-inline-status"></div>
+                </div>
                 <div id="bs-bt-drug-list" class="bs-bt-drug-list"></div>
                 <div class="settings_section bs-bt-action-row">
                   <button id="bs-bt-drug-add" class="menu_button" type="button">新增药物</button>

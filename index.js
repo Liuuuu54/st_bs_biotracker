@@ -159,6 +159,7 @@ import { averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthda
 import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts/story_calendar.js';
 import { getEggQualityTier } from './scripts/egg_quality.js';
 import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
+import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
 import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrativeDensity, normalizeNarrativeStyle } from './scripts/state.js';
@@ -2737,7 +2738,44 @@ function getRaceCatalogChecklistGroups() {
   ];
 }
 
+function updateWorldPresetHints() {
+  const worldSelect = document.getElementById('bs-bt-world-preset-select');
+  const worldHint = document.getElementById('bs-bt-world-preset-hint');
+  if (worldSelect instanceof HTMLSelectElement && worldHint) {
+    const preset = getWorldPreset(worldSelect.value);
+    worldHint.textContent = preset
+      ? `${preset.summary}（${preset.races.length} 族＋${preset.derivedTypes.length} 衍生＋${preset.drugs.length} 种药）`
+      : '';
+  }
+  const drugSelect = document.getElementById('bs-bt-drug-preset-select');
+  const drugHint = document.getElementById('bs-bt-drug-preset-hint');
+  if (drugSelect instanceof HTMLSelectElement && drugHint) {
+    const preset = getWorldPreset(drugSelect.value);
+    drugHint.textContent = preset
+      ? `${preset.summary}（含 ${preset.drugs.length} 种药：${preset.drugs.map((d) => d.name).join('、')}）`
+      : '';
+  }
+}
+
+function renderWorldPresetSelects() {
+  for (const id of ['bs-bt-world-preset-select', 'bs-bt-drug-preset-select']) {
+    const select = document.getElementById(id);
+    if (!(select instanceof HTMLSelectElement) || select.options.length === WORLD_PRESETS.length) continue;
+    select.innerHTML = '';
+    for (const preset of WORLD_PRESETS) {
+      const option = document.createElement('option');
+      option.value = preset.id;
+      option.textContent = id === 'bs-bt-drug-preset-select'
+        ? `${preset.label}（${preset.drugs.length} 种药）`
+        : `${preset.label}（${preset.races.length} 族 / ${preset.derivedTypes.length} 衍生）`;
+      select.appendChild(option);
+    }
+  }
+  updateWorldPresetHints();
+}
+
 function renderRaceCatalogChecklist(settings) {
+  renderWorldPresetSelects();
   const container = document.getElementById('bs-bt-catalog-checklist');
   if (!container) return;
   const selection = getRaceCatalogSelection(settings);
@@ -2773,6 +2811,13 @@ function renderWorldModeControls(ctx, globalSettings, settings) {
   }
   const selectAll = document.getElementById('bs-bt-race-catalog-select-all');
   if (selectAll) selectAll.disabled = realistic;
+  const clearAll = document.getElementById('bs-bt-race-catalog-clear-all');
+  if (clearAll) clearAll.disabled = realistic;
+  const presetBar = document.getElementById('bs-bt-world-preset-bar');
+  if (presetBar) {
+    presetBar.classList.toggle('is-disabled', realistic);
+    presetBar.querySelectorAll('select, input, button').forEach((node) => { node.disabled = realistic; });
+  }
   const source = document.getElementById('bs-bt-world-mode-source');
   if (source) source.textContent = `写实世界来源：${getSettingSource(ctx, globalSettings, 'realisticWorld')}；特殊工具来源：${getSettingSource(ctx, globalSettings, 'specialTools')}。${realistic ? '名录在写实世界下不会送出。' : ''}`;
 }
@@ -3320,6 +3365,21 @@ function bindDrugEditor(ctx) {
     drugEditorDirty = true;
     list.lastElementChild?.querySelector('[data-drug-name]')?.focus();
   });
+  const applyDrugPreset = (mode) => runWorldSettingAction(ctx, async () => {
+    const select = document.getElementById('bs-bt-drug-preset-select');
+    const preset = select instanceof HTMLSelectElement ? getWorldPreset(select.value) : null;
+    if (!preset) return;
+    const settings = getEncyclopediaEditorSettings(ctx);
+    const baseCatalog = drugEditorDirty ? readDrugEditor() : (Array.isArray(settings?.drugCatalog) ? settings.drugCatalog : DEFAULT_DRUG_CATALOG);
+    const catalog = applyDrugCatalogPreset(baseCatalog, preset.id, { mode });
+    if (!catalog) return;
+    drugEditorDirty = false;
+    await saveEncyclopediaPatch(ctx, { drugCatalog: catalog });
+    globalThis.toastr?.success?.(`[BS BioTracker] 已${mode === 'append' ? '追加' : '套用'}「${preset.label}」药单（共 ${catalog.length} 种）。`);
+  });
+  document.getElementById('bs-bt-drug-preset-select')?.addEventListener('change', updateWorldPresetHints);
+  document.getElementById('bs-bt-drug-preset-apply')?.addEventListener('click', () => applyDrugPreset('replace'));
+  document.getElementById('bs-bt-drug-preset-append')?.addEventListener('click', () => applyDrugPreset('append'));
   document.getElementById('bs-bt-drug-save')?.addEventListener('click', () => runWorldSettingAction(ctx, async () => {
     const catalog = readDrugEditor();
     drugEditorDirty = false;
@@ -13715,6 +13775,39 @@ async function ensureModal(ctx) {
     });
     globalThis.toastr?.success?.('[BS BioTracker] 已将全部种族与衍生类型加入提示词名录');
   }));
+  document.getElementById('bs-bt-race-catalog-clear-all')?.addEventListener('click', () => runWorldSettingAction(ctx, async () => {
+    await saveRaceCatalogSelection(ctx, { races: [], derivedTypes: [] });
+    globalThis.toastr?.success?.('[BS BioTracker] 已清空提示词名录勾选');
+  }));
+  const applyWorldPreset = (mode) => runWorldSettingAction(ctx, async () => {
+    const select = document.getElementById('bs-bt-world-preset-select');
+    const preset = select instanceof HTMLSelectElement ? getWorldPreset(select.value) : null;
+    if (!preset) return;
+    const settings = getEncyclopediaEditorSettings(ctx);
+    const currentSelection = getRaceCatalogSelection(settings);
+    const nextSelection = applyRaceCatalogPreset(currentSelection, preset.id, { mode });
+    if (!nextSelection) return;
+    const withDrugs = document.getElementById('bs-bt-world-preset-with-drugs');
+    const syncDrugs = !(withDrugs instanceof HTMLInputElement) || withDrugs.checked;
+    const patch = { raceCatalogSelection: nextSelection };
+    let drugCount = 0;
+    if (syncDrugs) {
+      const baseDrugs = Array.isArray(settings?.drugCatalog) ? settings.drugCatalog : DEFAULT_DRUG_CATALOG;
+      const nextDrugs = applyDrugCatalogPreset(baseDrugs, preset.id, { mode });
+      if (nextDrugs) {
+        patch.drugCatalog = nextDrugs;
+        drugCount = nextDrugs.length;
+        drugEditorDirty = false;
+      }
+    }
+    await saveEncyclopediaPatch(ctx, patch);
+    globalThis.toastr?.success?.(
+      `[BS BioTracker] 已${mode === 'append' ? '追加' : '套用'}「${preset.label}」：${nextSelection.races.length} 族、${nextSelection.derivedTypes.length} 衍生${syncDrugs ? `、${drugCount} 种药` : ''}。`,
+    );
+  });
+  document.getElementById('bs-bt-world-preset-select')?.addEventListener('change', updateWorldPresetHints);
+  document.getElementById('bs-bt-world-preset-apply')?.addEventListener('click', () => applyWorldPreset('replace'));
+  document.getElementById('bs-bt-world-preset-append')?.addEventListener('click', () => applyWorldPreset('append'));
   document.getElementById('bs-bt-initial-cognition-add')?.addEventListener('click', addInitialCognitionRow);
   document.getElementById('bs-bt-reproductive-save')?.addEventListener('click', () => runWorldSettingAction(ctx, async () => {
       const reproductiveSettings = readReproductiveControls(getEncyclopediaEditorSettings(ctx));
