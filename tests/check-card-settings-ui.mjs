@@ -73,7 +73,11 @@ async function click(selector) {
   await rpc('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   await rpc('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
 }
+async function openDrawerFor(selector) {
+  await evaluate(`(()=>{let n=document.querySelector(${JSON.stringify(selector)});while(n){if(n.tagName==='DETAILS'&&!n.open)n.open=true;n=n.parentElement;}})()`);
+}
 async function set(selector, value) {
+  await openDrawerFor(selector);
   await evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event(n.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`);
 }
 try {
@@ -87,6 +91,7 @@ try {
     const message = JSON.parse(event.data);
     if (pending.has(message.id)) { const task = pending.get(message.id); pending.delete(message.id); message.error ? task.reject(Error(JSON.stringify(message.error))) : task.resolve(message.result); }
     else if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.text);
+    else if (message.method === 'Page.javascriptDialogOpening') { void rpc('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
   });
   await rpc('Runtime.enable'); await rpc('Page.enable');
   await rpc('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -116,6 +121,7 @@ try {
     await expect("document.querySelector('#bs-bt-world-baseline-prompt').value==='卡片世界'", host + ': card editor');
     await set('#bs-bt-world-baseline-prompt', '保存的卡片世界'); await click('#bs-bt-world-baseline-save');
     await expect("__cardUiCtx.characters[0].data.extensions.bs_biotracker.worldBaselinePrompt==='保存的卡片世界' && __cardUiState.getSettings(__cardUiCtx).worldBaselinePrompt==='全域世界'", host + ': baseline isolation');
+    await openDrawerFor('#bs-bt-realistic-world');
     await click('#bs-bt-realistic-world');
     await expect("__cardUiCtx.characters[0].data.extensions.bs_biotracker.realisticWorld===true && __cardUiState.getSettings(__cardUiCtx).realisticWorld!==true && document.querySelector('#bs-bt-catalog-checklist').classList.contains('is-disabled')", host + ': realistic world on card');
     await click('#bs-bt-special-tool-wombReturn');
@@ -123,7 +129,7 @@ try {
     await click('#bs-bt-realistic-world');
     await expect("__cardUiCtx.characters[0].data.extensions.bs_biotracker.realisticWorld===false && !document.querySelector('#bs-bt-catalog-checklist').classList.contains('is-disabled')", host + ': realistic world off');
     await click('[data-encyclopedia-tab="race"]');
-    await expect("[...document.querySelectorAll('#bs-bt-race-select option')].some((option) => option.value==='人类') && document.querySelector('#bs-bt-race-count').textContent.startsWith('物种数量：81')", host + ': human in encyclopedia');
+    await expect("[...document.querySelectorAll('#bs-bt-race-select option')].some((option) => option.value==='人类') && document.querySelector('#bs-bt-race-count').textContent.startsWith('物种数量：151')", host + ': human in encyclopedia');
     await set('#bs-bt-race-select', '西方龙'); await click('#bs-bt-race-open-editor');
     await expect("document.querySelector('#bs-bt-race-introduction-line').value.startsWith('Western Dragon')", host + ': builtin introduction prefilled');
     await set('#bs-bt-race-field-breedTolerance', '4'); await click('#bs-bt-race-save-override');
@@ -132,10 +138,11 @@ try {
     await click('#bs-bt-race-open-editor'); await click('#bs-bt-race-reset-override');
     await expect("!__cardUiCtx.characters[0].data.extensions.bs_biotracker.racePhysiologyOverrides && document.querySelector('#bs-bt-race-output').textContent.includes('卵生')", host + ': clear card fallback');
     await click('[data-encyclopedia-tab="world"]');
-    if (!await evaluate("document.querySelector('[data-encyclopedia-page=\"world\"] details').open")) await click('[data-encyclopedia-page="world"] summary');
-    await expect("document.querySelector('[data-encyclopedia-page=\"world\"] details').open", host + ': reproductive disclosure');
+    if (!await evaluate("document.querySelector('#bs-bt-reproductive-controls').closest('details').open")) await click('[data-encyclopedia-page="world"] > details:last-of-type > summary');
+    await expect("document.querySelector('#bs-bt-reproductive-controls').closest('details').open", host + ': reproductive disclosure');
     await set('#bs-bt-reproductive-condomCapacity', '25'); await click('#bs-bt-reproductive-save');
     await expect("__cardUiCtx.characters[0].data.extensions.bs_biotracker.reproductiveSettings.condomCapacity===25 && __cardUiState.getSettings(__cardUiCtx).reproductiveSettings.condomCapacity===60", host + ': reproductive isolation');
+    await openDrawerFor('#bs-bt-card-baseline-reset');
     await click('#bs-bt-card-baseline-reset');
     await expect("document.querySelector('#bs-bt-world-baseline-prompt').value==='全域世界' && !__cardUiCtx.characters[0].data.extensions.bs_biotracker.reproductiveSettings && !!__cardUiCtx.characters[0].data.extensions.bs_biotracker.skills", host + ': baseline clear preserves seed');
     await rpc('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
