@@ -211,7 +211,7 @@ test('长恢复种族的恢复系数彼此拉开，海马族产后几乎可立�
   assert.ok(getRacePhysiologyProfile('海马族').recoveryCoefficient < 1);
 });
 
-test('核焰族与华根蕴桃雌核遗传，海德拉是胎转卵生中恢复最快的', async () => {
+test('核焰族与华根蕴果雌核遗传，海德拉是胎转卵生中恢复最快的', async () => {
   const { METOVIVIPAROUS_RACES, deriveFetusRace, getRacePhysiologyProfile } = await import('../scripts/race_config.js');
   // 活体星球式：与异族所生顺应母体，只有核焰族母亲才得纯种
   assert.equal(deriveFetusRace('人类', '核焰族'), '人类');
@@ -220,8 +220,8 @@ test('核焰族与华根蕴桃雌核遗传，海德拉是胎转卵生中恢复�
   assert.equal(fusion.identicalProbability, 0, '恒星伴星式双胎，从不同卵分裂');
   assert.ok(fusion.gestationSpeciesSpeed < 1, '孕期漫长');
 
-  assert.equal(deriveFetusRace('华根蕴桃', '人类'), '华根蕴桃');
-  const peach = getRacePhysiologyProfile('华根蕴桃');
+  assert.equal(deriveFetusRace('华根蕴果', '人类'), '华根蕴果');
+  const peach = getRacePhysiologyProfile('华根蕴果');
   assert.equal(peach.genderRatio, 50, '雌为仙桃娘、雄为人参精，性别比趋近平衡');
   assert.equal(peach.orgasmOvulationAmount, 0);
   assert.equal(peach.companionEggsMean, 1, '一胎伴生一颗嫩参或嫩桃，雌雄同株');
@@ -305,8 +305,70 @@ test('蝇魔：卵胎生、一次一胎（采采蝇式），繁体名也认得�
   assert.match(buildRaceCatalogBlock(), /蝇魔/);
 });
 
-test('1.6.0 新增的种族繁体名也认得', async () => {
+test('1.6.0 与 1.7.4 新增种族繁体名也认得', async () => {
   const { canonicalizeRaceName } = await import('../scripts/race_config.js');
-  const expected = { 仙鶴: '仙鹤', 夜梟: '夜枭', 梟熊: '枭熊', 電子幽靈: '电子幽灵', 恐龍族: '恐龙族', 原獸族: '原兽族', 鼠人: '鼠人', 蜚蠊族: '蜚蠊族' };
+  const expected = {
+    仙鶴: '仙鹤', 夜梟: '夜枭', 梟熊: '枭熊', 電子幽靈: '电子幽灵', 恐龍族: '恐龙族', 原獸族: '原兽族', 鼠人: '啮齿族', 蜚蠊族: '蜚蠊族',
+    圖帕: '图帕', 烏爾薩: '乌尔萨', 齧齒族: '啮齿族', 嚙齒族: '啮齿族', 陸行鳥: '陆行鸟', 企鵝族: '企鹅族', 脈望: '脉望', 杜鵑族: '杜鹃族',
+    燈籠魚族: '灯笼鱼族', 利維亞桑族: '利维亚桑族', 金蟬族: '金蝉族', 鏡靈: '镜灵', 高維體: '高维体',
+  };
   for (const [written, race] of Object.entries(expected)) assert.equal(canonicalizeRaceName(written), race, written);
+});
+
+test('百科族名覆盖（displayName）：显示与名录换名、工具反查映回基名、不污染生理档且防撞名', async () => {
+  const {
+    canonicalizeDerivedTypeName,
+    canonicalizeRaceDescriptor,
+    canonicalizeRaceName,
+    formatBloodlineLabel,
+    formatRaceDescriptorDisplay,
+    getDerivedTypeDisplayName,
+    getRaceDisplayName,
+    getRacePhysiologyProfile,
+    setDerivedTypeOverrides,
+    setRacePhysiologyOverrides,
+    validateDerivedTypeDisplayName,
+    validateRaceDisplayName,
+  } = await import('../scripts/race_config.js');
+  const { renderRaceSheetHtml } = await import('../scripts/encyclopedia_sheet.js');
+  const { sanitizeCardSettings } = await import('../scripts/card_settings.js');
+  const cardClean = sanitizeCardSettings({
+    version: 1,
+    racePhysiologyOverrides: { 啮齿族: { displayName: '斯卡文' } },
+    derivedTypeOverrides: { 兽化: { displayName: '狼毒' } },
+  });
+  assert.equal(cardClean.racePhysiologyOverrides.啮齿族.displayName, '斯卡文', '角色卡设定保留族名覆盖');
+  assert.equal(cardClean.derivedTypeOverrides.兽化.displayName, '狼毒', '角色卡设定保留衍生显示名覆盖');
+  try {
+    setRacePhysiologyOverrides({ 啮齿族: { displayName: '斯卡文', introductionLine: 'Skaven，地底鼠人帝国。' } });
+    setDerivedTypeOverrides({ 兽化: { displayName: '狼毒' } });
+    assert.equal(getRaceDisplayName('啮齿族'), '斯卡文');
+    assert.equal(getRaceDisplayName('啮齿族-灰先知'), '斯卡文-灰先知');
+    assert.equal(getDerivedTypeDisplayName('兽化-狼'), '狼毒-狼');
+    assert.equal(formatRaceDescriptorDisplay('[兽化-狼]1/2啮齿族-灰先知x1/2人类'), '[狼毒-狼]1/2斯卡文-灰先知x1/2人类');
+    assert.equal(formatBloodlineLabel('啮齿族x人类', { 啮齿族: 0.5, 人类: 0.5 }), '斯卡文 50% · 人类 50%');
+    // 双向反查：模型直接写同人族名或衍生名，系统无缝映回内置基名
+    assert.equal(canonicalizeRaceName('斯卡文'), '啮齿族');
+    assert.equal(canonicalizeRaceName('斯卡文-灰先知'), '啮齿族-灰先知');
+    assert.equal(canonicalizeDerivedTypeName('狼毒-狼'), '兽化-狼');
+    assert.equal(canonicalizeRaceDescriptor('[狼毒-狼]1/2斯卡文x1/2人类'), '[兽化-狼]1/2啮齿族x1/2人类');
+    // 不污染生理档
+    assert.equal(getRacePhysiologyProfile('啮齿族').displayName, undefined);
+    // 名录与百科资料卡跟随显示名
+    assert.ok(buildRaceCatalogBlock({ withHints: true }).includes('斯卡文(Skaven'));
+    assert.ok(buildRaceCatalogBlock().includes('狼毒'));
+    assert.match(renderRaceSheetHtml('啮齿族'), /斯卡文（原：啮齿族）/);
+    // 冲突校验
+    assert.ok(validateRaceDisplayName('人类', '啮齿族'), '不能与其他内置物种同名');
+    assert.ok(validateRaceDisplayName('斯卡文', '乌尔萨'), '不能与其他物种的覆盖名冲突');
+    assert.equal(validateRaceDisplayName('斯卡文', '啮齿族'), '', '与自己的覆盖名不冲突');
+    assert.ok(validateRaceDisplayName('坏-名', '啮齿族'), '禁用分隔符');
+    assert.ok(validateDerivedTypeDisplayName('血族', '兽化'), '衍生不能与其他衍生同名');
+    assert.ok(validateDerivedTypeDisplayName('斯卡文', '兽化'), '衍生不能与物种覆盖名冲突');
+  } finally {
+    setRacePhysiologyOverrides({});
+    setDerivedTypeOverrides({});
+  }
+  assert.equal(getRaceDisplayName('啮齿族'), '啮齿族', '清除覆盖即还原');
+  assert.equal(canonicalizeRaceName('斯卡文'), '斯卡文', '清除覆盖后不再反查');
 });

@@ -18,8 +18,8 @@ function setup(extra = {}) {
 }
 const params = (chat, name = 'A') => buildVulvaParams(chat, name);
 
-test('种族预设有 129 族，简体、繁体、子项与混血都查得到', () => {
-  assert.equal(Object.keys(VULVA_RACE_PRESETS).length, 129);
+test('种族预设有 151 族，简体、繁体、子项与混血都查得到', () => {
+  assert.equal(Object.keys(VULVA_RACE_PRESETS).length, 151);
   assert.equal(getVulvaRacePreset('蛇人').layout, 'single');
   assert.equal(getVulvaRacePreset('鬣狗族').layout, 'tube');
   assert.equal(getVulvaRacePreset('鬣狗族'), getVulvaRacePreset('鬣狗族-斑'));

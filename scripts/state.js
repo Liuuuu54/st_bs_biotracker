@@ -1831,6 +1831,8 @@ function migrateChatStateSchema(chatState) {
   if (fromVersion < 15) renameStoredRaces(chatState.sires);
   // v15 → v16（1.4.1）：怪菌类改名怪蕈类
   if (fromVersion < 16) renameStoredRaces(chatState.sires);
+  // v22 → v23（1.7.4）：心魇→图帕、华根蕴桃→华根蕴果、熊人族→乌尔萨、鼠人→啮齿族、夺心魔→触手怪
+  if (fromVersion < 23) renameStoredRaces(chatState.sires);
   // v16 → v17（1.4.2）：技能图鉴的内置预设补上适用身体
   if (fromVersion < 17) assignPresetSkillBodies(chatState.skillCatalog);
   // v11 → v12（1.2.4 精方周期）：剑偏移、存量由正规化补预设；季节起点对齐同族已注册者，没有就用名字杂凑
@@ -1851,6 +1853,7 @@ function migrateChatStateSchema(chatState) {
       if (fromVersion < 10 && payload.sires) renameStoredRaces(payload.sires);
       if (fromVersion < 15 && payload.sires) renameStoredRaces(payload.sires);
       if (fromVersion < 16 && payload.sires) renameStoredRaces(payload.sires);
+      if (fromVersion < 23 && payload.sires) renameStoredRaces(payload.sires);
       if (fromVersion < 17) assignPresetSkillBodies(payload.skillCatalog);
       const characters = unpackSnapshotCharacters(payload.characters, false, true);
       if (fromVersion < 12 && payload.sires) {

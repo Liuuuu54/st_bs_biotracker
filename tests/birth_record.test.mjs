@@ -147,11 +147,11 @@ test('生殖疼痛：月经前两天、产后宫缩痛、假宫缩的瞬时痛�
 
 test('孩子注册成精方：种族、血统、衍生、天赋照孩子，孩子记下已注册为', () => {
   const chatState = setup('卵泡期', []);
-  P(chatState).children = [{ name: '小熊', race: '熊人族x人类', bloodline: { 熊人族: 0.5, 人类: 0.5 }, derivedType: '兽化', talents: [{ skillId: 3, level: 2, exp: 0 }] }];
+  P(chatState).children = [{ name: '小熊', race: '乌尔萨x人类', bloodline: { 乌尔萨: 0.5, 人类: 0.5 }, derivedType: '兽化', talents: [{ skillId: 3, level: 2, exp: 0 }] }];
   chatState.sires = { 小熊: { race: '人类', talents: [] } };
   const record = applyRegistryChildToSire(chatState, '小熊', { motherName: 'A', childIndex: 0 });
-  assert.equal(record.race, '熊人族x人类');
-  assert.deepEqual(record.bloodline, { 熊人族: 0.5, 人类: 0.5 });
+  assert.equal(record.race, '乌尔萨x人类');
+  assert.deepEqual(record.bloodline, { 乌尔萨: 0.5, 人类: 0.5 });
   assert.equal(record.derivedType, '兽化');
   assert.deepEqual(record.talents.map((talent) => talent.skillId), [3]);
   assert.deepEqual(record.childSource, { motherName: 'A', childIndex: 0 });
@@ -170,7 +170,7 @@ test('v17 迁移：旧孩子从孕期摘要补出生健康；技能图鉴的预�
   chatState.schemaVersion = 16;
   settings.chatStates.v17 = chatState;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 22);
+  assert.equal(migrated.schemaVersion, 23);
   assert.deepEqual(migrated.characters.A.profile.children[0].birth, { healthRatio: 0.7 });
   assert.deepEqual(migrated.skillCatalog.map((item) => item.body), ['womb', 'any']);
 });

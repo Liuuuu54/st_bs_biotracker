@@ -53,7 +53,7 @@ test('特殊核型保留被选遗传方的全部比例；双特殊核型各半',
  assert.deepEqual(deriveFetusAncestry(half,'哥布林').bloodline,{哥布林:1});
  assert.deepEqual(deriveFetusAncestry(half,'媚魔').bloodline,half.bloodline);
  assert.deepEqual(deriveFetusAncestry('媚魔',half).bloodline,{媚魔:1});
- assert.deepEqual(deriveFetusAncestry('心魇','媚魔').bloodline,{媚魔:0.5,心魇:0.5});
+ assert.deepEqual(deriveFetusAncestry('图帕','媚魔').bloodline,{媚魔:0.5,图帕:0.5});
 });
 test('三源嵌合体按来源数保留三分之一，融合顺序不影响比例',()=>{
  const a={race:'精灵'},b={race:'人类'},c={race:'矮人'};

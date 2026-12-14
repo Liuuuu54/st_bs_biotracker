@@ -189,7 +189,7 @@ test('追踪提示的依个体名单跟着百科覆写走，写实世界不送',
   const { buildTrackerSystemPrompt } = await import('../scripts/prompts/rules.js');
   const { setRacePhysiologyOverrides } = await import('../scripts/race_config.js');
   const note = (payload = {}) => buildTrackerSystemPrompt('', null, payload).split('\n').find((line) => line.includes('必须按剧情传 maleBodySize')) || '';
-  assert.match(note(), /怪兽类.*怪虫类.*怪爬虫类.*心魇/);
+  assert.match(note(), /怪兽类.*怪虫类.*怪爬虫类.*图帕/);
   try {
     setRacePhysiologyOverrides({ 怪兽类: { bodySize: 5, bodySizeSd: 1 }, 人类: { bodySize: 'individual' } });
     assert.ok(!note().includes('怪兽类'));

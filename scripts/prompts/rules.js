@@ -13,7 +13,7 @@
 //   - 手动改楼后的重追判断（edit_gate.js）：给决策接口的选项说明，按改动内容组句
 //   - 追踪视角里数值换成的文字刻度（健康、亲密度等），在 tracker.js 的视角投影
 import { PSY_MENS_BOOL_FIELDS, PSY_MENS_FIELDS, PSY_PREG_BOOL_FIELDS, PSY_PREG_FIELDS, PSY_STAGE_KEYS } from '../registry_psy_config.js';
-import { BODY_SIZE_INDIVIDUAL, BODY_SIZE_LEVEL_NAMES, computePostpartumRecoveryDays, DERIVED_TYPE_RACES, deriveFetusAncestry, formatBloodline, getAllRaces, getCompanionEggsMeanByRace, getDerivedTypeFluxProfile, getDerivedTypeIntroductionLine, getDerivedTypeMetabolismExemptions, getEmbryoTypeByRace, getMergedMetabolismPace, METABOLISM_TYPES, getFetalBulkRatioByRace, getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile, getRaceComponents, getRaceGroupsByEmbryoType, getRaceInheritanceMode, getRaceIntroductionLine, getRacePhysiologyProfile, getRecoveryCoefficientByRace, isPaternalTie, isRaceInCatalogSelection, normalizeRaceCatalogSelection, RACE_BODY_PLAN_LABELS } from '../race_config.js';
+import { BODY_SIZE_INDIVIDUAL, BODY_SIZE_LEVEL_NAMES, computePostpartumRecoveryDays, DERIVED_TYPE_RACES, deriveFetusAncestry, formatBloodline, getAllRaces, getCompanionEggsMeanByRace, getDerivedTypeDisplayName, getDerivedTypeFluxProfile, getDerivedTypeIntroductionLine, getDerivedTypeMetabolismExemptions, getEmbryoTypeByRace, getMergedMetabolismPace, METABOLISM_TYPES, getFetalBulkRatioByRace, getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile, getRaceComponents, getRaceDisplayName, getRaceGroupsByEmbryoType, getRaceInheritanceMode, getRaceIntroductionLine, getRacePhysiologyProfile, getRecoveryCoefficientByRace, isPaternalTie, isRaceInCatalogSelection, normalizeRaceCatalogSelection, RACE_BODY_PLAN_LABELS } from '../race_config.js';
 import { deriveFetusTags, describeFetusTags } from '../fetus_tags.js';
 import { FETAL_GROWTH_SHAPE_HINTS, FETAL_GROWTH_SHAPE_LABELS, normalizeFetalGrowthShape } from '../fetal_growth.js';
 import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGES } from '../stage_config.js';
@@ -1126,8 +1126,9 @@ export function buildRaceCatalogBlock({ withHints = false, selection = null } = 
   const groupLines = getRaceGroupsByEmbryoType().map(({ label, races }) => {
     const names = races.filter((race) => !selectedRaces || selectedRaces.has(race)).map((race) => {
       // 注册时附体型与体态，方便选种族、填 base.bodySize；追踪请求不带提示以省 token
+      const displayName = getRaceDisplayName(race);
       const hint = withHints ? [buildRaceCatalogHint(getRaceIntroductionLine(race)), getRaceCatalogBodyTag(race)].filter(Boolean).join('·') : '';
-      return hint ? `${race}(${hint})` : race;
+      return hint ? `${displayName}(${hint})` : displayName;
     });
     return names.length > 0 ? `- ${label}: ${names.join('、')}` : '';
   }).filter(Boolean);
@@ -1138,8 +1139,9 @@ export function buildRaceCatalogBlock({ withHints = false, selection = null } = 
     '以下是本故事启用的系统内建物种，写 base.race、fatherRace、bsAddSperm.race 时应从下列项目中选择。',
     ...groupLines,
     derivedTypes.length > 0 ? `- 衍生类型（写作 [类型]种族，如 [血族]人类）: ${derivedTypes.map((type) => {
+      const displayType = getDerivedTypeDisplayName(type);
       const hint = withHints ? buildRaceCatalogHint(getDerivedTypeIntroductionLine(type)) : '';
-      return hint ? `${type}(${hint})` : type;
+      return hint ? `${displayType}(${hint})` : displayType;
     }).join('、')}` : '',
     '名录外的形象请就近归入本次名录中最相似的一项，不要自创种族名——自创名称在系统内查不到生理参数。',
     '混血以 x 分隔，装饰子项以 - 附加；两侧只能使用本次名录列出的种族名。',
@@ -1546,9 +1548,10 @@ function buildSingleRacePhysiologyBlock(race, { growthDetail = false, compact = 
   const profile = getRacePhysiologyProfile(race);
   if (!profile) return '';
   const introductionLine = getRaceIntroductionLine(race);
+  const displayName = getRaceDisplayName(race);
   if (compact) {
     return [
-      `【${sanitizePromptText(race)}】${introductionLine || ''}`,
+      `【${sanitizePromptText(displayName)}】${introductionLine || ''}`,
       `周期${formatCycleWithDormancy(profile.menstrualLengthRatio, profile.dormancyDays, profile.seasonCycles)}，孕期${formatGestation(profile.gestationSpeciesSpeed)}，基准恢复${computePostpartumRecoveryDays({ recoveryCoefficient: profile.recoveryCoefficient })}天`,
       `分娩难度${formatNumber(profile.birthDifficulty)}，承载耐受${formatNumber(profile.breedTolerance)}，胎量×${formatNumber(getFetalBulkRatioByRace(race))}，${FETAL_GROWTH_SHAPE_LABELS[getFetalGrowthShapeByRace(race)]}`,
       `体型${getRaceCatalogBodyTag(race)}`, getMetabolismPaceText(race, null, null, true),
@@ -1556,7 +1559,7 @@ function buildSingleRacePhysiologyBlock(race, { growthDetail = false, compact = 
     ].filter(Boolean).map(part => part.replace(/。$/, '')).join('。');
   }
   return [
-    `【${sanitizePromptText(race)}】`,
+    `【${sanitizePromptText(displayName)}】`,
     introductionLine ? `- 物种短敘述: ${introductionLine}` : '',
     `- 经期长度: ${formatCycleWithDormancy(profile.menstrualLengthRatio, profile.dormancyDays, profile.seasonCycles)}`,
     `- 妊娠长度: ${formatGestation(profile.gestationSpeciesSpeed)}`,

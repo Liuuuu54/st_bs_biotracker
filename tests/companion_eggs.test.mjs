@@ -172,7 +172,7 @@ test('胎儿份量倍率：一窝越大每只越小，多产性不高于人类�
   assert.equal(getFetalBulkRatioByRace('人类'), 1);
   assert.equal(getFetalBulkRatioByRace('精灵'), 1);
   assert.equal(Number(getFetalBulkRatioByRace('月兔').toFixed(2)), 0.68);
-  assert.equal(Number(getFetalBulkRatioByRace('兽耳族').toFixed(2)), 0.74);
+  assert.equal(Number(getFetalBulkRatioByRace('兽耳族').toFixed(2)), 0.75);
   assert.equal(Number(getFetalBulkRatioByRace('蛙族').toFixed(2)), 0.44);
   // 伴生卵也算进一窝：同样排卵与同卵率，多卵的那族每只更小
   assert.ok(getFetalBulkRatioByRace('蛙族') < getFetalBulkRatioByRace('月兔'));

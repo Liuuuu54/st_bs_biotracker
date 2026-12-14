@@ -27,9 +27,9 @@ test('未知混血成分被标记而非静默丢弃', () => {
 });
 
 test('同基种族 subtype 混血不重复加权', () => {
-  // 兽耳族-兔 与 兽耳族-猫 应归并成单一个 兽耳族 成分，否则兽耳族被双重加权
+  // 兽耳族-兔 与 兽耳族-猫 应归并成单一个 兽耳族 成分，否则兽耳族被双重加权（50% 1.2 + 50% 1.0 → 调和平均 1.0909...）
   const merged = getMergedRacePhysiologyProfile('兽耳族-兔x人类x兽耳族-猫');
-  assert.ok(Math.abs(merged.gestationSpeciesSpeed - 1.2307692307692308) < 0.0001);
+  assert.ok(Math.abs(merged.gestationSpeciesSpeed - (2 / (1 / 1.2 + 1))) < 0.0001);
 });
 
 test('bs_race 块内的种族/精子字段注入被消毒', async () => {

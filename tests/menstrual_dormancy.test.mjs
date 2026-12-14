@@ -34,7 +34,7 @@ test('长周期物种的倍率降回活动周期，其余长度转成乏情；�
   assert.equal(getRacePhysiologyProfile('人类').dormancyDays, 0);
   assert.equal(getRacePhysiologyProfile('哥布林').dormancyDays, 0, '没写的内置物种补 0');
   assert.equal(getRacePhysiologyProfile('哥布林').seasonCycles, 1);
-  assert.deepEqual([getRacePhysiologyProfile('兽耳族').dormancyDays, getRacePhysiologyProfile('兽耳族').seasonCycles], [120, 3], '兽娘一年两次发情季');
+  assert.deepEqual([getRacePhysiologyProfile('兽耳族').dormancyDays, getRacePhysiologyProfile('兽耳族').seasonCycles], [90, 3], '兽耳族保留春秋发情季');
   for (const race of ['米诺陶族', '萨堤尔族', '月兔']) assert.equal(getRacePhysiologyProfile(race).seasonCycles, 3, race);
   assert.equal(getMergedRacePhysiologyProfile('天使x人类').dormancyDays, 161);
   assert.equal(calculateRaceImplantationDays('天使'), 9, '着床前只看活动周期 42 天');

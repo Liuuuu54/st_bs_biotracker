@@ -23,7 +23,7 @@ import { reconcileNourishment } from './nourishment.js';
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 22;
+export const CHAT_STATE_SCHEMA_VERSION = 23;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -243,10 +243,10 @@ function migrateCharacterV7ToV8(character, { minutesPassed = 0 } = {}) {
 const LEGACY_MENSTRUAL_RATIO_V10 = Object.freeze({
   天使: 13, 恶魔: 13, 西方龙: 4, 东方龙: 4, 狮鹫: 3.5,
   精灵: 3, 卓尔: 3, 妖精: 3, 甲壳族: 3, 斯芬克斯: 3, 空鲸: 3, 宝石人: 3, 羽蛇: 3,
-  兽耳族: 0.75, 米诺陶族: 0.75, 萨堤尔族: 0.75, 月兔: 0.5, 妖狐: 1, 化狸: 0.75, 镰鼬: 0.75, 赛尔克族: 1, 鲛人: 1, 蛇人: 1, 龟族: 2, 华根蕴桃: 1.5,
+  兽耳族: 0.75, 米诺陶族: 0.75, 萨堤尔族: 0.75, 月兔: 0.5, 妖狐: 1, 化狸: 0.75, 镰鼬: 0.75, 赛尔克族: 1, 鲛人: 1, 蛇人: 1, 龟族: 2, 华根蕴果: 1.5,
   半人马: 1, 独角兽: 1.5, 天马: 1.5, 半人鹿: 1.25, 貓又: 0.75, 地狱犬: 1.5,
   鸟族: 1, 天狗: 1, 赛壬: 1, 爱那温: 1, 蜥蜴人: 0.75, 鱼人: 2, 蝾螈族: 1, 蛙族: 0.5, 海马族: 1.5, 绒虫族: 1.5,
-  巨人: 2, 杜拉罕: 2, 魔族: 2, 海德拉: 2, 修格斯: 2, 夺心魔: 2, 眼魔: 2,
+  巨人: 2, 杜拉罕: 2, 魔族: 2, 海德拉: 2, 修格斯: 2, 眼魔: 2,
   麒麟: 1.75, 凤凰: 1.75, 白泽: 1.75, 米戈: 1.5, 深潜者: 1.5, 星繭族: 1.5, 灯神: 1.5, 梅杜莎: 1.5,
 });
 
@@ -411,6 +411,11 @@ function migrateCharacterV21ToV22(character) {
   reconcileNourishment(profile);
 }
 
+/** v22 → v23（1.7.4 151 族改名）：心魇→图帕、华根蕴桃→华根蕴果、熊人族→乌尔萨、鼠人→啮齿族、夺心魔→触手怪 */
+function migrateCharacterV22ToV23(character) {
+  renameRacesDeep(character);
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -440,6 +445,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   19: migrateCharacterV19ToV20,
   20: migrateCharacterV20ToV21,
   21: migrateCharacterV21ToV22,
+  22: migrateCharacterV22ToV23,
 });
 
 export function getChatStateSchemaVersion(chatState) {

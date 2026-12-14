@@ -90,7 +90,7 @@ for (const pooled of [true]) { // 1.6.1 起只剩混合池
     assert.equal(base(chat).seasonCycle, 0);
   });
 
-  for (const [race, cycles, dormancy] of [['兽耳族', 3, 120], ['半人马', 8, 197]]) {
+  for (const [race, cycles, dormancy] of [['米诺陶族', 3, 120], ['半人马', 8, 197]]) {
     test(`${mode}${race}第${cycles - 1}轮月经后直接卵泡，第${cycles}轮完成才归零进入乏情`, () => {
       const chat = setup(pooled, race, '月经期', 0, cycles - 2);
       pass(chat, 3.875);
@@ -109,7 +109,7 @@ for (const pooled of [true]) { // 1.6.1 起只剩混合池
   }
 
   test(`${mode}跨两季长跳与不在边界的小数切片及JSON恢复保持季节与阶段相同`, () => {
-    const original = setup(pooled, '兽耳族', '卵泡期', 1.125);
+    const original = setup(pooled, '米诺陶族', '卵泡期', 1.125);
     const whole = copy(original);
     let sliced = copy(original);
     pass(whole, 390.375);
@@ -127,7 +127,7 @@ for (const pooled of [true]) { // 1.6.1 起只剩混合池
 
   test(`${mode}v11原生JSON和完整及差分快照保留季节轮次，恢复后仍按第八轮进入乏情`, () => {
     const chat = setup(pooled, '半人马', '月经期', 3.5, 6);
-    assert.equal(chat.schemaVersion, 22);
+    assert.equal(chat.schemaVersion, 23);
     const ctx = { chatId: `season-v11-${pooled}`, chat: [{ name: '母方', is_user: false, mes: '本季第七轮' }] };
     state.recordChatStateSnapshot(ctx, chat, { messageCount: 1, reason: 'season-before' });
     pass(chat, 0.375);

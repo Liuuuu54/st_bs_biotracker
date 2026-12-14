@@ -3056,7 +3056,7 @@ export function getSymptomStageBand(stage) {
   return '';
 }
 
-/** 17 种覆盖 129 族＋13 衍生的通用躯体症状 SVG 图标键（1.6.7） */
+/** 17 种覆盖 151 族＋13 衍生的通用躯体症状 SVG 图标键（1.6.7） */
 export const SOMATIC_ICON_KEYS = Object.freeze([
   'pain', 'pressure', 'breath', 'dizzy', 'weak',
   'fluid', 'shell', 'spore',

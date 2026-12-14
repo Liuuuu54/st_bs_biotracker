@@ -2,7 +2,7 @@
 import { buildGrowthChartSvg } from './growth_chart.js';
 import { buildRaceEncyclopediaView, getEmbryoTypeReferenceText } from './prompts/rules.js';
 import { raceIconSvg } from './race_icons.js';
-import { METABOLISM_TYPES, OUTLET_LAYOUT_LABELS, getRaceCanalTexture, getRaceOutletOptions, getRacePhysiologyProfile, getRaceSwordSuggestion } from './race_config.js';
+import { METABOLISM_TYPES, OUTLET_LAYOUT_LABELS, getRaceCanalTexture, getRaceDisplayName, getRaceOutletOptions, getRacePhysiologyProfile, getRaceSwordSuggestion } from './race_config.js';
 import { describeOutletLook } from './outlet_look.js';
 import { describeSwordTraits } from './sires.js';
 import { getPouchDefault } from './belly_pouch.js';
@@ -130,8 +130,9 @@ export function renderRaceSheetHtml(race) {
       <summary class="bs-bt-track-section-title">胚型设定：${escapeHtml(view.embryoType)}</summary>
       ${lore.slice(1).map((line) => `<p>${escapeHtml(line.replace(/^-/, ''))}</p>`).join('')}
     </details>` : '';
+  const displayName = getRaceDisplayName(race);
   return renderSheetHtml({
-    title: race,
+    title: displayName !== race ? `${displayName}（原：${race}）` : race,
     icon: raceIconSvg({ race }),
     tags: [...view.tags, ...buildRaceTraitTags(race)],
     introduction: view.introduction,

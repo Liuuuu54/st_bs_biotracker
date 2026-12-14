@@ -36,6 +36,7 @@ import {
   RACE_INHERITANCE_FIELD,
   RACE_INHERITANCE_MODES,
   RACE_INTRODUCTION_FIELD,
+  RACE_DISPLAY_NAME_FIELD,
   RACE_CATALOG_SELECTION_VERSION,
   normalizeRaceCatalogSelection,
   RACE_PHYSIOLOGY_FIELDS,
@@ -56,11 +57,13 @@ import {
   getBaseRaceName,
   formatBloodlineLabel,
   getDerivedTypeFluxProfile,
+  getDerivedTypeDisplayName,
   getDerivedTypeInheritanceProfile,
   getDerivedTypeSireCycleProfile,
   getDerivedTypeIntroductionLine,
   getDerivedTypeMetabolismExemptions,
   getDerivedTypeOverride,
+  getRaceDisplayName,
   getRaceGroupsByEmbryoType,
   getRaceIntroductionLine,
   getRacePhysiologyOverride,
@@ -81,6 +84,8 @@ import {
   isCustomRace,
   sanitizeRacePhysiologyProfilePatch,
   validateCustomRaceName,
+  validateDerivedTypeDisplayName,
+  validateRaceDisplayName,
   OUTLET_LAYOUT_LABELS,
   getCharacterOutletLayout,
   getRegistryOutletOptions,
@@ -3398,6 +3403,16 @@ function getRacePhysiologyInputValue(race, field) {
   return builtin[field] === null ? '' : String(builtin[field]);
 }
 
+// 编辑卡片时，未覆写的族名覆盖沿用全域覆写，再落回空（沿用原名）
+function getRaceDisplayNameBaseValue(race) {
+  return isEditingCard() ? String(getSettings(getContextSafe()).racePhysiologyOverrides?.[race]?.[RACE_DISPLAY_NAME_FIELD] || '') : '';
+}
+
+function getRaceDisplayNameInputValue(race) {
+  const local = getEncyclopediaEditorSettings().racePhysiologyOverrides?.[race]?.[RACE_DISPLAY_NAME_FIELD];
+  return local !== undefined ? String(local || '') : getRaceDisplayNameBaseValue(race);
+}
+
 // 编辑卡片时，未覆写的短敘述沿用全域覆写，再落回内置
 function getRaceIntroductionBaseValue(race) {
   const globalLine = isEditingCard() ? getSettings(getContextSafe()).racePhysiologyOverrides?.[race]?.[RACE_INTRODUCTION_FIELD] : '';
@@ -3423,6 +3438,29 @@ function renderRacePhysiologyEditor(race) {
   if (!builtin) {
     editorNode.textContent = '此种族没有内置生理资料。';
     return;
+  }
+
+  if (!isCustomRace(race)) {
+    const displayLabel = document.createElement('label');
+    displayLabel.className = 'bs-bt-race-editor-field bs-bt-race-editor-field-wide';
+    displayLabel.setAttribute('for', 'bs-bt-race-display-name');
+    const displayText = document.createElement('span');
+    displayText.textContent = '族名覆盖（显示名）';
+    displayLabel.appendChild(displayText);
+    const displayInput = document.createElement('input');
+    displayInput.id = 'bs-bt-race-display-name';
+    displayInput.type = 'text';
+    displayInput.className = 'text_pole';
+    displayInput.maxLength = 12;
+    displayInput.dataset.raceDisplayNameField = RACE_DISPLAY_NAME_FIELD;
+    displayInput.value = getRaceDisplayNameInputValue(race);
+    displayInput.placeholder = `留空沿用「${race}」；换皮显示与提示词名称，不改存档键、删覆盖即还原`;
+    displayLabel.appendChild(displayInput);
+    const displayBadge = document.createElement('span');
+    displayBadge.className = 'bs-bt-race-editor-badge';
+    displayBadge.textContent = getEditorFieldSource('racePhysiologyOverrides', race, RACE_DISPLAY_NAME_FIELD);
+    displayLabel.appendChild(displayBadge);
+    editorNode.appendChild(displayLabel);
   }
 
   const introductionLabel = document.createElement('label');
@@ -3903,6 +3941,19 @@ function collectRacePhysiologyEditorProfile(race, { onlyDiff = false } = {}) {
   const builtin = base && { ...base, ...(isEditingCard() && !isCustomRace(race) ? getSettings(getContextSafe()).racePhysiologyOverrides?.[race] : {}) };
   if (!builtin) return null;
   const result = {};
+  const displayNameInput = document.querySelector(`[data-race-display-name-field="${RACE_DISPLAY_NAME_FIELD}"]`);
+  if (displayNameInput instanceof HTMLInputElement && !isCustomRace(race)) {
+    const value = String(displayNameInput.value || '').trim();
+    const error = validateRaceDisplayName(value, race);
+    if (error) {
+      const statusNode = document.getElementById('bs-bt-race-editor-status');
+      if (statusNode) statusNode.textContent = `族名覆盖无效：${error}`;
+      return null;
+    }
+    const baseValue = getRaceDisplayNameBaseValue(race);
+    const normalized = value === race ? '' : value;
+    if (normalized && (!onlyDiff || normalized !== baseValue)) result[RACE_DISPLAY_NAME_FIELD] = normalized;
+  }
   const introductionInput = document.querySelector(`[data-race-introduction-field="${RACE_INTRODUCTION_FIELD}"]`);
   if (introductionInput instanceof HTMLTextAreaElement) {
     const value = String(introductionInput.value || '').trim();
@@ -4161,17 +4212,20 @@ function renderDerivedTypeEditor(derivedType) {
   if (!editor || !builtinFlux || !builtinInheritance) return;
   const override = getEncyclopediaEditorSettings().derivedTypeOverrides?.[derivedType] || {};
   const flux = { ...builtinFlux, ...override };
+  const globalDerived = isEditingCard() ? getSettings(getContextSafe()).derivedTypeOverrides?.[derivedType] || {} : {};
+  const displayName = override.displayName !== undefined ? String(override.displayName || '') : String(globalDerived.displayName || '');
   const introductionLine = override.introductionLine || DERIVED_TYPE_INTRODUCTION_LINES[derivedType] || '';
   const inheritance = { ...builtinInheritance, ...override };
   const cycle = { ...(DERIVED_TYPE_SIRE_CYCLE_PROFILES[derivedType] || {}), ...override };
   editor.innerHTML =
+    '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>显示名覆盖</span><input id="bs-bt-derived-display-name" class="text_pole" type="text" maxlength="12" placeholder="留空沿用「' + escapeHtml(derivedType) + '」；不改存档键" value="' + escapeHtml(displayName) + '" /></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>衍生短敘述</span><textarea id="bs-bt-derived-introduction-line" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(introductionLine) + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>Flux 描述</span><textarea id="bs-bt-derived-flux-definition" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(flux.fluxDefinition || '') + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field"><span>遗传速度</span><input id="bs-bt-derived-inheritance-speed" class="text_pole" type="number" min="0" step="0.01" value="' + escapeHtml(inheritance.inheritanceSpeed) + '" /></label>' +
     '<label class="bs-bt-race-editor-field" title="精方精力周期的起伏：波峰品质 ×(1＋幅度)。填 0 没有周期，默认 0.1"><span>精力周期幅度</span><input id="bs-bt-derived-sire-cycle-amplitude" class="text_pole" type="number" min="0" max="3" step="0.05" value="' + escapeHtml(cycle.sireCycleAmplitude ?? 0.1) + '" /></label>' +
     '<label class="bs-bt-race-editor-field" title="填 0 是平滑起伏；填几天就平时持平，每轮只有这几天冲高（易感期、发情期）"><span>精力周期峰期（天）</span><input id="bs-bt-derived-sire-cycle-peak" class="text_pole" type="number" min="0" max="60" step="1" value="' + escapeHtml(cycle.sireCyclePeakDays ?? 0) + '" /></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide" title="精方冲到高峰时，摘要行写给模型的状态。留空就写通用的「正值精力高峰，精液浓稠量多」"><span>精力周期短叙述</span><textarea id="bs-bt-derived-sire-cycle-prompt" class="text_pole bs-bt-race-introduction-input" placeholder="例：正值易感期：信息素浓烈失控……">' + escapeHtml(cycle.sireCyclePrompt || '') + '</textarea></label>';
-  const fields = ['introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
+  const fields = ['displayName', 'introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
   editor.querySelectorAll('label').forEach((label, index) => {
     const badge = document.createElement('span');
     badge.className = 'bs-bt-race-editor-badge';
@@ -4186,6 +4240,14 @@ function collectDerivedTypeEditorOverride(derivedType) {
   if (!builtinFlux || !builtinInheritance) return null;
   const result = {};
   const globalOverride = isEditingCard() ? getSettings(getContextSafe()).derivedTypeOverrides?.[derivedType] || {} : {};
+  const rawDisplayName = String(document.getElementById('bs-bt-derived-display-name')?.value || '').trim();
+  const displayError = validateDerivedTypeDisplayName(rawDisplayName, derivedType);
+  if (displayError) {
+    if (globalThis.alert) globalThis.alert(`显示名覆盖无效：${displayError}`);
+    return null;
+  }
+  const normalizedDisplay = rawDisplayName === derivedType ? '' : rawDisplayName;
+  if (normalizedDisplay && normalizedDisplay !== String(globalOverride.displayName || '')) result.displayName = normalizedDisplay;
   const introductionLine = String(document.getElementById('bs-bt-derived-introduction-line')?.value || '').trim();
   const fluxDefinition = String(document.getElementById('bs-bt-derived-flux-definition')?.value || '').trim();
   const speed = Number(document.getElementById('bs-bt-derived-inheritance-speed')?.value);
@@ -4338,7 +4400,8 @@ function renderRaceEncyclopediaPage(ctx = null) {
     for (const race of group.races) {
       const option = document.createElement('option');
       option.value = race;
-      option.textContent = race;
+      const display = getRaceDisplayName(race);
+      option.textContent = display !== race ? `${display}（${race}）` : race;
       option.selected = race === selectedRaceEncyclopedia;
       optgroup.appendChild(option);
     }
@@ -4348,7 +4411,8 @@ function renderRaceEncyclopediaPage(ctx = null) {
   for (const derivedType of DERIVED_ENCYCLOPEDIA_LIST) {
     const option = document.createElement('option');
     option.value = derivedType;
-    option.textContent = derivedType;
+    const display = getDerivedTypeDisplayName(derivedType);
+    option.textContent = display !== derivedType ? `${display}（${derivedType}）` : derivedType;
     option.selected = derivedType === selectedDerivedEncyclopedia;
     derivedSelectNode.appendChild(option);
   }
@@ -4402,8 +4466,9 @@ function renderRaceEncyclopediaPage(ctx = null) {
     : sireCycle.sireCyclePeakDays > 0
       ? `每轮约 ${sireCycle.sireCyclePeakDays} 天冲高，最高 ×${(1 + sireCycle.sireCycleAmplitude).toFixed(2)}`
       : `平滑起伏 ±${Math.round(sireCycle.sireCycleAmplitude * 100)}%`;
+  const derivedDisplay = getDerivedTypeDisplayName(selectedDerivedEncyclopedia);
   derivedOutputNode.innerHTML = renderSheetHtml({
-    title: selectedDerivedEncyclopedia,
+    title: derivedDisplay !== selectedDerivedEncyclopedia ? `${derivedDisplay}（原：${selectedDerivedEncyclopedia}）` : selectedDerivedEncyclopedia,
     tags: [`Flux：${fluxName}`],
     introduction: introductionLine,
     sections: [{
