@@ -4086,22 +4086,61 @@
     inset 0 0 28px rgba(21, 13, 8, 0.5);
 }
 
-#bs-biotracker-settings.theme-steampunk.bs-bt-device::before {
+/* 蒸汽底座：两侧铜制百叶排气孔 + 微微升起的暖白蒸气，挂在按键列容器上，不随屏幕高度错位 */
+#bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons::before {
   content: '';
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 6px;
-  height: 108px;
+  left: -6px;
+  right: -6px;
+  bottom: 0;
+  height: 68px;
   pointer-events: none;
-  opacity: 0.24;
+  z-index: -2;
   background:
-    radial-gradient(circle at 50% 50%, transparent 0 24px, rgba(209, 168, 90, 0.62) 25px 29px, transparent 30px),
-    repeating-conic-gradient(from 0deg, rgba(209, 168, 90, 0.5) 0 10deg, transparent 10deg 20deg);
-  background-repeat: no-repeat;
-  background-size: 156px 108px, 156px 108px;
-  background-position: center, center;
-  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+    repeating-linear-gradient(180deg, rgba(15, 9, 5, 0.72) 0 3px, rgba(209, 168, 90, 0.22) 3px 4px, transparent 4px 8px) 6px 50% / 38px 34px no-repeat,
+    repeating-linear-gradient(180deg, rgba(15, 9, 5, 0.72) 0 3px, rgba(209, 168, 90, 0.22) 3px 4px, transparent 4px 8px) calc(100% - 6px) 50% / 38px 34px no-repeat,
+    linear-gradient(90deg, transparent, rgba(209, 168, 90, 0.22) 22%, rgba(209, 168, 90, 0.08) 50%, rgba(209, 168, 90, 0.22) 78%, transparent) 50% 50% / 100% 2px no-repeat;
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons::after {
+  content: '';
+  position: absolute;
+  left: -14px;
+  right: -14px;
+  bottom: -10px;
+  height: 96px;
+  pointer-events: none;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse 36px 26px at 14% 62%, rgba(244, 232, 208, 0.22), rgba(244, 232, 208, 0.06) 52%, transparent 74%),
+    radial-gradient(ellipse 26px 20px at 20% 38%, rgba(244, 232, 208, 0.14), transparent 72%),
+    radial-gradient(ellipse 36px 26px at 86% 62%, rgba(244, 232, 208, 0.22), rgba(244, 232, 208, 0.06) 52%, transparent 74%),
+    radial-gradient(ellipse 26px 20px at 80% 38%, rgba(244, 232, 208, 0.14), transparent 72%);
+  filter: blur(4px);
+  animation: bsbt-steampunk-steam 4.8s ease-in-out infinite;
+}
+
+@keyframes bsbt-steampunk-steam {
+  0%, 100% {
+    transform: translateY(2px) scale(0.98);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(-6px) scale(1.04);
+    opacity: 1;
+  }
+}
+
+#bs-biotracker-settings.theme-steampunk.bs-bt-static-motion .bs-bt-physical-buttons::after {
+  animation: none;
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons::after {
+    animation: none;
+    opacity: 0.85;
+  }
 }
 
 #bs-biotracker-settings.theme-steampunk > :not(.bs-bt-hardware-detail) {
@@ -4385,6 +4424,14 @@
     0 8px 16px rgba(3, 7, 6, 0.58),
     0 0 20px rgba(104, 214, 194, 0.24),
     inset 0 0 18px rgba(91, 59, 115, 0.26);
+}
+.bs-bt-floating-sphere.bs-bt-static-motion {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bs-bt-floating-sphere.theme-eldritch {
+    animation: none;
+  }
 }
 
 @keyframes bs-bt-eldritch-breathe {
@@ -8381,7 +8428,7 @@
   box-shadow: none;
 }
 
-/* 9 蒸汽：圆形黄铜旋钮，外圈四颗铆钉 */
+/* 9 蒸汽：圆形黄铜旋钮，外圈四颗铆钉 + 锁死在按钮中心的 12 齿黄铜齿轮座 */
 #bs-biotracker-settings.theme-steampunk #bs-bt-home-button {
   width: 58px;
   height: 58px;
@@ -8390,17 +8437,59 @@
   background: radial-gradient(circle at 38% 32%, #f3d27a, #b88a3d 45%, #6b4420 80%);
   color: #2a1b12;
   box-shadow: 0 4px 0 #2a1b12, inset 0 0 0 5px rgba(42, 27, 18, 0.22);
+  top: 0;
+  transition: top 0.12s ease, box-shadow 0.12s ease;
+}
+#bs-biotracker-settings.theme-steampunk #bs-bt-home-button:active {
+  transform: none;
+  top: 2px;
+  box-shadow: 0 2px 0 #2a1b12, inset 0 0 0 5px rgba(42, 27, 18, 0.28);
 }
 #bs-biotracker-settings.theme-steampunk #bs-bt-home-button::before {
   content: '';
   position: absolute;
   inset: 2px;
   border-radius: 50%;
+  pointer-events: none;
   background:
     radial-gradient(circle at 50% 7%, #f4e4c2 0 2px, #4a2f1f 2.5px 3px, transparent 3.5px),
     radial-gradient(circle at 93% 50%, #f4e4c2 0 2px, #4a2f1f 2.5px 3px, transparent 3.5px),
     radial-gradient(circle at 50% 93%, #f4e4c2 0 2px, #4a2f1f 2.5px 3px, transparent 3.5px),
     radial-gradient(circle at 7% 50%, #f4e4c2 0 2px, #4a2f1f 2.5px 3px, transparent 3.5px);
+}
+#bs-biotracker-settings.theme-steampunk #bs-bt-home-button::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 84px;
+  height: 84px;
+  transform: translate(-50%, -50%) rotate(0deg);
+  z-index: -1;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23e8c474'/%3E%3Cstop offset='.5' stop-color='%239c6d2f'/%3E%3Cstop offset='1' stop-color='%23563418'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg fill='url(%23g)' stroke='%2323140b' stroke-width='1.5'%3E%3Cpath d='M45 3h10l2 9a39 39 0 0 1 8 3l7-6 8 6-4 8a39 39 0 0 1 6 6l8-4 6 8-6 7a39 39 0 0 1 3 8l9 2v10l-9 2a39 39 0 0 1-3 8l6 7-6 8-8-4a39 39 0 0 1-6 6l4 8-8 6-7-6a39 39 0 0 1-8 3l-2 9H45l-2-9a39 39 0 0 1-8-3l-7 6-8-6 4-8a39 39 0 0 1-6-6l-8 4-6-8 6-7a39 39 0 0 1-3-8l-9-2V45l9-2a39 39 0 0 1 3-8l-6-7 6-8 8 4a39 39 0 0 1 6-6l-4-8 8-6 7 6a39 39 0 0 1 8-3z'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='36' fill='none' stroke='%23f4e4c2' stroke-opacity='.32' stroke-width='1.2'/%3E%3Ccircle cx='50' cy='50' r='31' fill='%2325170e' stroke='%23d1a85a' stroke-opacity='.45' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
+  transition: transform 0.5s ease, top 0.12s ease;
+}
+#bs-biotracker-settings.theme-steampunk #bs-bt-home-button:hover::after,
+#bs-biotracker-settings.theme-steampunk #bs-bt-home-button:focus-visible::after {
+  transform: translate(-50%, -50%) rotate(22deg);
+}
+#bs-biotracker-settings.theme-steampunk #bs-bt-home-button:active::after {
+  top: calc(50% - 2px);
+}
+#bs-biotracker-settings.theme-steampunk.bs-bt-static-motion #bs-bt-home-button:hover::after,
+#bs-biotracker-settings.theme-steampunk.bs-bt-static-motion #bs-bt-home-button:focus-visible::after {
+  transform: translate(-50%, -50%) rotate(0deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  #bs-biotracker-settings.theme-steampunk #bs-bt-home-button::after {
+    transition: none;
+  }
+  #bs-biotracker-settings.theme-steampunk #bs-bt-home-button:hover::after,
+  #bs-biotracker-settings.theme-steampunk #bs-bt-home-button:focus-visible::after {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
 }
 #bs-biotracker-settings.theme-steampunk.bs-bt-device > .bs-bt-side-key::before {
   width: 6px;

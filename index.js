@@ -7432,7 +7432,7 @@ function mountWombView(ctx, content, viewModel) {
   const themeColors = readWombThemeColors(settings.theme);
   const theme = JSON.stringify(themeColors);
   const animated = settings.wombAnimation !== false;
-  document.getElementById('bs-biotracker-settings')?.classList.toggle('bs-bt-static-motion', !animated);
+  syncStaticMotionClass(animated);
   if (!wombCanvas) {
     wombCanvas = document.createElement('canvas');
     wombCanvas.className = 'bs-bt-womb-canvas';
@@ -12012,10 +12012,17 @@ function showFloatingSphereIfAlways(ctx) {
   restoreFloatingSpherePositionForElement(sphere);
 }
 
+function syncStaticMotionClass(animated) {
+  const isStatic = !animated;
+  document.getElementById(PANEL_ID)?.classList.toggle('bs-bt-static-motion', isStatic);
+  document.getElementById('bs-bt-floating-sphere')?.classList.toggle('bs-bt-static-motion', isStatic);
+}
+
 function applyTheme(settings) {
   const root = document.getElementById(PANEL_ID);
   const sphere = document.getElementById('bs-bt-floating-sphere');
   if (!root) return;
+  syncStaticMotionClass(settings?.wombAnimation !== false);
   for (const key of Object.keys(THEME_CONFIG)) {
     root.classList.remove(`theme-${key}`);
     if (sphere) sphere.classList.remove(`theme-${key}`);
@@ -12826,6 +12833,7 @@ function readSettingsFromForm(ctx) {
   settings.trackerTokenBudget = Math.max(500, Math.min(100000, Math.floor(Number(getValue('bs-bt-tracker-token-budget')) || DEFAULT_SETTINGS.trackerTokenBudget)));
   settings.lukerMultiAgentManualOnly = Boolean(document.getElementById('bs-bt-luker-multi-agent-manual-only')?.checked);
   settings.wombAnimation = Boolean(document.getElementById('bs-bt-womb-animation')?.checked);
+  syncStaticMotionClass(settings.wombAnimation);
   settings.genitalDetail = Boolean(document.getElementById('bs-bt-genital-detail')?.checked);
   settings.narrativeDensity = normalizeNarrativeDensity(document.getElementById('bs-bt-narrative-density')?.value);
   settings.narrativeStyle = normalizeNarrativeStyle(document.getElementById('bs-bt-narrative-style')?.value);
@@ -14060,6 +14068,9 @@ async function ensureModal(ctx) {
   document.getElementById('bs-bt-save')?.addEventListener('click', () => {
     readSettingsFromForm(ctx);
     globalThis.toastr?.success?.('[BS BioTracker] 设置已保存');
+  });
+  document.getElementById('bs-bt-womb-animation')?.addEventListener('change', (event) => {
+    syncStaticMotionClass(Boolean(event.currentTarget?.checked));
   });
   document.getElementById('bs-bt-temperature-mode')?.addEventListener('change', () => {
     syncTemperatureInput();
