@@ -4086,7 +4086,7 @@
     inset 0 0 28px rgba(21, 13, 8, 0.5);
 }
 
-/* 蒸汽底座：两侧铜制百叶排气孔 + 微微升起的暖白蒸气，挂在按键列容器上，不随屏幕高度错位 */
+/* 蒸汽底座：两侧铜制百叶排气孔，按 Home 时才从两侧气孔喷出一股暖白蒸气 */
 #bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons::before {
   content: '';
   position: absolute;
@@ -4111,35 +4111,47 @@
   height: 96px;
   pointer-events: none;
   z-index: -2;
+  opacity: 0;
   background:
-    radial-gradient(ellipse 36px 26px at 14% 62%, rgba(244, 232, 208, 0.22), rgba(244, 232, 208, 0.06) 52%, transparent 74%),
-    radial-gradient(ellipse 26px 20px at 20% 38%, rgba(244, 232, 208, 0.14), transparent 72%),
-    radial-gradient(ellipse 36px 26px at 86% 62%, rgba(244, 232, 208, 0.22), rgba(244, 232, 208, 0.06) 52%, transparent 74%),
-    radial-gradient(ellipse 26px 20px at 80% 38%, rgba(244, 232, 208, 0.14), transparent 72%);
+    radial-gradient(ellipse 38px 26px at 14% 64%, rgba(248, 238, 218, 0.34), rgba(244, 232, 208, 0.12) 52%, transparent 74%),
+    radial-gradient(ellipse 28px 22px at 20% 40%, rgba(248, 238, 218, 0.22), transparent 72%),
+    radial-gradient(ellipse 38px 26px at 86% 64%, rgba(248, 238, 218, 0.34), rgba(244, 232, 208, 0.12) 52%, transparent 74%),
+    radial-gradient(ellipse 28px 22px at 80% 40%, rgba(248, 238, 218, 0.22), transparent 72%);
   filter: blur(4px);
-  animation: bsbt-steampunk-steam 4.8s ease-in-out infinite;
 }
 
-@keyframes bsbt-steampunk-steam {
-  0%, 100% {
-    transform: translateY(2px) scale(0.98);
-    opacity: 0.72;
+#bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons.is-steam-venting::after {
+  animation: bsbt-steampunk-steam-puff 0.9s cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+
+@keyframes bsbt-steampunk-steam-puff {
+  0% {
+    transform: translateY(4px) scale(0.75, 0.7);
+    opacity: 0;
   }
-  50% {
-    transform: translateY(-6px) scale(1.04);
-    opacity: 1;
+  18% {
+    transform: translateY(-2px) scale(1.06, 1);
+    opacity: 0.95;
+  }
+  55% {
+    transform: translateY(-10px) scale(1.14, 1.18);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateY(-18px) scale(1.22, 1.32);
+    opacity: 0;
   }
 }
 
-#bs-biotracker-settings.theme-steampunk.bs-bt-static-motion .bs-bt-physical-buttons::after {
+#bs-biotracker-settings.theme-steampunk.bs-bt-static-motion .bs-bt-physical-buttons.is-steam-venting::after {
   animation: none;
-  opacity: 0.85;
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons::after {
+  #bs-biotracker-settings.theme-steampunk .bs-bt-physical-buttons.is-steam-venting::after {
     animation: none;
-    opacity: 0.85;
+    opacity: 0;
   }
 }
 

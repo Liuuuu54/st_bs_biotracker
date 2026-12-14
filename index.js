@@ -13604,7 +13604,19 @@ async function ensureModal(ctx) {
   });
   // 每次请求结束更新讯号格
   globalThis.addEventListener?.(CONNECTION_SIGNAL_EVENT, () => updateSignalIndicator());
-  document.getElementById('bs-bt-home-button')?.addEventListener('click', () => setView('home'));
+  let steampunkSteamTimer = null;
+  document.getElementById('bs-bt-home-button')?.addEventListener('click', () => {
+    const panel = document.getElementById(PANEL_ID);
+    const bar = panel?.querySelector('.bs-bt-physical-buttons');
+    if (panel?.classList.contains('theme-steampunk') && !panel.classList.contains('bs-bt-static-motion') && bar) {
+      bar.classList.remove('is-steam-venting');
+      void bar.offsetWidth;
+      bar.classList.add('is-steam-venting');
+      clearTimeout(steampunkSteamTimer);
+      steampunkSteamTimer = setTimeout(() => bar.classList.remove('is-steam-venting'), 950);
+    }
+    setView('home');
+  });
   document.getElementById('bs-bt-track-back')?.addEventListener('click', () => setView('track-list'));
   document.getElementById('bs-bt-track-sire-back')?.addEventListener('click', () => setView('track-list'));
   // 卵方概览底部的「变量」：与精方单页一样跳到完整变量页（追踪页整段重绘，用委派）
