@@ -196,6 +196,44 @@ export function applyBellyInkBrush(data, width, height, { paper, ink }) {
 }
 
 /**
+ * 腰段轻度收拢（1.7.4）：210 张烘焙底图为了容纳后期巨腹，空腹时下胸到骨盆段偏长。
+ * 只在下胸线（ubRow）到骨盆线（hipRow）之间均匀抽掉几列像素（避开肚脐所在列），
+ * 保留胸部 1:1 圆润与正方形像素；随孕肚份量（bulk）增长平滑减为 0 列，足月与多胎完全不压扁。
+ */
+export function compactBellyWaistRows(bytes, width, rows, { ubRow, hipRow, navelRow = null, bulk = 0, maxDrop = 8 } = {}) {
+  const taper = Math.max(0, Math.min(1, 1 - Math.max(0, Number(bulk) || 0)));
+  const desired = Math.round((Number(maxDrop) || 0) * taper);
+  if (desired <= 0 || !Number.isFinite(ubRow) || !Number.isFinite(hipRow)) {
+    return { bytes, rows, dropped: 0 };
+  }
+  const start = Math.max(2, Math.round(ubRow) + 2);
+  const end = Math.min(rows - 3, Math.round(hipRow) - 2);
+  if (end - start < 8) return { bytes, rows, dropped: 0 };
+  const navelY = Number.isFinite(navelRow) ? Math.round(navelRow) : null;
+  const candidates = [];
+  for (let y = start; y <= end; y += 1) {
+    if (navelY !== null && Math.abs(y - navelY) <= 1) continue;
+    candidates.push(y);
+  }
+  const actualDrop = Math.min(desired, Math.floor(candidates.length * 0.25));
+  if (actualDrop <= 0) return { bytes, rows, dropped: 0 };
+  const dropSet = new Set();
+  for (let k = 0; k < actualDrop; k += 1) {
+    dropSet.add(candidates[Math.floor(((k + 0.5) * candidates.length) / actualDrop)]);
+  }
+  const outRows = rows - dropSet.size;
+  const stride = width * 4;
+  const out = new Uint8ClampedArray(outRows * stride);
+  let dst = 0;
+  for (let y = 0; y < rows; y += 1) {
+    if (dropSet.has(y)) continue;
+    out.set(bytes.subarray(y * stride, (y + 1) * stride), dst * stride);
+    dst += 1;
+  }
+  return { bytes: out, rows: outRows, dropped: dropSet.size };
+}
+
+/**
  * @param layout createBellyLayout() 的结果
  * @returns { frame: {width,height}, paint(composed, palette) }
  */
@@ -466,7 +504,14 @@ export function createBellyPainter(layout, options = {}) {
     const big = () => { bellyPut(vx - 1, vy - 1, PAL.skin[4]); bellyPut(vx, vy - 1, PAL.skin[4]); bellyPut(vx - 1, vy, PAL.skin[3]); bellyPut(vx, vy, PAL.skin[2]); bellyPut(vx + 1, vy, PAL.skin[1]); bellyPut(vx, vy + 1, PAL.skin[1]); };
     const out = () => { bellyPut(vx, vy - 1, PAL.skin[4]); bellyPut(vx, vy, PAL.skin[2]); bellyPut(vx + 1, vy, PAL.skin[1]); };
     const flat = () => { bellyPut(vx, vy, PAL.skin[1]); bellyPut(vx + 1, vy, PAL.skin[2]); if (large) bellyPut(vx, vy + 1, PAL.skin[2]); };
-    const innie = () => { bellyPut(vx, vy, PAL.line); bellyPut(vx, vy - 1, PAL.skin[1]); bellyPut(vx + 1, vy, PAL.skin[2]); if (large) { bellyPut(vx, vy + 1, PAL.line); bellyPut(vx + 1, vy + 1, PAL.skin[2]); } };
+    const innie = () => {
+      bellyPut(vx, vy, PAL.line);
+      bellyPut(vx, vy + 1, PAL.skin[0]);
+      bellyPut(vx, vy - 1, PAL.skin[1]);
+      bellyPut(vx - 1, vy, PAL.skin[2]);
+      bellyPut(vx + 1, vy, PAL.skin[2]);
+      if (large) { bellyPut(vx, vy + 1, PAL.line); bellyPut(vx, vy + 2, PAL.skin[0]); bellyPut(vx + 1, vy + 1, PAL.skin[2]); }
+    };
     if (mode === 'outie') { if (large || p >= 10) big(); else out(); return; }
     if (mode === 'innie') { if (p >= 5) flat(); else innie(); return; }
     if (p >= 10 || (large && p >= 7)) big();

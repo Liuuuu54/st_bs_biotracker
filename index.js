@@ -152,7 +152,7 @@ import { createBellyAnimator } from './scripts/belly_anim.js';
 import { loadBellyData } from './scripts/belly_data.js';
 import { createBellyLayout } from './scripts/belly_layout.js';
 import { getPouchDefault, getPouchView, hasPouch } from './scripts/belly_pouch.js';
-import { BELLY_THEME_MODES, applyBellyInkBrush, createBellyPainter, createBellyThemePalette, halfTint } from './scripts/belly_render.js';
+import { BELLY_THEME_MODES, applyBellyInkBrush, compactBellyWaistRows, createBellyPainter, createBellyThemePalette, halfTint } from './scripts/belly_render.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './scripts/derived_transform.js';
 import { DISPLAY_NAVELS, DISPLAY_NAVEL_SIZES, DISPLAY_NIPPLE_PRESETS, DISPLAY_ANUS_SHAPES, DISPLAY_NIPPLE_SIZES, DISPLAY_SKIN_PRESETS, DISPLAY_VULVA_SCALES, DISPLAY_STRETCH_MARKS, normalizeDisplay, normalizeDisplayColor } from './scripts/display_colors.js';
 import { averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthday, formatCalendarDate, getActiveCalendar, legalAge, minutesAtDate, nextBirthdayMinutes, monthCount, monthDays, monthName, normalizeCalendar, randomBirthday, setCalendarProvider, toLocalYears } from './scripts/calendar.js';
@@ -7171,11 +7171,24 @@ function loadBellyEngine() {
 function drawBellyFrame(still) {
   if (!bellyEngine || !bellyCanvas || !bellyContext) return;
   const frame = bellyEngine.animator.tick(performance.now(), { still });
-  // 身体贴底、上方是空的：画布只取身体所在的那几列（取景高度），不留上面的空白
-  const rows = Math.max(1, Math.min(frame.height, bellyEngine.animator.scene.layers.view.h));
-  const top = frame.height - rows;
+  // 身体贴底、上方是空的：画布只取身体所在的那几列（取景高度），不留上面的空白；空腹～早孕再轻收腰段比例
+  const scene = bellyEngine.animator.scene;
+  const rawRows = Math.max(1, Math.min(frame.height, scene.layers.view.h));
+  const top = frame.height - rawRows;
+  const rawBytes = new Uint8ClampedArray(frame.pixels.buffer.slice(top * frame.width * 4, frame.height * frame.width * 4));
+  const offsetY = scene.layers.offsetY - top;
+  const fig = scene.rest?.fig;
+  const grid = bellyEngine.layout.grid;
+  const navelRow = fig?.navel ? (fig.navel[1] - grid.y0) / grid.step + offsetY : null;
+  const compacted = compactBellyWaistRows(rawBytes, frame.width, rawRows, {
+    ubRow: scene.rows ? scene.rows.ubRow + offsetY : null,
+    hipRow: scene.rows ? scene.rows.hipRow + offsetY : null,
+    navelRow,
+    bulk: fig?.bulk || 0,
+  });
+  const rows = compacted.rows;
+  const bytes = compacted.bytes;
   if (bellyCanvas.height !== rows || bellyCanvas.width !== frame.width) { bellyCanvas.width = frame.width; bellyCanvas.height = rows; bellyCanvas.style.aspectRatio = `${frame.width} / ${rows}`; }
-  const bytes = new Uint8ClampedArray(frame.pixels.buffer.slice(top * frame.width * 4, frame.height * frame.width * 4));
   // 右边一排刻度（与子宫图同款：每 8 格一道，长短相间）、左边一支量尺；只画在背景上，身体盖得到的地方不画
   if (bellyTick) {
     const view = new Uint32Array(bytes.buffer);

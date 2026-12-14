@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createBellyAnimator } from '../scripts/belly_anim.js';
 import { decodeBellyData } from '../scripts/belly_data.js';
 import { createBellyLayout } from '../scripts/belly_layout.js';
-import { createBellyPainter } from '../scripts/belly_render.js';
+import { compactBellyWaistRows, createBellyPainter } from '../scripts/belly_render.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const data = decodeBellyData(fs.readFileSync(path.join(ROOT, 'assets', 'belly', 'closeup-data.bin')));
@@ -446,4 +446,26 @@ test('前壁胎盘那一区的胎动鼓包减弱，离得远的不受影响', ()
   const ratio = ampOf(cushioned, 0) / ampOf(twins, 0);
   assert.ok(ratio > 0.4 && ratio < 0.65, `胎盘正上方剩约一半：${ratio}`);
   assert.ok(Math.abs(ampOf(cushioned, 1) / ampOf(twins, 1) - 1) < 0.01, '另一胎离胎盘远，几乎不受影响');
+});
+
+test('腰段轻度收拢：空腹只抽下胸到骨盆间（避开肚脐），足月不压缩', () => {
+  const width = 4;
+  const rows = 74;
+  const bytes = new Uint8ClampedArray(width * rows * 4);
+  for (let y = 0; y < rows; y += 1) bytes[y * width * 4] = y;
+  const empty = compactBellyWaistRows(bytes, width, rows, { ubRow: 13, hipRow: 65, navelRow: 39, bulk: 0, maxDrop: 8 });
+  assert.equal(empty.dropped, 8);
+  assert.equal(empty.rows, rows - 8);
+  const kept = new Set();
+  for (let y = 0; y < empty.rows; y += 1) kept.add(empty.bytes[y * width * 4]);
+  // 胸部（0..14）、肚脐（38..40）与骨盆（64..73）全数保留
+  for (let y = 0; y <= 14; y += 1) assert.ok(kept.has(y), `胸部列 ${y} 不应被抽掉`);
+  for (let y = 38; y <= 40; y += 1) assert.ok(kept.has(y), `肚脐列 ${y} 不应被抽掉`);
+  for (let y = 64; y < rows; y += 1) assert.ok(kept.has(y), `骨盆列 ${y} 不应被抽掉`);
+  // 孕中期减半、足月完全不压
+  const mid = compactBellyWaistRows(bytes, width, rows, { ubRow: 13, hipRow: 65, navelRow: 39, bulk: 0.5, maxDrop: 8 });
+  assert.equal(mid.dropped, 4);
+  const full = compactBellyWaistRows(bytes, width, rows, { ubRow: 13, hipRow: 65, navelRow: 39, bulk: 1, maxDrop: 8 });
+  assert.equal(full.dropped, 0);
+  assert.equal(full.rows, rows);
 });
