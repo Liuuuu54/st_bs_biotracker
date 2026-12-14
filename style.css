@@ -2692,12 +2692,17 @@
 }
 
 #bs-biotracker-settings .bs-bt-race-editor-badge {
+  display: inline-flex;
+  align-items: center;
   width: fit-content;
   padding: 1px 6px;
   border: 1px solid var(--bsbt-border-color);
   border-radius: 6px;
   background: color-mix(in srgb, var(--bsbt-lcd-bg) 74%, var(--bsbt-pager-bg) 26%);
   font-size: 0.76em;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
   opacity: 0.8;
 }
 
@@ -5289,14 +5294,78 @@
 }
 
 /* 基准页的名录勾选：按胚胎型态分组，一眼勾完本故事会出现的种族 */
+#bs-biotracker-settings .bs-bt-drawer {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid var(--bsbt-border-color);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bsbt-lcd-bg) 88%, var(--bsbt-pager-bg) 12%);
+  overflow: hidden;
+}
+
+#bs-biotracker-settings .bs-bt-drawer[hidden] {
+  display: none !important;
+}
+
+#bs-biotracker-settings .bs-bt-drawer > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font-weight: 700;
+  user-select: none;
+  list-style: none;
+}
+
+#bs-biotracker-settings .bs-bt-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+
+#bs-biotracker-settings .bs-bt-drawer > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+  opacity: 0.78;
+  transition: transform 0.14s ease;
+}
+
+#bs-biotracker-settings .bs-bt-drawer[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+#bs-biotracker-settings .bs-bt-drawer[open] > summary {
+  border-bottom: 1px dashed color-mix(in srgb, var(--bsbt-border-color) 70%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-drawer__body {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+
+#bs-biotracker-settings .bs-bt-drawer__body > .settings_section {
+  margin: 0;
+}
+
+#bs-biotracker-settings .bs-bt-drawer--nested {
+  margin: 4px 0 0;
+  background: color-mix(in srgb, var(--bsbt-lcd-bg) 94%, var(--bsbt-pager-bg) 6%);
+}
+
+#bs-biotracker-settings .bs-bt-drawer--danger > summary {
+  color: color-mix(in srgb, #d44d4d 72%, currentColor 28%);
+}
+
 #bs-biotracker-settings .bs-bt-preset-bar {
   display: grid;
   gap: 6px;
-  margin: 6px 0 8px;
+  margin: 0;
   padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--bsbt-border-color) 65%, transparent);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--bsbt-lcd-bg) 94%, var(--bsbt-pager-bg) 6%);
 }
 
 #bs-biotracker-settings .bs-bt-preset-bar.is-disabled {
@@ -7123,17 +7192,24 @@
 }
 
 /* Reproductive baseline and optional author-seeded beliefs use existing pages. */
-.bs-bt-reproductive-controls {
+#bs-biotracker-settings .bs-bt-reproductive-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 10px;
 }
-.bs-bt-reproductive-controls label,
-.bs-bt-cognition-row label {
+#bs-biotracker-settings .bs-bt-reproductive-controls label,
+#bs-biotracker-settings .bs-bt-cognition-row label {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  margin-bottom: 0;
+}
+#bs-biotracker-settings .bs-bt-reproductive-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
 }
 .bs-bt-cognition-row { display: grid; gap: 8px; margin-block: 8px; }
 
@@ -9442,6 +9518,7 @@
 #bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-card-empty,
 #bs-biotracker-settings.theme-cyber-egypt .bs-bt-prompt-toggles,
 #bs-biotracker-settings.theme-cyber-egypt .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-cyber-egypt .bs-bt-preset-bar,
 #bs-biotracker-settings.theme-cyber-egypt .bs-bt-story-calendar__day {
   border-radius: 0;
 }

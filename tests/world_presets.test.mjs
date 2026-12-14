@@ -99,3 +99,17 @@ test('settings.html 具备世界观与药单快捷控件，且「同时套用对
   }
   assert.match(html, /id="bs-bt-world-preset-with-drugs"[^>]*checked/, '同时套用对应药单应预设打勾');
 });
+
+test('settings.html 系統頁與百科頁皆以 bs-bt-drawer 抽屜分組，紀錄上限移至系統頁', () => {
+  const html = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+  const systemStart = html.indexOf('id="bs-bt-view-system"');
+  const encyclopediaStart = html.indexOf('id="bs-bt-view-race-encyclopedia"');
+  assert.ok(systemStart > 0 && encyclopediaStart > systemStart, 'settings.html 應包含系統與百科檢視');
+  const systemSlice = html.slice(systemStart, html.indexOf('</section>', systemStart));
+  const encSlice = html.slice(encyclopediaStart, html.indexOf('</section>', encyclopediaStart));
+
+  assert.ok(systemSlice.includes('id="bs-bt-record-limit-controls"'), '紀錄提示詞上限控制項應在系統頁內');
+  assert.ok(!encSlice.includes('id="bs-bt-record-limit-controls"'), '紀錄提示詞上限不應出現在百科頁');
+  assert.ok((systemSlice.match(/class="bs-bt-drawer\b/g) || []).length >= 6, '系統頁應有至少 6 個摺疊抽屜');
+  assert.ok((encSlice.match(/class="bs-bt-drawer\b/g) || []).length >= 8, '百科頁應有至少 8 個摺疊抽屜');
+});

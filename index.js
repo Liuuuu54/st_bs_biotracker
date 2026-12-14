@@ -2062,7 +2062,7 @@ function readReproductiveControls(settings) {
   return normalizeReproductiveSettings(next);
 }
 
-// 生殖世界基准的栏位；第三栏为 true 的是 0～1 的比率
+// 生殖世界基准的栏位（世界物理与生理规则）；第三栏为 true 的是 0～1 的比率
 const REPRODUCTIVE_EDITOR_FIELDS = Object.freeze([
   ['condomCapacity', '套子容量（与精液量同单位）', false],
   ['condomReliability', '套子可靠度（0～1）', true],
@@ -2077,19 +2077,44 @@ const REPRODUCTIVE_EDITOR_FIELDS = Object.freeze([
   ['sireReserveHalfLifeHours', '精方存量回复半衰期（小时，人类；再乘物种经期倍率）', false],
   ['sireReserveDrain', '每次射精耗掉的存量（0～1）', true],
   ['diapauseRate', '精方诱发滞育机率（0～1，带沉睡之种的精方受孕后胚胎先睡；0 关闭）', true],
-  ['fetalEventCap', '胎儿事件：每次妊娠最多保存（10～200，超过时最旧、没钉选的并进摘要）', false],
-  ['fetalEventWindow', '胎儿事件：每轮送出最近几条（0～30，0 只送钉选与摘要）', false],
-  ['cognitionCap', '认知纪录：每个周期最多保存（10～200）', false],
-  ['cognitionWindow', '认知纪录：每轮送出最近几条（0～30）', false],
-  ['recordPinCap', '钉选上限（两堆各自，0～10，超过时保留最新的）', false],
+]);
+
+// 与提示词窗口／纪录容量相关的栏位放在「系统」分页，仍共用 reproductiveSettings 存档键
+const RECORD_LIMIT_SYSTEM_FIELDS = Object.freeze([
+  ['fetalEventCap', '胎儿事件：每次妊娠最多保存（10～200，超过时最旧、没钉选的并进摘要）', 10, 200],
+  ['fetalEventWindow', '胎儿事件：每轮送出最近几条（0～30，0 只送钉选与摘要）', 0, 30],
+  ['cognitionCap', '认知纪录：每个周期最多保存（10～200）', 10, 200],
+  ['cognitionWindow', '认知纪录：每轮送出最近几条（0～30）', 0, 30],
+  ['recordPinCap', '钉选上限（两堆各自，0～10，超过时保留最新的）', 0, 10],
 ]);
 
 function renderReproductiveControls(settings) {
   const node = document.getElementById('bs-bt-reproductive-controls');
   if (!node) return;
   const c = normalizeReproductiveSettings(settings.reproductiveSettings);
-  node.innerHTML = REPRODUCTIVE_EDITOR_FIELDS.map(([key, label, isRate]) => `<label>${label}<span class="bs-bt-race-editor-badge">${escapeHtml(getEditorFieldSource('reproductiveSettings', undefined, key))}</span><input id="bs-bt-reproductive-${key}" class="text_pole" type="number" step="any" min="0"${isRate ? ' max="1"' : ''} value="${c[key]}" /></label>`).join('');
+  node.innerHTML = REPRODUCTIVE_EDITOR_FIELDS.map(([key, label, isRate]) => `<label><span class="bs-bt-reproductive-head"><span>${label}</span><span class="bs-bt-race-editor-badge">${escapeHtml(getEditorFieldSource('reproductiveSettings', undefined, key))}</span></span><input id="bs-bt-reproductive-${key}" class="text_pole" type="number" step="any" min="0"${isRate ? ' max="1"' : ''} value="${c[key]}" /></label>`).join('');
   node.dataset.initialized = 'true';
+}
+
+function renderRecordLimitControls(settings) {
+  const node = document.getElementById('bs-bt-record-limit-controls');
+  if (!node) return;
+  const c = normalizeReproductiveSettings(settings.reproductiveSettings);
+  node.innerHTML = RECORD_LIMIT_SYSTEM_FIELDS.map(([key, label, min, max]) => `<label><span class="bs-bt-reproductive-head"><span>${label}</span></span><input id="bs-bt-system-record-${key}" class="text_pole" type="number" step="1" min="${min}" max="${max}" value="${c[key]}" /></label>`).join('');
+  node.dataset.initialized = 'true';
+}
+
+function readRecordLimitControlsInto(settings) {
+  const next = { ...normalizeReproductiveSettings(settings.reproductiveSettings) };
+  let found = false;
+  for (const [key] of RECORD_LIMIT_SYSTEM_FIELDS) {
+    const node = document.getElementById(`bs-bt-system-record-${key}`);
+    if (!(node instanceof HTMLInputElement)) continue;
+    found = true;
+    const value = Number(node.value);
+    if (node.value.trim() && Number.isFinite(value)) next[key] = value;
+  }
+  if (found) settings.reproductiveSettings = normalizeReproductiveSettings(next);
 }
 
 function getRegisterFormValues(ctx = getContextSafe()) {
@@ -3329,8 +3354,8 @@ function renderDrugEditor(ctx, globalSettings, settings) {
   const realistic = isRealisticWorld(settings);
   const own = Array.isArray(settings?.drugCatalog) ? settings.drugCatalog : null;
   const defaultNote = realistic
-    ? '（没设名录：用通用的六种现实药物）'
-    : '（没设名录：用通用的六种，世界观里的等效草药、法术也算；助孕、促分裂、促嵌合这类奇幻药要按「从角色卡拟定」或手动新增，名录里有才能用）';
+    ? '（没设名录：用通用的九种现实药物）'
+    : '（没设名录：用通用的九种，世界观里的等效草药、法术也算；助孕、促分裂、促嵌合这类奇幻药要按「从角色卡拟定」或手动新增，名录里有才能用）';
   if (source) source.textContent = `名录来源：${getSettingSource(ctx, globalSettings, 'drugCatalog')}${own ? '' : defaultNote}。可以绑在角色卡上。`;
   if (drugEditorDirty) return;
   const catalog = own || DEFAULT_DRUG_CATALOG;
@@ -12212,6 +12237,7 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-skill-system-enabled', isSkillSystemEnabled(settings));
   applyExtensionSystemVisibility(settings);
   setValue('bs-bt-diary-recent-limit', settings.diaryRecentLimit);
+  renderRecordLimitControls(settings);
   setValue('bs-bt-targets', settings.targetNames);
   setValue('bs-bt-tracker-worldbook-mode', normalizeWorldbookMode(settings.trackerWorldbookMode));
   setValue('bs-bt-system-prompt', settings.systemPrompt);
@@ -12808,6 +12834,7 @@ function readSettingsFromForm(ctx) {
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);
   settings.skillSystemEnabled = Boolean(document.getElementById('bs-bt-skill-system-enabled')?.checked);
   settings.diaryRecentLimit = Math.max(0, Math.min(20, Math.floor(Number(getValue('bs-bt-diary-recent-limit')) || 0)));
+  readRecordLimitControlsInto(settings);
   applyExtensionSystemVisibility(settings);
   settings.diaryWritingPrompt = String(getValue('bs-bt-diary-writing-prompt')).trim();
   settings.wardrobePrepPrompt = String(getValue('bs-bt-wardrobe-prep-prompt')).trim();
