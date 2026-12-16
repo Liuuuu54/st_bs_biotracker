@@ -793,7 +793,7 @@ export const VULVA_RACE_PRESETS = Object.freeze({
     "overlay": null,
     "highlight": null
   },
-  "比蒙族": {
+  "洪兽族": {
     "layout": "human",
     "human-sire": "off",
     "sire-form": "off",
@@ -2713,7 +2713,7 @@ export const VULVA_RACE_PRESETS = Object.freeze({
     "overlay": null,
     "highlight": "#ef995f"
   },
-  "雷鳥": {
+  "穹鹏族": {
     "layout": "human",
     "human-sire": "off",
     "sire-form": "off",
@@ -2929,7 +2929,7 @@ export const VULVA_RACE_PRESETS = Object.freeze({
     "overlay": "#3b3570",
     "highlight": "#c0cbff"
   },
-  "利維亞桑族": {
+  "渊蛟族": {
     "layout": "human",
     "human-sire": "off",
     "sire-form": "off",

@@ -23,7 +23,7 @@ import { reconcileNourishment } from './nourishment.js';
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 23;
+export const CHAT_STATE_SCHEMA_VERSION = 24;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -416,6 +416,11 @@ function migrateCharacterV22ToV23(character) {
   renameRacesDeep(character);
 }
 
+/** v23 → v24（三巨兽改名）：比蒙族→洪兽族、雷鸟→穹鹏族、利维亚桑族→渊蛟族 */
+function migrateCharacterV23ToV24(character) {
+  renameRacesDeep(character);
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -446,6 +451,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   20: migrateCharacterV20ToV21,
   21: migrateCharacterV21ToV22,
   22: migrateCharacterV22ToV23,
+  23: migrateCharacterV23ToV24,
 });
 
 export function getChatStateSchemaVersion(chatState) {

@@ -32,7 +32,7 @@ test('每个内置种族与衍生类型的繁体、简体写法都对到规范�
 });
 
 test('旧名对到新名，保留装饰子项、衍生前缀与比例写法', () => {
-  assert.equal(Object.keys(RACE_RENAMES).length, 20);
+  assert.equal(Object.keys(RACE_RENAMES).length, 23);
   for (const [from, to] of Object.entries(RACE_RENAMES)) {
     assert.equal(canonicalizeRaceName(from), to);
     assert.equal(canonicalizeRaceName(toTraditionalName(from)), to, `${from} 的繁体旧名`);
@@ -79,7 +79,7 @@ test('v6 存档迁移：角色、精液、胎儿、孩子与快照里的旧名�
   settings.chatStates['rename-v7'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 23);
+  assert.equal(migrated.schemaVersion, 24);
   const profile = migrated.characters['兔娘'].profile;
   assert.equal(profile.base.race, '月兔x人类');
   assert.deepEqual(profile.base.bloodline, { 月兔: 0.5, 人类: 0.5 });
@@ -112,7 +112,7 @@ test('v9 存档迁移：植物族、真菌族、虫族的旧名在角色、精�
   settings.chatStates['rename-v10'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 23);
+  assert.equal(migrated.schemaVersion, 24);
   const profile = migrated.characters['希尔瓦'].profile;
   assert.equal(profile.base.race, '怪植类x人类');
   assert.deepEqual(profile.base.bloodline, { 怪植类: 0.5, 人类: 0.5 });
@@ -143,7 +143,7 @@ test('v15 存档迁移：怪菌类改名怪蕈类，角色、精方档案与快�
   settings.chatStates['rename-v16'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 23);
+  assert.equal(migrated.schemaVersion, 24);
   const profile = migrated.characters['菇娘'].profile;
   assert.equal(profile.base.race, '怪蕈类-寄生菇x人类');
   assert.deepEqual(profile.base.bloodline, { '怪蕈类-寄生菇': 0.5, 人类: 0.5 });
@@ -173,7 +173,7 @@ test('v22 存档迁移：1.7.4 改名（心魇→图帕、华根蕴桃→华根�
   settings.chatStates['rename-v23'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 23);
+  assert.equal(migrated.schemaVersion, 24);
   const profile = migrated.characters['桃桃'].profile;
   assert.equal(profile.base.race, '华根蕴果x乌尔萨');
   assert.deepEqual(profile.base.bloodline, { 华根蕴果: 0.5, 乌尔萨: 0.5 });
@@ -184,4 +184,34 @@ test('v22 存档迁移：1.7.4 改名（心魇→图帕、华根蕴桃→华根�
   state.restoreChatStateFromSnapshot(migrated, migrated.snapshots[0]);
   assert.equal(migrated.characters['桃桃'].profile.base.race, '华根蕴果x乌尔萨', '回溯快照也已改名');
   assert.equal(migrated.sires['鼠王'].race, '啮齿族', '快照里的精方档案也已改名');
+});
+
+test('v23 存档迁移：三巨兽改名（比蒙族→洪兽族、雷鸟→穹鹏族、利维亚桑族→渊蛟族）', () => {
+  const ctx = { chatId: 'rename-v24', chat: [], extensionSettings: {}, saveSettingsDebounced() {} };
+  const settings = state.getSettings(ctx);
+  const chatState = state.createEmptyChatState();
+  const character = state.createDefaultFemaleState('沧浪');
+  character.initialized = true;
+  character.profile.base.race = '利维亚桑族x比蒙族';
+  character.profile.base.bloodline = { 利维亚桑族: 0.5, 比蒙族: 0.5 };
+  character.profile.children = [
+    { name: '翼鸣', race: '雷鸟', fathers: '苍岚', fatherRace: '雷鸟' },
+  ];
+  chatState.characters['沧浪'] = character;
+  chatState.sires['苍岚'] = { race: '雷鸟', bloodline: { 雷鸟: 1 } };
+  chatState.schemaVersion = 23;
+  state.recordChatStateSnapshot(ctx, chatState, { reason: 'legacy-v23' });
+  settings.chatStates['rename-v24'] = chatState;
+
+  const migrated = state.getChatState(ctx, settings);
+  assert.equal(migrated.schemaVersion, 24);
+  const profile = migrated.characters['沧浪'].profile;
+  assert.equal(profile.base.race, '渊蛟族x洪兽族');
+  assert.deepEqual(profile.base.bloodline, { 渊蛟族: 0.5, 洪兽族: 0.5 });
+  assert.equal(profile.children[0].race, '穹鹏族');
+  assert.equal(profile.children[0].fatherRace, '穹鹏族');
+  assert.equal(migrated.sires['苍岚'].race, '穹鹏族');
+  state.restoreChatStateFromSnapshot(migrated, migrated.snapshots[0]);
+  assert.equal(migrated.characters['沧浪'].profile.base.race, '渊蛟族x洪兽族', '回溯快照也已改名');
+  assert.equal(migrated.sires['苍岚'].race, '穹鹏族', '快照里的精方档案也已改名');
 });

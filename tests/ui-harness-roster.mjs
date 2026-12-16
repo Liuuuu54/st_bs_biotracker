@@ -68,7 +68,7 @@ export const HARNESS_CALENDAR = Object.freeze({
     凤凰: { month: 6, day: 21 }, 龟族: { month: 5, day: 30 }, 海德拉: { month: 3, day: 5 }, 海马族: { month: 2, day: 25 },
     华根蕴桃: { month: 3, day: 10 }, 化狸: { month: 9, day: 25 }, 甲壳族: { month: 6, day: 1 }, 鲛人: { month: 5, day: 10 },
     精灵: { month: 2, day: 28 }, 巨人: { month: 11, day: 5 }, 卡玛佐兹: { month: 8, day: 20 }, 空鲸: { month: 8, day: 8 },
-    雷鸟: { month: 6, day: 12 }, 镰鼬: { month: 11, day: 20 }, 貓又: { month: 2, day: 5 }, 梅杜莎: { month: 3, day: 18 },
+    穹鹏族: { month: 6, day: 12 }, 镰鼬: { month: 11, day: 20 }, 貓又: { month: 2, day: 5 }, 梅杜莎: { month: 3, day: 18 },
     米戈: { month: 8, day: 5 }, 米诺陶族: { month: 3, day: 30 }, 魔族: { month: 7, day: 25 }, 鸟族: { month: 3, day: 1 },
     宁芙: { month: 1, day: 15 }, 麒麟: { month: 2, day: 18 }, 绒虫族: { month: 4, day: 20 }, 蝾螈族: { month: 5, day: 15 },
     萨堤尔族: { month: 9, day: 1 }, 赛尔克族: { month: 6, day: 18 }, 赛壬: { month: 3, day: 25 }, 蛇人: { month: 1, day: 28 },
