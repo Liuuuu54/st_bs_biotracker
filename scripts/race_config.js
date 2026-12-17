@@ -519,8 +519,15 @@ const RACE_DEFINITIONS = Object.freeze({
     companionEggsMean: 1, recoveryCoefficient: 0.6,
     bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
   },
-
-
+  "鸡蛇族": {
+    embryoType: "卵生",
+    introductionLine: "Cockatrice，鸡翼鸡爪、拖着蛇尾的魔物娘，传说由公鸡所下的蛋孵出，凝视能使人石化。",
+    inheritanceMode: "paternal",
+    menstrualLengthRatio: 0.75, gestationSpeciesSpeed: 2, birthDifficulty: 0.6, breedTolerance: 1.2,
+    impregnationDifficulty: 1, orgasmOvulationAmount: 2, identicalProbability: 5, genderRatio: 50,
+    companionEggsMean: 1, recoveryCoefficient: 0.25,
+    bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+  },
   "赛壬": {
     embryoType: "卵生",
     introductionLine: "Siren，人身鸟翼、下半身为鱼尾的海妖，以歌声引诱水手；全为雌性，崖边产卵。可借魔法化出人腿。",
@@ -624,16 +631,6 @@ const RACE_DEFINITIONS = Object.freeze({
     impregnationDifficulty: 0.6, orgasmOvulationAmount: 4, identicalProbability: 0, genderRatio: 50,
     companionEggsMean: 15, recoveryCoefficient: 0.3,
     bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
-  },
-  "妖精": {
-    embryoType: "卵生",
-    fetalGrowthShape: "peak",
-    introductionLine: "fairy，娇小带翅的精怪；与长身尖耳的「精灵」不同。",
-    inheritanceMode: "normal",
-    menstrualLengthRatio: 1, dormancyDays: 281, seasonCycles: 3, gestationSpeciesSpeed: 0.8, birthDifficulty: 1, breedTolerance: 1,
-    impregnationDifficulty: 3, orgasmOvulationAmount: 1, identicalProbability: 2, genderRatio: 50,
-    companionEggsMean: 0, recoveryCoefficient: 1.3,
-    bodySize: 1, bodySizeSd: 0.4, altFormBodySize: 4, bodyPlan: "humanoid",
   },
   "怪蕈类": {
     embryoType: "卵生",
@@ -1314,15 +1311,15 @@ const RACE_DEFINITIONS = Object.freeze({
     companionEggsMean: 0, recoveryCoefficient: 1.8,
     bodySize: 3, bodySizeSd: 0.5, altFormBodySize: null, bodyPlan: "humanoid",
   },
-  "鸡蛇族": {
+  "妖精": {
     embryoType: "胎转卵生",
-    fetalGrowthShape: "even",
-    introductionLine: "Cockatrice，鸡翼鸡爪、拖着蛇尾的奇美拉系魔物娘，传说由公鸡所下的蛋经毒蛇孵出，凝视能使人石化；具育儿袋，胎转卵生可在体内温养后离壁结成石卵产出，生胎生蛋皆可入袋护育。雄核遗传：后代随父族。",
-    inheritanceMode: "paternal",
-    menstrualLengthRatio: 0.75, gestationSpeciesSpeed: 1, birthDifficulty: 1.2, breedTolerance: 1.8,
-    impregnationDifficulty: 1.6, orgasmOvulationAmount: 2, identicalProbability: 5, genderRatio: 50,
+    fetalGrowthShape: "peak",
+    introductionLine: "fairy，娇小带翅的精怪；与长身尖耳的「精灵」不同。孕育兼具胎生与卵生两种可能，灵韵充盈时可离壁凝为灵卵产出，平素或耗损时亦能直生幼婴。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1, dormancyDays: 281, seasonCycles: 3, gestationSpeciesSpeed: 0.8, birthDifficulty: 1, breedTolerance: 1,
+    impregnationDifficulty: 3, orgasmOvulationAmount: 1, identicalProbability: 2, genderRatio: 50,
     companionEggsMean: 0, recoveryCoefficient: 1.8,
-    bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+    bodySize: 1, bodySizeSd: 0.4, altFormBodySize: 4, bodyPlan: "humanoid",
   },
   "史萊姆": {
     embryoType: "不定型",
@@ -1638,7 +1635,7 @@ export const OUTLET_LAYOUT_LABELS = Object.freeze({
 export const ANAL_BIRTH_CANAL_LAYOUTS = Object.freeze(new Set(["cloaca", "anal"]));
 const BUILTIN_OUTLET_LAYOUT_GROUPS = Object.freeze({
   cloaca: ["袋兽族", "原兽族", "鸟族", "怪鸟类", "仙鹤", "夜枭", "鸡蛇族", "赛壬", "陆行鸟", "企鹅族", "杜鹃族", "沙虫族", "蜥蜴人", "怪爬虫类", "恐龙族", "怪蕈类", "海蛞蝓族", "龟族", "甲壳族", "宝箱怪", "阿拉克涅", "百足氏", "天狗", "深潜者", "拜亚基", "修格斯", "狗头人", "人鱼", "鱼人", "鲛人", "怪鱼类", "斯库拉", "绒虫族", "蛇人", "蛙族", "蝾螈族", "眼魔", "水母族", "棘皮族", "河童", "梅杜莎", "蝎罗氏", "蜃族", "灯笼鱼族", "避役族", "帝江", "史萊姆", "菌毒族", "烛灵", "图帕", "奈米丛族", "元素灵", "影魔", "活体铠甲", "灰人", "反迷因体", "高维体",
-    // 奇美拉系 9 族（鸡蛇族已在上面）：下半身照有袋类的袋鼠型外口（使用者 2026-11-28／1.7.4 补貔貅与鸡蛇）
+    // 奇美拉系 8 族（鸡蛇族已在上面）：下半身照有袋类的袋鼠型外口（使用者 2026-11-28／1.7.4 补貔貅）
     "奇美拉", "鵺", "狮鹫", "斯芬克斯", "白泽", "麒麟", "枭熊", "貔貅"],
   tube: ["鬣狗族", "怪植类", "爱那温", "群居虫人", "怪虫类", "独居虫人", "双生螳螂", "蝇魔", "蜚蠊族", "触手怪", "米戈", "炉蚜", "海马族", "蜻蛉族", "脉望", "金蝉族"],
 });
