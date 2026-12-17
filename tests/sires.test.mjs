@@ -299,10 +299,15 @@ test('孕态预设改成五栏，动作、反应带 *；初始化规范与即时
   assert.equal(patched.list[0].value, '新');
 });
 
-test('没改过的旧孕态预设换成新的五栏', async () => {
-  const { LEGACY_PREGNANT_DESCRIPTION_GUIDE } = await import('../scripts/prompts/rules.js');
-  const ctx = { chatId: 'guide-preg', chat: [], characters: [], extensionSettings: { bs_biotracker: { registryDescriptionGuides: { pregnantDescription: LEGACY_PREGNANT_DESCRIPTION_GUIDE } } }, saveSettingsDebounced() {} };
-  assert.equal(state.getSettings(ctx).registryDescriptionGuides.pregnantDescription, DEFAULT_REGISTRY_DESCRIPTION_GUIDES.pregnantDescription);
+test('没改过的旧孕态预设换成新的五栏；改过的不动', async () => {
+  const { LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_PREGNANT_DESCRIPTION_GUIDE_V12 } = await import('../scripts/prompts/rules.js');
+  const fresh = (guide) => {
+    const ctx = { chatId: `guide-preg-${Math.random()}`, chat: [], characters: [], extensionSettings: { bs_biotracker: { registryDescriptionGuides: { pregnantDescription: guide } } }, saveSettingsDebounced() {} };
+    return state.getSettings(ctx).registryDescriptionGuides.pregnantDescription;
+  };
+  assert.equal(fresh(LEGACY_PREGNANT_DESCRIPTION_GUIDE), DEFAULT_REGISTRY_DESCRIPTION_GUIDES.pregnantDescription);
+  assert.equal(fresh(LEGACY_PREGNANT_DESCRIPTION_GUIDE_V12), DEFAULT_REGISTRY_DESCRIPTION_GUIDES.pregnantDescription);
+  assert.equal(fresh('供养|我自己改的指引'), '供养|我自己改的指引');
 });
 
 // ── 先天天赋：受孕时父母各承接 25% ──────────────────────

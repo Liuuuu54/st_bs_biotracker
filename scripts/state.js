@@ -1,7 +1,7 @@
 import { normalizeExperience, normalizeCognitionRecords, normalizePaternityClaims, normalizeReproductiveSettings } from './reproductive.js';
 import { stripVariableUpdateBlocks } from './variable_isolation.js';
 import { syncCardSettings, importCardSkillSeed } from './card_settings.js';
-import { DEFAULT_DIARY_WRITING_PROMPT, LEGACY_DIARY_WRITING_PROMPT, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT, LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS, LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_SIRE_DESCRIPTION_GUIDE } from './prompts/rules.js';
+import { DEFAULT_DIARY_WRITING_PROMPT, LEGACY_DIARY_WRITING_PROMPT, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT, LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS, LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_PREGNANT_DESCRIPTION_GUIDE_V12, LEGACY_SIRE_DESCRIPTION_GUIDE } from './prompts/rules.js';
 import {
   buildEmptyPsychologyGroup,
   normalizePsychologyGroup,
@@ -1438,7 +1438,10 @@ export function getSettings(ctx) {
     ) {
       mergedGuides.normalDescription = DEFAULT_REGISTRY_DESCRIPTION_GUIDES.normalDescription;
     }
-    if (sameGuide(mergedGuides.pregnantDescription, LEGACY_PREGNANT_DESCRIPTION_GUIDE)) {
+    if (
+      sameGuide(mergedGuides.pregnantDescription, LEGACY_PREGNANT_DESCRIPTION_GUIDE)
+      || sameGuide(mergedGuides.pregnantDescription, LEGACY_PREGNANT_DESCRIPTION_GUIDE_V12)
+    ) {
       mergedGuides.pregnantDescription = DEFAULT_REGISTRY_DESCRIPTION_GUIDES.pregnantDescription;
     }
     if (sameGuide(mergedGuides.sireDescription, LEGACY_SIRE_DESCRIPTION_GUIDE)) {
