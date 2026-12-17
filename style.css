@@ -149,6 +149,7 @@
 #bs-biotracker-settings.theme-holo, .bs-bt-floating-sphere.theme-holo, .bs-bt-lineage.theme-holo {
   --bsbt-pager-bg: rgba(2, 18, 36, 0.18);
   --bsbt-lcd-bg: rgba(3, 28, 52, 0.22);
+  --bsbt-womb-overlay-bg: rgba(4, 24, 46, 0.94);
   --bsbt-lcd-text: #8df7ff;
   --bsbt-border-color: rgba(74, 223, 255, 0.74);
   --bsbt-font-main: 'Chiron GoRound TC', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', sans-serif;
@@ -250,6 +251,7 @@
     radial-gradient(ellipse at 50% 12%, rgba(31, 37, 34, 0.1), transparent 30%),
     linear-gradient(90deg, #c9b98f 0 5%, #f3ead8 5% 95%, #c9b98f 95% 100%);
   --bsbt-lcd-bg: rgba(243, 234, 216, 0.82);
+  --bsbt-womb-overlay-bg: #f3ead8;
   --bsbt-lcd-text: #1f2522;
   --bsbt-border-color: rgba(31, 37, 34, 0.42);
   --bsbt-font-main: 'LXGW WenKai TC', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
@@ -6669,7 +6671,7 @@
 
 #bs-biotracker-settings .bs-bt-womb-cards-toggle[aria-expanded='true'] {
   background: var(--bsbt-lcd-text);
-  color: var(--bsbt-lcd-bg);
+  color: var(--bsbt-womb-overlay-bg, var(--bsbt-lcd-bg));
 }
 
 /* Sol 6 式：浮在子宫图上、按钮下方的紧凑面板（撑满子宫区宽度，避免窄栏乱断句） */
@@ -6686,7 +6688,7 @@
   padding: 8px 10px;
   box-sizing: border-box;
   border: 2px solid var(--bsbt-border-color);
-  background: var(--bsbt-lcd-bg);
+  background: var(--bsbt-womb-overlay-bg, var(--bsbt-lcd-bg));
   color: var(--bsbt-lcd-text);
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
   font-size: 11px;
@@ -9850,7 +9852,8 @@
 #bs-biotracker-settings .bs-bt-fluid-level {
   display: inline-flex;
   gap: 2px;
-  margin-inline-start: 4px;
+  margin-inline-end: 5px;
+  vertical-align: -0.06em;
 }
 #bs-biotracker-settings .bs-bt-fluid-level > * {
   width: .45em;
@@ -9882,7 +9885,7 @@
 }
 #bs-biotracker-settings [data-cervix-zoom][aria-expanded="true"] {
   background: var(--bsbt-lcd-text);
-  color: var(--bsbt-lcd-bg);
+  color: var(--bsbt-womb-overlay-bg, var(--bsbt-lcd-bg));
 }
 #bs-biotracker-settings #bs-bt-cervix-detail {
   position: absolute;
@@ -9895,7 +9898,7 @@
   padding: 4px;
   border: 2px solid var(--bsbt-border-color);
   border-radius: 4px;
-  background: var(--bsbt-lcd-bg);
+  background: var(--bsbt-womb-overlay-bg, var(--bsbt-lcd-bg));
   color: var(--bsbt-lcd-text);
   box-shadow: 3px 3px 0 rgb(0 0 0 / 35%);
   text-align: center;
@@ -9924,7 +9927,7 @@
   gap: 4px;
   margin: -8px -10px 6px;
   padding: 6px 10px 0;
-  background: var(--bsbt-lcd-bg);
+  background: var(--bsbt-womb-overlay-bg, var(--bsbt-lcd-bg));
   border-bottom: 1px solid var(--bsbt-border-color);
 }
 #bs-biotracker-settings .bs-bt-womb-cards-tab {
