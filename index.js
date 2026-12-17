@@ -128,9 +128,11 @@ import {
   describeBirthRecord,
   listActiveSymptomBadges,
 } from './scripts/tools.js';
+import { renderGestationPanel, renderFluidDebug, renderAfterbirthDebug, readAfterbirthEdit, renderFetusGestationRows, renderOrganTab, buildOrganEntries, pickWombCardsTab, renderWombCardsTabs, isMilkFed } from './scripts/gestation_panel.js';
+import { getFluidRoundSummary } from './scripts/tools.js';
 import { applyToolCall, describeBroodCrisis, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { getStageLimit, HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
-import { describeOrganForTracker, getSacId, reconcileNourishment } from './scripts/nourishment.js';
+import { describeOrganForTracker, getOrganOfFetus, getSacId, reconcileNourishment } from './scripts/nourishment.js';
 import { getFetusRow, hasWombSlot, reconcileWombSlots } from './scripts/womb_space.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './scripts/fetal_size.js';
 import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './scripts/sperm_store.js';
@@ -166,6 +168,7 @@ import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrat
 import { buildBellyCloseupState, getBellyCueAction, getBellyThrustReach, resolveBellyCuePair } from './scripts/belly_state.js';
 import { createVulvaRenderer } from './scripts/vulva_render.js';
 import { buildVulvaParams, buildVulvaTheme, buildWombAppearance, getHymenState, getLockKnot } from './scripts/vulva_params.js';
+import { mountCervixDetail } from './scripts/cervix_detail.js';
 import { createUterusRenderer, drawFetusThumb, drawGenderIcon, EMOTE_MS, getAffinityBand, getUterusPalette } from './scripts/uterus_render.js';
 import { isRealisticWorld, normalizeSpecialTools } from './scripts/world_mode.js';
 import { appendSkillHistory, canBodyHaveSkill, fillTrainingSkillBaseline, getTalentLabel, importSkillPresetGroup, normalizeSkillBody, normalizeSkillList, normalizeTalentList, SKILL_BODY_LABELS, removeSkillDefinition, requiredExp, resolveSkillDefinition, SKILL_MAX_LEVEL, TALENT_MAX_LEVEL, updateSkillDefinition } from './scripts/skill_config.js';
@@ -6026,6 +6029,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
             ...fetus,
             // 供养器官（1.7.0）：哪一种、长在哪、跟谁共用、状态标签（不露小数）
             organ: describeOrganForTracker(pregnant, fetus, (embryoId) => known.findIndex((other) => other.embryoId === embryoId) + 1, other => getFetusGrowthShape(profile, other)),
+            // 1.7.5 第五阶段：营养器官分页按实体去重用（只给 id，不透露器官上还连着哪些隐藏胎）
+            organId: getOrganOfFetus(pregnant, fetus)?.id ?? null,
             // 1.7.1：份量标签、发育偏缓、供养
             sizeLabel: getFetalSizeTier(fetus.weight).label,
             growthLabel: getFetalGrowthLag(fetus).label,
@@ -6062,6 +6067,10 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         // 处女膜只在生殖器细节打开时画（1.6.0）
         hymen: runtimeSettings?.genitalDetail === true ? getHymenState(profile) : 'none',
       }),
+      thirdStage: stage === '第三产程',
+      fluidRound: getFluidRoundSummary(profile),
+      extended: stage === '延产期',
+      expelledThisRound: Array.isArray(profile.afterbirthRound?.items) ? profile.afterbirthRound.items : [],
       visualCue: profile.visualCue || null,
       // 外阴分页看插入状态的变化（spent → idle 是刚拔出来，播流出）
       vulvaPenetration: { state: base.penetrationState || 'idle', channel: base.penetrationChannel || 'vaginal', anal: base.analPenetration?.state || 'idle' },
@@ -6646,6 +6655,10 @@ let wombTheme = '';
 let wombThemeColors = {};
 let wombCardsOwner = '';
 let wombCardsOpen = false;
+const cervixDetailState = { open: false };
+// 1.7.5 第五阶段：清单分页（胎儿／营养器官）。null 表示自动：第三产程切到器官；进出第三产程时回到自动
+let wombCardsTab = null;
+let wombCardsThirdStage = false;
 // 外阴分页（1.6.0）：子宫图那一格可以切到外阴正面，两张画布同尺寸
 let vulvaCanvas = null;
 let vulvaRenderer = null;
@@ -6661,6 +6674,8 @@ function selectWombCardsOwner(owner) {
   if (wombCardsOwner === owner) return;
   wombCardsOwner = owner;
   wombCardsOpen = false;
+  cervixDetailState.open = false;
+  wombCardsTab = null;
   wombCardsScrollTop = 0;
   wombOpenFetuses.clear();
   wombOpenTalents.clear();
@@ -6739,6 +6754,7 @@ function renderWombAlert(data) {
 const WOMB_CUE_LABELS = Object.freeze({
   insert: '插入', insertCondom: '戴套插入', ejaculate: '射精', ejaculateCondom: '射在套里', condomBreak: '套子破裂', condomOverflow: '套子撑爆', ovulation: '排卵', fertilization: '受精', surrogacy: '代孕植入',
   chimera: '嵌合融合', rebirth: '胎内回归', implantation: '着床', implantationFailed: '着床失败', rupture: '破水',
+  gestationLeak: '宫口流液', bloodyShow: '见红', afterbirthExit: '产后组织排出',
 });
 
 function getStageProgressRatio(profile) {
@@ -6829,10 +6845,13 @@ function buildFetalEventTimelineView(pregnant) {
   const visible = fetuses.filter(isFetusKnownToCharacter);
   const events = normalizeFetalEventList(pregnant?.fetalEvents).map((event) => {
     const ids = Array.isArray(event.embryoIds) ? event.embryoIds : [];
-    const target = event.scope === 'all'
+    const fluid = FETAL_EVENT_KINDS[event.kind]?.group === 'fluid';
+    const target = fluid && event.scope === 'all' ? '羊水池' : event.scope === 'all'
       ? '全部'
       : ids.map((id) => visible.findIndex((fetus) => fetus?.embryoId === id)).map((index) => (index >= 0 ? `胎儿${index + 1}` : '已不在')).join('、');
     const effects = Object.values(event.effects || {});
+    const fluidMl = effects.reduce((sum, effect) =>
+      sum + (Number.isFinite(effect?.fluidMl) ? effect.fluidMl : 0), 0);
     const health = effects.map((effect) => Number(effect?.health) || 0).filter((value) => value !== 0);
     const affinity = effects.map((effect) => Number(effect?.affinity) || 0).filter((value) => value !== 0);
     const signed = (value) => `${value > 0 ? '+' : ''}${formatFixedDisplay(value, 1)}`;
@@ -6841,6 +6860,7 @@ function buildFetalEventTimelineView(pregnant) {
     const effectText = event.allOrNone ? `全有或全无：${lostCount} 胎停止发育，${Math.max(0, ids.length - lostCount)} 胎未受影响` : [
       health.length ? `健康 ${health.map(signed).join('／')}` : '',
       affinity.length ? `亲和 ${affinity.map(signed).join('／')}` : '',
+      fluid && fluidMl ? (fluidMl > 0 ? '羊水增多' : '羊水减少') : '',
       Number(event.pressure) > 0 ? `宫压 +${formatFixedDisplay(event.pressure, 0)}` : '',
     ].filter(Boolean).join('，');
     return {
@@ -6873,17 +6893,17 @@ const COGNITION_LEGEND = Object.freeze([['is-method-perception', '感知'], ['is
 function renderFetalEventTimeline(view) {
   const events = Array.isArray(view?.events) ? view.events : [];
   if (events.length === 0 && !view?.earlier) return '';
-  const groupLabels = { harm: '伤害', care: '照料', affinity: '亲和' };
+  const groupLabels = { harm: '伤害', care: '照料', affinity: '亲和', fluid: '羊水' };
   return `<div class="bs-bt-track-section"><div class="bs-bt-track-section-title">胎儿事件</div>
     ${view.earlier ? `<div class="bs-bt-track-description-empty">${escapeHtml(view.earlier)}</div>` : ''}
-    ${renderTimelineLegend(FETAL_EVENT_LEGEND)}
+    ${renderTimelineLegend(events.some(item => item.group === 'fluid') ? [...FETAL_EVENT_LEGEND, ['is-fluid', '羊水']] : FETAL_EVENT_LEGEND)}
     <div class="bs-bt-cognition-timeline" tabindex="0" role="region" aria-label="胎儿事件时间轴">
       <ol class="bs-bt-cognition-timeline-list">
         ${events.map((item) => `<li class="bs-bt-cognition-timeline-stop bs-bt-fetal-event is-${escapeHtml(item.group)}${item.group === 'affinity' ? ` is-${escapeHtml(item.kind)}` : ''}${item.counted ? '' : ' is-uncounted'}">
           <details class="bs-bt-track-card bs-bt-cognition-entry" data-timeline-entry="${escapeHtml(item.key)}">
             <summary class="bs-bt-track-card-title"><span>${item.pin ? PIN_BADGE_HTML : ''}${escapeHtml(item.time)} · ${escapeHtml(item.label)} · ${escapeHtml(item.target)}</span></summary>
             <div class="bs-bt-track-card-note">${escapeHtml(item.content)}</div>
-            <div class="bs-bt-track-card-note bs-bt-fetal-event-effect">${item.counted ? escapeHtml(item.effectText || groupLabels[item.group] || '') : `${escapeHtml(groupLabels[item.group] || '')}：当天同类已计，只留纪录`}</div>
+            <div class="bs-bt-track-card-note bs-bt-fetal-event-effect">${item.counted ? escapeHtml(item.effectText || groupLabels[item.group] || '') : item.group === 'fluid' ? '羊水量未变，只留纪录' : `${escapeHtml(groupLabels[item.group] || '')}：当天同类已计，只留纪录`}</div>
           </details>
         </li>`).join('')}
       </ol>
@@ -6948,7 +6968,8 @@ function renderWombFetusCard(item, index, data) {
     statusChips.push({ text: `份量 ${item?.sizeLabel || '适中'}`, warn: false });
   }
   if (item?.growthLabel) statusChips.push({ text: item.growthLabel, warn: true });
-  if (item?.supplyLabel) statusChips.push({ text: item.supplyLabel, warn: true });
+  // 1.7.5 第五阶段：靠子宫乳的胎，供乳已写在「供乳」行，不再重复一枚标签
+  if (item?.supplyLabel && !isMilkFed(item, data)) statusChips.push({ text: item.supplyLabel, warn: true });
   if (eggCount > 0) statusChips.push({ text: `伴生卵 ${eggCount} 枚`, warn: false });
   if (crossRowChip) statusChips.push({ text: crossRowChip, warn: false });
   const statusRow = statusChips.length > 0
@@ -6970,6 +6991,7 @@ function renderWombFetusCard(item, index, data) {
         ${renderFetusDerivedInheritanceLine(item?.derivedInheritance)}
         ${describeBackSide(item) ? renderWombKv('胎位', escapeHtml(describeBackSide(item))) : ''}
         ${renderFetusOrganLine(item)}
+        ${renderFetusGestationRows(item, data)}
         ${item?.provider ? renderWombKv('卵源', escapeHtml(item.provider)) : ''}
         ${statusRow}
         ${renderFetusTagRow(item)}
@@ -7011,8 +7033,16 @@ function renderWombTabToggle() {
 function renderWombSection(data, badge) {
   const cards = data.showPregnantFields ? data.fetuses : [];
   const cue = data.visualCue;
-  const toggle = cards.length > 0
-    ? `<button type="button" class="bs-bt-womb-cards-toggle" data-womb-cards-toggle aria-controls="bs-bt-womb-cards" aria-expanded="${wombCardsOpen}" aria-label="查看胎儿详细" title="胎儿详细">${WOMB_CARDS_SVG}</button>`
+  // 1.7.5 第五阶段：营养器官分页（第三产程胎儿都生完后仍有逐件排出可看）
+  const organHtml = data.showPregnantFields || data.thirdStage ? renderOrganTab(data) : '';
+  if (Boolean(data.thirdStage) !== wombCardsThirdStage) {
+    wombCardsThirdStage = Boolean(data.thirdStage);
+    wombCardsTab = null;
+  }
+  const activeTab = pickWombCardsTab(data, wombCardsTab);
+  const hasList = cards.length > 0 || organHtml !== '';
+  const toggle = hasList
+    ? `<button type="button" class="bs-bt-womb-cards-toggle" data-womb-cards-toggle aria-controls="bs-bt-womb-cards" aria-expanded="${wombCardsOpen}" aria-label="查看胎儿与营养器官" title="胎儿与营养器官">${WOMB_CARDS_SVG}</button>`
     : '';
   const replay = cue?.type && WOMB_CUE_LABELS[cue.type]
     ? `<button type="button" class="bs-bt-womb-replay" data-womb-replay="${escapeHtml(cue.type)}" aria-label="${escapeHtml(`重播最近的特写：${WOMB_CUE_LABELS[cue.type]}`)}" title="${escapeHtml(`重播：${WOMB_CUE_LABELS[cue.type]}`)}">${WOMB_REPLAY_SVG}</button>`
@@ -7027,8 +7057,13 @@ function renderWombSection(data, badge) {
     .map(row => `${row ? `第${row + 1}排` : '前排'} ${rows.get(row)}`);
   if (rows.has('入口／产道')) rowCounts.push(`入口／产道 ${rows.get('入口／产道')}`);
   const cardsTitle = rowCounts.length && !(rows.size === 1 && rows.has(0)) ? `胎儿详细（${rowCounts.join('、')}）` : '胎儿详细';
-  const panel = cards.length > 0
-    ? `<section id="bs-bt-womb-cards" class="bs-bt-womb-cards" role="region" aria-label="胎儿详细"${wombCardsOpen ? '' : ' hidden'}><h3>${escapeHtml(cardsTitle)}</h3>${cards.map((item, index) => renderWombFetusCard(item, index, data)).join('')}</section>`
+  const fetusPane = cards.length > 0
+    ? `<h3>${escapeHtml(cardsTitle)}</h3>${cards.map((item, index) => renderWombFetusCard(item, index, data)).join('')}`
+    : '<p class="bs-bt-womb-cards-empty">腹中没有可见的胎儿</p>';
+  const organPane = organHtml || '<p class="bs-bt-womb-cards-empty">还看不出营养器官</p>';
+  const pane = (key, html) => `<div class="bs-bt-womb-cards-pane" role="tabpanel" id="bs-bt-womb-tabpanel-${key}" aria-labelledby="bs-bt-womb-tab-${key}" data-womb-cards-pane="${key}"${activeTab === key ? '' : ' hidden'}>${html}</div>`;
+  const panel = hasList
+    ? `<section id="bs-bt-womb-cards" class="bs-bt-womb-cards" role="region" aria-label="胎儿与营养器官"${wombCardsOpen ? '' : ' hidden'}>${renderWombCardsTabs(activeTab, { fetuses: cards.length, organs: buildOrganEntries(data).length })}${pane('fetuses', fetusPane)}${pane('organs', organPane)}</section>`
     : '';
   return `<div class="bs-bt-track-section bs-bt-womb-section">
       ${(Array.isArray(badge) ? badge.length > 0 : Boolean(badge)) ? `<div class="bs-bt-track-section-title">${renderTrackTitle('子宫', badge)}</div>` : ''}
@@ -7054,6 +7089,18 @@ function markWombCueSeen(key, seq) {
   } catch {
     // 无痕模式或储存被封锁时，最多就是事件会重播
   }
+}
+
+/** 切换清单分页：只换显示，不重绘；记下使用者的选择（进出第三产程时回到自动） */
+function setWombCardsTab(host, key) {
+  if (key !== 'fetuses' && key !== 'organs') return;
+  wombCardsTab = key;
+  host.querySelectorAll('[data-womb-cards-tab]').forEach((tab) => {
+    const on = tab.dataset.wombCardsTab === key;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+  });
+  host.querySelectorAll('[data-womb-cards-pane]').forEach((pane) => { pane.hidden = pane.dataset.wombCardsPane !== key; });
 }
 
 function setWombCardsOpen(host, open) {
@@ -7472,6 +7519,7 @@ function mountWombView(ctx, content, viewModel) {
   wombCanvas.setAttribute('aria-label', layout.summary);
   wombRenderer.setArt(getWombArt(themeColors));
   wombRenderer.setLayout(themeWombAppearance(layout, themeColors));
+  mountCervixDetail(host, layout, wombRenderer, () => setWombCardsOpen(host, false), cervixDetailState);
 
   const cue = viewModel.pregnancy.visualCue;
   const cueKey = `${getChatKey(ctx)}::${viewModel.name}`;
@@ -7479,7 +7527,8 @@ function mountWombView(ctx, content, viewModel) {
   if (cue?.seq) {
     if (!(Number(readSeenWombCues()[cueKey]) >= cue.seq)) {
       markWombCueSeen(cueKey, cue.seq);
-      wombRenderer.playCue(cue.type);
+      // 1.7.5：白名单演出参数（哪个池、什么液、多少）一起交给特写，分囊破水才不会演错池
+      wombRenderer.playCue(cue.type, { ...(cue.payload || {}) });
       pendingVulvaCue = cue.type;
       freshCue = cue.type;
     }
@@ -7487,7 +7536,8 @@ function mountWombView(ctx, content, viewModel) {
   noteVulvaFlowEvents(cueKey, viewModel, freshCue);
   host.querySelector('[data-womb-replay]')?.addEventListener('click', (event) => {
     const cueType = String(event.currentTarget.dataset.wombReplay || '');
-    wombRenderer?.playCue(cueType, { userRequested: true });
+    const payload = cue?.type === cueType ? (cue.payload || {}) : {};
+    wombRenderer?.playCue(cueType, { ...payload, userRequested: true });
     playVulvaCue(cueType);
   });
   mountVulvaView(ctx, host, viewModel, animated);
@@ -7518,6 +7568,17 @@ function mountWombView(ctx, content, viewModel) {
   });
   host.querySelectorAll('canvas[data-womb-gender]').forEach((node) => drawGenderIcon(node, node.dataset.wombGender));
   host.querySelector('[data-womb-cards-toggle]')?.addEventListener('click', () => setWombCardsOpen(host, !wombCardsOpen));
+  const tabs = [...host.querySelectorAll('[data-womb-cards-tab]')];
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => setWombCardsTab(host, tab.dataset.wombCardsTab));
+    tab.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      setWombCardsTab(host, next.dataset.wombCardsTab);
+      next.focus();
+    });
+  });
   const panel = host.querySelector('#bs-bt-womb-cards');
   if (panel) {
     panel.scrollTop = wombCardsScrollTop;
@@ -7575,6 +7636,9 @@ function renderTrackPregnancy(viewModel) {
   const gestationModifier = data.gestationModifier || {};
   const hasFertilizedEmbryo = Boolean(data.hasFertilizedEmbryo);
   const hasPendingImplantation = Boolean(data.hasPendingImplantation);
+  const thirdPhase = data.thirdStage
+    ? (data.womb?.gestationView?.afterbirth?.length ? '产后组织排出' : '产后观察')
+    : '';
   const fertilityBadge = data.showPregnantFields
     ? '已怀孕'
     : (Number(data.eggs) > 0 || Number(data.fertilizationDays) > 0 || hasFertilizedEmbryo)
@@ -7600,11 +7664,13 @@ function renderTrackPregnancy(viewModel) {
   );
   return `
     ${renderWombSection(data, [
-      pregnantDaysBadge,
+      thirdPhase ? '第三产程' : pregnantDaysBadge,
+      thirdPhase,
       // 延产次数跟着这次妊娠；子宫乏力不另外标，子宫图上的细纹已经看得出来
-      data.showPregnantFields && Number(data.extensionCount) > 0 ? `延产第 ${Number(data.extensionCount)} 次` : '',
+      !thirdPhase && data.showPregnantFields && Number(data.extensionCount) > 0 ? `延产第 ${Number(data.extensionCount)} 次` : '',
     ].filter(Boolean))}
-    ${hasGestationModifier ? `<div class="bs-bt-track-section">
+    ${renderGestationPanel(data)}
+    ${!thirdPhase && hasGestationModifier ? `<div class="bs-bt-track-section">
       <div class="bs-bt-track-section-title">妊娠变速效果</div>
       <div class="bs-bt-track-meta">
         <div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">效果名称</span><span class="bs-bt-track-meta-value">${escapeHtml(gestationModifier.name || '无')}</span></div>
@@ -7613,14 +7679,14 @@ function renderTrackPregnancy(viewModel) {
       </div>
     </div>` : ''}
     ${renderSpermShareSection(data.sperms, {
-      badge: fertilityBadge,
+      badge: thirdPhase || fertilityBadge,
       badgeClass: hasPendingImplantation ? 'is-conceived' : '',
       conceptionChance: data.conceptionChance,
       capacity: data.womb?.semenCapacity,
       help: '24h 受孕率是当前已有卵的单卵静态预览，不含未来排卵、阶段切换或新行动；真实受精在连续时刻结算。',
     })}
     ${renderSpermStoreSection(data.spermStore)}
-    ${data.showPregnantFields
+    ${!thirdPhase && data.showPregnantFields
       ? `          ${renderDescriptionGroup('孕态描述', data.pregnantBlocks, pregnantDescriptionOptions)}`
       : ''
     }
@@ -8418,7 +8484,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
           <span class="bs-bt-track-debug-title">万族相容</span>
           <span class="bs-bt-track-debug-state">${immune.crossSpecies ? 'ON' : 'OFF'}</span>
         </button>
-        <button type="button" class="bs-bt-track-debug-button${immune.painPleasure ? ' is-active' : ''}" data-debug-immune="painPleasure" title="天生把分娩、妊娠、月经的痛感受为快感；疼痛照常计算，只改描写，不会加性欲">
+        <button type="button" class="bs-bt-track-debug-button${immune.painPleasure ? ' is-active' : ''}" data-debug-immune="painPleasure" title="分娩、妊娠、月经的刺激在正文中按原强度描写为快感；身体负担、产程与性欲照常结算">
           <span class="bs-bt-track-debug-title">痛即为爽</span>
           <span class="bs-bt-track-debug-state">${immune.painPleasure ? 'ON' : 'OFF'}</span>
         </button>
@@ -8673,6 +8739,8 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
       </fieldset>
       <div class="bs-bt-track-debug-hint">${implantedFetuses.length > 0 ? '设定后仍会按阶段上限与入口容量协调：超出范围的位置会被夹回，一般操作造不出不可能的状态。' : '需要已着床的胎儿。'}</div>
     </div>
+    ${renderFluidDebug(viewModel.pregnancy?.womb?.gestationView, escapeHtml)}
+    ${renderAfterbirthDebug(viewModel.pregnancy)}
     ${fetalTalentHtml}
     <div class="bs-bt-track-section" style="margin-top: 10px;">
       <div class="bs-bt-track-section-title">妊娠变速效果</div>
@@ -9721,6 +9789,36 @@ function bindDebugPanelControls(ctx, root, refresh = () => renderFullStatePage(c
       toggleSelectedTrackPresence(ctx);
     }),
   );
+  root.querySelectorAll('[data-fluid-key], [data-afterbirth-edit]').forEach((node) => {
+    node.addEventListener('click', () => {
+      if (!selectedTrackName) return;
+      const birth = node.hasAttribute('data-afterbirth-edit');
+      let edit;
+      if (birth) {
+        edit = readAfterbirthEdit(node);
+        if (!edit) return;
+      } else {
+        const input = node.closest('.bs-bt-track-debug-field')?.querySelector('input');
+        if (!input?.reportValidity()) return;
+        const poolKey = node.dataset.fluidKey;
+        edit = poolKey ? { poolKey, volumeMl: input.valueAsNumber } : { cervicalSeal: input.valueAsNumber };
+      }
+      const chatState = getChatState(ctx, getSettings(ctx));
+      const result = applyToolCall(chatState, {
+        name: birth ? 'bsDebugSetAfterbirth' : 'bsDebugSetGestationFluid',
+        arguments: { female: selectedTrackName, ...edit },
+      });
+      if (!result?.applied) {
+        globalThis.toastr?.warning?.(result?.message || '调试设置失败');
+        return;
+      }
+      recordChatStateSnapshot(ctx, chatState, { reason: birth ? 'debug_set_afterbirth' : 'debug_set_gestation_fluid' });
+      saveSettings(ctx);
+      renderStatusPanel(ctx);
+      renderFullStatePage(ctx);
+      globalThis.toastr?.success?.(birth ? '已更新产后组织' : edit.poolKey ? '已更新液量' : '已更新宫颈封闭度');
+    });
+  });
   root.querySelectorAll('[data-debug-action="set-gestation-modifier"]').forEach((node) =>
     node.addEventListener('click', () => {
       applySelectedTrackGestationModifier(ctx, false);

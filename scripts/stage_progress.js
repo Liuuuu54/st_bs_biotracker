@@ -1,6 +1,6 @@
 // Progress reads physiological clocks and shares limits with the engine; never advances time.
 import { DORMANCY_STAGE, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGE_DAYS, POSTTERM_START_DAYS } from './stage_config.js';
-import { getDormancyDays, getSeasonCycles, getStageLimit, getPseudoPregnancyLimit, getProdromalInitialHours, getLaborPhaseForStage, resolveLaborPhaseHours } from './tools.js';
+import { getDormancyDays, getSeasonCycles, getStageLimit, getPseudoPregnancyLimit, getProdromalInitialHours, getLaborPhaseForStage, resolveLaborPhaseHours, getAfterbirthStatus } from './tools.js';
 
 function number(value, fallback = 0) {
   const n = Number(value);
@@ -21,9 +21,16 @@ export function getStageProgress(profile) {
       return { label: '产程进度', value: offset + hours, max, unit: 'h', phase };
     }
     if (stage === '第三产程') {
-      const organ = resolveLaborPhaseHours(profile, stage, '供养器官娩出');
-      const observation = resolveLaborPhaseHours(profile, stage, '产后观察');
-      return { label: '产程进度', value: (phase === '产后观察' ? organ : 0) + hours, max: organ + observation, unit: 'h', phase };
+      // 1.7.5：产后组织逐件排出，进度只算队首这一件（每排出一件归零）；硬卡时停在原处并标 blocked。观察单独计
+      if (phase === '产后观察') {
+        return { label: '产后观察', value: hours, max: resolveLaborPhaseHours(profile, stage, '产后观察'), unit: 'h', phase };
+      }
+      const status = getAfterbirthStatus(profile);
+      const head = status?.items?.[0];
+      return {
+        label: '产后组织排出', value: head ? head.hours : hours, max: head ? head.thresholdHours : resolveLaborPhaseHours(profile, stage, phase),
+        unit: 'h', phase, remaining: status?.items?.length || 0, ...(head ? { item: head.label } : {}), ...(head?.blocked ? { blocked: true } : {}),
+      };
     }
     return { label: '产程进度', value: hours, max: resolveLaborPhaseHours(profile, stage, phase), unit: 'h', phase };
   }

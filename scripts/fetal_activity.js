@@ -16,7 +16,7 @@ const clamp = (value, min, max, fallback) => {
  * 今天的动静 0–3（安静／一般／好动／激烈）。
  * 偏移：健康好、孕中晚（有效孕日 140 天以上）偏活跃；健康危急时偏安静（安静本身就是警讯）；母体情压高偏好动。
  */
-export function getFetalDailyActivity(fetus, { storyDay = 0, effectiveDays = 0, stressRatio = 0 } = {}) {
+export function getFetalDailyActivity(fetus, { storyDay = 0, effectiveDays = 0, stressRatio = 0, fluidActivityOf = null } = {}) {
   const random = seededRandom(`kick|${Math.floor(Number(storyDay) || 0)}|${fetus?.embryoId ?? 0}`);
   const health = clamp(fetus?.health, 0, 100, 50);
   let score = random() * 2 + 0.5; // 0.5～2.5，平均 1.5
@@ -26,6 +26,8 @@ export function getFetalDailyActivity(fetus, { storyDay = 0, effectiveDays = 0, 
   if (Number(effectiveDays) >= 140) score += 0.3;
   if (Number(effectiveDays) < 112) score -= 0.4;
   score += 0.6 * clamp(stressRatio, 0, 1, 0);
+  // 1.7.5 孕液活动倍率 clamp(√r, 0.25, 1.35)：只给可自由活动的胎（呼叫端判定，其余回 1）
+  if (typeof fluidActivityOf === 'function') score *= clamp(fluidActivityOf(fetus), 0.25, 1.35, 1);
   return Math.max(0, Math.min(3, Math.floor(score)));
 }
 

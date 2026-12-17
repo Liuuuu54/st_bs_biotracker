@@ -322,6 +322,9 @@ export const FETAL_EVENT_KINDS = Object.freeze({
   rest: { group: 'care', label: '充分休养' },
   blessing: { group: 'care', label: '祝福或治疗魔法' },
   other_care: { group: 'care', label: '其他照料' },
+  // 孕液（1.7.5 补充）：一次性改羊水实际存量，不加减健康、亲和、胎膜与胎盘；之后自然趋近原目标
+  fluid_increase: { group: 'fluid', label: '羊水增多', sign: 1 },
+  fluid_decrease: { group: 'fluid', label: '羊水减少', sign: -1 },
 });
 
 export const FETAL_EVENT_CHANGES = Object.freeze([
@@ -338,6 +341,8 @@ const MAGNITUDE_LABELS = Object.freeze({ slight: '轻微', significant: '明显'
 /** 健康变化（上限一律 100）；严重一次约等于疏于照料一周 */
 export const FETAL_EVENT_HEALTH = Object.freeze({ slight: 3, significant: 8, severe: 18 });
 export const FETAL_EVENT_AFFINITY = Object.freeze({ slight: 0.5, significant: 1, severe: 2 });
+/** 羊水事件：每池按正常量 N 的比例加减（下限 0） */
+export const FETAL_EVENT_FLUID = Object.freeze({ slight: 0.1, significant: 0.25, severe: 0.5 });
 /** 外伤、过劳另加宫压 */
 export const FETAL_EVENT_PRESSURE = Object.freeze({ slight: 3, significant: 8, severe: 15 });
 /** 每胎每个故事日的上限 */

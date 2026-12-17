@@ -489,12 +489,17 @@ export const VISUAL_CUE_TYPES = Object.freeze([
   'orgasm', 'siblingKick', 'siblingShove', 'siblingCuddle',
   // 储精囊（1.6.3）：收进去、放出来
   'spermStore', 'spermRelease',
+  // 孕液与封闭度（1.7.5）：持续外流、见红、产后组织排出
+  'gestationLeak', 'bloodyShow', 'afterbirthExit',
 ]);
 
 // 一轮追踪可能连发好几个事件，但只留一个：同一轮里顺位低的不盖掉顺位高的（数字大的优先）。
 // 破水 ＞ 套子破裂、撑爆 ＞ 破处 ＞ 射精 ＞ 插入 ＞ 排卵、受精、着床等 ＞ 高潮 ＞ 两胎互动 ＞ 假宫缩。
 const VISUAL_CUE_PRIORITY = Object.freeze({
   rupture: 8,
+  afterbirthExit: 7.5,
+  bloodyShow: 4.5,
+  gestationLeak: 3.5,
   condomBreak: 7, condomOverflow: 7,
   ejaculate: 6, ejaculateCondom: 6,
   // 破处（1.6.0）一辈子只有一次，同一轮又射精时也留破处（实机：插入与射精几乎总在同一轮）
@@ -512,6 +517,21 @@ export function getVisualCuePriority(type) {
   return VISUAL_CUE_PRIORITY[type] || 0;
 }
 
+/** 1.7.5 演出参数白名单：分囊破水、外流、见红与产后组织要知道演哪个池、哪一件 */
+const VISUAL_CUE_MEDIA = Object.freeze(['amniotic', 'egg', 'uterineMilk', 'symbiotic']);
+export function normalizeVisualCuePayload(value) {
+  if (!value || typeof value !== 'object') return null;
+  const out = {};
+  for (const key of ['poolKey', 'itemId', 'tissueType']) {
+    if (typeof value[key] === 'string' && value[key].trim()) out[key] = value[key].trim().slice(0, 80);
+  }
+  if (VISUAL_CUE_MEDIA.includes(value.medium)) out.medium = value.medium;
+  const amount = Number(value.amountMl);
+  if (value.amountMl !== null && value.amountMl !== '' && Number.isFinite(amount) && amount >= 0) out.amountMl = amount;
+  for (const key of ['withRupture', 'bloody']) if (typeof value[key] === 'boolean') out[key] = value[key];
+  return Object.keys(out).length ? out : null;
+}
+
 /** 事件牵涉到的两胎（两胎互动用）：[动手的, 被动的] 的 embryoId；不是两个不同的整数就不记 */
 function normalizeVisualCueFetuses(value) {
   if (!Array.isArray(value) || value.length !== 2) return null;
@@ -519,15 +539,20 @@ function normalizeVisualCueFetuses(value) {
   return ids.every(Number.isInteger) && ids[0] !== ids[1] ? ids : null;
 }
 
-export function setVisualCue(profile, type, { now = Date.now(), fetuses = null } = {}) {
+export function setVisualCue(profile, type, { now = Date.now(), fetuses = null, payload = null, round = null } = {}) {
   if (!profile || typeof profile !== 'object' || !VISUAL_CUE_TYPES.includes(type)) return null;
   const current = profile.visualCue;
-  // 同一轮里顺位比现有的低：不盖。旧存档的事件没有 at，一律当成上一轮的
-  const sameRound = current && Number.isFinite(current.at) && now - current.at >= 0 && now - current.at < VISUAL_CUE_ROUND_MS;
+  // 同一轮里顺位比现有的低：不盖。旧存档的事件没有 at，一律当成上一轮的。
+  // 1.7.5 第四阶段：两边都带工具批次 round 时以批次为准，否则照 10 秒窗
+  const batch = typeof round === 'string' && round ? round.slice(0, 64) : null;
+  const sameRound = current && (batch && typeof current.round === 'string'
+    ? current.round === batch
+    : Number.isFinite(current.at) && now - current.at >= 0 && now - current.at < VISUAL_CUE_ROUND_MS);
   if (sameRound && getVisualCuePriority(type) < getVisualCuePriority(current.type)) return current;
   const seq = Number.isInteger(current?.seq) ? current.seq + 1 : 1;
   const pair = normalizeVisualCueFetuses(fetuses);
-  profile.visualCue = { type, seq, at: now, ...(pair ? { fetuses: pair } : {}) };
+  const extra = normalizeVisualCuePayload(payload);
+  profile.visualCue = { type, seq, at: now, ...(batch ? { round: batch } : {}), ...(pair ? { fetuses: pair } : {}), ...(extra ? { payload: extra } : {}) };
   return profile.visualCue;
 }
 
@@ -535,7 +560,9 @@ function normalizeVisualCue(value) {
   if (!value || typeof value !== 'object' || !VISUAL_CUE_TYPES.includes(value.type)) return null;
   if (!(Number.isInteger(value.seq) && value.seq > 0)) return null;
   const pair = normalizeVisualCueFetuses(value.fetuses);
-  return { type: value.type, seq: value.seq, ...(Number.isFinite(value.at) ? { at: value.at } : {}), ...(pair ? { fetuses: pair } : {}) };
+  const extra = normalizeVisualCuePayload(value.payload);
+  return { type: value.type, seq: value.seq, ...(Number.isFinite(value.at) ? { at: value.at } : {}),
+    ...(typeof value.round === 'string' && value.round ? { round: value.round.slice(0, 64) } : {}), ...(pair ? { fetuses: pair } : {}), ...(extra ? { payload: extra } : {}) };
 }
 
 export function normalizeCharacterPsychologyState(characterState) {

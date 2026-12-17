@@ -120,11 +120,15 @@ test('contraction lines describe the rhythm and the breaks, not just pain', () =
 
   const pleasure = laborChat({ base: { stage: '第一产程' }, pregnant: { laborPhase: '活跃期' } });
   pleasure.characters['艾拉'].profile.immune.painPleasure = true;
-  assert.match(laborCues(pleasure, 0)[0], /她把这份痛感受为快感/);
+  const [pleasureLine] = laborCues(pleasure, 0);
+  assert.match(pleasureLine, /间歇还能说上几句话.*她把这份痛感受为快感/);
+  assert.doesNotMatch(pleasureLine, /别整段只写痛/);
 
   const unaware = laborChat({ pregnant: { prenatalCare: null } });
+  unaware.characters['艾拉'].profile.immune.painPleasure = true;
   const [hidden] = laborCues(unaware, 0);
   assert.match(hidden, /她不明白是怎么回事/);
+  assert.match(hidden, /主观感受按快感描写/);
   assert.doesNotMatch(hidden, /宫缩开始|分娩/);
 });
 
@@ -548,12 +552,13 @@ test('1.6.7 a labour stall is told once until the contractions come back; the pl
 
   const chatState = laborChat();
   const seen = [];
-  for (let i = 0; i < 120 && !seen.some((cue) => cue.includes('胎盘也娩出来了')); i += 1) {
+  for (let i = 0; i < 120 && !seen.some((cue) => cue.includes('排出了胎盘')); i += 1) {
     applyToolCall(chatState, { name: 'bsPassedTime', arguments: { hour: 1 } });
     seen.push(...events(chatState));
   }
-  assert.ok(seen.includes('刚刚发生：艾拉把胎盘也娩出来了'), seen.join(' / '));
-  assert.ok(seen.findIndex((cue) => cue.includes('生下了')) < seen.findIndex((cue) => cue.includes('胎盘也')));
+  // 1.7.5：产后组织逐件排出，按实际项目称呼
+  assert.ok(seen.includes('刚刚发生：艾拉排出了胎盘'), seen.join(' / '));
+  assert.ok(seen.findIndex((cue) => cue.includes('生下了')) < seen.findIndex((cue) => cue.includes('排出了胎盘')));
 });
 
 test('1.6.7 restriction lines: extended pregnancy bans rupture and labour; none after the waters broke or outside the late stages', () => {

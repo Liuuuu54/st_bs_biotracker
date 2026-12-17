@@ -27,7 +27,8 @@ function setup(types, day = 150) {
   chat.characters.A = { name: 'A', initialized: true, profile: {
     base: { race: '人类', stage: day >= 196 ? '孕晚期' : '孕中期', days: 0, age: 24, isHere: true,
       vitality: 100, vitalityLevel: 4, psyStress: 0, psyStressLevel: 4, uterinePressure: 0, eggs: 0, sperms: [] },
-    pregnant: { pregnantDays: day, effectivePregnantDays: day, fetusesCount: types.length, fetuses, prenatalCare: 'normal' },
+    // 1.7.5：固定妊娠识别码（孕液倾向与产后组织乱数靠它重播），两条独立建出的时间线才可逐项比对
+    pregnant: { pregnantDays: day, effectivePregnantDays: day, fetusesCount: types.length, fetuses, prenatalCare: 'normal', pregnancyKey: 'n173' },
     bio: { gestationSpeciesSpeed: 1, breedTolerance: 1, birthDifficulty: 1 },
     experience: {}, immune: { metabolism: true }, metabolism: {}, cooldown: {}, skills: [], talents: [], children: [], notify: {},
   } };
@@ -779,8 +780,11 @@ function verifyThirdStage(chat, expected) {
     const remaining = getThirdStageOrgans(q);
     if (p.base.stage === '第三产程' && q.laborPhase === '供养器官娩出') {
       assert.ok(!observed && expected.length);
-      assert.deepEqual(remaining.map(o => [o.id,o.kind]), expected);
-      assert.equal(q.nutrients.length, expected.length);
+      // 1.7.5：逐件排出，排掉的器官出列，还在的必须是原本那几件（不复活、不重复）
+      const keys = expected.map(([id,kind]) => `${id}:${kind}`);
+      assert.ok(remaining.every(o => keys.includes(`${o.id}:${o.kind}`)));
+      assert.ok(remaining.length > 0 || (q.afterbirth ?? []).length > 0);
+      assert.equal(q.nutrients.filter(o => o.kind !== 'yolk').length, remaining.length);
     } else {
       assert.equal(remaining.length, 0);
       assert.equal(q.nutrients?.length ?? 0, 0);

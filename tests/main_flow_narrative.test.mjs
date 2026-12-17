@@ -23,6 +23,25 @@ function setup(characters) {
   return { ctx, settings, chatState };
 }
 
+test('the narrator reads the same labor intensity as pain or pleasure per character', () => {
+  const setLabor = (profile) => {
+    profile.pregnant.laborPhase = '活跃期';
+    profile.pregnant.laborPain = 7;
+  };
+  const { ctx, settings } = setup([
+    ['甲', '第一产程', setLabor],
+    ['乙', '第一产程', (profile) => {
+      setLabor(profile);
+      profile.immune.painPleasure = true;
+    }],
+  ]);
+  const prompt = buildMainFlowPrompt(ctx, settings);
+  const narrativeState = JSON.parse(prompt.match(/\[当前已注册角色状态\]\n(.+)/)[1]);
+  assert.equal(narrativeState['甲'].profile.pain, '7（分娩）');
+  assert.equal(narrativeState['乙'].profile.pain, '7（分娩；痛即为爽）');
+  assert.match(prompt, /按等级写快感强弱，避免写成因痛而受苦、冒冷汗或求饶/);
+});
+
 test('high needs reach the narrator as a director cue, not as a tool order', () => {
   const { ctx, settings, chatState } = setup([['甲', '卵泡期', (p) => { p.metabolism = { ...p.metabolism, excretion: 149, hunger: 120 }; }]]);
   // 描写密度「沉浸」（1.6.2）维持旧写法：每项到高都提

@@ -7004,6 +7004,11 @@
   background: var(--bsbt-lcd-bg);
 }
 
+#bs-biotracker-settings .bs-bt-cognition-timeline-stop.is-fluid::after,
+#bs-biotracker-settings .bs-bt-timeline-key.is-fluid {
+  border-radius: 50% 50% 50% 0;
+}
+
 #bs-biotracker-settings .bs-bt-cognition-timeline-stop.is-care::after,
 #bs-biotracker-settings .bs-bt-timeline-key.is-care,
 #bs-biotracker-settings .bs-bt-cognition-timeline-stop.is-method-perception::after,
@@ -9831,4 +9836,162 @@
 :root[data-bsbt-backlight="white"] .bs-bt-lineage.theme-wasteland {
   --bsbt-lcd-bg: #0b0d0f;
   --bsbt-lcd-text: #e4eef0;
+}
+
+/* v1.7.5 孕液。文字与格数并列，低色深主题与关闭动画时仍可辨认。 */
+#bs-biotracker-settings .bs-bt-fluid-icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  vertical-align: -.2em;
+  margin-inline-end: .35em;
+}
+#bs-biotracker-settings .bs-bt-fluid-level {
+  display: inline-flex;
+  gap: 2px;
+  margin-inline-start: 4px;
+}
+#bs-biotracker-settings .bs-bt-fluid-level > * {
+  width: .45em;
+  height: .8em;
+  border: 1px solid currentColor;
+  box-sizing: border-box;
+}
+#bs-biotracker-settings .bs-bt-fluid-level b { background-color: currentColor; }
+#bs-biotracker-settings [data-gestation-panel] .bs-bt-track-progress-bar.is-held {
+  background-image: repeating-linear-gradient(-45deg, transparent 0 3px, color-mix(in srgb, currentColor 32%, transparent) 3px 5px);
+}
+
+/* 宫颈放大镜占子宫图左下角，避开右下重播和左上清单。 */
+#bs-biotracker-settings [data-cervix-zoom] {
+  position: absolute;
+  z-index: 3;
+  bottom: 6px;
+  left: calc(50% - 90px);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: var(--bsbt-lcd-bg);
+  color: var(--bsbt-lcd-text);
+  border: 2px solid var(--bsbt-border-color);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#bs-biotracker-settings [data-cervix-zoom][aria-expanded="true"] {
+  background: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+}
+#bs-biotracker-settings #bs-bt-cervix-detail {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 39px;
+  z-index: 4;
+  margin: 0;
+  width: 174px;
+  padding: 4px;
+  border: 2px solid var(--bsbt-border-color);
+  border-radius: 4px;
+  background: var(--bsbt-lcd-bg);
+  color: var(--bsbt-lcd-text);
+  box-shadow: 3px 3px 0 rgb(0 0 0 / 35%);
+  text-align: center;
+  font-size: 12px;
+  line-height: 20px;
+  box-sizing: border-box;
+}
+#bs-biotracker-settings #bs-bt-cervix-detail canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+#bs-biotracker-settings .is-vulva [data-cervix-zoom],
+#bs-biotracker-settings .is-vulva #bs-bt-cervix-detail,
+#bs-biotracker-settings #bs-bt-cervix-detail[hidden] {
+  display: none;
+}
+
+/* v1.7.5 第五阶段：左上角清单分页（胎儿／营养器官）。选中页靠粗底线与字重区分，单色主题也看得出来 */
+#bs-biotracker-settings .bs-bt-womb-cards-tabs {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin: -8px -10px 6px;
+  padding: 6px 10px 0;
+  background: var(--bsbt-lcd-bg);
+  border-bottom: 1px solid var(--bsbt-border-color);
+}
+#bs-biotracker-settings .bs-bt-womb-cards-tab {
+  flex: 1 1 0;
+  min-height: 28px;
+  padding: 2px 4px 4px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+#bs-biotracker-settings .bs-bt-womb-cards-tab[aria-selected='true'] {
+  border-bottom-color: currentColor;
+  font-weight: 700;
+}
+#bs-biotracker-settings .bs-bt-womb-cards-tab:focus-visible {
+  outline: 1px dashed currentColor;
+  outline-offset: -2px;
+}
+#bs-biotracker-settings .bs-bt-womb-cards-empty {
+  margin: 6px 0;
+  opacity: 0.75;
+}
+#bs-biotracker-settings .bs-bt-organ-entry,
+#bs-biotracker-settings .bs-bt-organ-afterbirth {
+  padding: 6px 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.25);
+  overflow-wrap: anywhere;
+}
+#bs-biotracker-settings .bs-bt-womb-cards-pane > :first-child {
+  border-top: 0;
+}
+#bs-biotracker-settings .bs-bt-organ-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin-bottom: 2px;
+}
+#bs-biotracker-settings .bs-bt-organ-head > span {
+  font-size: 0.94em;
+  opacity: 0.85;
+}
+#bs-biotracker-settings .bs-bt-gestation-notes .bs-bt-track-meta-value {
+  overflow-wrap: anywhere;
+}
+#bs-biotracker-settings .bs-bt-organ-blocked {
+  margin: 2px 0 4px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-blocked-notice,
+#bs-biotracker-settings .bs-bt-organ-blocked {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 8px;
+  line-height: 1.55;
+  text-align: left;
+  text-wrap: pretty;
+}
+#bs-biotracker-settings .bs-bt-blocked-notice strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 3px;
 }

@@ -4,6 +4,8 @@
 import { buildFetusGrid, hasFluidSac, isFetalForm, membraneLevel } from './fetus_sprite.js';
 import { getUterusGaugeColumns, quantizeAngle, UTERUS_CANVAS, wombRadius } from './uterus_layout.js';
 import { createOrganHooks, getSharedEggGeom } from './uterus_organs.js';
+// 1.7.5 孕液／宫颈／第三产程绘制（移植自 previews/v175，掛点标 [v1.7.5 HOOK n]）
+import { drawCervixDetail, createGestationHooks, GESTATION_CUE_DURATIONS } from './uterus_gestation.js';
 
 const BASE_PALETTE = Object.freeze({
   bg: '#1c1726', void: '#140f1b', frame: '#47283d', wallDark: '#803b58', wall: '#c85f78', wallLight: '#ee9290',
@@ -575,7 +577,7 @@ export const AFFINITY_WORDS = Object.freeze({ 2: '依恋', 1: '亲近', 0: '平�
 
 /**
  * 建立一个子宫图绘制器。canvas 只在建立时设定尺寸一次。
- * @returns {{ setLayout, setTheme, playCue, setAnimated, destroy, canvas }}
+ * @returns {{ setLayout, setCervixDetail, setTheme, playCue, setAnimated, destroy, canvas }}
  */
 export function createUterusRenderer(canvas, { theme = {}, animated = true } = {}) {
   canvas.width = UTERUS_CANVAS.width;
@@ -593,6 +595,9 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
   let spriteOf = createSpriteCache(P);
   let layout = null;
   let cue = null;
+  // [v1.7.5 HOOK 0] 建立唯讀繪製掛點（無獨立計時循環）
+  const gestation = createGestationHooks();
+  let detailCtx = null;
   let wantsAnimation = animated;
   let visible = true;
   let timer = 0;
@@ -621,6 +626,10 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     drawFetuses(tick);
     ctx.restore();
     drawFrontWall();
+    // [v1.7.5 HOOK 4] 宮頸黏液栓（cervicalSeal）與持續性孕液外流（羊水／子宮乳／共生介質）
+    if (gestation.hasView(layout)) {
+      gestation.afterFrontWall({ ctx, pen, P, layout, tick: wantsMotion() ? tick : 0, mixColor });
+    }
     drawMenstrualFlow(tick);
     drawSemenLeak(tick);
     drawObstruction(tick);
@@ -636,6 +645,8 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     }
     if (layout.hiddenCount > 0) pen.glyphs(`+${layout.hiddenCount}`, 80 - String(layout.hiddenCount).length * 4, 112, P.signal);
     if (P.brush) inkBrush(ctx, P);
+    // 与子宫图共用时钟、暂停策略和主题，关闭时无需另跑动画。
+    if (detailCtx) drawCervixDetail(detailCtx, layout, P, wantsMotion() ? tick : 0);
   }
 
   /** 换这一格用的色表（叠色只改肉的颜色，背景、刻度、信号色照主题） */
@@ -1355,6 +1366,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       const eggGeom = getSharedEggGeom(organ, members, layout);
       for (const m of members) sharedEggByEmbryo.set(m.fetus.embryoId, eggGeom);
     }
+    const hasGestation = gestation.hasView(layout);
     for (let i = layout.fetuses.length - 1; i >= 0; i -= 1) {
       const sac = sacOf.get(layout.fetuses[i].embryoId);
       if (!sac || drawnSacs.has(sac)) continue;
@@ -1367,26 +1379,44 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
           ? { cx: eggGeom.cx, cy: eggGeom.cy, rx: eggGeom.rx + 2, ry: Math.max(eggGeom.ryTop, eggGeom.ryBot) + 2 }
           : bubbleGeometry(members, breaths);
         sacGeoms.set(sac, geom);
-        drawnSacs.set(sac, drawBubble(geom, sac.durability, { fill: true, membrane: false }));
+        if (!hasGestation) drawnSacs.set(sac, drawBubble(geom, sac.durability, { fill: true, membrane: false }));
+        else drawnSacs.set(sac, null);
       } else {
         drawnSacs.set(sac, null);
       }
     }
     const skipFetusIds = new Set();
-    const hooks = organHooks();
-    const hookCtx = { ctx, pen, P, layout, tick: wantsMotion() ? tick : 0, breaths, fetusPositions, skipFetusIds, mixColor };
+    // 第三產程空宮且 gestationView.afterbirth 已啟用時，交由 afterbirth 逐件繪製，避免與 layout.organs 重覆疊畫
+    const skipOrganLayer = hasGestation && layout.fetuses.length === 0 && Array.isArray(layout.gestationView.afterbirth);
+    const hooks = skipOrganLayer ? null : organHooks();
+    const hookCtx = { ctx, pen, P, layout, tick: wantsMotion() ? tick : 0, breaths, fetusPositions, sharedEggByEmbryo, skipFetusIds, mixColor };
+    // [v1.7.5 HOOK 1] 畫宮腔子宮乳共池（排除封閉卵／羊膜囊）與各囊液體本體（支援破膜餘液）
+    const gState = hasGestation ? gestation.beforeOrgansAndFetuses(hookCtx, { sacOf, sacGeoms, sharedEggByEmbryo }) : null;
+    if (gState) {
+      for (const [sac, fluidTone] of gState.sacFluidBySac.entries()) drawnSacs.set(sac, fluidTone);
+    }
     hooks?.beforeFetuses(hookCtx);
-    for (const [sac, geom] of sacGeoms.entries()) drawBubble(geom, sac.durability, { fill: false, membrane: true });
+    // [v1.7.5 HOOK 2] 畫各囊外膜（完整／薄／破膜殘緣；完整卵與已孵子宮乳不畫羊膜圈）
+    if (hasGestation) {
+      gestation.drawSacMembranes(hookCtx, gState, { sacGeoms });
+    } else {
+      for (const [sac, geom] of sacGeoms.entries()) drawBubble(geom, sac.durability, { fill: false, membrane: true });
+    }
     for (let i = layout.fetuses.length - 1; i >= 0; i -= 1) {
       const fetus = layout.fetuses[i];
       if (skipFetusIds.has(fetus.embryoId)) continue;
       const sac = sacOf.get(fetus.embryoId);
       const pos = fetusPositions.get(fetus.embryoId);
       const nestedHost = fetus.inner.length > 0;
-      drawSprite(pos.x, pos.y, fetus.size, fetus.sprite, fetus.angle, fetus.squeeze, (sac && drawnSacs.get(sac)) || null, sac ? sac.durability : fetus.amnion, nestedHost);
+      const gap = gState?.milkEmbryoIds.has(fetus.embryoId)
+        ? gState.G.milkGap
+        : ((sac && drawnSacs.get(sac)) || null);
+      drawSprite(pos.x, pos.y, fetus.size, fetus.sprite, fetus.angle, fetus.squeeze, gap, sac ? sac.durability : fetus.amnion, nestedHost);
       // 内胎被宿主身体或蛋壳遮住，只以鼓起的体型和挤眼表情表示孕中孕。
     }
     hooks?.afterFetuses(hookCtx);
+    // [v1.7.5 HOOK 3] 完整卵殼內液光與第三產程滯留物（空宮無胎兒時亦可顯示）
+    if (hasGestation) gestation.afterFetusesInCavity(hookCtx, gState);
   }
 
   /** 器官图层的掛点：照 layout.organs 建一次，版面换了才重建 */
@@ -1871,9 +1901,11 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
 
   function drawCue(tick) {
     if (!cue) return;
-    const elapsed = Math.max(0, tick - cue.start);
-    const limit = cue.type === 'rupture' ? RUPTURE_MS : (cue.type === 'condomBreak' || cue.type === 'condomOverflow') ? CONDOM_FAIL_MS : CUE_MS;
-    if (elapsed > limit) { cue = null; return; }
+    const elapsed = Number.isFinite(cue.frozenElapsed) ? cue.frozenElapsed : Math.max(0, tick - cue.start);
+    const limit = GESTATION_CUE_DURATIONS[cue.type] || (cue.type === 'rupture' ? RUPTURE_MS : (cue.type === 'condomBreak' || cue.type === 'condomOverflow') ? CONDOM_FAIL_MS : CUE_MS);
+    if (!Number.isFinite(cue.frozenElapsed) && elapsed > limit) { cue = null; return; }
+    // [v1.7.5 HOOK 5] 處理 rupture(poolKey)、gestationLeak、bloodyShow、afterbirthExit 瞬時演出
+    if (gestation.drawCue({ ctx, pen, P, layout, cavityPath, mixColor, bubbleGeometry }, cue, elapsed)) return;
     const { womb, tract } = layout;
     if (cue.type === 'rupture') drawRupture(elapsed);
     else if (cue.type === 'deflower' && elapsed < HYMEN_TEAR_MS + 600) {
@@ -2021,7 +2053,12 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
 
   return {
     canvas,
+    setCervixDetail(next) {
+      detailCtx = next;
+      if (next) kick();
+    },
     setLayout(next) {
+      detailCtx = null;
       layout = next;
       kick();
     },
@@ -2047,10 +2084,11 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
      * 系统开了「减少动态效果」时不自动播；但使用者按重播是明确要看（userRequested），照播。
      * WebView2（TauriTavern）跟着 Windows 的「动画效果」设定，关掉的人不少，按重播却毫无反应会像坏掉。
      */
-    playCue(type, { userRequested = false } = {}) {
+    playCue(type, options = {}) {
+      const { userRequested = false, frozenElapsed = undefined } = options;
       if (UTERUS_SILENT_CUES.has(type)) return false;
       if (reducedMotion && !userRequested) return false;
-      cue = { type, start: performance.now() };
+      cue = { type, start: performance.now(), payload: options, ...(Number.isFinite(frozenElapsed) ? { frozenElapsed } : {}) };
       // 剑比鞘大的插入把产道撑开，演完后慢慢缩回
       const fit = layout?.penetrationFit;
       if (INSERT_CUES.has(type) && fit && fit.direction > 0 && fit.tier >= 2) {
@@ -2061,7 +2099,12 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       kick();
       return true;
     },
+    clearCue() {
+      cue = null;
+      kick();
+    },
     destroy() {
+      detailCtx = null;
       if (timer) clearTimeout(timer);
       observer?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);

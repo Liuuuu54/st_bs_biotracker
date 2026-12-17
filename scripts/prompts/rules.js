@@ -26,6 +26,26 @@ import { calculatePregnancyPhysiology, isFetusKnownToCharacter } from '../matern
 import { getMainlinePlacentaNote } from '../nourishment.js';
 import { getActiveCalendar } from '../calendar.js';
 
+export const VITALITY_LEVEL_LABELS = Object.freeze([
+  '体质极羸弱，起身、走几步或梳洗都可能耗尽体力，基本日常也常需分段完成',
+  '能自理并做轻便杂务，连续走动或久站就需要歇息',
+  '能完成日常走动与家务，快走赶路或搬重物仍要分段休息',
+  '能连续做完一般强度的差事，如走一段路或搬一批物品，做完需要休息',
+  '做完一段费力活动还有余力处理杂事，再做一轮同强度活动前需要休息',
+  '能接连做几轮费力活动，如往返搬运重物，之后需要较充分的休息',
+  '能把多轮高强度活动排进同一日程，例如负重长途跋涉后还能投入重体力工作',
+]);
+
+export const PSY_STRESS_LEVEL_LABELS = Object.freeze([
+  '情绪反应近乎机器，连切身的重大事件也几乎不起情绪波澜，主要按事实和目标行动',
+  '重要的得失才会明显牵动心绪，日常计划落空通常也能平静处理',
+  '日常计划落空时会短暂失落，转去做别的事便能恢复原本的心情',
+  '在意的约定取消时会明显失落，往往要等事情告一段落才缓过来',
+  '小小的肯定或冷淡的回应就会明显改变心情，事后还会回味或挂心',
+  '熟人的一句赞许或责备就能引起强烈的欣喜或难过，当下往往需要停一下才能专注原本的事',
+  '还没有明确的赞许或责备，单是熟人的语气或神情略有变化，就可能引起强烈的欣喜、紧张或失落',
+]);
+
 // ═══ 一、追踪模型 ════════════════════════════════════════════════
 
 export const DEFAULT_SYSTEM_PROMPT = [
@@ -58,7 +78,7 @@ export const DEFAULT_SYSTEM_PROMPT = [
   '吃药、法术、外力改变生殖状态（事后避孕、避孕药、调经、促排卵、助孕、促分裂、促嵌合），或月经阶段要切换、要照正文对齐时，用 bsReproductiveIntervention；不要用它覆盖正在进行的受精、真妊娠或产程。',
   '剧情以特殊手段让逾期的妊娠延后不生用 bsExtendPregnancy（action=extend），结束延产用 action=induce；延产期间不能用 bsAbortion 或 bsChildbirth。',
   '流产用 bsAbortion；剖腹等手术产（孕晚期排定的、产程中紧急的都算）或立即结束分娩用 bsChildbirth；角色在场状态变化用 bsSetCharacterPresence，参数必须为 female 和 isPresent（布尔值 true/false，不要使用 isHere）。角色明确回到当前场景、重新同行或参与当前互动时应设为 true；明确离开、失联或转为幕外时才设为 false。',
-  '腹中胎儿受到伤害（喝酒、外伤、过劳、生病、诅咒）、得到照料（安胎药、产检、休养、祝福），或母胎之间亲近、疏离（母体安抚、胎教，胎儿回应或排斥）时，用 bsFetalEvent 记一件事；吃睡排泄等需求照料系统已自动计入胎儿健康，不要重复记。pregnant.pendingOffscreen 是系统照产前护理在镜头外补上的日常起伏（数值已结算），用 bsFetalEvent 给 routineId 补一句 content，不要另记成新事件。腹中两胎互踢、推挤、依偎用 bsAssistFetalPosition（action=sibling）。剧情明确出现人工胎位操作（转位、托高延后分娩、推送），或胎儿有意识地自己转身、缩回、往下钻时用 bsAssistFetalPosition（后者加 actor=fetus）。',
+  '腹中胎儿受到伤害（喝酒、外伤、过劳、生病、诅咒）、得到照料（安胎药、产检、休养、祝福），或母胎之间亲近、疏离（母体安抚、胎教，胎儿回应或排斥），或剧情里新发生、系统未结算的羊水增减（fluid_increase／fluid_decrease；产检看出既有偏多偏少、持续状态，以及破水、漏液都已是系统读值，不要记）时，用 bsFetalEvent 记一件事；吃睡排泄等需求照料系统已自动计入胎儿健康，不要重复记。pregnant.pendingOffscreen 是系统照产前护理在镜头外补上的日常起伏（数值已结算），用 bsFetalEvent 给 routineId 补一句 content，不要另记成新事件。腹中两胎互踢、推挤、依偎用 bsAssistFetalPosition（action=sibling）。剧情明确出现人工胎位操作（转位、托高延后分娩、推送），或胎儿有意识地自己转身、缩回、往下钻时用 bsAssistFetalPosition（后者加 actor=fetus）。',
   '不要编造怀孕天数、胎数、流产、分娩或其他高影响事件。',
 ].join('\n');
 
@@ -180,11 +200,11 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- sperms[*].value: 当前残留量，用于多父竞争与受精判定；每天自动衰减 10，无需手动清除。',
   '- eggs: 当前可受精卵子数。',
   '- libido: 性欲。角色在剧情中达到高潮时，用 bsUpdateCharacterStatus 传 options.orgasm=true（同一段性事只传一次），由系统结算高潮排卵并让性欲归零；事后的满足不要用减少 libido 代替。',
-  '- uterinePressure: 宫压，越高越接近妊娠风险或分娩。临产期或逾期时，剧情出现规律宫缩、见红等分娩发动的迹象，用 bsUpdateCharacterStatus 把 uterinePressure 加到接近上限（可直接给 +150，系统会夹在上限内），系统当下进入产兆前驱（约 48 小时后进入第一产程）；剧情明确写到已经规律宫缩、产程走得比这快时，用 bsAssistFetalPosition（action=descend）推送领头胎儿，每次缩短约 24 小时；胚前期、孕早期、孕中期、孕晚期不要这样做：宫压过上限一半是宫压危机，孕早中期会一路伤胎（伤到见底才流产），孕晚期每次推进都可能提前发动。要流产或催生，照剧情用 bsReproductiveIntervention（药物、法术）或 bsAbortion（结果已确定的处置），不要拿宫压硬推。「直接给 +150」只用在触发临产。进入产程后宫压代表宫缩强弱，是一个取舍：越高产程越快，但越痛、休息也越难缓过来（满宫压时疲劳消退只剩一半）；剧情写到放松呼吸、宫缩间隙、镇痛、宫缩减弱时，用 bsUpdateCharacterStatus 给负值降宫压，换来疼痛减轻、休息更有效，代价是产程变慢，不要一律维持在上限。临产以前也一样：宫压危机（过上限一半）时，剧情写到卧床休息、情绪平复、安胎的药草或法术让小腹发紧缓下来，用负值降宫压，否则宫压一直卡在高处会持续伤胎；没有缓解的迹象就不要降。宫压在这段时间里就变了（例如宫缩缓下来后才歇着），这次 bsUpdateCharacterStatus 要排在这段时间的 bsPassedTime 之前，否则这段时间仍按原本的宫压结算。非真实分娩模式下宫压达到上限、而且这次推进跨过整点时，会让产程突然加速、直接跳过一个阶段，每跳一次用力疲劳 +30；用力疲劳要在 20 以下（缓过来了）才会突然加速，所以不能连跳，中间要先休息。',
+  '- uterinePressure: 宫压，越高越接近妊娠风险或分娩。临产期或逾期时，剧情明确出现规律宫缩等分娩发动的迹象，用 bsUpdateCharacterStatus 把 uterinePressure 加到接近上限（可直接给 +150，系统会夹在上限内），系统当下进入产兆前驱（约 48 小时后进入第一产程）；剧情明确写到已经规律宫缩、产程走得比这快时，用 bsAssistFetalPosition（action=descend）推送领头胎儿，每次缩短约 24 小时；胚前期、孕早期、孕中期、孕晚期不要这样做：孕早中期宫压过半会伤胎（伤到见底才流产），孕晚期可能提前发动。宫颈封闭度过低时系统会调整发动风险，单独见红或黏液栓脱落不要自行加压、报破水或跳过前驱。要流产或催生，照剧情用 bsReproductiveIntervention（药物、法术）或 bsAbortion（结果已确定的处置），不要拿宫压硬推。「直接给 +150」只用在触发临产。进入产程后宫压代表宫缩强弱，是一个取舍：越高产程越快，但越痛、休息也越难缓过来（满宫压时疲劳消退只剩一半）；剧情写到放松呼吸、宫缩间隙、镇痛、宫缩减弱时，用 bsUpdateCharacterStatus 给负值降宫压，换来疼痛减轻、休息更有效，代价是产程变慢，不要一律维持在上限。临产以前也一样：系统提示宫压危机时，剧情写到卧床休息、情绪平复、安胎的药草或法术让小腹发紧缓下来，用负值降宫压，否则宫压一直卡在高处会持续伤胎；没有缓解的迹象就不要降。宫压在这段时间里就变了（例如宫缩缓下来后才歇着），这次 bsUpdateCharacterStatus 要排在这段时间的 bsPassedTime 之前，否则这段时间仍按原本的宫压结算。非真实分娩模式下宫压达到上限、而且这次推进跨过整点时，会让产程突然加速、直接跳过一个阶段，每跳一次用力疲劳 +30；用力疲劳要在 20 以下（缓过来了）才会突然加速，所以不能连跳，中间要先休息。',
   '- vitality: 活力。',
   '- psyStress: 情压/精神压力。',
-  '- vitalityLevel / psyStressLevel: 个体等级，决定对应数值上限与体质倾向。',
-  '- vitalityLevelText / psyStressLevelText: 系统额外附带的等级文字说明，方便直接理解体质与精神倾向。',
+  '- vitalityLevel / psyStressLevel: 分别表示长期的基础体能与情绪反应强度，决定对应数值上限。当前体力与情压看 vitality / psyStress。',
+  '- vitalityLevelText / psyStressLevelText: 系统附带的体质倾向说明。',
   '- base.activeDrugs: 身上生效中的药（药名、效果·强度、还剩多久），到期自动消失。同一种效果只取最强的那笔、不叠加；不同效果并存；避孕药压住排卵时，促排卵多排的卵也一起被压住。剧情写到她停药，用 bsReproductiveIntervention 的 stop 提早结束那一笔；吃了解药一类的东西照名录用 cleanse。',
   '- base.fertility / base.cycleCondition（卵子品质的文字）：fertility 是天生的生育力（一般的不写），cycleCondition 是这一轮与平常不同之处与月经准不准；eggQuality／cycleEggQuality 是对应的数值（0.25–4，1 为一般），由系统按周期掷出，不要用工具改。',
   '',
@@ -201,11 +221,13 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- base.uterineAtony：子宫乏力级数，第二次延产起每延一次加 1，产后恢复结束才清零。每级让宫压与性欲上限下降 10%、第一／第二产程变慢 10%、产后恢复变长 10%；剧情可描写宫缩无力、子宫松弛。',
   '- laborHours: 当前产程内部阶段已消耗的实际时长。',
   '- effectiveLaborHours: 真正推动当前产程内部阶段前进的有效时长。',
-  '- laborPhase: 当前产程内部阶段。第一产程为潜伏期/活跃期/过渡期；第二产程为胎体下降/胎体娩出/间歇期；第三产程为供养器官娩出/产后观察。',
+  '- laborPhase: 当前产程内部阶段。第一产程为潜伏期/活跃期/过渡期；第二产程为胎体下降/胎体娩出/间歇期；第三产程为供养器官娩出（介面与正文叫「产后组织排出」）/产后观察。',
+  '- afterbirth（第三产程，1.7.5）：待排出的产后组织，按排出顺序逐件列出，例「胎盘（正常待排，排出中 40%）」「共生核（嵌合，受阻，要 bsChildbirth 处置）」。一次只排队首一件，排完一件才轮下一件；轻度、重度滞留排得慢；标「受阻」是嵌入宫壁（胎盘植入、共生核嵌合），在场又开启真实分娩时时间推进排不出来，剧情写到人工剥离或手术取出才用 bsChildbirth（mode=surgical）处置。剧情按实际项目称呼（卵壳碎片、残留卵膜、转化残体），不要统称胎盘；已排出的不在清单里。',
   '- laborBirthNumber: 第二产程正在生第几胎，从 1 起算；其他阶段通常为 0。它是出生计数，不是 fetuses 的下标。正在下降或娩出的那一胎在 fetuses 里带 presenting=true；fetuses 的排列顺序不代表出生顺序。',
-  '- laborPain: 当前分娩疼痛程度，范围 0-10。描写疼痛反应不得明显超过此等级；刚进入第一产程时不应写成已达到极限痛苦。',
+  '- laborPain: 当前分娩刺激强度，范围 0-10。分娩的主观感受遵循角色层 pain；开启「痛即为爽」时，此数值只决定快感强度。刚进入第一产程时，反应也须符合当前等级。',
   '- laborEffort / pushFatigue（产程中）：推或休，以及用力疲劳 0-100。推的时候疲劳累积（胎越大越快），60 以上越推越没效果；休的时候疲劳消退，越冷静消退越快。疲劳不随换阶段归零。各阶段效果不同：第二产程的胎体下降与娩出要产妇自己用力，休的时候产程几乎不前进；第三产程娩出胎盘时用力快一倍，不用力也会照常娩出；第一产程宫口还没开全、间歇期下一胎还没开始下降，用力是白费力气，只会累积疲劳，只有剧情写到她提早用力（例如不懂怎么生）才给 push，不要为了加快产程而 push。进入第一产程、间歇期与第三产程时预设休，胎体下降开始时预设推。剧情写到产妇停下来喘气、歇一下时用 bsAssistFetalPosition 给 action=rest，用力时给 action=push；用力消耗的体力照剧情自己扣 vitality，系统不代扣。切换要先于这段时间的 bsPassedTime。',
-  '- amnionDurability: 羊膜耐性（0-100）；过低代表接近或已经破水。每一胎有各自的羊膜（同卵共用一个胎囊）：全部胎囊相同时只给这一个数值；不同时不给这个数值，改在对应胎儿上标 fetuses[*].amnion＝膜薄／膜危／已破，没标的就是完整。',
+  '- amnionDurability 为膜耐性（0-100），低但未破仍完整。各囊相同时合并给值，否则按胎标 amnion＝膜薄／膜危／已破。pregnant.fluidState 只列可见的特殊状态，胎序从1起，工具 fetusIndex 从0起。共囊只算一次，分囊互不代替。',
+  '- 宫内孵化、转壳、子宫乳渗出、见红和孕中孕内胎破膜不算母体破水。产检读值、已有漏液与系统事件不再增减羊水。只有剧情明确另有直接干预，才给羊水事件 independentCause=true，不为重试补填。',
   '- fetuses[*].health: 胎儿健康刻度（健壮／平稳／虚弱／危急），描写须一致，不写出刻度本身。来源：需求照料（需求在「高」时用 bsAdjustMetabolism 降到「无」加分，拖到「爆」扣分、越久越重）与 bsFetalEvent 的伤害、照料；没人照料也没人疏忽时回到平稳。危急时周结算先警告，下一周仍危急就流产（多胎只吸收那一胎），孕晚期起早产。fetuses[*].resilience：顽强＝很耐疏忽与伤害（强壮的母体、异种的魔丸与孽种，母体可挺着肚子照样奔波），脆弱＝稍有闪失就出事，没有就是一般。耐受由系统换算：change 一律照这件事对一般胎儿的影响给，不因顽强省略该记的伤害，也不因顽强或脆弱调轻、调重。fetuses[*].guarded＝父方在场庇护：伤害照常记，系统会让它回到平稳，可写胎儿在父亲身边格外安稳、伤后很快平复。',
   '- pregnant.prenatalCare: 镜头外的产前护理（悉心安胎／用心／一般／未察觉／疏忽／虐孕）。还没设定时是「未察觉」：她还不知道自己怀孕，照平常过日子、没有特别照顾。她知道或相信自己怀孕的那条认知（bsRecordExperience 的 cognition）一定要附 prenatalCare，没什么特别就给 normal，否则一直当未察觉；态度改变时再给。它管镜头外的日常养胎，描写她的生活习惯须一致。',
   '- pregnant.fetalEvents: 胎儿事件纪录的窗口。events 每条有 time、kind、change、target（第几胎／全部）、content，pin=true 为钉选，counted=false 表示当天同类已结算、只留纪录；earlier 是更早事件的摘要，「要点」与 events 一样是已发生的事实；countedToday 是今天已结算的 kind，同一胎同一天再记同类无效。不要重复记已有的事件。',
@@ -235,7 +257,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- derivedTransforms: 她最近几次转化的经历（血脉／衍生或身体；时间、谁或什么让她转化、怎么转化），剧情可以引用，例如记得是谁初拥了她。',
   '- fetuses[*].weight: 胎重系数，標準1.0，范围0.33~3.0：这一胎足月时比同族的标准胎大多少（1.0 就是该族理想的足月大小，不跨族比较），受精时定下、孕期不变；孕期中照物种的胎儿生长型长到这个大小。各族孕肚大小的差别看胎量与 bellySize，不看胎重。影响妊娠负担、分娩难度与恢复期。',
   '- fetuses[*].labor: 这一胎在产程中遇到的事（难产类型、产程延长、急产、产伤）。产伤不指定部位与症状：依这一族的身体构造与这次分娩的整体情况（卡住多久、多急、是不是助产拉出）推想合理的伤，不要直接套人类的医学名词。',
-  '- pain: 生殖疼痛 0-10 与来源（分娩、月经、胎动、假宫缩、产后宫缩），有痛才出现；描写这些痛不得明显超过这个等级。标了「痛即为爽」时，她天生把这些分娩、妊娠、月经的痛感受为快感：照等级写出痛，但她的感受是爽；这不会让性欲自动上升，也和技能 M 倾向（从被施加的疼痛、被支配中得到快感）是两回事。',
+  '- pain: 生殖刺激的强度 0-10 与来源（分娩、月经、胎动、假宫缩、产后宫缩等）。有「痛即为爽」时，这些刺激在她主观上是快感，按等级写快感的强弱。抑制因这份刺激而痛苦、痛得冒冷汗或因痛求饶等描写。宫缩、压迫、喘息和用力后的疲劳可按身体状态描写；性欲照状态，M 倾向按技能另行判断。没有此标记时，按等级写疼痛。',
   '- pregnant.fetalMovementFelt: 系统按胎量判定她现在感觉不感觉得到胎动（人类型约孕 18–20 周起，物种生长型早熟的更早、晚成或胎儿份量小的更晚）；false 时剧情不写她感到胎动、踢动。',
   '- pregnant.movementCue: 每一胎今天的动静（感觉得到胎动时才有）；写到胎动时照它（哪一胎好动、往哪侧踢），不写数字；只是参考，不要求每轮都写（需要正文带一笔时，本楼生理提示会另外说）。角色还不知道怀孕或拒绝承认时，照认知规则写成胀气、肠胃蠕动。',
   '- fetuses[*].tendencyAngle: 胎位角度，0/360=头位，180=臀位，90或270=横位，禁止反写；影响第二产程的难度。若 notify 发出难产警示，应优先考虑 bsChildbirth 手术产。',
@@ -779,7 +801,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
     '- cognitionRecords 保存角色信念，可以与事实不同；系统结果、真实胎父与胎数不自动成为角色知识。自然线索到点也不强制知孕；产程是系统结果，她认出自己在分娩之前不得写成她知道。',
     ...(profiles.some((profile) => profile.bodyFamiliarity) ? ['- bodyFamiliarity 是身体对各性伴的熟悉度（系统按次数、体型相容与时间算出，前三名）：只描述身体的记忆与反应，例如对谁的触碰更快有反应，不代表感情或爱意。'] : []),
     ...(profiles.some((profile) => profile.lastCondomResult || profile.lastEmergencyResult) ? ['- lastCondomResult/lastEmergencyResult 只在结算后的下一次叙事出现：是系统结果，不等于角色察觉；可据此描写合理可见的后果，不要求本轮处理。'] : []),
-    `- base：vitality 活力、psyStress 情压、libido 性欲、uterinePressure 宫压都已按她自己的上限换成文字（宫压在产程中表示宫缩强弱）；activeDrugs 身上生效中的药与还剩多久；fertility 天生的生育力、cycleCondition 这一轮的状态（她自己察觉得到的只有月经准不准，其余是体质，角色不会知道自己的卵好不好）；体质与精神倾向看 *LevelText；figure 当下身材（含孕期变化，胸部大小与奶量无关）；sperms 为体内残留精液（value 是多寡），每天自然衰减；penetrationState 为 idle 未插入／inserted 插入中／spent 已射精${baseFieldNotes(bases)}。描写照这些文字，不写数字。`,
+    `- base：vitality 活力、psyStress 情压、libido 性欲、uterinePressure 宫压都已按她自己的上限换成文字（宫压在产程中表示宫缩强弱）；vitalityLevelText 与 psyStressLevelText 分别描述长期的基础体能与情绪反应强度；activeDrugs 身上生效中的药与还剩多久；fertility 天生的生育力、cycleCondition 这一轮的状态（她自己察觉得到的只有月经准不准，其余是体质，角色不会知道自己的卵好不好）；figure 当下身材（含孕期变化，胸部大小与奶量无关）；sperms 为体内残留精液（value 是多寡），每天自然衰减；penetrationState 为 idle 未插入／inserted 插入中／spent 已射精${baseFieldNotes(bases)}。描写照这些文字，不写数字。`,
   ];
   if (profiles.some((profile) => profile.metabolism)) {
     lines.push('- metabolism：excretion 泄意、hunger 食意、sleep 困意、milk 乳意（孕晚期以前是乳房胀痛敏感，孕晚期起才可能溢乳）、odor 臭意、companionship 伴意，flux 为衍生种族的正负极需求；分级为 低／中／高／满／爆（没列的就是没有）；泄意、食意后面的括号是比较急的那一种（尿意／便意、饿意／渴意），写剧情照它分小便、大号、吃东西、喝水。pregnant.symptoms 是当天的妊娠症状（便秘、频尿、胀气、怪口味……），可以自然带进身体描写。需求高时可自然体现身体状态，何时处理由剧情决定，不要求每轮安排。');
@@ -789,12 +811,17 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
   }
   if (profiles.some((profile) => profile.pregnant)) {
     lines.push(
-      '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小，产后渐缩；burden 已含承载耐受，行动吃力程度以它为准；allocation 养分偏向。角色层 pain 为生殖疼痛及来源，痛即为爽不增加性欲。fetalMovementFelt 依胎量判定，false 时不写她感到胎动。amnionDurability 或胎儿 amnion 为羊膜，已破即破水。',
-      '- laborPhase 产程阶段；laborPain 分娩疼痛 0-10，描写不得明显超过。',
+      '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小，产后渐缩；burden 已含承载耐受，行动吃力程度以它为准；allocation 养分偏向。fetalMovementFelt 依胎量判定，false 时不写她感到胎动。amnionDurability 或 amnion 只表示对应胎膜状态。母体破水以系统事件为准，已破不重复涌出，分囊互不代替。',
+      '- laborPhase 产程阶段；laborPain 分娩刺激强度 0-10，主观体感照角色层 pain。',
+      '- 孕液只写当下能察觉的变化，勿报数值或借此揭示未知胎数。见红是带血丝的黏液，不等于破水或开全。卵内液随卵封存，宫内孵化不引发母体破水。子宫乳附着宫壁，仅在明确外漏时写渗湿。',
+      ...(profiles.some(p => p.base?.stage === '第三产程') ? ['- 第三产程按实际排出的组织称呼，不统称胎盘。受阻时可写宫缩、牵扯与迟迟未排出，未经诊察不揭示嵌入程度，不自行写成排净或跳过观察。'] : []),
       ...(profiles.some(p => p.pregnant?.laborEffort || p.pregnant?.pushFatigue != null)
         ? ['- pregnant.laborEffort / pushFatigue（产程中）：push 表示产妇正在用力、rest 表示停下来喘口气；第一产程用力是白费力气；pushFatigue 用力疲劳（还有余力、疲惫、力竭），力竭时越推越没效果，描写可体现喘息与脱力。'] : []),
       '- fetuses 序号只指认本轮胎儿，不代表出生顺序或排数。presenting=true 正下降或娩出。weight 个头，「生产时可能卡住」仅为风险；growth 发育迟缓；affinity 母胎亲密度；health 按健康状况写，不报刻度；resilience 对疏忽与伤害的耐受，未列为一般。胎位遵循 positionText、backSideText、tendencyAngleText。placenta 为供养器官影响，须遵守顺产限制。',
     );
+  }
+  if (profiles.some((profile) => profile.pain)) {
+    lines.push('- pain：生殖刺激的强度与来源。标有「痛即为爽」的角色把这份刺激体验为快感，按等级写快感强弱，避免写成因痛而受苦、冒冷汗或求饶。身体仍可发紧、下坠、喘息或因用力而疲劳，性欲照状态。其余角色按等级写疼痛。');
   }
   if (profiles.some(p => p.hatchingEggs)) {
     lines.push('- hatchingEggs 是已娩出、尚未孵化的整蛋；同壳多胎共用一枚。本次产后恢复结束时由系统统一孵化。它们不在宫内，也未计入 children，不要重复描写分娩或自行判定孵化。');
@@ -956,6 +983,7 @@ export function projectHatchingEggs(profile) {
 
 // 仅处理提示词副本。直接组装主线时也可能收到尚未投影的胎儿。
 export function stripFetalInternals(view) {
+  delete view.fluidVolume;
   delete view.nestedInEmbryoId;
   delete view.nestedReleased;
   delete view.memories;
@@ -978,6 +1006,8 @@ export function projectNarrativeState(existingState = {}, recentResults = []) {
     if (!item?.profile) return [name, item];
     const profile = { ...item.profile };
     projectHatchingEggs(profile);
+    delete profile.afterbirthRound;
+    delete profile.fluidRound;
     // 点名过期字段是给追踪模型的，主线不需要
     delete profile.staleDescriptionFields;
     // 身材上次改变时的年龄只给追踪模型判断能不能用 bsGrowBody
@@ -1011,7 +1041,8 @@ export function projectNarrativeState(existingState = {}, recentResults = []) {
     }
     if (Array.isArray(profile.children)) profile.children = profile.children.map(stripNarrativeHiddenTags);
     if (profile.pregnant) {
-      const { fetalEvents: _fetalEvents, pendingOffscreen: _pending, ...pregnant } = profile.pregnant;
+      const { fetalEvents: _fetalEvents, pendingOffscreen: _pending, afterbirth: _afterbirth, cervicalSeal: _seal, uterineMilk: _milk,
+        leakNotice: _leakNotice, fluidState: _fluidState, ...pregnant } = profile.pregnant;
       if (Array.isArray(pregnant.fetuses) && pregnant.fetusesCount != null) pregnant.fetusesCount = pregnant.fetuses.length;
       if (pregnant.prenatalCare?.startsWith?.('未察觉（')) pregnant.prenatalCare = '未察觉';
       profile.pregnant = pregnant;
@@ -2325,9 +2356,9 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '参数说明：',
     `- base.race: 纯种/混血/衍生种族/子类物种，保留原始写法，若故事为现代写实，种族统一填人类即可${declaredRace ? `。【重要】用户已明确指定，必须强制填写為：${declaredRace}` : ''}`,
     '- base.bloodline: 原文写明血脉比例时，可把比例直接写进 base.race，或另填 bloodline 对象（键与 race 成分一致，值为0到1、合计1）。其余成分已知就写全，例如祖母是精灵、其余祖辈是人类：race="1/4精灵x3/4人类"（或 race="精灵x人类"、bloodline={"精灵":0.25,"人类":0.75}）。其余成分不详就只写已知那一份，例如「八分之一龙血，其余血统不详」：race="1/8西方龙"，系统会把剩下的87.5%记为未知；不得擅自补成人类。没有比例依据就省略；系统会标为比例推定。衍生类型不占种族血脉份额。',
-    '- base.vitalityLevel: 1-7，默认语义为 一推就倒(1)-身怀病弱(2)-体弱易累(3)-均衡活力(4)-健康有余(5)-经过锻炼(6)-无坚不摧(7)',
+    `- base.vitalityLevel: 长期的基础体能（1–7，默认 4），按平日能承受的活动强度与时长判断。${VITALITY_LEVEL_LABELS.map((label, index) => `${index + 1} 级 ${label}`).join('；')}。`,
     '- base.eggQuality: 卵子品质 0.25–4（与精子品质同一把尺，1 为一般）。照角色卡：难以受孕、体弱多病、年长偏低（0.5 左右），丰饶、多子多孙的体质偏高（2 左右）；卡上没写就照 vitalityLevel（体弱 0.7、一般 1、强健 1.4）。只管着床与胎儿起点，不管会不会受精。',
-    '- base.psyStressLevel: 1-7，默认语义为 情感丧失麻木不仁(1)-内向压抑冷感(2)-情绪平缓理性(3)-情绪均衡稳定(4)-情绪丰富敏感(5)-强烈波动焦躁(6)-极端情绪精神异常(7)',
+    `- base.psyStressLevel: 长期的情绪反应强度（1–7，默认 4），按平日多大的事件会触动她、触动有多强来判断。${PSY_STRESS_LEVEL_LABELS.map((label, index) => `${index + 1} 级 ${label}`).join('；')}。`,
     '- base.age: 必填，不得省略或填 null。依角色卡、世界书与对话推断实际年龄；长生种只写外表年龄时，按设定推估实际岁数；资料完全没有提到时，按外貌、身分与经历推估一个合理年龄。',
     `- base.bodySize: 常态（人态）的个体体型，1–7 级，人类为 4，可带一位小数。依角色卡写明的身高或身材换算：约 30 cm＝1.5、120 cm＝2.5、150 cm＝3.5、170 cm＝4、190 cm＝4.5、220 cm＝5、250 cm＝5.5、4 m＝6、6 m 以上＝7，锚点之间按比例内插；萝莉体型约 3–3.5，八尺约 5.3。半人马、拉弥亚等大型下半身看整体量体，以种族体型为准再增减。能变形的种族只填常态，变化态由系统按种族推算。未成年角色填当下的体型。卡上没写身材就省略，系统按种族分布抽取；种族体型为依个体时（${getIndividualBodySizeRaces().join('、')}）必须按子项或描述填写；种族体型为可变时省略。`,
     '- base.sheathOffset: 鞘（阴道）的个人偏移，−1～+1，步长 0.25，一般为 0。代表实际舒适的插入深度，不只是解剖长度：鞘长与身高只有弱相关，系统已按体型算好平均，这里只写个人差异。角色卡写明很浅、一顶就到底、子宫后倾或子宫颈偏低、深了会痛，往负填（约 −0.5～−1）；写明很深、吞得下特别大的，往正填（约 +0.5～+1）。卡上没写就省略（视为 0），不要凭身材猜；原因写进私处描述。',

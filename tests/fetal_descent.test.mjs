@@ -480,7 +480,9 @@ test('间歇期预设休、用力白费；第三产程用力让胎盘快一倍�
   passHours(interval, 0.05);
   assert.ok(P(interval).pregnant.pushFatigue < 30, '间歇期歇着，疲劳消退');
   const placenta = (action) => {
-    const chatState = setup('第三产程', [], { laborPhase: '供养器官娩出', pregnantDays: 280, effectivePregnantDays: 280 });
+    // 1.7.5：逐件排出，队首一块 0 级胎盘（门槛 0.5 小时，0.1 小时内排不完）
+    const chatState = setup('第三产程', [], { laborPhase: '供养器官娩出', pregnantDays: 280, effectivePregnantDays: 280,
+      afterbirth: [{ id: 'placenta:1', type: 'placenta', severity: 0 }] });
     if (action) assert.equal(effort(chatState, action).applied, true);
     passHours(chatState, 0.1);
     return P(chatState).pregnant.effectiveLaborHours;

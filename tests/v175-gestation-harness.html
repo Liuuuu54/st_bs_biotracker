@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v1.7.5 孕液正式渲染</title>
+<style>
+  body { margin: 12px; font: 12px/1.4 system-ui, sans-serif; background: #1b1620; color: #eee; }
+  body.light { background: #fff5f8; color: #5a1030; }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px; }
+  figure { margin: 0; width: 288px; }
+  canvas { width: 288px; height: 360px; image-rendering: pixelated; display: block; }
+  figcaption { margin-top: 4px; }
+  small { opacity: .7; display: block; }
+</style>
+</head>
+<body>
+<!-- 正式 scripts/uterus_render.js 渲染 plan/V175_LAYOUT_SAMPLES.json（由真实引擎产出）。?theme=sakura 看浅色；?only=A3,A3b 筛场景 -->
+<div class="grid" id="grid"></div>
+<script type="module">
+import { createUterusRenderer } from '../scripts/uterus_render.js';
+
+const THEMES = {
+  default: {},
+  sakura: { name: 'sakura', screen: '#ffffff', text: '#c2185b', border: '#f8bbd0' },
+  retro: { name: 'retro', screen: '#87a96b', text: '#212526', border: '#1a1a1a' },
+};
+const params = new URLSearchParams(location.search);
+const themeId = params.get('theme') || 'default';
+document.body.classList.toggle('light', themeId === 'sakura');
+const only = params.get('only') ? new Set(params.get('only').split(',')) : null;
+const { scenes } = await (await fetch('../plan/V175_LAYOUT_SAMPLES.json')).json();
+const grid = document.getElementById('grid');
+for (const scene of scenes) {
+  if (only && !only.has(scene.id)) continue;
+  const fig = document.createElement('figure');
+  const canvas = Object.assign(document.createElement('canvas'), { width: 96, height: 120 });
+  const cap = document.createElement('figcaption');
+  const pools = (scene.layout.gestationView?.pools || []).map((p) => `${p.key}:${p.medium} ${p.volumeMl}mL r=${p.ratio}${p.ruptured ? ' 破' : ''}`).join('；');
+  cap.innerHTML = `<b>${scene.id} ${scene.title}</b><small>${scene.stage}｜宫颈 ${scene.layout.gestationView?.cervicalSeal}｜${pools}</small>`;
+  fig.append(canvas, cap);
+  grid.append(fig);
+  const renderer = createUterusRenderer(canvas, { theme: THEMES[themeId] || {}, animated: params.get('anim') === '1' });
+  renderer.setLayout(scene.layout);
+}
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

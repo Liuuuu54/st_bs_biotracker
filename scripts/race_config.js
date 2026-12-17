@@ -2572,7 +2572,7 @@ export function getRaceGroupsByEmbryoType() {
   return EMBRYO_TYPES.map((type) => ({ label: type, races: groups.get(type) }));
 }
 
-// 活力等级 1-7：一推就倒 … 无坚不摧
+// 基础体能 1–7 级对应的产后恢复倍率
 const POSTPARTUM_VITALITY_FACTORS = Object.freeze([1.5, 1.3, 1.15, 1.0, 0.9, 0.85, 0.75]);
 
 function getPostpartumParityFactor(priorBirths) {

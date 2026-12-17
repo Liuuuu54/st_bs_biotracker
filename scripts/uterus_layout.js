@@ -3,7 +3,7 @@
 // 几何沿用 Sol 6 试作：子宫在画框中央随孕程从小长到大，胎儿按左右顺序排格、
 // 按下降位置分高度，再做有轮数上限的推挤。
 import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
-import { describeFetalPosition, getFetusGrowthShape, getLaborObstruction, getPregnancyPressureRisk, isFetusKnownToCharacter, isSpermStoreOpen } from './tools.js';
+import { describeFetalPosition, getAfterbirthStatus, getCervicalSeal, getFetusGrowthShape, getGestationPools, getLaborObstruction, getPendingAfterbirth, getPregnancyPressureRisk, isFetusKnownToCharacter, isSpermStoreOpen } from './tools.js';
 import { getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './sperm_store.js';
 import { getFetalGrowth } from './fetal_growth.js';
 import { getFetusRow, getFetusSide, hasWombSlot, reconcileWombSlots } from './womb_space.js';
@@ -211,6 +211,42 @@ function buildOrganViews(pregnant, items, stage, occupants) {
     });
   }
   return views;
+}
+
+/**
+ * 孕液、宫颈与产后组织的画面资料（1.7.5，plan/V175_FLUID_PLAN.md §9.1）：每次更新画面时推一次，不写回存档。
+ * pools 只列至少有一名画面认得的成员的池；embryoIds 只列认得的成员（照这个对应图块，别用阵列顺序猜），
+ * 量照全池算（含画面外与未察觉的成员）。ratio 为 V/N，N 为零时 null；volumeMl 为实际余量。
+ * ruptured 专指可破水的膜已破（羊膜）；宫腔乳液池、殼内液恒为 false。没有妊娠时回 null，画法退回旧版。
+ */
+export function buildGestationView(profile, knownIds) {
+  const cervicalSeal = getCervicalSeal(profile);
+  if (cervicalSeal === null) return null;
+  const known = knownIds instanceof Set ? knownIds : new Set(knownIds || []);
+  const pools = getGestationPools(profile)
+    .map((pool) => ({ pool, embryoIds: pool.members.map((member) => member.embryoId).filter((id) => known.has(id)) }))
+    .filter(({ embryoIds }) => embryoIds.length > 0)
+    .map(({ pool, embryoIds }) => ({
+      key: pool.key,
+      embryoIds,
+      medium: pool.medium,
+      ratio: pool.ratio === null ? null : Math.round(pool.ratio * 1000) / 1000,
+      volumeMl: Math.round(pool.volume),
+      ruptured: pool.ruptured,
+      // 孵后宫腔液（主案 §3）：孵化未满 1 有效孕日、V < 0.7N ≤ T、有回补且不外漏时，画面与小手机写「孵后正在补充」
+      ...(pool.refilling ? { refilling: true } : {}),
+    }));
+  // 第三产程：逐件状态（只有队首有进度；硬卡停在原处）与本轮已排出；孕期候选膜不投影
+  const status = getAfterbirthStatus(profile);
+  const afterbirth = status
+    ? status.items.map(({ id, type, label, severity, head, progress, blocked }) => ({ id, type, label, severity, head, progress: Math.round(progress * 1000) / 1000, blocked }))
+    : getPendingAfterbirth(profile).map(({ id, type, severity }) => ({ id: String(id), type, severity: Number(severity) }));
+  return {
+    cervicalSeal: Math.round(cervicalSeal * 10) / 10,
+    pools,
+    afterbirth,
+    ...(status?.expelled.length ? { afterbirthExpelled: status.expelled } : {}),
+  };
 }
 
 /**
@@ -539,6 +575,8 @@ export function computeUterusLayout(profile, options = {}) {
     organs: gestating ? buildOrganViews(pregnant, items, stage, occupants) : [],
     hiddenCount: Math.max(0, occupants.length - drawn.length),
     obstruction: obstruction ? { type: obstruction.type, embryoIds: [...blocked], message: String(obstruction.message || '') } : null,
+    // 孕液池、宫颈封闭度与第三产程待排项（1.7.5）：可缺，缺了照旧版画
+    gestationView: gestating ? buildGestationView(profile, new Set(visible.map((fetus) => Number(fetus.embryoId)))) : null,
     pressureRisk: getPregnancyPressureRisk(profile),
     summary,
   };

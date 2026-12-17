@@ -68,12 +68,21 @@ test('second labor stage shows the exact current phase, including fractional int
   p.pregnant.fetuses=[];near(getStageProgress(p).max,1.2);
 });
 
-test('third labor stage includes organ time plus observation without ceiling fractional hours', () => {
-  const p=progressProfile('第三产程',{pregnant:{laborPhase:'供养器官娩出',effectiveLaborHours:0.25,fetuses:[]}});
-  near(getStageProgress(p).value,0.25);near(getStageProgress(p).max,2.5);
+test('third labor stage: afterbirth progress is per item (resets per item, freezes when blocked); observation counts alone', () => {
+  const p=progressProfile('第三产程',{pregnant:{laborPhase:'供养器官娩出',effectiveLaborHours:0.25,fetuses:[],
+    afterbirth:[{id:'placenta:1',type:'placenta',severity:0},{id:'eggMembrane:e2',type:'eggMembrane',severity:1}]}});
+  // 队首胎盘 0 级：H = B 0.5 × W 1 × K 1
+  let progress=getStageProgress(p);
+  near(progress.value,0.25);near(progress.max,0.5);assert.equal(progress.remaining,2);assert.equal(progress.item,'胎盘');assert.equal(progress.blocked,undefined);
+  // 队首换成 1 级残膜：0.5 × 0.25 × 3
+  p.pregnant.afterbirth=[{id:'eggMembrane:e2',type:'eggMembrane',severity:1}];p.pregnant.effectiveLaborHours=0.1;
+  progress=getStageProgress(p);near(progress.value,0.1);near(progress.max,0.375);
+  // 3 级在场真实分娩：停在原处，标 blocked；门槛按 2 级给有限值
+  p.pregnant.afterbirth=[{id:'symbioticCore:9',type:'symbioticCore',severity:3}];p.immune={realisticLabor:true};p.base.isHere=true;
+  progress=getStageProgress(p);near(progress.value,0.1);near(progress.max,4);assert.equal(progress.blocked,true);
   p.pregnant.laborPhase='产后观察';p.pregnant.effectiveLaborHours=1;
-  near(getStageProgress(p).value,1.5);
-  p.bio.birthDifficulty=4;near(getStageProgress(p).max,10);near(getStageProgress(p).value,3);
+  progress=getStageProgress(p);assert.equal(progress.label,'产后观察');near(progress.value,1);near(progress.max,2);
+  p.bio.birthDifficulty=4;near(getStageProgress(p).max,8);near(getStageProgress(p).value,1);
 });
 
 test('prodromal missing countdown starts at zero; delaying past the initial window does not fabricate negative progress', () => {

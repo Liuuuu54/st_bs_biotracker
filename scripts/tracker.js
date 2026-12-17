@@ -16,7 +16,7 @@ import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
-import { projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE } from './prompts/rules.js';
+import { projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
@@ -27,6 +27,8 @@ import { describeDerivedTransform, normalizeDerivedTransformLog } from './derive
 import { calculatePregnancyPhysiology, describeBellySize, describePregnancyBurden, getAllocationAlpha, getAllocationText, getBuildText, getBustGrowthText, getCupLabel, getHipText, hasHumanFigure } from './maternal_body.js';
 export { buildMovementCue } from './tools.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
+import { describeAfterbirthForPrompt, getGestationPools } from './tools.js';
+import { getFluidGrade } from './gestation_fluid.js';
 import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
@@ -852,29 +854,11 @@ function isHostMessageEditorOpen() {
 }
 
 function getVitalityLevelText(level) {
-  const levels = {
-    1: '一推就倒',
-    2: '身怀病弱',
-    3: '体弱易累',
-    4: '均衡活力',
-    5: '健康有余',
-    6: '经过锻炼',
-    7: '无坚不摧',
-  };
-  return levels[Math.max(1, Math.min(7, Math.round(Number(level) || 4)))] || '未知';
+  return VITALITY_LEVEL_LABELS[Math.max(1, Math.min(7, Math.round(Number(level) || 4))) - 1];
 }
 
 function getPsyStressLevelText(level) {
-  const levels = {
-    1: '情感丧失、麻木不仁',
-    2: '内向压抑、冷感',
-    3: '情绪平缓、理性',
-    4: '情绪均衡、稳定',
-    5: '情绪丰富、敏感',
-    6: '强烈波动、焦躁',
-    7: '极端情绪、精神异常',
-  };
-  return levels[Math.max(1, Math.min(7, Math.round(Number(level) || 4)))] || '未知';
+  return PSY_STRESS_LEVEL_LABELS[Math.max(1, Math.min(7, Math.round(Number(level) || 4))) - 1];
 }
 
 function getTendencyAngleText(angle) {
@@ -1122,6 +1106,22 @@ function getPromptFacingAmnion(pregnant, visibleFetuses) {
   return { uniform: null, tags };
 }
 
+// 仅给追踪模型。指向它实际收到的胎儿序号，不暴露池键、隐藏成员或精确液量。
+function describeVisiblePools(profile, visibleFetuses) {
+  const orders = new Map(visibleFetuses.map((f, i) => [Number(f.embryoId), i + 1]));
+  const labels = { amniotic: '羊水', egg: '卵内液', uterineMilk: '宫内已孵·宫腔液', symbiotic: '共生介质' };
+  const out = [];
+  for (const pool of getGestationPools(profile, { withTarget: false })) {
+    const members = pool.members.map(m => orders.get(m.embryoId)).filter(Boolean);
+    if (!members.length) continue;
+    const grade = pool.medium === 'egg' ? '' : getFluidGrade(pool.ratio)?.label;
+    const status = [labels[pool.medium], pool.ruptured && '已破水', grade && grade !== '正常' && grade].filter(Boolean);
+    if (members.length === 1 && pool.medium === 'amniotic' && status.length === 1) continue;
+    out.push(`第${members.join('、')}胎${members.length > 1 ? '共用' : ''}${status.join('·')}`);
+  }
+  return out.join('；');
+}
+
 /** 延产过才送延产次数；还在延产期才送到期日（有效孕日） */
 function getPromptFacingExtensionState(pregnant = {}) {
   const count = Math.max(0, Math.floor(Number(pregnant.extensionCount) || 0));
@@ -1344,6 +1344,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   } else if (Array.isArray(pregnant.fetuses)) {
     const visibleFetuses = pregnant.fetuses.filter(isFetusKnownToCharacter);
     const amnion = getPromptFacingAmnion(pregnant, visibleFetuses);
+    const fluidState = !forMainFlow && visibleFetuses.length ? describeVisiblePools(item.profile, visibleFetuses) : '';
     // 事件只用角色已知的编号指认；全部胎儿的事件写「全部」，不透露还没揭晓的那一胎
     const fetalEventWindow = buildFetalEventWindow(pregnant, reproductiveSettings, {
       minutesPassed,
@@ -1353,8 +1354,11 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       pregnantDays: Number.isFinite(Number(pregnant.pregnantDays)) ? Number(pregnant.pregnantDays) : 0,
       effectivePregnantDays: Number.isFinite(Number(pregnant.effectivePregnantDays)) ? Number(pregnant.effectivePregnantDays) : 0,
       ...getPromptFacingLaborState(base, pregnant),
+      // 1.7.5：第三产程待排的产后组织（只给追踪模型；主线只收排出、受阻事件）
+      ...(!forMainFlow && describeAfterbirthForPrompt(item?.profile) ? { afterbirth: describeAfterbirthForPrompt(item?.profile), laborPhaseText: '产后组织排出' } : {}),
       ...getPromptFacingExtensionState(pregnant),
       ...(amnion.uniform === null ? {} : { amnionDurability: amnion.uniform }),
+      ...(fluidState ? { fluidState } : {}),
       ...getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors, { metabolismImmune: Boolean(immune.metabolism), somaticBandPool: item?.profile?.somaticBandPool }),
       ...(fetalEventWindow ? { fetalEvents: fetalEventWindow } : {}),
       ...(describeBroodCrisis(pregnant) ? { broodCrisis: describeBroodCrisis(pregnant) } : {}),
@@ -1436,6 +1440,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       pregnantDays: Number.isFinite(Number(pregnant.pregnantDays)) ? Number(pregnant.pregnantDays) : 0,
       effectivePregnantDays: Number.isFinite(Number(pregnant.effectivePregnantDays)) ? Number(pregnant.effectivePregnantDays) : 0,
       ...getPromptFacingLaborState(base, pregnant),
+      ...(!forMainFlow && describeAfterbirthForPrompt(item?.profile) ? { afterbirth: describeAfterbirthForPrompt(item?.profile), laborPhaseText: '产后组织排出' } : {}),
       ...getPromptFacingMetabolismSymptoms(pregnant, item?.profile?.symptomFlavors, { metabolismImmune: Boolean(immune.metabolism), somaticBandPool: item?.profile?.somaticBandPool }),
       fetuses: [],
     };
@@ -1573,6 +1578,10 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   else delete profile.immune;
   delete profile.cooldown;
   delete profile.visualCue;
+  // 本轮排出的产后组织只给画面；主线另由事件得知
+  delete profile.afterbirthRound;
+  delete profile.fluidRound;
+  delete profile.pregnant?.leakNotice;
   // 显示用的颜色只给画面用，不送提示词
   delete profile.display;
   // 衍生转化（1.5.0）：经历只送最近 3 笔的一句话；转化中、血脉排斥只送剩多久，不送扣量数字

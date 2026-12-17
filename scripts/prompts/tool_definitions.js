@@ -501,7 +501,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: 'bsChildbirth',
     description: '剧情写到剖腹、手术取胎、急救取出胎儿时用这个（省略 mode 或 mode=surgical）：胚前期起任何妊娠阶段都可以，不必等发动或进入产程，孕晚期排定的剖腹也算。让角色立即结束分娩并进入产后恢复，把剩余胎儿转为 children 记录；产程自然结束时系统自己记为自然产，不用调用。'
-      + 'mode=natural 只用来同步剧情：剧情已经写出阴道自然分娩、系统却还在临产期、产兆前驱或第一产程，没走到第二产程时用它一次结束，记为自然产；已在第二产程时改用 bsAssistFetalPosition（action=extract）按分娩单位同步。胚前期、孕早期、孕中期不能自然分娩。胎盘完全前置或共生核扎根堵住宫颈口时不能用自然产同步，需手术产（mode=surgical）。'
+      + 'mode=natural 只用来同步剧情：剧情已经写出阴道自然分娩、系统却还在临产期、产兆前驱或第一产程，没走到第二产程时用它一次结束，记为自然产；已在第二产程时改用 bsAssistFetalPosition（action=extract）按分娩单位同步。胚前期、孕早期、孕中期不能自然分娩。胎盘完全前置或共生核扎根堵住宫颈口时不能用自然产同步，需手术产（mode=surgical）。在场且开启真实分娩时，自然同步若遇上嵌入宫壁的产后组织（胎盘植入、共生核嵌合），孩子照记但停在第三产程等处置。'
+      + '第三产程（胎儿都生完、afterbirth 还有待排的产后组织）：mode=surgical（或省略）＝剧情明确写到人工剥离、刮宫、手术取出时处置全部待排组织并进入产后观察，不会重复登记孩子或增加生产次数，清单已空时被拒绝；mode=natural＝剧情写到组织自己排出时同步，依序排到遇上嵌入宫壁的那件为止。afterbirth 里标「受阻」的那件只能 mode=surgical 处置，时间推进排不出来。'
       + '只有角色已着床进入妊娠阶段（胚前期起，含产兆前驱与各产程）才能调用；月经阶段、着床前、回归期都会被拒绝，此时不得叙述成已经生产。',
     input_schema: {
       type: 'object',
@@ -554,6 +555,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
       + 'kind——亲和：bonding 亲近（抚摸、哼歌、说话、胎教，胎儿回应或安静下来）、estrangement 疏离（母体排斥、拒绝这一胎，或胎儿对她排斥、不安乱动；安抚不了照剧情记疏离或不记）；'
       + '伤害：substance 酒、药物、毒，trauma 腹部外伤，overexertion 过劳或剧烈运动，illness 生病，curse 诅咒或腐化，other_harm 其他；'
       + '照料：medicine 安胎药或补品，checkup 产检治疗，rest 休养，blessing 祝福或治疗魔法，other_care 其他。'
+      + '羊水：fluid_increase 羊水增多、fluid_decrease 羊水减少，只记剧情里新发生、系统没结算过的羊水变化（法术、药物、异物直接增减羊水这类）；只改羊水当下存量（轻 10%、中 25%、重 50% 正常量），之后自然回到原本趋势，不加减健康、亲和、胎膜与胎盘。'
+      + '产检读值、持续状态、破水、漏液及系统已结算的变化不再记。仅当剧情明确另有独立干预直接改变羊水，才可给 independentCause=true；已破囊减量和本批刚破囊增减均需此条件，不得为重试补填。fetusIndex 指该胎所在羊膜囊，共囊算一次，仅全体受影响才省略。卵壳液、宫腔液、共生液与孕中孕内胎不适用。'
       + '胎转卵生在决定前，剧情明确影响转卵倾向才用 shell，_increase 鼓励转卵、_decrease 偏向生胎，不加减健康。其余类别的'
       + 'change 只看程度 slight／significant／severe，方向由 kind 决定（increase、decrease 都可）。毒物、生病、诅咒孕早期最重，胚前期是全有或全无（每一胎要么停止发育、要么毫发无伤）；外伤、过劳孕晚期最重，另加宫压。'
       + '程度按母胎双方的种族与世界设定判断，不按人类常识：对该族无害的不记（矮人照常豪饮、火系胎儿不怕高温），格外致命的加重（魔族遇圣水、狼人遇银）。'
@@ -567,6 +570,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         female: { type: 'string' },
         time: { type: 'string', minLength: 1 },
         kind: { type: 'string', enum: Object.keys(FETAL_EVENT_KINDS) },
+        independentCause: { type: 'boolean', description: '仅限羊水增减，须有破水和自然外漏以外的独立原因。默认省略。' },
         change: { type: 'string', enum: [...FETAL_EVENT_CHANGES] },
         fetusIndex: { type: 'integer', minimum: 0 },
         content: { type: 'string', minLength: 1 },
