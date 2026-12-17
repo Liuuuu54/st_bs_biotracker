@@ -275,7 +275,46 @@ function getHostProxyHeaders(extraHeaders = {}) {
     const csrfToken = document?.cookie?.match(/(?:^|;\s*)csrf_token=([^;]+)/)?.[1];
     if (csrfToken && !headers['X-CSRF-Token']) headers['X-CSRF-Token'] = decodeURIComponent(csrfToken);
   } catch {}
+  // 宿主页面手上的 token 过期时，用我们向 /csrf-token 重新领到的那一个（见 refreshHostCsrfToken）
+  const refreshed = globalThis[HOST_CSRF_TOKEN_KEY];
+  if (typeof refreshed === 'string' && refreshed) headers['X-CSRF-Token'] = refreshed;
   return headers;
+}
+
+const HOST_CSRF_TOKEN_KEY = '__bs_biotracker_host_csrf_token__';
+
+/** 酒馆自己因 CSRF token 无效而拒绝（ST 的 ForbiddenError），不是上游的回答 */
+export function isHostCsrfRejection(status, responseText) {
+  return (status === 403 || status === 401) && /csrf/i.test(String(responseText || ''));
+}
+
+/** 宿主同源请求（相对路径、同源网址）：只有这些会带酒馆的 CSRF token */
+function isHostSameOriginUrl(url) {
+  const text = String(url || '');
+  if (text.startsWith('/') && !text.startsWith('//')) return true;
+  try {
+    return typeof location !== 'undefined' && Boolean(location?.origin) && new URL(text, location.href).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 向酒馆重新领 CSRF token。ST 的 /csrf-token（csrf-sync）在 session 里已有 token 时原样交回、不覆盖，
+ * 所以不会弄坏其他分页；session 掉了（逾时、cookie 被清、登入过期）才会发新的。
+ * 拿不到（未关 CSRF 时回 'disabled'、需要登入、网络错）回 null
+ */
+async function refreshHostCsrfToken() {
+  try {
+    const response = await fetch('/csrf-token', markOwnRequest({ method: 'GET', cache: 'no-cache' }));
+    if (!response?.ok) return null;
+    const token = (await response.json())?.token;
+    if (typeof token !== 'string' || !token || token === 'disabled') return null;
+    globalThis[HOST_CSRF_TOKEN_KEY] = token;
+    return token;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -424,6 +463,12 @@ export function describeConnectionFailure({ error, proxyFailure = null, upstream
   let host = '';
   try { host = new URL(upstreamUrl).host; } catch {}
   const target = host ? `（${host}）` : '';
+  if (proxyFailure && isHostCsrfRejection(proxyFailure.status, proxyFailure.text)) {
+    return `酒馆拒绝了这次请求（HTTP ${proxyFailure.status}，安全验证 CSRF token 已失效），请求没有送到 API${target}。`
+      + '通常是酒馆重启过、或登入逾时，而页面没有重新整理；外挂已自动重新领取一次 token 仍不成功。'
+      + '请完整重新整理酒馆页面（手机上可关掉分页再重开）后再试。'
+      + `之后改用浏览器直连也失败（${direct}），这个渠道多半不允许浏览器直连，需要经酒馆代理。`;
+  }
   if (proxyFailure && Number.isFinite(proxyFailure.status)) {
     return `API ${proxyFailure.status}［经酒馆代理${target}］: ${sanitizeErrorText(proxyFailure.text) || '（上游没有附错误内容）'}`
       + `。之后改用浏览器直连也失败（${direct}），所以以代理拿到的状态码为准。`;
@@ -449,6 +494,9 @@ function describeEarlierFailure(proxyFailure) {
     : (String(proxyFailure.via || '').includes('transparent') ? '酒馆 /proxy/ 透传' : '代理');
   if (proxyFailure.error) {
     return `（先经${via}也没送到：${String(proxyFailure.error?.message || proxyFailure.error)}）`;
+  }
+  if (isHostCsrfRejection(proxyFailure.status, proxyFailure.text)) {
+    return `（先经${via}被酒馆拒绝：HTTP ${proxyFailure.status}，CSRF token 已失效，请重新整理酒馆页面）`;
   }
   const body = sanitizeErrorText(proxyFailure.text) || '（没有回应内容）';
   return `（先经${via}也回 HTTP ${proxyFailure.status}：${body}）`;
@@ -573,7 +621,23 @@ export function resolveOverallDeadlineMs(settings) {
   return base * (GLOBAL_API_MAX_RETRIES + 1);
 }
 
+/**
+ * 宿主同源请求被酒馆以 CSRF 拒绝时，重新领一次 token 再送一次（只补救一次）。
+ * 常见于手机：酒馆重启或 session 逾时，分页却没重新整理
+ */
 async function fetchText(url, options = {}) {
+  const first = await fetchTextOnce(url, options);
+  const headers = options?.headers;
+  if (!headers || !('X-CSRF-Token' in headers) || !isHostSameOriginUrl(url)
+    || !isHostCsrfRejection(first.response?.status, first.responseText)) return first;
+  const previous = headers['X-CSRF-Token'];
+  const token = await refreshHostCsrfToken();
+  if (!token || token === previous) return first;
+  console.warn('[BS BioTracker] 酒馆回报 CSRF token 无效，已重新领取 token 并重送一次。若酒馆其他功能也出现 403，请重新整理页面。');
+  return fetchTextOnce(url, { ...options, headers: { ...headers, 'X-CSRF-Token': token } });
+}
+
+async function fetchTextOnce(url, options = {}) {
   const { timeoutMs, externalSignal, deadlineMs, ...fetchOptions } = options;
   const limitMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : 0;
   const canAbort = typeof AbortController === 'function';

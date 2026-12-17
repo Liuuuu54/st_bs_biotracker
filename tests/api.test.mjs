@@ -20,6 +20,8 @@ afterEach(() => {
   // 宿主代理鉴权失败会整个 session 停用代理（见 disableHostProxyForSession），
   // 用例之间必须重置，否则前一个 403 案例会让后续案例直接跳过代理
   delete globalThis.__bs_biotracker_host_proxy_disabled__;
+  // 重新领到的酒馆 CSRF token 也按工作阶段记住（见 refreshHostCsrfToken）
+  delete globalThis.__bs_biotracker_host_csrf_token__;
   // 后端 makersuite 路线被证伪后同样按工作阶段记住（见 disableMakersuiteForSession）
   delete globalThis.__bs_biotracker_makersuite_disabled__;
 });
@@ -711,8 +713,9 @@ test('Google AI Studio：后端回 4xx 后本次工作阶段不再撞它，原�
   await callOpenAICompatible(settings, { recent_messages: [] }, 'Return JSON.');
   assert.deepEqual(calls.map((call) => call.url), [
     '/api/backends/chat-completions/generate',
+    '/csrf-token',
     'https://relay.example/proxy/v1beta/models/gemini-2.5-pro:generateContent?key=relay-password',
-  ], '后端被拒后改浏览器直连，不绕 /proxy/');
+  ], '后端被拒、重新领 token 也领不到后改浏览器直连，不绕 /proxy/');
 
   calls.length = 0;
   await callOpenAICompatible(settings, { recent_messages: [] }, 'Return JSON.');
@@ -734,7 +737,7 @@ test('Google AI Studio：两跳都失败时，错误里同时写明后端与原�
       apiUrl: 'https://relay.example/proxy', apiKey: 'relay-password', model: 'gemini-2.5-pro', apiFormat: 'gemini_generate_content',
     }, { recent_messages: [] }, 'Return JSON.'),
     (error) => /API 403/.test(error.message)
-      && /先经酒馆后端代发（makersuite）也回 HTTP 403/.test(error.message)
+      && /先经酒馆后端代发（makersuite）被酒馆拒绝：HTTP 403，CSRF token 已失效/.test(error.message)
       && /1010/.test(error.message),
   );
 });
@@ -1391,4 +1394,44 @@ test('只终止指定流程：其他流程的请求照常进行', async () => {
   assert.deepEqual(getActiveApiRequests().map((request) => request.flow), ['diary'], '日记仍在进行');
   assert.equal(abortActiveApiRequests(), 1, '不指定流程时全部终止');
   await assert.rejects(diary, (error) => isApiUserAbortError(error));
+});
+
+test('酒馆 CSRF 失效：重新领一次 token 重送成功，之后的请求沿用新 token', async () => {
+  const calls = [];
+  let valid = 'fresh-token';
+  installBrowserHost(async (url, options) => {
+    calls.push({ url, token: options?.headers?.['X-CSRF-Token'] });
+    if (url === '/csrf-token') return { ok: true, status: 200, async json() { return { token: valid }; }, async text() { return ''; } };
+    if (url === '/api/backends/chat-completions/generate') {
+      if (options.headers['X-CSRF-Token'] !== valid) return textResponse('ForbiddenError: \u001b[31mInvalid CSRF token. Please refresh the page and try again.\u001b[39m', 403);
+      return jsonResponse({ choices: [{ message: { content: '{"operations":[]}' } }] });
+    }
+    return textResponse('should not direct', 500);
+  });
+  const settings = { apiUrl: 'https://relay.example/v1', apiKey: 'k', model: 'm' };
+  const result = await callOpenAICompatible(settings, { recent_messages: [] }, 'Return JSON.');
+  assert.deepEqual(result, { operations: [] });
+  assert.deepEqual(calls.map((call) => [call.url, call.token]), [
+    ['/api/backends/chat-completions/generate', 'test-csrf'],
+    ['/csrf-token', undefined],
+    ['/api/backends/chat-completions/generate', 'fresh-token'],
+  ]);
+  calls.length = 0;
+  await callOpenAICompatible(settings, { recent_messages: [] }, 'Return JSON.');
+  assert.deepEqual(calls.map((call) => [call.url, call.token]), [['/api/backends/chat-completions/generate', 'fresh-token']], '不再先撞旧 token');
+});
+
+test('酒馆 CSRF 失效且补救不成：错误明说是酒馆拒绝、要重新整理，不贴 HTML、不说是上游的状态码', async () => {
+  installBrowserHost(async (url) => {
+    if (url === '/csrf-token') return { ok: true, status: 200, async json() { return { token: 'still-bad' }; }, async text() { return ''; } };
+    if (url === '/api/backends/chat-completions/generate') {
+      return textResponse('<!DOCTYPE html><html><body><pre>ForbiddenError: Invalid CSRF token. Please refresh the page and try again.</pre></body></html>', 403);
+    }
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(
+    callOpenAICompatible({ apiUrl: 'https://odyfree.example/v1', apiKey: 'k', model: 'm' }, { recent_messages: [] }, 'Return JSON.'),
+    (error) => /酒馆拒绝了这次请求/.test(error.message) && /重新整理酒馆页面/.test(error.message)
+      && /Failed to fetch/.test(error.message) && !/DOCTYPE/.test(error.message) && !/以代理拿到的状态码为准/.test(error.message),
+  );
 });
