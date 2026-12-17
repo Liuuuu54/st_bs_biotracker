@@ -28,7 +28,7 @@ import { sanitizeFetusTagList } from './fetus_tags.js';
 import { DESCRIPTION_FIELDS, applyDescriptionPatch } from './descriptions.js';
 import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
-import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_CHANCE, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
+import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AUGMENT_PRESSURE, INDUCE_CHANCE, INDUCE_RIPEN, getInduceSealFactor, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
 import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
@@ -11591,7 +11591,8 @@ function applyTimeToCharacter(character, tick) {
     }
     // 第六阶段：先把孕液与封闭度结清到这轮终点，门槛折扣与早期松动风险读的是推时后的封闭度
     if (PREGNANCY_STAGES.includes(stage) && profile.__fluidClock) settleFluidUntil(profile, profile.__fluidClock.end);
-    if (SEAL_PRETERM_ROLL_STAGES.has(stage) && maybeStartSealPretermOnset(profile, next.name, isHere)) {
+    if (PREGNANCY_STAGES.includes(stage) && profile.__fluidClock) noticeEarlySealWarning(profile, next.name);
+    if ((stage === '孕中期' || SEAL_PRETERM_ROLL_STAGES.has(stage)) && maybeStartSealPretermOnset(profile, next.name, isHere, next.runtime)) {
       stage = String(base.stage || stage);
       days = clampNumber(base.days, 0, 9999, 0);
       stageChanged = true;
@@ -13523,14 +13524,40 @@ function purgeDormantEmbryos(profile, chance) {
 }
 
 /**
- * 催产药（1.5.3）：孕晚期起照强度掷会不会发动（乱数从底端判成功）。孕晚期未足月再乘离足月多远的系数（足月前 9 周剩三成），
+ * 产程中催产（1.7.5，加强宫缩）：产兆前驱、第一、第二产程还有胎儿时，宫压至少拉到上限的几成。
+ * 宫缩变强也更痛（痛感照宫压算）；不改封闭度、不直接推进阶段
+ */
+function applyInduceAugment(chatState, female, strength, label) {
+  const next = cloneValue(chatState.characters[female]);
+  const profile = next.profile;
+  const base = profile.base;
+  const cap = getUterinePressureCap(profile);
+  const before = clampNumber(base.uterinePressure, 0, cap, 0);
+  const target = cap * (INDUCE_AUGMENT_PRESSURE[strength] ?? INDUCE_AUGMENT_PRESSURE.normal);
+  const raised = before < target;
+  if (raised) base.uterinePressure = target;
+  const text = raised ? `${female}用了${label}，宫缩变得又强又密` : `${female}用了${label}，宫缩本来就够强，没什么变化`;
+  profile.notify = { ...(profile.notify || {}), secondly: text };
+  noteNarrativeEvent(profile, text);
+  chatState.characters[female] = next;
+  return { applied: true, summary: raised ? '催产（加强宫缩）' : '催产（宫缩已够强）' };
+}
+
+/**
+ * 催产药（1.5.3；1.7.5 接宫颈）：孕晚期起先促宫颈成熟（封闭度照强度直接降，发不发动都降），
+ * 再照强度掷会不会发动（乱数从底端判成功）：机率 × 离足月多远（足月前 9 周剩三成）× 宫颈成熟度（封闭度高的只有一半）。
  * 成了就进入产兆前驱（未足月＝早产）；延产期也能用，等于看机率的引产。流产保护挡住未足月的早产。
+ * 已在产兆前驱或第一、二产程时改为加强宫缩
  */
 function applyInduceDrug(chatState, female, strength, label) {
   const character = chatState.characters?.[female];
   const stage = String(character?.profile?.base?.stage || '');
   const fail = (message) => ({ applied: false, message });
-  if (stage === '产兆前驱' || LABOR_STAGES.includes(stage)) return fail('已经在发动了。');
+  if (stage === '产兆前驱' || stage === '第一产程' || stage === '第二产程') {
+    if (getImplantedFetuses(character.profile).length === 0) return fail('胎儿都生完了，没有要催的宫缩。');
+    return applyInduceAugment(chatState, female, strength, label);
+  }
+  if (LABOR_STAGES.includes(stage)) return fail('胎儿都生完了，催产帮不上忙；产后组织排不出要靠处置。');
   if (!['孕晚期', '临产期', '逾期', '延产期'].includes(stage)) {
     return fail(PREGNANCY_STAGES.includes(stage) ? '太早：孕晚期以前催不出来；要拿掉孩子用堕胎药。' : '没有可以催的妊娠。');
   }
@@ -13538,16 +13565,21 @@ function applyInduceDrug(chatState, female, strength, label) {
   if (stage === '孕晚期' && character.profile.immune?.miscarriage) return fail('流产保护开着：未足月的早产被挡住（关掉流产保护，或等到临产期）。');
   const days = clampNumber(character.profile.pregnant?.effectivePregnantDays, 0, 9999, 0);
   const readiness = stage === '孕晚期' ? clampNumber(0.3 + 0.7 * (1 - (TERM_START_DAYS - days) / 63), 0.3, 1, 0.3) : 1;
-  const chance = (INDUCE_CHANCE[strength] ?? INDUCE_CHANCE.normal) * readiness;
   const next = cloneValue(character);
   const profile = next.profile;
+  const pregnant = profile.pregnant;
+  const sealBefore = getCervicalSeal(profile) ?? 100;
+  const seal = Math.max(0, sealBefore - (INDUCE_RIPEN[strength] ?? INDUCE_RIPEN.normal));
+  pregnant.cervicalSeal = seal;
+  const chance = (INDUCE_CHANCE[strength] ?? INDUCE_CHANCE.normal) * readiness * getInduceSealFactor(seal);
   if (Math.random() < chance) {
-    enterProdromalStage(profile, female, stage, `${female}服下${label}后宫缩渐渐规律，开始出现分娩前兆${stage === '孕晚期' ? '（还没足月）' : ''}`);
+    enterProdromalStage(profile, female, stage, `${female}服下${label}后宫颈软了下来，宫缩渐渐规律，开始出现分娩前兆${stage === '孕晚期' ? '（还没足月）' : ''}`);
     chatState.characters[female] = next;
     return { applied: true, summary: '催产（发动了）' };
   }
-  profile.notify = { ...(profile.notify || {}), secondly: `${female}服下${label}后宫缩了几阵又停了，没有发动` };
-  noteNarrativeEvent(profile, `${female}服下${label}后宫缩了几阵又停了，没有发动`);
+  const text = `${female}服下${label}后宫缩了几阵又停了，没有发动${sealBefore > seal ? '，宫颈倒是软了一些' : ''}`;
+  profile.notify = { ...(profile.notify || {}), secondly: text };
+  noteNarrativeEvent(profile, text);
   chatState.characters[female] = next;
   return { applied: true, summary: '催产（没发动）' };
 }
@@ -16184,20 +16216,78 @@ export function getSealPretermHazard(seal) {
 
 /** 本轮可能带着开钟前危险量的阶段：推时中途跨进临产期、或时钟在孕晚期内开放，开钟前那段暴露照算 */
 const SEAL_PRETERM_ROLL_STAGES = new Set(['孕晚期', '临产期', '逾期']);
+/** 1.7.5 宫颈机能不全：孕中期与孕晚期（时钟未开）封闭度向下跨过这些门槛时示警 */
+const SEAL_EARLY_WARNINGS = Object.freeze([40, 20]);
+
+/** 孕中期或孕晚期时钟未开（会累积危险量、要示警的那段） */
+function isEarlySealSpan(profile, stage, effectiveDays) {
+  return stage === '孕中期' || (stage === '孕晚期' && getLaborClockDays(profile, effectiveDays) < TERM_START_DAYS);
+}
+
+/**
+ * 宫颈提早松软的示警（只报这一轮跨过的最低一道）：体感进主线，后果进通知。
+ * 孕中期松开就是流产，孕晚期是早产；保胎能减缓，已软化的收不回来
+ */
+function noticeEarlySealWarning(profile, female) {
+  const outcome = profile?.__fluidClock?.outcome;
+  const crossed = Array.isArray(outcome?.earlyCrossed) ? outcome.earlyCrossed : [];
+  if (outcome) outcome.earlyCrossed = [];
+  if (!crossed.length) return false;
+  const mark = Math.min(...crossed);
+  const stage = String(profile?.base?.stage || '');
+  if (stage !== '孕中期' && stage !== '孕晚期') return false;
+  const loss = stage === '孕中期' ? '流产' : '早产';
+  const guarded = profile.immune?.miscarriage ? '（受到保护，暂时不会因此' + loss + '）' : '';
+  profile.notify = { ...(profile.notify || {}), secondly: mark <= 20
+    ? `${female}的宫颈已明显松软，随时可能${loss}${guarded}；保胎与休养只能减缓，软化的宫颈收不回来`
+    : `${female}的宫颈提早变软了，有${loss}的风险${guarded}；保胎与休养能减缓软化` };
+  noteNarrativeEvent(profile, mark <= 20
+    ? `${female}下腹一阵阵往下坠，分泌物又多又稀、带着淡淡的粉色`
+    : `${female}下腹有些坠胀，分泌物比平常多`);
+  return true;
+}
+
+/**
+ * 宫颈机能不全（孕中期）：宫颈无痛地松开，整个妊娠一起流掉（含未察觉的胎）。走既有流产结算：
+ * 流产经验 +1、产后恢复天数照流产算、清空妊娠
+ */
+function miscarryFromCervix(profile, female, runtime) {
+  const base = profile.base;
+  const experience = profile.experience || {};
+  experience.miscarriageExperience = clampNumber(experience.miscarriageExperience, 0, 999, 0) + 1;
+  const recoveryDays = settlePostpartumRecoveryDays(profile, { miscarriage: true });
+  markPregnancyLossLactation(profile);
+  clearPregnancyState(profile);
+  restorePregnancyPhysiology(profile, runtime || {});
+  assignPostpartumRecoveryDays(profile, recoveryDays);
+  base.stage = '产后恢复';
+  base.days = 0;
+  profile.experience = experience;
+  profile.notify = { ...(profile.notify || {}), firstly: `${female}进入了产后恢复`, secondly: `${female}的宫颈提早松开，没怎么痛就流产了` };
+  noteNarrativeEvent(profile, `${female}下腹坠胀、没怎么痛，下身却突然流出大量液体和血——流产了`);
+}
 
 /**
  * 推时结清后掷一次：本轮孕晚期（时钟未开）累积的危险量 ∫h 换成 1 − e^(−∫h)。
  * 终点已开钟也照掷（只算开钟前那段）；掷过就清零，同一轮不重复发动。
  * 流产免疫挡下；保胎按时钟打折；有效时间冻结时 ∫h 本来就不长。只进既有产兆前驱，不直接破水或进产程
  */
-function maybeStartSealPretermOnset(profile, female, isHere) {
-  const hazard = Number(profile?.__fluidClock?.outcome?.pretermHazard) || 0;
-  if (profile?.__fluidClock?.outcome) profile.__fluidClock.outcome.pretermHazard = 0;
+function maybeStartSealPretermOnset(profile, female, isHere, runtime = null) {
+  const outcome = profile?.__fluidClock?.outcome;
+  const late = Number(outcome?.pretermHazard) || 0;
+  const mid = Number(outcome?.midHazard) || 0;
+  if (outcome) { outcome.pretermHazard = 0; outcome.midHazard = 0; }
   const stage = String(profile?.base?.stage || '');
-  if (!(hazard > 0) || !SEAL_PRETERM_ROLL_STAGES.has(stage)) return false;
+  // 孕中期只掷孕中期的暴露（松开＝流产）；推时中途跨进孕晚期以后，两段一起掷（松开＝早产）
+  const hazard = stage === '孕中期' ? mid : SEAL_PRETERM_ROLL_STAGES.has(stage) ? late + mid : 0;
+  if (!(hazard > 0)) return false;
   if (profile.immune?.miscarriage) return false;
   const chance = 1 - Math.exp(-hazard * (amnionProtection(profile)?.clockFactor ?? 1));
   if (!rollFromTop(chance)) return false;
+  if (stage === '孕中期') {
+    miscarryFromCervix(profile, female, runtime);
+    return true;
+  }
   enterProdromalStage(profile, female, stage, isHere
     ? `${female}宫颈一直松软下来，提前出现分娩前兆`
     : `${female}在场外宫颈松软，提前出现分娩前兆，已进入待产`, { cue: isHere });
@@ -16212,7 +16302,7 @@ function maybeStartSealPretermOnset(profile, female, isHere) {
  */
 export function settleGestationFluid(profile, spans) {
   const pregnant = profile?.pregnant;
-  const result = { leaked: new Map(), crossed: [], refill: 0, pretermHazard: 0 };
+  const result = { leaked: new Map(), crossed: [], refill: 0, pretermHazard: 0, midHazard: 0, earlyCrossed: [] };
   if (!pregnant || typeof pregnant !== 'object') return result;
   const segments = (Array.isArray(spans) ? spans : []).filter((span) => FLUID_SETTLE_STAGES.has(span?.stage)
     && Number(span.toMinute) > Number(span.fromMinute));
@@ -16263,17 +16353,23 @@ export function settleGestationFluid(profile, spans) {
         }
       });
       const extraPerHour = strained ? combineSealStrain(mechanical, clipUnit(excess / 800)) / 24 : 0;
-      const sealPerHour = sealRule.zero ? 0 : (lossRate + extraPerHour) * (sealRule.real ? 1 : speed);
+      // 保胎：孕期封闭度流失（阶段率＋额外损耗）只剩几成，按这一小时中点有没有药效；不回升
+      const guard = PREGNANCY_STAGES.includes(span.stage) ? (amnionProtection(profile, (cursor + next) / 2)?.sealFactor ?? 1) : 1;
+      const sealPerHour = sealRule.zero ? 0 : (lossRate + extraPerHour) * (sealRule.real ? 1 : speed) * guard;
       // 取样点是所在故事整点小时的中点：一次推 6 小时、分 6 次、或不规则分钟切，参数都一样
       const sealAtHour = sealRule.zero ? 0 : Math.min(100, seal + sealPerHour * (cursor - hourStart) / 60);
       const midSeal = Math.max(0, sealAtHour - sealPerHour * 0.5);
       // 封闭度：第二产程起归零；其余按阶段率与取时方式扣
       const nextSeal = sealRule.zero ? 0 : Math.max(0, seal - sealPerHour * hours);
       result.crossed.push(...getCrossedSealThresholds(seal, nextSeal));
+      const early = isEarlySealSpan(profile, span.stage, effMid);
+      if (early) result.earlyCrossed.push(...SEAL_EARLY_WARNINGS.filter((mark) => seal >= mark && nextSeal < mark));
       seal = nextSeal;
-      // 孕晚期发动时钟未开：按有效孕日累积独立危险量（跨过开钟那一刻就停）
-      if (span.stage === '孕晚期' && getLaborClockDays(profile, effMid) < TERM_START_DAYS) {
-        result.pretermHazard += getSealPretermHazard(midSeal) * hours * 60 * effRate;
+      // 孕中期、孕晚期发动时钟未开：按有效孕日累积独立危险量（跨过开钟那一刻就停）；孕中期另记，松开是流产
+      if (early) {
+        const dose = getSealPretermHazard(midSeal) * hours * 60 * effRate;
+        if (span.stage === '孕中期') result.midHazard += dose;
+        else result.pretermHazard += dose;
       }
       skeleton.forEach((pool, index) => {
         const normals = lastNormals[index];
@@ -16308,7 +16404,7 @@ export function settleGestationFluid(profile, spans) {
 // 事件后按新的池与供养算剩下的时间，不再拿段末状态套整段
 
 function emptyFluidOutcome() {
-  return { leaked: new Map(), crossed: [], refill: 0, pools: [], pretermHazard: 0 };
+  return { leaked: new Map(), crossed: [], refill: 0, pools: [], pretermHazard: 0, midHazard: 0, earlyCrossed: [] };
 }
 
 function beginFluidClock(profile, spans) {
@@ -16338,6 +16434,8 @@ function mergeFluidOutcome(clock, part) {
   into.crossed.push(...part.crossed);
   into.refill += part.refill;
   into.pretermHazard = (Number(into.pretermHazard) || 0) + (Number(part.pretermHazard) || 0);
+  into.midHazard = (Number(into.midHazard) || 0) + (Number(part.midHazard) || 0);
+  into.earlyCrossed = [...(into.earlyCrossed || []), ...(part.earlyCrossed || [])];
   for (const pool of part.pools || []) {
     const known = into.pools.find((item) => item.key === pool.key);
     if (!known) into.pools.push({ ...pool, embryoIds: [...pool.embryoIds] });

@@ -193,3 +193,49 @@ test('三级硬卡：通知与叙事明示组织、无法自行排出、等待�
   assert.equal(P(cs).pregnant.laborPhase, '产后观察');
   assert.deepEqual(P(cs).experience, { naturalBirthExperience: 0, surgicalBirthExperience: 0 });
 });
+
+test('宫颈机能不全（孕中期）：同一危险率另记，松开＝流产（整个妊娠）；免疫挡下；孕晚期照旧早产', () => {
+  const settle = (stage, days, seal = 0) => settleGestationFluid(P(setup([fetus(1)], { days, stage, pregnant: { cervicalSeal: seal } })), [span(stage, 24, { days })]);
+  const mid = settle('孕中期', 150);
+  near(mid.midHazard, 0.025, 1e-9);
+  assert.equal(mid.pretermHazard, 0);
+  near(settle('孕晚期', 200).pretermHazard, 0.025, 1e-9);
+  assert.equal(settle('孕晚期', 200).midHazard, 0);
+  assert.equal(settle('孕中期', 150, 30).midHazard, 0);
+
+  const run = (random, { immune = false } = {}) => {
+    const cs = setup([fetus(1), fetus(2)], { days: 150, stage: '孕中期', pregnant: { cervicalSeal: 0 } });
+    if (immune) P(cs).immune.miscarriage = true;
+    withRandom(random, () => pass(cs, 24));
+    return P(cs);
+  };
+  const lost = run(0.98);
+  assert.equal(lost.base.stage, '产后恢复');
+  assert.equal(lost.experience.miscarriageExperience, 1);
+  assert.ok(!(lost.pregnant?.fetuses?.length), '整个妊娠流掉');
+  assert.match(lost.notify.secondly, /宫颈提早松开/);
+  assert.ok(lost.base.narrativeEvents.some((e) => /流产了/.test(e)));
+  assert.equal(run(0.97).base.stage, '孕中期');
+  assert.equal(run(0.98, { immune: true }).base.stage, '孕中期', '流产免疫');
+});
+
+test('宫颈提早松软示警：孕中期跨过 40、20 各报一次（只报最低一道），开钟后不报', () => {
+  const run = (seal, { stage = '孕中期', days = 150 } = {}) => {
+    const cs = setup([fetus(1)], { days, stage, pregnant: { cervicalSeal: seal } });
+    setPoolRatio(P(cs), 'e1', 2.5);
+    withRandom(0, () => pass(cs, 24));
+    return P(cs);
+  };
+  const forty = run(40.02);
+  assert.ok(forty.pregnant.cervicalSeal < 40);
+  assert.match(forty.notify.secondly, /宫颈提早变软了，有流产的风险/);
+  assert.ok(forty.base.narrativeEvents.some((e) => /下腹有些坠胀/.test(e)));
+  const twenty = run(20.02);
+  assert.match(twenty.notify.secondly, /明显松软，随时可能流产/);
+  assert.ok(twenty.base.narrativeEvents.some((e) => /淡淡的粉色/.test(e)));
+  const late = run(20.02, { stage: '孕晚期', days: 230 });
+  assert.match(late.notify.secondly, /随时可能早产/);
+  assert.doesNotMatch(String(run(20.02, { stage: '临产期', days: 265 }).notify.secondly || ''), /随时可能/, '开钟后不报');
+  const quiet = run(60);
+  assert.doesNotMatch(String(quiet.notify.secondly || ''), /宫颈/);
+});

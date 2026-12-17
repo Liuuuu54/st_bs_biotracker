@@ -220,7 +220,7 @@ test('催产药：孕晚期也能催（早产），孕中期拒绝；没成只�
   assert.equal(act(term, { drug: '催生散' }).applied, true);
   assert.equal(base(term).stage, '临产期');
   assert.match(term.characters.A.profile.notify.secondly, /宫缩了几阵又停了/);
-  assert.deepEqual(term.characters.A.profile.base.narrativeEvents, ['A服下催生散后宫缩了几阵又停了，没有发动']);
+  assert.deepEqual(term.characters.A.profile.base.narrativeEvents, ['A服下催生散后宫缩了几阵又停了，没有发动，宫颈倒是软了一些']);
   Math.random = () => 0;
   const extended = pregnantSetup('延产期', 300);
   assert.equal(act(extended, { drug: '催生散' }).applied, true);

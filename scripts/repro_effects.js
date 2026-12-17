@@ -39,8 +39,10 @@ export const AMNION_WEAR_FACTOR = Object.freeze({ light: 0.7, normal: 0.5, stron
 export const PLACENTA_AGING_FACTOR = Object.freeze({ light: 0.75, normal: 0.5, strong: 0.25 });
 export const PLACENTA_REPAIR_PER_DAY = Object.freeze({ light: 0.01, normal: 0.02, strong: 0.03 });
 export const ONSET_CLOCK_FACTOR = Object.freeze({ light: 0.85, normal: 0.7, strong: 0.55 });
+/** 1.7.5：孕期宫颈封闭度的流失剩几成（只减缓、不回升；产兆前驱起无效） */
+export const SEAL_PROTECT_FACTOR = Object.freeze({ light: 0.7, normal: 0.5, strong: 0.3 });
 
-/** 保胎生效中：回传 { regenPerDay, wearFactor, agingFactor, repairPerDay, clockFactor }；没有回传 null */
+/** 保胎生效中：回传 { regenPerDay, wearFactor, agingFactor, repairPerDay, clockFactor, sealFactor }；没有回传 null */
 export function amnionProtection(profile, nowMinutes = null) {
   const active = getActiveReproEffect(profile, 'amnion', nowMinutes);
   if (!active) return null;
@@ -51,6 +53,7 @@ export function amnionProtection(profile, nowMinutes = null) {
     agingFactor: pick(PLACENTA_AGING_FACTOR),
     repairPerDay: pick(PLACENTA_REPAIR_PER_DAY),
     clockFactor: pick(ONSET_CLOCK_FACTOR),
+    sealFactor: pick(SEAL_PROTECT_FACTOR),
   };
 }
 
@@ -96,8 +99,17 @@ export function bodyWeightDrugDose(profile, fromMinute, toMinute) {
 /** 堕胎：每一胎成功的机率（再乘孕期系数）；失败的胎儿扣的健康 */
 export const ABORTIFACIENT_CHANCE = Object.freeze({ light: 0.3, normal: 0.6, strong: 0.9 });
 export const ABORTIFACIENT_HARM = Object.freeze({ light: 8, normal: 12, strong: 18 });
-/** 催产：发动的机率（孕晚期未足月再乘离足月多远的系数） */
+/** 催产：发动的机率（孕晚期未足月再乘离足月多远的系数，再乘宫颈成熟度系数） */
 export const INDUCE_CHANCE = Object.freeze({ light: 0.4, normal: 0.7, strong: 0.95 });
+/** 1.7.5 催产促宫颈成熟：每次用药封闭度直接降多少（发不发动都降） */
+export const INDUCE_RIPEN = Object.freeze({ light: 10, normal: 20, strong: 30 });
+/** 1.7.5 产程中催产（加强宫缩）：宫压至少拉到上限的几成 */
+export const INDUCE_AUGMENT_PRESSURE = Object.freeze({ light: 0.75, normal: 0.85, strong: 0.95 });
+/** 宫颈成熟度系数：封闭度用药后 ≥ 100 时 0.5，降到 40 以下为 1 */
+export function getInduceSealFactor(seal) {
+  const value = Math.max(0, Math.min(100, Number.isFinite(Number(seal)) ? Number(seal) : 100));
+  return 0.5 + 0.5 * Math.max(0, Math.min(1, (100 - value) / 60));
+}
 export const REPRO_EFFECT_KEYS = Object.freeze(Object.keys(REPRO_EFFECTS));
 /**
  * 药不分男女（1.5.4）：看是谁吃下去，作用在她／他身上有的那一侧。精方那侧只有这三种：
@@ -338,7 +350,7 @@ export const DEFAULT_DRUG_CATALOG = Object.freeze([
   // 1.5.4：春药与堕胎药现实都有，也放进通用名录
   { name: '春药', description: '催情药（或世界观里的等效药物、法术）：女方对刺激更敏感、更容易动情；男方很快又硬起来、精液也补了回来。药效约一个晚上。', effects: [{ effect: 'aphrodisiac', strength: 'light' }], days: 0.25 },
   // 1.7.1：保胎现实也有（黄体酮、宫缩抑制剂），放进通用名录
-  { name: '保胎药', description: '安胎药（黄体酮、宫缩抑制剂，或世界观里的等效草药、法术）：护住胎膜与胎盘、延后发动，防早产；只撑到 42 周，不能拿来延产。', effects: [{ effect: 'amnion', strength: 'normal' }], days: 14 },
+  { name: '保胎药', description: '安胎药（黄体酮、宫缩抑制剂，或世界观里的等效草药、法术）：护住胎膜与胎盘、减缓宫颈软化、延后发动，防早产；已软化的宫颈收不回来；只撑到 42 周，不能拿来延产。', effects: [{ effect: 'amnion', strength: 'normal' }], days: 14 },
   // 1.7.1：体重药，日常就能用；怀孕时药效照母胎分配分给胎儿
   { name: '增重药', description: '增重药（增肌粉、开胃药，或世界观里的等效草药、法术）：每天慢慢长肉；怀孕时一部分养到胎儿身上，体质偏养宝的大半都给了胎儿。', effects: [{ effect: 'gain', strength: 'normal' }], days: 30 },
   { name: '减重药', description: '减肥药（代餐、抑制食欲的药，或世界观里的等效草药、法术）：每天慢慢掉肉；怀孕时胎儿也会跟着少长，体质偏养母的胎儿掉得多。', effects: [{ effect: 'lose', strength: 'normal' }], days: 30 },
