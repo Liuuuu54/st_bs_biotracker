@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
+import { syncSymptomFlavorIdentity } from '../scripts/tools.js';
 import { claimChatRevision, clearHostSettingsPendingUpTo, hasPendingHostSave, markHostSettingsPending, readLatestChatRevision } from '../scripts/save_sync.js';
 
 function installLocalStorage() {
@@ -121,6 +122,35 @@ test('过期但只动了轮询的暂存栏位：不算改动，存档前照样�
     await state.saveSettingsNow(ctx);
     assert.equal(settings.chatStates['同步-暂存'].sceneSummary, '另一个分页的追踪结果');
     assert.equal(readLatestChatRevision('同步-暂存'), 5000, '没有抢新版本号');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('过期但只是打开聊天补写了症状风味标记：不算改动，照样读回别的分页的内容', async () => {
+  const ctx = makeCtx('同步-标记');
+  const settings = state.getSettings(ctx);
+  const chatState = state.getChatState(ctx, settings);
+  const character = state.createDefaultFemaleState('甲');
+  character.initialized = true;
+  character.profile.base.stage = '孕中期';
+  character.profile.pregnant = { pregnantDays: 120, fetuses: [{ embryoId: 1, race: '精灵' }] };
+  chatState.characters['甲'] = character;
+  state.markChatStatesSynced(ctx);
+  syncSymptomFlavorIdentity(chatState);
+  for (const key of ['symptomFlavorIdentity', 'symptomFlavorBand', 'symptomFlavorFetalRaces']) assert.ok(character.profile[key], key);
+  globalThis.localStorage.setItem('bs_biotracker:chat_revision:同步-标记', '5000');
+  const onDisk = { ...structuredClone(chatState), sceneSummary: '另一个分页注册了新角色', saveRevision: 5000 };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ settings: JSON.stringify({ extension_settings: { bs_biotracker: { chatStates: { '同步-标记': onDisk } } } }) }) });
+  try {
+    await state.saveSettingsNow(ctx);
+    assert.equal(settings.chatStates['同步-标记'].sceneSummary, '另一个分页注册了新角色');
+    assert.equal(readLatestChatRevision('同步-标记'), 5000, '没有抢新版本号');
+    // 真的改了角色资料仍算改动
+    settings.chatStates['同步-标记'].characters['甲'].profile.base.stage = '孕晚期';
+    await state.saveSettingsNow(ctx);
+    assert.ok(readLatestChatRevision('同步-标记') > 5000);
   } finally {
     globalThis.fetch = realFetch;
   }

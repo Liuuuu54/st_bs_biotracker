@@ -49,6 +49,7 @@ import {
   getActiveGlobalWorldBookNames,
   getCharacterAdditionalWorldBookNames,
   getChatKey,
+  getChatSignatureKey,
   getChatState,
   getPriorityCharacterNames,
   getRegisteredTargetNames,
@@ -2118,7 +2119,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
   // 所以同一个聊天里不变的放前面（工具定义、设定、角色卡），每轮会变的放最后（状态、今天、最近对话）
   const { description: _cardDescription, worldBook: _cardWorldBook, ...cardRest } = currentCharacter;
   return {
-    chat_id: getChatKey(ctx),
+    chat_id: getChatSignatureKey(ctx),
     // ── 同一个聊天里不变 ──
     available_tools: getTrackerToolDefinitions(settings, existingState),
     diary_enabled: diaryEnabled,

@@ -210,6 +210,8 @@ try {
     const afterA = await pageA.evaluate('__p.names()');
     results.S2 = { staleTabSawBefore: staleView, newCharacterAfterStaleSave: afterA.includes('双分页') ? 'kept' : 'LOST' };
   }
+  // 任何一项丢资料都算失败，不能只印出来
+  if (JSON.stringify([results.S1, results.S2]).includes('LOST')) process.exitCode = 1;
 
   // Clean up the test card and its chat state on the installed TauriTavern
   if (tauri) {

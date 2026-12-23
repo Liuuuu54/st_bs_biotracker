@@ -66,6 +66,7 @@ import {
   getCharacterAdditionalWorldBookNames,
   getChatFileKey,
   getChatKey,
+  getChatSignatureKey,
   getChatState,
   getPsyStressInitByLevel,
   getSettings,
@@ -610,7 +611,7 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
   }
   const payload = {
     reason: options.reason || 'manual_registry',
-    chat_id: getChatKey(ctx),
+    chat_id: getChatSignatureKey(ctx),
     current_character: {
       ...currentCharacter,
       worldBook: payloadWorldBook,

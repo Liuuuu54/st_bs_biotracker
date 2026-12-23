@@ -73,16 +73,17 @@ const server = createServer((request, response) => {
         },
       };
       ctx.extensionSettings.bs_biotracker.chatStates.other = structuredClone(chatState);
+      const { getChatKey } = await import('/scripts/state.js');
       window.changeChat = () => { ctx.chatId = 'other'; };
       window.triggerStatusRefresh = async () => {
         for (const fn of [...(listeners.get('chat_changed') || [])]) await fn();
       };
       window.setHeaderTimeCase = (minutesPassed, clearCalendar = true) => {
         if (clearCalendar) ctx.extensionSettings.bs_biotracker.calendar = null;
-        ctx.extensionSettings.bs_biotracker.chatStates[ctx.chatId].minutesPassed = minutesPassed;
+        ctx.extensionSettings.bs_biotracker.chatStates[getChatKey(ctx)].minutesPassed = minutesPassed;
       };
       window.setLongPregnantDays = (name, effectiveDays, elapsedDays) => {
-        const p = ctx.extensionSettings.bs_biotracker.chatStates[ctx.chatId].characters[name]?.profile?.pregnant;
+        const p = ctx.extensionSettings.bs_biotracker.chatStates[getChatKey(ctx)].characters[name]?.profile?.pregnant;
         if (p) { p.effectivePregnantDays = effectiveDays; p.pregnantDays = elapsedDays; }
       };
       await import('/index.js');`));

@@ -28,6 +28,8 @@ const HOST_EVENT_TYPE_KEYS = Object.freeze({
   chatChanged: 'CHAT_CHANGED',
   chatCreated: 'CHAT_CREATED',
   chatDeleted: 'CHAT_DELETED',
+  chatRenamed: 'CHAT_RENAMED',
+  characterRenamed: 'CHARACTER_RENAMED',
   groupChatCreated: 'GROUP_CHAT_CREATED',
   groupChatDeleted: 'GROUP_CHAT_DELETED',
   settingsUpdated: 'SETTINGS_UPDATED',
@@ -209,16 +211,61 @@ export function getHostChatFileId(ctx) {
   return getFallbackHostChatId(ctx);
 }
 
+/** 群组聊天档放在宿主共用的资料夹，档名在群组之间本来就不重复，共用一个归属 */
+export const GROUP_CHAT_SCOPE = 'group';
+
+/** 聊天键＝归属／聊天档名。档名只在同一张角色卡内唯一；档名不能含斜线，所以不会拆错 */
+export function buildScopedChatKey(scope, chatFileName) {
+  return scope ? `${scope}/${chatFileName}` : String(chatFileName);
+}
+
+/**
+ * 目前聊天归谁：角色卡的 avatar 档名，或群组。取不到回空字串，键就只有档名。
+ * 插件长期握着启动时的 ctx，它的 characterId 停在当时，但 getCurrentChatId 是即时的；
+ * 所以同一个宿主就改看即时的 ctx，免得把聊天算到别张卡上。
+ */
+export function getHostChatScope(ctx) {
+  const live = getHostContext();
+  const runtime = live && ctx?.extensionSettings && live.extensionSettings === ctx.extensionSettings ? live : ctx;
+  if (runtime?.groupId !== undefined && runtime?.groupId !== null && String(runtime.groupId)) return GROUP_CHAT_SCOPE;
+  return String(getHostCharacters(runtime)[runtime?.characterId]?.avatar || '');
+}
+
+/**
+ * 不含归属的聊天 id。讯息签名与送给模型的 chat_id 用它：签名存在存档里，
+ * 若跟着键的格式变，升级或角色卡改名后会被当成新讯息而重复追踪。
+ */
+export function getHostChatSignatureId(ctx) {
+  const chatId = getHostChatId(ctx);
+  const prefix = buildScopedChatKey(getHostChatScope(ctx) || '', '');
+  return prefix && chatId.startsWith(prefix) ? chatId.slice(prefix.length) : chatId;
+}
+
+/** 某张角色卡现有的聊天档名（不含 .jsonl）；卡片资料夹已不在回空阵列，问不到回 null */
+export async function listHostCharacterChatFiles(ctx, avatar) {
+  try {
+    const headers = typeof ctx?.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' };
+    const response = await fetch('/api/characters/chats', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, simple: true }) });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (data?.error === true) return [];
+    return Object.values(data || {}).map((entry) => String(entry?.file_name || '').replace(/\.jsonl$/i, ''));
+  } catch (error) {
+    console.warn('[BS BioTracker] unable to list character chats', error);
+    return null;
+  }
+}
+
 function getFallbackHostChatId(ctx) {
   try {
     const currentChatId = ctx?.getCurrentChatId?.();
     if (currentChatId !== undefined && currentChatId !== null && String(currentChatId)) {
-      return String(currentChatId);
+      return buildScopedChatKey(getHostChatScope(ctx), currentChatId);
     }
   } catch (error) {
     console.warn('[BS BioTracker] unable to read current chat id', error);
   }
-  if (ctx?.chatId !== undefined && ctx?.chatId !== null && String(ctx.chatId)) return String(ctx.chatId);
+  if (ctx?.chatId !== undefined && ctx?.chatId !== null && String(ctx.chatId)) return buildScopedChatKey(getHostChatScope(ctx), ctx.chatId);
   return `${ctx?.characterId ?? 'char'}:${ctx?.groupId ?? 'solo'}`;
 }
 
@@ -503,9 +550,11 @@ const ST_METADATA_KEY = 'bs_biotracker';
 function getStCurrentChatId(runtime) {
   try {
     const id = runtime?.getCurrentChatId?.();
-    if (id !== undefined && id !== null && String(id)) return String(id);
+    if (id !== undefined && id !== null && String(id)) return buildScopedChatKey(getHostChatScope(runtime), id);
   } catch {}
-  return runtime?.chatId !== undefined && runtime?.chatId !== null && String(runtime.chatId) ? String(runtime.chatId) : '';
+  return runtime?.chatId !== undefined && runtime?.chatId !== null && String(runtime.chatId)
+    ? buildScopedChatKey(getHostChatScope(runtime), runtime.chatId)
+    : '';
 }
 
 /** 聊天档 metadata 里的那份（三个宿主都写）；没有或格式不对回 null */

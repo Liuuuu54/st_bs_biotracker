@@ -62,7 +62,7 @@ const names = (ctx, settings) => Object.keys(state.getChatState(ctx, settings).c
 
 test('注册等 API 期间 key 从档名换成稳定 id：结果写进稳定 id 那一份，面板看得到', async () => {
   const { ctx, settings } = tauriChat('苏桃 - 新聊天-1', 'tt-stable-register-1');
-  assert.equal(state.getChatKey(ctx), '苏桃 - 新聊天-1', '刚开的聊天还没解析出稳定 id');
+  assert.equal(state.getChatKey(ctx), 'card.png/苏桃 - 新聊天-1', '刚开的聊天还没解析出稳定 id');
   mockRegistryApi(() => state.hydrateChatStateFromHost(ctx, settings));
   const character = await runRegistry(ctx, { targetName: '苏桃' });
   assert.equal(character.name, '苏桃');
@@ -76,7 +76,7 @@ test('稳定 id 解析出来时，档名 key 下已写的状态跟着搬过去',
   early.characters['苏桃'] = state.createDefaultFemaleState('苏桃');
   await state.hydrateChatStateFromHost(ctx, settings);
   assert.deepEqual(names(ctx, settings), ['苏桃']);
-  assert.equal(settings.chatStates['苏桃 - 新聊天-2'], undefined, '旧 key 不留空壳');
+  assert.equal(settings.chatStates['card.png/苏桃 - 新聊天-2'], undefined, '旧 key 不留空壳');
 });
 
 test('稳定 id 下已有资料时不被档名 key 的资料盖掉', async () => {

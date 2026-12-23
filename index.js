@@ -186,6 +186,7 @@ import {
   canLoadHostWorldInfo,
   extractDeletedChatKey,
   getHostChatCompletionSettings,
+  getHostChatScope,
   getHostContext,
   getHostKind,
   getHostPreset,
@@ -201,9 +202,12 @@ import {
 import {
   applyApiProfile,
   cloneValue,
+  copyCharacterChatStates,
   createEmptyChatState,
   DEFAULT_SYSTEM_PROMPT,
   deleteApiProfile,
+  dropCharacterChatStates,
+  findDeletedChatStateKeys,
   getApiUrlForFormat,
   GOOGLE_AI_STUDIO_BASE_URL,
   isDiarySystemEnabled,
@@ -215,6 +219,7 @@ import {
   normalizeReplyFormat,
   normalizeTemperatureMode,
   redactApiUrl,
+  renameChatStateKey,
   resolveUserTemperature,
   getCharacterWorldBookName,
   getCharacterWorldBookNameViaSTscript,
@@ -284,6 +289,10 @@ const CHAT_CREATED_HANDLER_KEY = '__bs_biotracker_chat_created_handler__';
 const APP_READY_HANDLER_KEY = '__bs_biotracker_app_ready_handler__';
 const CHAT_DELETED_HANDLER_KEY = '__bs_biotracker_chat_deleted_handler__';
 const GROUP_CHAT_DELETED_HANDLER_KEY = '__bs_biotracker_group_chat_deleted_handler__';
+const CHAT_RENAMED_HANDLER_KEY = '__bs_biotracker_chat_renamed_handler__';
+const CHARACTER_RENAMED_HANDLER_KEY = '__bs_biotracker_character_renamed_handler__';
+/** 已改名、旧聊天键还没清的角色卡：宿主切到新卡名后才清（见 copyCharacterChatStates） */
+const renamedAvatars = new Set();
 const GROUP_CHAT_CREATED_HANDLER_KEY = '__bs_biotracker_group_chat_created_handler__';
 const SETTINGS_UPDATED_HANDLER_KEY = '__bs_biotracker_settings_updated_handler__';
 const SAVE_GUARD_INSTALLED_KEY = '__bs_biotracker_save_guard_installed__';
@@ -14821,22 +14830,19 @@ function resetClockTicker() {
   globalThis[CLOCK_RUNTIME_KEY] = globalThis.setInterval(() => updateClock(), 1000);
 }
 
-function cleanupOrphanedChatStateByKey(ctx, chatKey, reason = 'chat_deleted') {
+async function cleanupDeletedChatState(ctx, chatName, { group = false } = {}) {
   const settings = getSettings(ctx);
-  const normalizedKey = String(chatKey || '').trim();
-  if (!normalizedKey) return false;
-  if (!settings.chatStates || typeof settings.chatStates !== 'object') return false;
-  if (!Object.prototype.hasOwnProperty.call(settings.chatStates, normalizedKey)) return false;
-
-  delete settings.chatStates[normalizedKey];
+  const keys = await findDeletedChatStateKeys(ctx, settings, String(chatName || '').trim(), { group });
+  if (keys.length === 0) return false;
+  for (const key of keys) delete settings.chatStates[key];
   saveSettings(ctx);
-  if (normalizedKey === getChatKey(ctx)) {
+  if (keys.includes(getChatKey(ctx))) {
     renderStatusPanel(ctx);
     renderFullStatePage(ctx);
     updateMainFlowPrompt(ctx);
     setRegisterStatus('当前聊天对应的 BioTracker 状态已随聊天删除清理。');
   }
-  console.info(`[BS BioTracker] cleaned orphaned chat state: ${normalizedKey} (${reason})`);
+  console.info(`[BS BioTracker] cleaned orphaned chat state: ${keys.join(', ')}`);
   return true;
 }
 
@@ -15252,6 +15258,11 @@ async function bootstrap() {
       'chatChanged',
       globalThis[CHAT_CHANGED_HANDLER_KEY],
       async () => {
+        for (const avatar of [...renamedAvatars]) {
+          if (getHostChatScope(ctx) === avatar) continue;
+          renamedAvatars.delete(avatar);
+          if (dropCharacterChatStates(getSettings(ctx), avatar)) saveSettings(ctx);
+        }
         // 不能让载入失败中断后面的刷新，否则面板会停在上一个聊天或空状态
         await ensureChatStateHydrated(ctx);
         if (globalThis[PENDING_CHAT_INHERIT_KEY]) {
@@ -15278,7 +15289,7 @@ async function bootstrap() {
       globalThis[CHAT_DELETED_HANDLER_KEY],
       (payload) => {
         const chatKey = extractDeletedChatKey(payload);
-        cleanupOrphanedChatStateByKey(ctx, chatKey, 'chat_deleted');
+        return cleanupDeletedChatState(ctx, chatKey);
       },
     );
     globalThis[GROUP_CHAT_DELETED_HANDLER_KEY] = replaceHostEventSubscription(
@@ -15287,7 +15298,28 @@ async function bootstrap() {
       globalThis[GROUP_CHAT_DELETED_HANDLER_KEY],
       (payload) => {
         const chatKey = extractDeletedChatKey(payload);
-        cleanupOrphanedChatStateByKey(ctx, chatKey, 'group_chat_deleted');
+        return cleanupDeletedChatState(ctx, chatKey, { group: true });
+      },
+    );
+    globalThis[CHAT_RENAMED_HANDLER_KEY] = replaceHostEventSubscription(
+      ctx,
+      'chatRenamed',
+      globalThis[CHAT_RENAMED_HANDLER_KEY],
+      (payload) => {
+        if (!renameChatStateKey(getSettings(ctx), payload)) return;
+        saveSettings(ctx);
+        renderStatusPanel(ctx);
+        updateMainFlowPrompt(ctx);
+      },
+    );
+    globalThis[CHARACTER_RENAMED_HANDLER_KEY] = replaceHostEventSubscription(
+      ctx,
+      'characterRenamed',
+      globalThis[CHARACTER_RENAMED_HANDLER_KEY],
+      (oldAvatar, newAvatar) => {
+        if (!copyCharacterChatStates(getSettings(ctx), oldAvatar, newAvatar)) return;
+        renamedAvatars.add(oldAvatar);
+        saveSettings(ctx);
       },
     );
     installSaveGuards(ctx);

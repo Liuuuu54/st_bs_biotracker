@@ -29,10 +29,13 @@ import {
   sanitizeWearState,
 } from './wardrobe_config.js';
 import {
+  buildScopedChatKey,
   canLoadHostWorldInfo,
   getHostChat,
   getHostChatFileId,
   getHostChatId,
+  getHostChatSignatureId,
+  GROUP_CHAT_SCOPE,
   getHostCharacters,
   getHostContext,
   getHostExtensionSettings,
@@ -42,6 +45,7 @@ import {
   PLACEHOLDER_CHAT_KEY_PATTERN,
   getHostWorldBook,
   hasAbsoluteHostChatView,
+  listHostCharacterChatFiles,
   loadHostWorldInfo,
   loadHostChatState,
   resolveHostChatId,
@@ -1494,14 +1498,24 @@ function getStoredChatStates(ctx) {
 }
 
 /**
- * 内容杂凑，不含版本号本身，也不含轮询自己记的暂存栏位：闲着的分页只是等 AI 正文稳定，
+ * 内容杂凑，不含版本号本身，也不含插件自己记的暂存栏位：闲着的分页只是等 AI 正文稳定，
  * 不能因此被当成「这个分页刚改过」，拿手上的旧副本强制盖掉别的分页的追踪结果。
  */
 const VOLATILE_CHAT_STATE_KEYS = Object.freeze(['saveRevision', 'pendingAssistantSignature', 'pendingAssistantUpdatedAt']);
+/** 组主线提示时顺手补写的症状风味标记（见 tools.js 的 syncSymptomFlavorIdentity）：可重算，只是打开聊天也会写 */
+const VOLATILE_PROFILE_KEYS = Object.freeze(['symptomFlavorIdentity', 'symptomFlavorBand', 'symptomFlavorFetalRaces']);
 
 function hashChatState(chatState) {
   const stable = chatState ? { ...chatState } : null;
-  if (stable) for (const key of VOLATILE_CHAT_STATE_KEYS) stable[key] = undefined;
+  if (stable) {
+    for (const key of VOLATILE_CHAT_STATE_KEYS) stable[key] = undefined;
+    stable.characters = Object.fromEntries(Object.entries(stable.characters || {}).map(([name, character]) => {
+      if (!character?.profile) return [name, character];
+      const profile = { ...character.profile };
+      for (const key of VOLATILE_PROFILE_KEYS) delete profile[key];
+      return [name, { ...character, profile }];
+    }));
+  }
   const text = JSON.stringify(stable) || '';
   let hash = 2166136261;
   for (let index = 0; index < text.length; index += 1) {
@@ -1719,6 +1733,106 @@ function adoptChatStateFromFileKey(ctx, settings, fileKey, stableKey) {
   delete settings.chatStates[fileKey];
 }
 
+/**
+ * 1.8.0 前 SillyTavern 的聊天键只有档名，两张卡的同名聊天共用一格。打开聊天时把旧格搬到带归属的新键：
+ * 旧格有快照就要有一个对得上这个聊天的讯息，否则它属于另一张卡的同名聊天，原样留给对方。
+ */
+function adoptUnscopedChatState(ctx, settings, chatKey) {
+  if (getHostKind() !== 'sillytavern' || isPlaceholderHostChatId(ctx, chatKey)) return false;
+  const legacyKey = getHostChatSignatureId(ctx);
+  const legacy = legacyKey === chatKey ? null : settings.chatStates[legacyKey];
+  if (!legacy || !isChatStateEffectivelyEmpty(settings.chatStates[chatKey])) return false;
+  // 第 0 则的快照不含任何讯息，证明不了属于谁
+  const snapshots = (Array.isArray(legacy.snapshots) ? legacy.snapshots : []).filter((snapshot) => Number(snapshot?.messageCount) > 0);
+  const chatLength = getHostChat(ctx).length;
+  const belongsHere = snapshots.length === 0 || snapshots.some((snapshot) => {
+    const count = Number(snapshot.messageCount);
+    if (count > chatLength) return false;
+    // 前文改过时整段摘要对不上，边界那一则对得上也算
+    return (snapshot.messageDigest && snapshot.messageDigest === buildMessageDigest(ctx, count))
+      || (snapshot.boundarySignature && snapshot.boundarySignature === buildBoundaryMessageSignature(ctx, count));
+  });
+  if (!belongsHere) return false;
+  settings.chatStates[chatKey] = legacy;
+  delete settings.chatStates[legacyKey];
+  return true;
+}
+
+/** 与宿主存档时的档名清理一致：改名事件带的是使用者输入的原文 */
+function toChatFileName(value) {
+  return String(value || '').replace(/\.jsonl$/i, '').replace(/[/?<>\\:*|"\x00-\x1f\x80-\x9f]/g, '').trim();
+}
+
+/** 聊天改名：旧键的状态搬到新键。新键已从聊天档接回较新的版本时只清旧键。回传有没有变动 */
+export function renameChatStateKey(settings, { avatarId, groupId, oldFileName, newFileName } = {}) {
+  const chatStates = settings?.chatStates;
+  const scope = groupId ? GROUP_CHAT_SCOPE : String(avatarId || '');
+  const from = buildScopedChatKey(scope, toChatFileName(oldFileName));
+  const to = buildScopedChatKey(scope, toChatFileName(newFileName));
+  if (!scope || !toChatFileName(oldFileName) || !toChatFileName(newFileName) || from === to || !chatStates?.[from]) return false;
+  const source = chatStates[from];
+  const target = chatStates[to];
+  if (!target || isChatStateEffectivelyEmpty(target) || (Number(source.saveRevision) || 0) > (Number(target.saveRevision) || 0)) {
+    chatStates[to] = source;
+  }
+  delete chatStates[from];
+  return true;
+}
+
+/**
+ * 角色卡改名（avatar 档名跟着变）：这张卡的聊天键全部改用新归属。
+ * 事件发出时宿主还停在旧卡名，立刻删旧键会让期间的读取建出空状态、写进聊天档；
+ * 所以先让新旧键指向同一份，等宿主切到新卡名后再用 dropCharacterChatStates 清旧键。
+ */
+export function copyCharacterChatStates(settings, oldAvatar, newAvatar) {
+  if (!oldAvatar || !newAvatar || oldAvatar === newAvatar) return false;
+  const chatStates = settings?.chatStates || {};
+  const prefix = buildScopedChatKey(oldAvatar, '');
+  const keys = Object.keys(chatStates).filter((key) => key.startsWith(prefix));
+  for (const key of keys) chatStates[buildScopedChatKey(newAvatar, key.slice(prefix.length))] = chatStates[key];
+  return keys.length > 0;
+}
+
+export function dropCharacterChatStates(settings, avatar) {
+  const chatStates = settings?.chatStates || {};
+  const prefix = buildScopedChatKey(avatar, '');
+  const keys = Object.keys(chatStates).filter((key) => key.startsWith(prefix));
+  for (const key of keys) delete chatStates[key];
+  return keys.length > 0;
+}
+
+/**
+ * 聊天删除后要清掉哪些键。SillyTavern 的删除事件只有档名、没有角色卡，
+ * 所以向宿主查证哪张卡的这个档真的不在了；查不到就保留，不冒险清掉别张卡的同名聊天。
+ */
+export async function findDeletedChatStateKeys(ctx, settings, chatName, { group = false } = {}) {
+  const chatStates = settings?.chatStates || {};
+  const has = (key) => Object.prototype.hasOwnProperty.call(chatStates, key);
+  if (!chatName) return [];
+  const gone = [];
+  if (group) {
+    const key = buildScopedChatKey(GROUP_CHAT_SCOPE, chatName);
+    if (has(key)) gone.push(key);
+  } else {
+    const suffix = `/${chatName}`;
+    for (const key of Object.keys(chatStates)) {
+      if (!key.endsWith(suffix)) continue;
+      const scope = key.slice(0, -suffix.length);
+      if (!scope || scope === GROUP_CHAT_SCOPE) continue;
+      const files = await listHostCharacterChatFiles(ctx, scope);
+      if (files && !files.includes(chatName)) gone.push(key);
+    }
+  }
+  // 只有档名的键：其他宿主的聊天 id，或升级后还没打开过的旧格。已找到被删的那格时，同名旧格属于别张卡
+  if (gone.length === 0 && has(chatName)) gone.push(chatName);
+  return gone;
+}
+
+/** 讯息签名与送给模型的聊天 id，不含角色卡归属（见 getHostChatSignatureId） */
+export function getChatSignatureKey(ctx) {
+  return getHostChatSignatureId(ctx);
+}
+
 /** 目前开着的聊天档 id；等 API 的请求回来时拿它比对，确认还是同一个聊天（见 getHostChatFileId） */
 export function getChatFileKey(ctx) {
   return getHostChatFileId(ctx);
@@ -1729,6 +1843,7 @@ export async function hydrateChatStateFromHost(ctx, settings) {
   const keyBefore = getChatKey(ctx);
   const initialKey = await resolveHostChatId(ctx);
   adoptChatStateFromFileKey(ctx, settings, keyBefore, initialKey);
+  if (adoptUnscopedChatState(ctx, settings, initialKey)) saveHostSettings(ctx);
   const localState = settings.chatStates[initialKey];
   const localEmpty = !localState || isChatStateEffectivelyEmpty(localState);
   // ST 的聊天 metadata 是可携副本：本地有资料时，只有它的版本较新（别台电脑存过、汇入覆盖）才采用；
@@ -1752,7 +1867,7 @@ export function getChatKey(ctx) {
 
 export function getChatState(ctx, settings) {
   const chatKey = getChatKey(ctx);
-  if (!settings.chatStates[chatKey]) {
+  if (!settings.chatStates[chatKey] && !adoptUnscopedChatState(ctx, settings, chatKey)) {
     // 临时键只是切卡过渡，不是真的聊天：给一份不落盘的空状态，
     // 写进设定的话每次切卡都会留下一份无主空壳；也不复制分支资料
     if (isPlaceholderHostChatId(ctx, chatKey)) return createEmptyChatState();
@@ -3093,7 +3208,7 @@ export function buildSignature(ctx, endIndexExclusive = null) {
   if (!last) return '';
   const content = String(last.mes || '');
   return [
-    getChatKey(ctx),
+    getChatSignatureKey(ctx),
     end,
     last.is_user ? 'user' : 'assistant',
     String(last.name || ''),
