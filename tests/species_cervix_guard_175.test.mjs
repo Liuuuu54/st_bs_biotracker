@@ -16,7 +16,7 @@ test('多卵物种：一次高潮满卵＋一对同卵不触发孕中期流产',
     const failures = [];
     for (const race of ALL_BUILTIN_RACES) {
       const extra = Math.round(Number(getRacePhysiologyProfile(race).orgasmOvulationAmount) || 0);
-      if (extra < 2 || getPouchDefault(race)) continue;
+      if (extra < 2 || getPouchDefault(race) === 'on') continue;
       const row = sim(race, { n: Math.min(12, extra + 2) });
       if (row.midRisk > 0) failures.push(`${race} ${row.n} 胎：孕中期流产 ${row.midRisk}%`);
     }
