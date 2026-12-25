@@ -172,7 +172,7 @@ function listPerceptible(view, source, symptomTexts, names) {
   if (view?.pregnant?.fetalMovementFelt === true) items.push('肚子里有时传来动静');
   const figure = dropNotes(view?.base?.figure);
   if (figure) items.push(`身形${figure}`);
-  for (const value of [...symptomTexts, ...(Array.isArray(view?.base?.pms) ? view.base.pms : []), view?.base?.prolapse]) {
+  for (const value of [...symptomTexts, ...(Array.isArray(view?.base?.pms) ? view.base.pms : []), view?.base?.prolapse, view?.base?.analProlapse]) {
     if (value && safe(value, names)) items.push(String(value));
   }
   if (view?.pregnant?.burden && safe(view.pregnant.burden, names)) out.burden = view.pregnant.burden;

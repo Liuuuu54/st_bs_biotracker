@@ -137,6 +137,7 @@ import {
   setPregnancyBoon,
 } from './scripts/tools.js';
 import { isProlapseEnabled } from './scripts/prolapse.js';
+import { listAnalSymptomBadges } from './scripts/anal_prolapse.js';
 import { getBoonConflictKeys } from './scripts/pregnancy_boons.js';
 import { renderGestationPanel, renderFluidDebug, renderAfterbirthDebug, readAfterbirthEdit, renderFetusGestationRows, renderOrganTab, buildOrganEntries, pickWombCardsTab, renderWombCardsTabs, isMilkFed } from './scripts/gestation_panel.js';
 import { getFluidRoundSummary } from './scripts/tools.js';
@@ -6036,7 +6037,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       // 状态值标题旁的药效小圆饼（1.5.4）：每种生效中的药一个，照剩余时间递减
       drugPies: buildDrugPies(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
       // 独立症状区块的图标（1.6.7）：汇总 somatic、经前与阻塞／快积／增益；不受代谢免疫区块折叠影响
-      symptomBadges: [...listActiveSymptomBadges(profile), ...(chatState ? listCouvadeBadges(chatState, character.name) : [])],
+      symptomBadges: [...listActiveSymptomBadges(profile), ...listAnalSymptomBadges(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0), ...(chatState ? listCouvadeBadges(chatState, character.name) : [])],
       bodySizeLabel: formatCharacterBodySizeLabel(base),
       altFormBodySizeLabel: formatAltFormBodySizeLabel(base),
       sheathLabel: formatSheathLabel(base, profile.experience || {}),
@@ -8564,8 +8565,8 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const currentAccelerationKey = String(viewModel.debug?.acceleration?.key || '');
   const boons = viewModel.debug?.boons || {};
   const blockageExemptions = derivedType ? new Set(getDerivedTypeMetabolismExemptions(derivedType)) : new Set();
-  // 泄意、食意的症状落在底下的池（1.5.4）：每种症状只列它能落的池（快积没有便意）
-  const SYMPTOM_POOLS = { blockage: ['stool', 'urine', 'food'], acceleration: ['urine', 'thirst', 'food'] };
+  // 泄意、食意的症状落在底下的池（1.5.4）；1.8.1 起四池都能落
+  const SYMPTOM_POOLS = { blockage: ['stool', 'urine', 'food', 'thirst'], acceleration: ['urine', 'stool', 'thirst', 'food'] };
   const POOL_PARENTS = { urine: 'excretion', stool: 'excretion', food: 'hunger', thirst: 'hunger' };
   const symptomKeysFor = (type) => {
     const keys = [
@@ -8710,7 +8711,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
           <span class="bs-bt-track-debug-title">产乳体质</span>
           <span class="bs-bt-track-debug-state">${immune.lactating ? 'ON' : 'OFF'}</span>
         </button>
-        ${isProlapseEnabled() ? `<button type="button" class="bs-bt-track-debug-button${immune.prolapse ? ' is-active' : ''}" data-debug-immune="prolapse" title="宫脱免疫：宫压、产程、插入、剧情都不会让子宫脱垂；已经脱的照常回复">
+        ${isProlapseEnabled() ? `<button type="button" class="bs-bt-track-debug-button${immune.prolapse ? ' is-active' : ''}" data-debug-immune="prolapse" title="宫脱免疫：宫压、产程、插入、剧情都不会让子宫脱垂，也不会脱肛、肛裂；已经有的照常回复">
           <span class="bs-bt-track-debug-title">宫脱免疫</span>
           <span class="bs-bt-track-debug-state">${immune.prolapse ? 'ON' : 'OFF'}</span>
         </button>` : ''}
@@ -9108,6 +9109,9 @@ const SYMPTOM_ICON_PATHS = Object.freeze({
   // ---- 八意阻塞／快积／增益／经前专用 ----
   nausea: '<path d="M4 13c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 4.5 0 2.5 1.5 2.5 0"/><path d="M6.5 8c1.5-1.5 3.5-1.5 5 0s3.5 1.5 5 0"/><path d="M8 18h8"/>',
   blockedDrop: '<path d="M12 3.5C8.5 8 6.5 11 6.5 14a5.5 5.5 0 0 0 11 0c0-3-2-6-5.5-10.5Z"/><line x1="7" y1="17" x2="17" y2="7"/>',
+  looseStool: '<path d="M4 8c2-2 4-2 6 0s4 2 6 0 3-2 4-1"/><path d="M4 13c2-2 4-2 6 0s4 2 6 0 3-2 4-1"/><path d="M12 17v4m-3-3 3 3 3-3"/>',
+  // 坐垫圈：脱肛、肛裂用的小标，只表示坐着不舒服
+  cushion: '<ellipse cx="12" cy="13" rx="9" ry="6"/><ellipse cx="12" cy="12" rx="3.2" ry="1.8"/><path d="M8 4v2m4-3v2m4-1v2"/>',
   constipation: '<path d="M7 7h8a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/><line x1="15" y1="4.5" x2="9" y2="19.5"/>',
   tenderChest: '<path d="M5 13a7 7 0 0 0 14 0"/><circle cx="12" cy="14" r="1.4" fill="currentColor" stroke="none"/><path d="M7 7l1.5 2M17 7l-1.5 2M12 5v2.5"/>',
   insomnia: '<path d="M3.5 12s3.5-5 8.5-5 8.5 5 8.5 5-3.5 5-8.5 5-8.5-5-8.5-5Z"/><circle cx="12" cy="12" r="2.2"/>',
@@ -9157,6 +9161,7 @@ const SYMPTOM_ID_TO_ICON = Object.freeze({
   'blockage:food': 'nausea',
   'blockage:urine': 'blockedDrop',
   'blockage:stool': 'constipation',
+  'blockage:thirst': 'thirst',
   'blockage:milk': 'tenderChest',
   'blockage:sleep': 'insomnia',
   'blockage:odor': 'secretion',
@@ -9164,6 +9169,7 @@ const SYMPTOM_ID_TO_ICON = Object.freeze({
   'blockage:fluxPositive': 'fluxBlock',
   'blockage:fluxNegative': 'fluxBlock',
   'acceleration:urine': 'frequentUrine',
+  'acceleration:stool': 'looseStool',
   'acceleration:thirst': 'thirst',
   'acceleration:food': 'hungry',
   'acceleration:milk': 'fastMilk',
@@ -9182,6 +9188,7 @@ const SYMPTOM_ID_TO_ICON = Object.freeze({
   'somatic:cravingFood': 'cravingFood',
   'somatic:cravingDrink': 'cravingDrink',
   'somatic:gasBloat': 'gasBloat',
+  'anal:prolapse': 'cushion',
   'pms:breast': 'tenderChest',
   'pms:cravings': 'cravingFood',
   'pms:bloating': 'gasBloat',

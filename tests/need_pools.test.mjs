@@ -72,10 +72,11 @@ test('孕期不再压缩尿池（1.6.2）：宫压满时尿池仍是 150，孕�
   assert.equal(M(chat).excretionCap, 150);
 });
 
-test('孕期症状只落在合理的池：快积没有便池', () => {
+test('孕期症状：阻塞与快积都能落在尿、便、饿、渴（1.8.1 补上腹泻与喝不解渴）', () => {
   const profile = one('孕中期').characters.A.profile;
-  assert.ok(!getAvailablePregnancySymptomKeys(profile, 'acceleration').includes('stool'));
-  assert.ok(getAvailablePregnancySymptomKeys(profile, 'blockage').includes('stool'));
+  for (const type of ['blockage', 'acceleration']) {
+    for (const key of ['urine', 'stool', 'food', 'thirst']) assert.ok(getAvailablePregnancySymptomKeys(profile, type).includes(key), `${type} ${key}`);
+  }
 });
 
 test('便秘（便池阻塞）：上大号只清得掉一部分；旧存档的泄意阻塞当便秘', () => {

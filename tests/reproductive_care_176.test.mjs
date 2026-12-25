@@ -185,7 +185,7 @@ test('参数：不属于该对象的栏位、未知胎儿、没有怀孕都拒�
   const empty = setup([], { days: 0, stage: '卵泡期' });
   assert.equal(care(empty, { target: 'placenta', operation: 'repair', degree: 'slight' }).applied, false);
   const definition = (name) => TOOL_DEFINITIONS.find((tool) => tool.name === name).input_schema.properties;
-  assert.deepEqual(definition('bsReproductiveCare').target.enum, ['prolapse', 'fluid', 'placenta', 'core', 'shell', 'amnion', 'cervix', 'policy']);
+  assert.deepEqual(definition('bsReproductiveCare').target.enum, ['prolapse', 'analProlapse', 'fluid', 'placenta', 'core', 'shell', 'amnion', 'cervix', 'policy']);
   assert.ok(!definition('bsFetalEvent').kind.enum.some((kind) => /fluid|_damage|_repair/.test(kind)));
   assert.ok(!definition('bsRecordExperience').action.enum.includes('prolapse'));
 });

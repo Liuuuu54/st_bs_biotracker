@@ -4,6 +4,7 @@
 // III 以上要先推回（reduce），托住（support）期间来源减半、回复加倍、III 以上也能慢慢回；修复（repair）归零但要休养。
 // 孕中期起子宫大到卡在骨盆上方，分级最多显示 II，累积照算，生完才掉出来。
 
+import { getCharacterOutletLayout } from './race_config.js';
 import { isFirstTrimesterStage } from './stage_config.js';
 
 export const PROLAPSE_MAX = 4;
@@ -172,9 +173,9 @@ function strainOf(table, diff) {
  * 剑比鞘大时，抽送多久加重多少：每小时 0.1／0.15／0.3（明显不合／极不相称／体型悬殊）× 激烈程度。
  * 已算过的分钟记在 base.penetrationFit.thrustMinutes（每次 insert 重新起算）：
  * passed 是刚推进的时间；total 是模型回报的「这次插入后总共多久」，只补还没算到的部分。
+ * 肛门那一格与双剑（1.8.1）也用同一套，所以拆出 takeThrustStrain：记下已算的分钟，回传未乘易脱系数的量。
  */
-export function applyThrustProlapse(profile, { passed = 0, total = 0, vigor, now = 0 } = {}) {
-  const fit = profile?.base?.penetrationFit;
+export function takeThrustStrain(fit, { passed = 0, total = 0, vigor } = {}) {
   const perHour = fit?.sizeBridge ? 0 : getThrustProlapseStrain(fit?.diff);
   if (perHour <= 0) return 0;
   if (Object.hasOwn(THRUST_VIGOR, String(vigor))) fit.vigor = vigor;
@@ -182,7 +183,7 @@ export function applyThrustProlapse(profile, { passed = 0, total = 0, vigor, now
   const until = Math.min(THRUST_MAX_MINUTES, Math.max(counted, counted + (Number(passed) || 0), Number(total) || 0));
   if (until <= counted) return 0;
   fit.thrustMinutes = until;
-  return addProlapse(profile, perHour * (THRUST_VIGOR[fit.vigor] ?? 1) * (until - counted) / 60, { now }).added;
+  return perHour * (THRUST_VIGOR[fit.vigor] ?? 1) * (until - counted) / 60;
 }
 
 /**
@@ -240,16 +241,23 @@ export function getProlapseUrineFactor(profile) {
   return 1 - 0.1 * Math.max(0, getProlapseGrade(profile) - 1);
 }
 
+/** 排尿排不干净的比例（1.8.1）：脱出外口（III／IV 度）压弯尿道，少排 10／20%；孕中期起子宫卡在上面不算 */
+export function getProlapseUrineRetention(profile) {
+  return 0.1 * Math.max(0, getProlapseGrade(profile) - 2);
+}
+
 /** 给模型看的文字；0 级回空字串 */
 export function describeProlapse(profile, now = 0) {
   const grade = getProlapseGrade(profile);
   if (grade <= 0) return '';
   const raw = Math.floor(getProlapseValue(profile));
-  const parts = [PROLAPSE_LABELS[grade]];
+  // 肛门就是产道的身体（1.8.1）：换个名称，数值与分级相同
+  const shared = { cloaca: '泄殖腔脱垂：', anal: '产道从肛门脱出：' }[getCharacterOutletLayout(profile?.base)] || '';
+  const parts = [`${shared}${PROLAPSE_LABELS[grade]}`];
   if (raw > grade) parts.push('子宫被孕肚撑在骨盆上方，生产后会掉出来');
   if (grade === 1) parts.push('下腹坠胀，久站、提重物时明显');
   if (grade === 2) parts.push('站着用力时宫颈会顶到入口，躺下会缩回一点，咳嗽打喷嚏容易漏尿');
-  if (grade >= 3) parts.push('宫颈露在外口外，走路会摩擦，不会自己缩回去，要推回去再托住');
+  if (grade >= 3) parts.push('宫颈露在外口外，走路会摩擦，不会自己缩回去，要推回去再托住；压着尿道，小便排不干净又容易漏');
   if (grade >= 3 && isFirstTrimesterStage(profile?.base?.stage)) parts.push('怀孕头三个月宫颈外露容易受伤感染，胎儿会慢慢受损');
   if (raw >= 3 && profile?.base?.stage === '第一产程') parts.push('宫颈水肿，扩张比平常慢');
   if (supportActive(profile, now)) parts.push('目前有托住');

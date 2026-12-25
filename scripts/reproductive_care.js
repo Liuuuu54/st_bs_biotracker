@@ -1,4 +1,4 @@
-// 生殖处置（1.7.6，bsReproductiveCare）：宫脱、羊水、胎盘、共生核、蛋壳、羊膜、宫颈的一次性主动处置。
+// 生殖处置（1.7.6，bsReproductiveCare）：宫脱、脱肛、羊水、胎盘、共生核、蛋壳、羊膜、宫颈的一次性主动处置。
 // 这里只放项目表与数值；结算在 tools.js（applyReproductiveCare）。
 // 旧入口 bsRecordExperience action=prolapse、bsFetalEvent fluid_* 照收，走同一个结算。
 import { PROLAPSE_ACTIONS } from './prolapse.js';
@@ -7,6 +7,8 @@ export const CARE_DEGREES = Object.freeze(['slight', 'significant', 'severe']);
 /** 每个对象能做的操作 */
 export const CARE_OPERATIONS = Object.freeze({
   prolapse: PROLAPSE_ACTIONS,
+  // 脱肛（1.8.1）：操作与宫脱相同；肛门就是产道的身体导向 prolapse
+  analProlapse: PROLAPSE_ACTIONS,
   fluid: Object.freeze(['increase', 'decrease']),
   placenta: Object.freeze(['damage', 'repair']),
   core: Object.freeze(['damage', 'repair']),

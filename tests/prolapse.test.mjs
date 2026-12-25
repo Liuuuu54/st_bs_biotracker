@@ -4,7 +4,7 @@ import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
-import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getPushProlapseStrain, getSwordProlapseStrain, getThrustProlapseStrain, setProlapseEnabled } from '../scripts/prolapse.js';
+import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getProlapseUrineRetention, getPushProlapseStrain, getSwordProlapseStrain, getThrustProlapseStrain, setProlapseEnabled } from '../scripts/prolapse.js';
 import { resolveLaborPhaseHours } from '../scripts/tools.js';
 import { buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
 import { getTrackerToolDefinitions } from '../scripts/tracker.js';
@@ -233,6 +233,19 @@ test('第一产程：III 度慢 15%、IV 度慢 20%', () => {
   near(resolveLaborPhaseHours(profile(3.1), '第一产程', '潜伏期', [{}], { fullStage: true }) / plain, 1.15, 1e-9);
   near(resolveLaborPhaseHours(profile(4), '第一产程', '潜伏期', [{}], { fullStage: true }) / plain, 1.2, 1e-9);
   assert.match(describeProlapse(profile(3.1)), /扩张比平常慢/);
+});
+
+test('脱出外口压着尿道：III／IV 度小便少排 10／20%，孕中期起不算', () => {
+  const left = (prolapse, stage) => {
+    const chat = setup({ prolapse }, stage);
+    chat.characters.A.profile.metabolism.urine = 100;
+    applyToolCall(chat, { name: 'bsAdjustMetabolism', arguments: { female: 'A', options: { urine: 'significant_decrease' } } });
+    return 100 - chat.characters.A.profile.metabolism.urine;
+  };
+  near(left(3) / left(0), 0.9, 1e-6);
+  near(left(4) / left(2.9), 0.8, 1e-6);
+  assert.equal(getProlapseUrineRetention({ base: { stage: '孕晚期', prolapse: 4 } }), 0);
+  assert.match(describeProlapse({ base: { stage: '卵泡期', prolapse: 3 } }), /小便排不干净/);
 });
 
 test('系统页关掉宫脱：不加重、不回复、没有影响与文字；数值留着，重开接着算', () => {

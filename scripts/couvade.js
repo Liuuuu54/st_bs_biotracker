@@ -64,7 +64,7 @@ export const COUVADE_ITEMS = Object.freeze({
 
 /** 孕者真实症状 → 伴侣会共感到的那一项；没列的（分泌物、社交、极性、增益、产后）共感不到 */
 const SHARED_MAP = Object.freeze({
-  'blockage:stool': 'constipation', 'blockage:urine': 'frequentUrge', 'blockage:food': 'nausea', 'blockage:milk': 'chestTender', 'blockage:sleep': 'insomnia',
+  'blockage:stool': 'constipation', 'blockage:urine': 'frequentUrge', 'blockage:food': 'nausea', 'blockage:thirst': 'thirsty', 'blockage:milk': 'chestTender', 'blockage:sleep': 'insomnia',
   'acceleration:urine': 'frequentUrge', 'acceleration:thirst': 'thirsty', 'acceleration:food': 'appetite', 'acceleration:milk': 'chestTender', 'acceleration:sleep': 'drowsy', 'acceleration:odor': 'sweat',
   'somatic:dizziness': 'dizzy', 'somatic:mildCramps': 'bellyTight', 'somatic:smellSensitivity': 'smell', 'somatic:headache': 'headache',
   'somatic:backache': 'backache', 'somatic:heavyBackache': 'backache', 'somatic:legCramp': 'legCramp', 'somatic:heartburn': 'heartburn',

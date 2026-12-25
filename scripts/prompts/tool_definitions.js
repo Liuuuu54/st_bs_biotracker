@@ -394,7 +394,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsAddSperm',
-    description: '记录生殖道或肛门内的插入、精液沉积与拔出；口交、体外射精、手淫或单纯体表接触一律不要调用。肛交照样用本工具，insert 时给 channel=anal：射进直肠不会受孕，只有约 1% 从体外流进产道（套子照挡），肛内残精约 3 小时减半、排便时一起排出；肛交的剑太大不算宫脱，也不算破处。戴套生殖道行为仍用本工具，hasCondom 决定本次 deposit 是否阻隔；省略沿用本次 insert 的设置，旧调用默认未戴套。'
+    description: '记录生殖道或肛门内的插入、精液沉积与拔出；口交、体外射精、手淫或单纯体表接触一律不要调用。肛交照样用本工具，insert 时给 channel=anal：射进直肠不会受孕，只有约 1% 从体外流进产道（套子照挡），肛内残精约 3 小时减半、排便时一起排出；肛交的剑太大算脱肛、不算宫脱，也不算破处。戴套生殖道行为仍用本工具，hasCondom 决定本次 deposit 是否阻隔；省略沿用本次 insert 的设置，旧调用默认未戴套。'
       + 'action=insert／withdraw 时 amount=0；只有 insert 后才能以 action=deposit 沉积正数精液，沉积后若要再次射精须重新 insert。同一格不同来源 insert 会直接交棒；但精方的剑射精后锁住时那一格别人插不进来，要先 withdraw（锁只锁他插着的那一格：产道被锁，肛门照样能插）。一个精方同时插好几个人（双剑两处、触手怪不限）各自调用，每次一位 female。'
       + 'amount 以人类精方 10-30 为准，按精方体型每级翻倍（体型 5 约 20-60、6 约 40-120、7 约 80-240、3 约 5-15、2 约 2.5-7.5），精方以变化态进行时按变化态的体型；残留每天自动衰减，人类女方每天 10、同样按女方体型每级翻倍，所以同体型的一次射精约 1-3 天内自然消失；剧情写得特别多或特别少时可以偏离；精方的 sword 写着「精量多／很多…」时照平常给，系统会自动乘上那个倍率，不要自己再加。给过大的值会让正文连续多日描写残留。排出既有精液用 bsDrainSperm。'
       + '百合妊娠（1.6.5）：两位卵方磨蹭、交换爱液平常不调用；其中一位吃了融卵药（bsReproductiveIntervention 记过）时，male 填她的名字照常 insert → deposit → withdraw：没有剑是贴合，不看体型、不算破处；deposit 射出的是带着她一颗卵的卵液，量由系统照她的体型与药效算，amount 随便给个正数、不影响；她排卵后有几颗卵就能射几次，没卵就被拒绝。她子宫里别人的精液不会跟着射出去，剧情写到也流过去另用 bsDrainSperm mode=transfer。扶她吃了融卵药照常插入射精，同一次会多带出一份卵液。'
@@ -410,10 +410,10 @@ export const TOOL_DEFINITIONS = Object.freeze([
         race: { type: 'string' },
         bloodline: { type: 'object', additionalProperties: { type: 'number' }, description: '已知血脉比例，键为race中的成分，值为0到1；不明时省略，不猜比例。race也可写精灵25%x人类75%。' },
         action: { type: 'string', enum: ['insert', 'deposit', 'withdraw'] },
-        forced: { type: 'boolean', description: 'withdraw 专用：精方的剑射精后锁住了（penetrationLocked），还没消退就硬拔时给 true，会拉伤（产道加重宫脱、肛门拉伤）；消退后正常拔出省略。' },
+        forced: { type: 'boolean', description: 'withdraw 专用：精方的剑射精后锁住了（penetrationLocked），还没消退就硬拔时给 true，会拉伤（产道加重宫脱、肛门脱肛与撕裂）；消退后正常拔出省略。' },
         channel: { type: 'string', enum: ['vaginal', 'anal', 'both'], description: '插入哪里：vaginal 产道（省略即是）、anal 肛门、both 双剑一根插产道一根插肛门（只给双剑的精方，精液各一半）。肛门是独立的一格：产道与肛门可以同时是两个人（3P），各自 insert／deposit／withdraw，肛门那边都给 channel=anal。泄殖腔（只有一个外口）与孕夫（肛门分娩，肛门就是产道）给 anal 也照产道算，只有一格。' },
         hasCondom: { type: 'boolean', description: '本次是否使用屏障式避孕（套子，或世界观中的等效手段，如羊肠套、魔法屏障）；只有剧情确实使用时才为 true，不得引入世界观没有的器具。insert 设置、deposit 可显式更新、省略沿用，withdraw 不结算。' },
-        vigor: { type: 'string', enum: ['gentle', 'normal', 'rough'], description: '抽送的激烈程度：gentle 温和、normal 一般（省略即是）、rough 粗暴猛烈。insert 时给；中途变了就在 deposit／withdraw 给新的。剑明显比鞘大时，做得越久、越激烈越容易宫脱；肛门不算。' },
+        vigor: { type: 'string', enum: ['gentle', 'normal', 'rough'], description: '抽送的激烈程度：gentle 温和、normal 一般（省略即是）、rough 粗暴猛烈。insert 时给；中途变了就在 deposit／withdraw 给新的。剑明显比鞘大时，做得越久、越激烈越容易宫脱；肛门则是脱肛。' },
         minutes: { type: 'number', minimum: 0, description: '只给 deposit／withdraw：从这次 insert 到现在实际抽送的总分钟数，照剧情估（停下来插着不动不算）。正文写到做了多久就一定要给；本轮的 bsPassedTime 排在 insert 之前或拔出之后时，不给就整段漏算。插着时用 bsPassedTime 推进过的由系统扣掉，多给不会重复算。' },
         amount: { type: 'number', description: 'insert／withdraw 必须为 0；deposit 必须为正数。' },
         maleBodySize: { type: 'number', description: '精方常态（人态）的个体体型，1–7 级（人类 4，可带小数，约 120 cm＝2.5、150 cm＝3.5、170 cm＝4、190 cm＝4.5、220 cm＝5、250 cm＝5.5、4 m＝6、6 m 以上＝7）。insert 时给出。精方是已注册角色时省略；种族为依个体（名单见追踪提示的 [体型参数] 段）或未收录的自订种族时必须按剧情填写，例如一人高的大蟑螂填 4；其余种族只在剧情写明对方比同族明显高大或矮小时填写。' },
@@ -678,10 +678,11 @@ export const TOOL_DEFINITIONS = Object.freeze([
     description: '剧情明确写到用法术、手术、药剂、器具或外力，直接对生殖器官或羊水做一次处置时用，一次一项。胎儿健康、外伤、过劳、安胎休养用 bsFetalEvent；持续的药效用 bsReproductiveIntervention；人工破膜用 bsAssistFetalPosition。'
       + 'policy 是护理方针，不是一次处置：她怀孕（含假孕）期间镜头外整体怎么养胎，剧情看得出态度才设，变了再设，没变不重复；abusive 刻意伤害胎儿或自己（勒腹、绝食、酗酒、故意过劳想打掉）、neglect 不在乎、排斥或顾不上、normal 照常过日子、attentive 用心、devoted 悉心安胎（卧床静养、专人照料）、reset 拿掉方针改照她的认知推；与她知不知道怀孕无关，也不改她的认知。'
       + 'target 与 operation——prolapse 宫脱：strain_slight／strain_significant／strain_severe 剧情让子宫往下脱（提重物、魔物拖拽、诅咒），reduce 把脱出外口（III 度以上）的推回去，support 托住（托环、束带、魔法，可给 hours，省略 14 天），repair 手术或治愈魔法修复、之后要休养；第二产程高宫压下用力、阴道分娩、剑比鞘大造成的由系统算，单纯宫压高不会脱。'
+      + 'analProlapse 脱肛（含痔疮）与肛裂：操作同上，strain 剧情让肛门往外脱，reduce 把 III 度的推回去，support 护理托住（坐浴、药膏、垫托、魔法），repair 手术或治愈魔法，连肛裂一起好；便秘、分娩、剑太大的肛交造成的由系统算，平常排便用 bsAdjustMetabolism。'
       + 'fluid 羊水：increase／decrease，只记新发生、系统没结算过的直接增减（轻 10%、中 25%、重 50% 正常量），之后自然回到原本趋势；产检读值、持续状态、破水、漏液都不记。'
       + 'placenta 胎盘、core 共生核、shell 蛋壳：damage 直接受损、repair 修复（完整度轻 3、中 8、重 15 点）；胎盘机能归零仍可修；蛋壳只在妊娠期间、已成形时有效，修壳不补卵黄、内膜与成熟度。'
       + 'amnion 羊膜：只有 repair（未破时轻 5、中 10、重 15 点），已破的不能修。cervix 宫颈封闭度：只有 repair（轻 5、中 10、重 15 点），临产期最多修到 60、逾期 40，产兆前驱与产程中无效。'
-      + '除 policy 与 prolapse 外都要给 degree。fetusIndex 按可见的 fetuses 从 0 起算，共用的胎盘、核、蛋、羊膜囊只算一次；全体受影响才省略；policy、cervix 与 prolapse 不给。'
+      + '除 policy、prolapse 与 analProlapse 外都要给 degree。fetusIndex 按可见的 fetuses 从 0 起算，共用的胎盘、核、蛋、羊膜囊只算一次；全体受影响才省略；policy、cervix、prolapse 与 analProlapse 不给。'
       + '同一个器官每个故事日每个方向只结算一次，先受损、当天再治疗可以。同一件事已用 bsFetalEvent 的 trauma、overexertion 记过的，系统已连带扣了器官，不要再记损伤；没有明写伤到器官时也不要自己推定。'
       + 'content 一句白描；time 为故事日期。',
     input_schema: {
@@ -693,7 +694,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         operation: { type: 'string', enum: [...CARE_OPERATION_KEYS] },
         degree: { type: 'string', enum: [...CARE_DEGREES] },
         fetusIndex: { type: 'integer', minimum: 0 },
-        hours: { type: 'number', exclusiveMinimum: 0, description: '只给 prolapse 的 support：托住多久（小时）。' },
+        hours: { type: 'number', exclusiveMinimum: 0, description: '只给 prolapse、analProlapse 的 support：托住多久（小时）。' },
         independentCause: { type: 'boolean', description: '只给 fluid：剧情另有破水、自然外漏以外的独立干预直接改变羊水时才给 true。已破囊的减量、本批刚破囊的增减没有它不结算；不得为重试补填。' },
         content: { type: 'string', minLength: 1 },
         pin: { type: 'boolean' },

@@ -1,4 +1,5 @@
 import { describeProlapse } from './prolapse.js';
+import { describeAnalProlapse } from './anal_prolapse.js';
 import { CARE_OPERATIONS } from './reproductive_care.js';
 import { EARTH_YEAR_DAYS, describeCalendarForPrompt, describeCalendarStructure, describeCalendarToday, formatBirthday, getActiveCalendar, legalAge, toLocalYears } from './calendar.js';
 import { describeSheathOffset, normalizeSheathOffset } from './body_size.js';
@@ -994,19 +995,20 @@ function withoutProlapse(tool) {
   if (tool.name === 'bsAddSperm') {
     delete properties.vigor;
     delete properties.minutes;
-    if (properties.forced) properties.forced = { ...properties.forced, description: properties.forced.description.replace('（产道加重宫脱、肛门拉伤）', '') };
+    if (properties.forced) properties.forced = { ...properties.forced, description: properties.forced.description.replace('（产道加重宫脱、肛门脱肛与撕裂）', '') };
     description = description
-      .replace('肛交的剑太大不算宫脱，也不算破处。', '肛交不算破处。')
+      .replace('肛交的剑太大算脱肛、不算宫脱，也不算破处。', '肛交不算破处。')
       .replace(/；剑明显比鞘大时会加重宫脱[^。]*。/, '。');
   } else {
     delete properties.hours;
-    const targets = Object.keys(CARE_OPERATIONS).filter((target) => target !== 'prolapse');
+    const targets = Object.keys(CARE_OPERATIONS).filter((target) => !['prolapse', 'analProlapse'].includes(target));
     properties.target = { ...properties.target, enum: targets };
     properties.operation = { ...properties.operation, enum: [...new Set(targets.flatMap((target) => CARE_OPERATIONS[target]))] };
     description = description
       .replace(/prolapse 宫脱：[^。]*。/, '')
-      .replace('除 policy 与 prolapse 外', '除 policy 外')
-      .replace('policy、cervix 与 prolapse 不给', 'policy 与 cervix 不给');
+      .replace(/analProlapse 脱肛[^。]*。/, '')
+      .replace('除 policy、prolapse 与 analProlapse 外', '除 policy 外')
+      .replace('policy、cervix、prolapse 与 analProlapse 不给', 'policy 与 cervix 不给');
   }
   return { ...tool, description, input_schema: { ...tool.input_schema, properties } };
 }
@@ -1375,6 +1377,10 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   for (const key of ['prolapse', 'prolapseSupportUntil', 'prolapseRestUntil']) delete profile.base[key];
   const prolapseText = describeProlapse(item.profile, minutesPassed);
   if (prolapseText) profile.base.prolapse = prolapseText;
+  // 脱肛与肛裂（1.8.1）
+  for (const key of ['analProlapse', 'analProlapseSupportUntil', 'analProlapseRestUntil', 'analFissureUntil']) delete profile.base[key];
+  const analText = describeAnalProlapse(item.profile, minutesPassed);
+  if (analText) profile.base.analProlapse = analText;
   // 育儿袋（1.6.0）：原始栏位不送；有袋的那一句由 buildTrackerStateView 写（要看得到别人托付的蛋）
   delete profile.base.pouchBrood;
   delete profile.base.pouch;

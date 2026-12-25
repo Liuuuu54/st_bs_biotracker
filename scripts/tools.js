@@ -36,7 +36,8 @@ import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDat
 import { FIRST_PARTNER_UNKNOWN, advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, recordSirePartner, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
-import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, applyThrustProlapse, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, isProlapseEnabled, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
+import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, takeThrustStrain, getProlapseValue, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getProlapseUrineRetention, getSwordProlapseStrain, isProlapseEnabled, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
+import { ANAL_FISSURE_DAYS, ANAL_FISSURE_DIFF, ANAL_PROLAPSE_LABELS, addAnalFissure, addAnalProlapse, applyAnalProlapseAction, applyAnalProlapseTick, applyDeliveryAnalProlapse, getAnalHoldFactor, getAnalProlapseGrade, getAnalPushStrain, getAnalStoolRetention, getSharedConstipationStrain, hasSeparateAnus, isStoolPainful } from './anal_prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
 import { clampIndividualBodySize, describeBodySizeFit, getBodySizePaceFactor, normalizeSwordOffset, getAltFormBodySize, getBodySizeSigma, getBodySizeVolumeFactor, getUterusVolumeFactor, resolveBodySize, resolveConceptionWeightRatio } from './body_size.js';
@@ -3074,12 +3075,12 @@ export function syncNeedTotals(profile) {
 /** 妊娠症状给模型看的文字（1.5.4 拆池；1.6.7 新增 somatic 纯体感躯体症状）：种类 × 落在哪一项 */
 const SYMPTOM_TEXT = Object.freeze({
   blockage: Object.freeze({
-    stool: '便秘：上了厕所也只清得掉一部分', urine: '尿不干净、总有残尿感', food: '孕吐、消化不良：吃了也不太解饿',
+    stool: '便秘：上了厕所也只清得掉一部分', urine: '尿不干净、总有残尿感', food: '孕吐、消化不良：吃了也不太解饿', thirst: '口干：喝了也不太解渴',
     milk: '乳房胀痛、敏感', sleep: '失眠', odor: '分泌物增多', companionship: '社交回避',
     fluxPositive: '正极需求解放受阻', fluxNegative: '负极需求解放受阻',
   }),
   acceleration: Object.freeze({
-    urine: '频尿', thirst: '口渴、一直想喝水', food: '容易饿',
+    urine: '频尿', stool: '腹泻：肚子一阵阵绞，老想跑厕所', thirst: '口渴、一直想喝水', food: '容易饿',
     milk: '乳房胀得快', sleep: '晕眩、嗜睡', odor: '体温高、容易出汗', companionship: '黏人',
     fluxPositive: '正极需求累积加快', fluxNegative: '负极需求累积加快',
   }),
@@ -3288,6 +3289,7 @@ const SYMPTOM_BADGE_META = Object.freeze({
     stool: ['便', '便秘'],
     urine: ['尿', '残尿感'],
     food: ['吐', '孕吐'],
+    thirst: ['干', '喝不解渴'],
     milk: ['乳', '乳胀痛'],
     sleep: ['眠', '失眠'],
     odor: ['泌', '分泌增多'],
@@ -3297,6 +3299,7 @@ const SYMPTOM_BADGE_META = Object.freeze({
   }),
   acceleration: Object.freeze({
     urine: ['频', '频尿'],
+    stool: ['泻', '腹泻'],
     thirst: ['渴', '口渴'],
     food: ['饿', '易饿'],
     milk: ['涨', '乳胀加快'],
@@ -3881,13 +3884,21 @@ function canHavePregnancyBlockage(profile) {
 }
 
 /**
- * 每种症状能落在哪几池（1.5.4）：快积＝频尿、口渴、嘴馋；阻塞＝便秘、尿不干净、孕吐；
+ * 每种症状能落在哪几池（1.5.4；1.8.1 起八意全抽）：快积＝频尿、腹泻、口渴、嘴馋；阻塞＝便秘、尿不干净、孕吐、喝了不解渴；
  * 怪口味、想喝怪饮、胀气自 1.7.6 起是躯体症状，不带数值。
  */
 const SYMPTOM_POOL_KEYS = Object.freeze({
-  blockage: Object.freeze(['stool', 'urine', 'food']),
-  acceleration: Object.freeze(['urine', 'thirst', 'food']),
+  blockage: Object.freeze(['stool', 'urine', 'food', 'thirst']),
+  acceleration: Object.freeze(['urine', 'stool', 'thirst', 'food']),
 });
+
+/** 1.8.1 补上的两格另有权重，不跟同一池的便秘、口渴共用：腹泻全期少见、临产前后较多；喝了不解渴一直少见 */
+const LATE_LOOSE_STOOL_STAGES = new Set(['临产期', '逾期', '延产期', '产兆前驱', '第一产程']);
+function getOwnSymptomWeight(type, key, stage) {
+  if (type === 'acceleration' && key === 'stool') return LATE_LOOSE_STOOL_STAGES.has(stage) ? 4 : 1;
+  if (type === 'blockage' && key === 'thirst') return 1;
+  return null;
+}
 
 export function getAvailablePregnancySymptomKeys(profile, type = 'blockage') {
   const isDerived = hasDerivedMetabolism(profile);
@@ -3947,9 +3958,7 @@ function pickPregnancySymptomKey(profile, excludedKeys = [], type = 'blockage') 
   for (const key of Object.keys(weights)) {
     if (!available.has(key)) delete weights[key];
   }
-  for (const key of available) {
-    if (weights[key] === undefined) weights[key] = 1;
-  }
+  for (const key of available) weights[key] = getOwnSymptomWeight(type, key, stage) ?? weights[key] ?? 1;
   return pickWeightedKey(weights);
 }
 
@@ -4591,7 +4600,7 @@ export function getHoldMinutes(profile, key, atMinute = 0) {
   if (key === 'urine') factor *= getProlapseUrineFactor(profile);
   const flux = Number(profile?.metabolism?.flux) || 0;
   factor /= getActiveAccelerationMultiplier(profile, key, flux);
-  if (key === 'stool') factor *= 1 + getActiveBlockageRetention(profile, 'stool');
+  if (key === 'stool') factor *= (1 + getActiveBlockageRetention(profile, 'stool')) * getAnalHoldFactor(profile);
   const jitter = 0.8 + 0.4 * seededUnit(profile, 'hold', key, Math.round(Number(atMinute) || 0));
   return Math.max(MIN_HOLD_MINUTES, baseHours * 60 * factor * jitter);
 }
@@ -4639,6 +4648,9 @@ function raisePsyStress(profile, amount) {
   const cap = Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2);
   base.psyStress = clampNumber((Number(base.psyStress) || 0) + amount, 0, cap, base.psyStress || 0);
 }
+
+/** 肛裂或脱肛时，剧情里排一次便加的情压（1.8.1） */
+const STOOL_PAIN_STRESS = 3;
 
 /** 撑不住的系统事件：写成不由自主的身体反应（主模型不必替谁决定什么） */
 function applyHoldingBreak(profile, key, female) {
@@ -6565,6 +6577,10 @@ function relieveNeeds(profile, reductions) {
     const cap = getMetabolismCap(profile, key);
     const current = clampNumber(metabolism[key], 0, cap, 0);
     let power = applyRetention(amount, getActiveBlockageRetention(profile, key));
+    // 脱肛、肛裂（1.8.1）：在便秘之外再少排一点，乘上去所以永远排得出来
+    if (key === 'stool') power = applyRetention(power, getAnalStoolRetention(profile, wombClockMinutes));
+    // 宫脱脱出外口压着尿道（1.8.1）：同样少排一点
+    if (key === 'urine') power = applyRetention(power, getProlapseUrineRetention(profile));
     if (key === 'companionship') power *= getOdorCompanionshipReliefMultiplier(Number(metabolism.odor) || 0);
     const done = Math.min(current, power);
     metabolism[key] = Math.max(0, current - done);
@@ -6688,6 +6704,9 @@ function applyAdjustMetabolism(chatState, args) {
     // 排便把肛内残精一起带出来
     const analFlushed = reductions.stool > 0 && Number(profile.base?.analSemen) > 0;
     if (analFlushed) delete profile.base.analSemen;
+    // 肛裂或脱在外面时排便会疼（1.8.1）
+    const stoolHurts = reductions.stool > 0 && isStoolPainful(profile, Math.max(0, Number(chatState.minutesPassed) || 0));
+    if (stoolHurts && !profile.immune?.painPleasure) raisePsyStress(profile, STOOL_PAIN_STRESS);
     for (const { key, grade } of grades) if (grade.sign > 0) raiseNeed(profile, key, grade.ratio * getMetabolismCap(profile, key));
     // 睡了：退回最近一次推进的一部分累积（或先记着，等接下来的推进）
     const sleepGrade = grades.find(({ key, grade }) => key === 'sleep' && grade.sign < 0)?.grade;
@@ -6709,6 +6728,7 @@ function applyAdjustMetabolism(chatState, args) {
     if (holdNote) parts.push(holdNote);
     if (refundNote) parts.push(refundNote);
     if (analFlushed) parts.push('排便时肛内残精一起排出');
+    if (stoolHurts) parts.push('肛门有伤或脱出，排便时会疼、排不干净');
     if (invalid.length) parts.push(`认不出：${invalid.join('、')}`);
     if (reason) parts.push(`原因：${reason}`);
     return { summary: parts.join('，') };
@@ -7209,10 +7229,14 @@ function applyChildbirthInternal(profile, female, isNatural) {
   const companionEggs = remainingFetuses.reduce((sum, fetus) => sum + getCompanionEggCount(fetus), 0);
   const companionNote = companionEggs > 0 ? `，并排出${companionEggs}枚伴生卵` : '';
   const prolapseBefore = getProlapseGrade(profile);
+  const analBefore = getAnalProlapseGrade(profile);
   if (remainingFetuses.length > 0) {
     recordDeliveredBulk(profile, remainingFetuses);
     // 阴道娩出才会把子宫往下带；手术产不算
-    if (isNatural) applyDeliveryProlapse(profile, remainingFetuses);
+    if (isNatural) {
+      applyDeliveryProlapse(profile, remainingFetuses);
+      applyDeliveryAnalProlapse(profile, remainingFetuses);
+    }
     const deliveredBefore = clampNumber(pregnant.deliveredCount, 0, 99, 0);
     appendChildrenFromFetuses(profile, remainingFetuses, {
       mode: isNatural ? 'natural' : 'surgical',
@@ -7232,6 +7256,7 @@ function applyChildbirthInternal(profile, female, isNatural) {
       secondly: `${female}自然分娩，生下了${birthSummary}${companionNote}；${blocked ? describeHardRetention(blocked) : '产后组织还没排出，要靠处置取出'}`,
     };
     noteProlapseWorsened(profile, female, prolapseBefore);
+    noteAnalWorsened(profile, female, analBefore);
     return true;
   }
   const recoveryDays = settlePostpartumRecoveryDays(profile);
@@ -7258,6 +7283,7 @@ function applyChildbirthInternal(profile, female, isNatural) {
   };
   profile.base = base;
   noteProlapseWorsened(profile, female, prolapseBefore);
+  noteAnalWorsened(profile, female, analBefore);
   return true;
 }
 
@@ -8751,7 +8777,9 @@ function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth =
   const enclosedNote = `${describeEnclosedBirths(born)}${companionEggs > 0 ? `，同时排出${companionEggs}枚伴生卵` : ''}`;
   recordDeliveredBulk(profile, born);
   const prolapseBefore = getProlapseGrade(profile);
+  const analBefore = getAnalProlapseGrade(profile);
   applyDeliveryProlapse(profile, born);
+  applyDeliveryAnalProlapse(profile, born);
   appendChildrenFromFetuses(profile, born, birthOrderOf(pregnant, born));
   updateFetalEnergyDrain(profile);
   const remaining = pregnant.fetuses;
@@ -8774,6 +8802,7 @@ function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth =
     if (cueBirth) noteNarrativeEvent(profile, `${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}${describeStillInside(profile, remaining.length)}`);
   }
   noteProlapseWorsened(profile, female, prolapseBefore);
+  noteAnalWorsened(profile, female, analBefore);
   return true;
 }
 
@@ -8788,12 +8817,61 @@ function noteProlapseWorsened(profile, female, before) {
 }
 
 /** bsAddSperm 回报的 minutes、vigor：补算抽送造成的宫脱，回传加重的提示 */
-function settleReportedThrust(profile, female, args, now) {
-  const before = getProlapseGrade(profile);
-  applyThrustProlapse(profile, { total: args.minutes, vigor: args.vigor, now });
-  const notice = noteProlapseWorsened({ base: profile.base, notify: {} }, female, before);
+function settleReportedThrust(profile, female, args, now, slots) {
+  const notice = settleThrust(profile, female, { total: args.minutes, vigor: args.vigor }, now, slots);
   if (notice) profile.notify = { ...(profile.notify || {}), secondly: [profile.notify?.secondly, notice].filter(Boolean).join('；') };
   return notice;
+}
+
+/** 怀孕的便秘程度（0–0.9）；经前腹胀不算便秘 */
+function getConstipationSeverity(profile) {
+  return profile?.pregnant?.blockage ? getActiveBlockageRetention(profile, 'stool') : 0;
+}
+
+/** 腹泻中（1.8.1）：一直擦、一直跑厕所，肛裂合不上 */
+function hasDiarrhea(profile) {
+  return profile?.pregnant?.acceleration?.key === 'stool' && !isMetabolismExempt(profile, 'stool');
+}
+
+/** 脱肛分级比 before 高时，在次级提示补一句（1.8.1） */
+function noteAnalWorsened(profile, female, before) {
+  const after = getAnalProlapseGrade(profile);
+  if (after <= before) return '';
+  const text = `${female}的${after < 3 ? '痔疮' : '脱肛'}加重到${ANAL_PROLAPSE_LABELS[after]}`;
+  const notify = profile.notify || {};
+  profile.notify = { ...notify, secondly: [notify.secondly, text].filter(Boolean).join('；') };
+  return text;
+}
+
+/** 抽送加重（1.8.1）：产道那一格加宫脱，双剑两边都加；肛门那一格加脱肛。回传跨级的提示，由呼叫端决定写去哪 */
+function settleThrust(profile, female, thrust, now, { vaginal = true, anal = true } = {}) {
+  const { base } = profile;
+  const before = getProlapseGrade(profile);
+  const analBefore = getAnalProlapseGrade(profile);
+  if (vaginal) {
+    const strain = takeThrustStrain(base.penetrationFit, thrust);
+    addProlapse(profile, strain, { now });
+    if (base.penetrationChannel === 'both') addAnalProlapse(profile, strain, { now });
+  }
+  if (anal && base.analPenetration?.fit) addAnalProlapse(profile, takeThrustStrain(base.analPenetration.fit, thrust), { now });
+  const quiet = () => ({ base, notify: {} });
+  return [noteProlapseWorsened(quiet(), female, before), noteAnalWorsened(quiet(), female, analBefore)].filter(Boolean).join('；');
+}
+
+/** 剑太大的一次肛门插入：往外拖一点，差太多就裂；回传提示 */
+function strainAnalInsert(profile, female, diff, now) {
+  const before = getAnalProlapseGrade(profile);
+  addAnalProlapse(profile, getSwordProlapseStrain(diff), { now });
+  const torn = isProlapseEnabled() && Number(diff) >= ANAL_FISSURE_DIFF && addAnalFissure(profile, ANAL_FISSURE_DAYS.oversized, now);
+  return [noteAnalWorsened({ base: profile.base, notify: {} }, female, before), torn ? `${female}的肛门被撑裂了一点` : ''].filter(Boolean).join('；');
+}
+
+/** 锁住硬拔肛门：拖出一点并撕裂；回传跨级的提示 */
+function strainAnalUnlock(profile, female, now) {
+  const before = getAnalProlapseGrade(profile);
+  addAnalProlapse(profile, FORCED_UNLOCK_STRAIN, { now });
+  addAnalFissure(profile, ANAL_FISSURE_DAYS.forced, now);
+  return noteAnalWorsened({ base: profile.base, notify: {} }, female, before);
 }
 
 /** 时间推进：第二产程高宫压下实际用力的时数会加重，没在用力时自然回复；头三个月脱出外口会伤胎（prolapse.js） */
@@ -8803,15 +8881,22 @@ function applyProlapseTimeTick(profile, tick, female) {
   const before = getProlapseGrade(profile);
   const pregnant = profile.pregnant || {};
   // 产程里实际用力的时数与加重量（notePushStrain）；其余时间自然回复
-  const pushed = profile.__pushStrain || { hours: 0, strain: 0, settledHours: 0 };
+  const pushed = profile.__pushStrain || { hours: 0, strain: 0, analStrain: 0, settledHours: 0 };
   delete profile.__pushStrain;
+  const now = Number(tick.nowMinutes) || 0;
+  const restHours = Math.max(0, hours - pushed.settledHours - pushed.hours / Math.max(1e-6, getLaborSpeed(profile)));
+  const recoveryCoefficient = getRecoveryCoefficientByRace(profile.base.race, profile.base.bloodline);
+  const constipation = getConstipationSeverity(profile);
   applyProlapseTick(profile, {
-    hours: Math.max(0, hours - pushed.settledHours - pushed.hours / Math.max(1e-6, getLaborSpeed(profile))),
-    now: Number(tick.nowMinutes) || 0,
-    strain: pushed.strain,
-    recoveryCoefficient: getRecoveryCoefficientByRace(profile.base.race, profile.base.bloodline),
+    hours: restHours,
+    now,
+    strain: pushed.strain + getSharedConstipationStrain(profile, { constipation, hours: restHours, value: getProlapseValue(profile) }),
+    recoveryCoefficient,
   });
+  const analBefore = getAnalProlapseGrade(profile);
+  applyAnalProlapseTick(profile, { hours: restHours, now, strain: pushed.analStrain, constipation, irritated: hasDiarrhea(profile), recoveryCoefficient });
   noteProlapseWorsened(profile, female, before);
+  noteAnalWorsened(profile, female, analBefore);
   // 头三个月 III 度以上：宫颈外露，每天扣一点胎儿健康；见底才会流产（由胎儿健康危机结算）
   const drain = getProlapsePregnancyHealthDrain(profile, hours);
   if (drain > 0) {
@@ -9661,14 +9746,18 @@ function notePushStrain(profile, hours, fatigue, fatigueRate) {
   const rising = fatigueRate > 0 ? Math.min(hours, (PUSH_FATIGUE_MAX - fatigue) / fatigueRate) : 0;
   const fatigueHours = (fatigue + (fatigueRate * rising) / 2) * rising + (fatigue + fatigueRate * rising) * (hours - rising);
   const now = Number.isFinite(profile.__laborSegmentNow) ? profile.__laborSegmentNow : null;
-  const noted = profile.__pushStrain || { hours: 0, strain: 0, settledHours: 0 };
+  const noted = profile.__pushStrain || { hours: 0, strain: 0, analStrain: 0, settledHours: 0 };
   if (!profile.__pushStrain) {
     // 这次推进里开始用力之前的时间先回复掉，不能拿去抵销后来才加重的量
     noted.settledHours = Math.max(0, Number(profile.__laborSegmentAt) || 0);
-    applyProlapseTick(profile, { hours: noted.settledHours, now, recoveryCoefficient: getRecoveryCoefficientByRace(profile.base?.race, profile.base?.bloodline) });
+    const recoveryCoefficient = getRecoveryCoefficientByRace(profile.base?.race, profile.base?.bloodline);
+    applyProlapseTick(profile, { hours: noted.settledHours, now, recoveryCoefficient });
+    applyAnalProlapseTick(profile, { hours: noted.settledHours, now, constipation: getConstipationSeverity(profile), irritated: hasDiarrhea(profile), recoveryCoefficient });
   }
   noted.hours += hours;
-  noted.strain += getPushProlapseStrain({ hours, fatigueHours, pressureRatio: getLaborPressureRatio(profile) })
+  const pushStrain = getPushProlapseStrain({ hours, fatigueHours, pressureRatio: getLaborPressureRatio(profile) });
+  noted.analStrain += getAnalPushStrain(profile, pushStrain, now);
+  noted.strain += pushStrain
     * (1 + POSITION_SKEW_EFFECTS.prolapse * getPresentingSkew(profile))
     * getProlapseSusceptibility(profile, now);
   profile.__pushStrain = noted;
@@ -12454,10 +12543,9 @@ function applyTimeToCharacter(character, tick) {
 
   if (deltaDays <= 0) return { character: next, stageChanged: false, oldStage, newStage: stage };
   // 还插着、还没射：剑太大就随抽送的时间加重宫脱（1.8.0）。算在这段时间的开头，之后照常回复
-  if (base.penetrationState === 'inserted') {
-    const before = getProlapseGrade(profile);
-    applyThrustProlapse(profile, { passed: tick.deltaMinutes, now: Math.max(0, Number(tick.nowMinutes) - tick.deltaMinutes) });
-    notify.secondly = noteProlapseWorsened({ base, notify: {} }, next.name, before);
+  const thrusting = { vaginal: base.penetrationState === 'inserted', anal: base.analPenetration?.state === 'inserted' };
+  if (thrusting.vaginal || thrusting.anal) {
+    notify.secondly = settleThrust(profile, next.name, { passed: tick.deltaMinutes }, Math.max(0, Number(tick.nowMinutes) - tick.deltaMinutes), thrusting);
   }
   wombClockMinutes = Math.max(0, Number(tick.nowMinutes) || 0);
   laborDayLag = 0;
@@ -13735,18 +13823,22 @@ function applyAddSperm(chatState, args) {
       base.latestSexDays = 0;
       next.profile.base = base;
       next.profile.experience = { ...(next.profile?.experience || {}), latestSexPartner: male };
-      recordIntimacyInsert(next.profile, male, {
+      const newSession = recordIntimacyInsert(next.profile, male, {
         minutesPassed: Number(chatState.minutesPassed) || 0,
         compat: getCompatMultiplier(fit.fit) * aphrodisiacCompatMultiplier(next.profile, Number(chatState.minutesPassed) || 0)
           * getHaloIntimacyFactor(next.profile, male, Number(chatState.minutesPassed) || 0),
         compatLabel: fit.fit?.label ?? null,
         reproductiveSettings: chatState.reproductiveSettings,
       });
+      if (fit.record && Object.hasOwn(THRUST_VIGOR, String(args.vigor))) base.analPenetration.fit.vigor = args.vigor;
+      // 剑太大的肛交算脱肛（1.8.1），与宫脱同一张级差表
+      const strainNotice = newSession && !fit.fit?.bridged && !fit.fit?.variable ? strainAnalInsert(next.profile, female, fit.fit?.diff, Number(chatState.minutesPassed) || 0) : '';
+      if (strainNotice) next.profile.notify = { ...(next.profile.notify || {}), secondly: strainNotice };
       chatState.characters[female] = next;
       const vaginaNote = currentState !== 'idle' && currentSource && currentSource !== male ? `产道那边 ${currentSource} 还插着，两人同时在。` : '';
       const parts = [
         `bsAddSperm insert applied to ${female}: ${analHandoff ? `肛门 ${analHandoff} → ${male} handoff, ` : ''}肛门 inserted（channel=anal，肛门是独立的一格，不会受孕）.`,
-        vaginaNote, fit.message, bodyNote, raceNote,
+        vaginaNote, fit.message, strainNotice ? `${strainNotice}。` : '', bodyNote, raceNote,
       ];
       return { applied: true, message: parts.filter(Boolean).join(' ') };
     }
@@ -13807,13 +13899,15 @@ function applyAddSperm(chatState, args) {
       reproductiveSettings: chatState.reproductiveSettings,
     });
     // 宫脱（1.6.0）：剑比鞘大到明显不合起，每一场（不是每次重插）往下拖一点
-    // 肛交的剑太大不算进宫脱
+    // 肛交的剑太大不算进宫脱，算脱肛（1.8.1）；双剑两边都算
+    let analNotice = '';
     if (newSession && !anal && !fit.fit?.bridged && !fit.fit?.variable) {
       addProlapse(next.profile, getSwordProlapseStrain(fit.fit?.diff), { now: Number(chatState.minutesPassed) || 0 });
+      if (both) analNotice = strainAnalInsert(next.profile, female, fit.fit?.diff, Number(chatState.minutesPassed) || 0);
     }
     const prolapseNotice = noteProlapseWorsened({ base: next.profile.base, notify: {} }, female, prolapseBefore);
     const pushback = anal ? '' : applyInsertionPushback(next.profile, female);
-    const secondly = [pushback, fit.notice, prolapseNotice].filter(Boolean).join('；');
+    const secondly = [pushback, fit.notice, prolapseNotice, analNotice].filter(Boolean).join('；');
     if (secondly) next.profile.notify = { ...(next.profile.notify || {}), secondly };
     chatState.characters[female] = pushback ? syncCharacterStageFromProfile(next) : next;
     const handoff = currentState !== 'idle' && currentSource && currentSource !== male;
@@ -13833,11 +13927,15 @@ function applyAddSperm(chatState, args) {
       return { applied: false, message: `bsAddSperm skipped for ${female}: 肛门插着的是 ${analSlot.source}，不是 ${male}。` };
     }
     const forced = analSlot?.locked === true && args.forced === true;
-    const unlockNote = forced ? ' 锁还没消退就硬拔：肛门被拉伤，很痛。' : analSlot?.locked === true ? ' 锁已消退，顺利拔出。' : '';
+    const now = Number(chatState.minutesPassed) || 0;
+    const thrustNotice = settleReportedThrust(next.profile, female, args, now, { vaginal: false });
+    const unlockNotice = forced ? strainAnalUnlock(next.profile, female, now) : '';
+    if (unlockNotice) next.profile.notify = { ...(next.profile.notify || {}), secondly: [thrustNotice, unlockNotice].filter(Boolean).join('；') };
+    const unlockNote = forced ? ` 锁还没消退就硬拔：肛门被拉伤，很痛${unlockNotice ? `；${unlockNotice}` : ''}。` : analSlot?.locked === true ? ' 锁已消退，顺利拔出。' : '';
     delete base.analPenetration;
     next.profile.base = base;
     chatState.characters[female] = next;
-    return { applied: true, message: `bsAddSperm withdraw applied to ${female}: 肛门 idle.${unlockNote}` };
+    return { applied: true, message: `bsAddSperm withdraw applied to ${female}: 肛门 idle.${unlockNote}${thrustNotice ? ` ${thrustNotice}。` : ''}` };
   }
 
   if (action === 'withdraw') {
@@ -13845,21 +13943,23 @@ function applyAddSperm(chatState, args) {
     if (currentState !== 'idle' && currentSource && currentSource !== male) {
       return { applied: false, message: `bsAddSperm skipped for ${female}: 当前插入来源是 ${currentSource}，不是 ${male}。` };
     }
-    // 剑锁住（1.6.0）：消退后拔出照常；forced=true 是还没消退就硬拔，产道往外拖一把（肛门不算宫脱）
+    // 剑锁住（1.6.0）：消退后拔出照常；forced=true 是还没消退就硬拔，产道往外拖一把（双剑的肛门那一根算脱肛）
     const wasLocked = base.penetrationLocked === true;
     const forced = wasLocked && args.forced === true;
-    const lockedAnal = false;
     const lockedBoth = base.penetrationChannel === 'both';
     // 抽送多久、多激烈（1.8.0）：推进时间时没算到的，照模型回报的总分钟数补上
-    const thrustNotice = settleReportedThrust(next.profile, female, args, Number(chatState.minutesPassed) || 0);
+    const thrustNotice = settleReportedThrust(next.profile, female, args, Number(chatState.minutesPassed) || 0, { anal: false });
     let unlockNote = '';
     if (forced) {
       const prolapseBefore = getProlapseGrade(next.profile);
-      if (!lockedAnal) addProlapse(next.profile, FORCED_UNLOCK_STRAIN, { now: Number(chatState.minutesPassed) || 0 });
-      const prolapseNotice = lockedAnal ? '' : noteProlapseWorsened({ base: next.profile.base, notify: {} }, female, prolapseBefore);
+      addProlapse(next.profile, FORCED_UNLOCK_STRAIN, { now: Number(chatState.minutesPassed) || 0 });
+      const prolapseNotice = [
+        noteProlapseWorsened({ base: next.profile.base, notify: {} }, female, prolapseBefore),
+        lockedBoth ? strainAnalUnlock(next.profile, female, Number(chatState.minutesPassed) || 0) : '',
+      ].filter(Boolean).join('；');
       if (prolapseNotice) next.profile.notify = { ...(next.profile.notify || {}), secondly: [thrustNotice, prolapseNotice].filter(Boolean).join('；') };
       const strained = isProlapseEnabled() ? '（加重宫脱）' : '';
-      unlockNote = ` 锁还没消退就硬拔：${lockedAnal ? '肛门被拉伤' : lockedBoth ? `产道被往外拖了一把${strained}，肛门也被拉伤` : `产道被往外拖了一把${strained}`}，很痛${prolapseNotice ? `；${prolapseNotice}` : ''}。`;
+      unlockNote = ` 锁还没消退就硬拔：${lockedBoth ? `产道被往外拖了一把${strained}，肛门也被拉伤` : `产道被往外拖了一把${strained}`}，很痛${prolapseNotice ? `；${prolapseNotice}` : ''}。`;
     } else if (wasLocked) unlockNote = ' 锁已消退，顺利拔出。';
     delete base.penetrationLocked;
     base.penetrationState = 'idle';
@@ -13888,7 +13988,7 @@ function applyAddSperm(chatState, args) {
       return { applied: false, message: `bsAddSperm skipped for ${female}: 当前插入来源是 ${currentSource}，不是 ${male}。` };
     }
   }
-  const thrustNotice = useAnalSlot ? '' : settleReportedThrust(next.profile, female, args, Number(chatState.minutesPassed) || 0);
+  const thrustNotice = settleReportedThrust(next.profile, female, args, Number(chatState.minutesPassed) || 0, { vaginal: !useAnalSlot, anal: useAnalSlot });
   // 精量（1.6.0）：模型照平常给，系统乘上精方档案的倍率
   const semenVolume = normalizeSemenVolume(getSireRecord(chatState, male)?.semenVolume);
   const requestedAmount = amount;
@@ -15492,9 +15592,9 @@ function applyReproductiveCare(chatState, args) {
   if (!time || !content) return skip('time and content are required.');
   if (args.pin !== undefined && typeof args.pin !== 'boolean') return skip('pin must be a boolean.');
   const only = (key, allowed) => args[key] === undefined || args[key] === null || allowed;
-  if (!only('degree', !['prolapse', 'policy'].includes(target))) return skip(`${target} 的轻重写在 operation，不给 degree。`);
-  if (!only('fetusIndex', target !== 'prolapse')) return skip('prolapse 不分胎儿，不给 fetusIndex。');
-  if (!only('hours', target === 'prolapse' && operation === 'support')) return skip('hours 只给 prolapse 的 support。');
+  if (!only('degree', !['prolapse', 'analProlapse', 'policy'].includes(target))) return skip(`${target} 的轻重写在 operation，不给 degree。`);
+  if (!only('fetusIndex', !['prolapse', 'analProlapse'].includes(target))) return skip(`${target} 不分胎儿，不给 fetusIndex。`);
+  if (!only('hours', ['prolapse', 'analProlapse'].includes(target) && operation === 'support')) return skip('hours 只给 prolapse、analProlapse 的 support。');
   if (!only('independentCause', target === 'fluid')) return skip('independentCause 只给 fluid。');
   if (target === 'policy') {
     const extra = ['fetusIndex', 'hours', 'independentCause', 'pin'].filter((key) => args[key] !== undefined && args[key] !== null);
@@ -15502,7 +15602,16 @@ function applyReproductiveCare(chatState, args) {
     return applyCarePolicy(chatState, female, operation, skip);
   }
   const relabel = (result, from, to) => ({ ...result, message: String(result.message).replace(from, to) });
-  if (target === 'prolapse') {
+  if (target === 'analProlapse' && hasSeparateAnus(chatState.characters[female].profile)) {
+    if (args.hours !== undefined && args.hours !== null && !(Number(args.hours) > 0)) return skip('hours 要大于 0。');
+    const next = cloneValue(chatState.characters[female]);
+    const result = applyAnalProlapseAction(next.profile, operation, { now: Number(chatState.minutesPassed) || 0, hours: args.hours });
+    if (!result.ok) return skip(`${result.message}。`);
+    chatState.characters[female] = next;
+    return { applied: true, message: `bsReproductiveCare analProlapse ${operation} applied to ${female}: ${result.message}（${content.slice(0, 120)}）。` };
+  }
+  // 肛门就是产道的身体：一个开口只有一条数值，脱肛照宫脱算
+  if (target === 'prolapse' || target === 'analProlapse') {
     return relabel(applyProlapseExperience(chatState, { female, action: 'prolapse', time, content, prolapse: operation, ...(args.hours === undefined ? {} : { hours: args.hours }) }),
       'bsRecordExperience prolapse', 'bsReproductiveCare prolapse');
   }
