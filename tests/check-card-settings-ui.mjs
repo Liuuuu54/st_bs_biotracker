@@ -101,6 +101,11 @@ try {
     await expect("document.querySelector('#bs-biotracker-modal')?.getBoundingClientRect().width>0", host + ': panel');
     await evaluate(`(async()=>{globalThis.__cardUiState=await import('/scripts/state.js');globalThis.__cardUiChat=()=>__cardUiState.getChatState(__cardUiCtx,__cardUiState.getSettings(__cardUiCtx));})()`);
     await expect('__cardUiChat().skillCatalog.length===1 && __cardUiChat().cardSkillSeedApplied', host + ': auto seed');
+    if (await evaluate("document.querySelector('#bs-biotracker-settings').dataset.view!=='home'")) await click('#bs-bt-home-button');
+    await click('[data-nav-view="theme"]');
+    await click('[data-device-size-option="tablet"]');
+    await expect("document.querySelector('#bs-biotracker-settings.size-tablet')?.getBoundingClientRect().right <= innerWidth", host + ': tablet stays in viewport');
+    await click('[data-device-size-option="phone"]');
     await click('#bs-bt-home-button');
     await click('[data-nav-view="skill-catalog"]');
     await set('#bs-bt-skill-baseline-prompt', '当前聊天规则'); await click('#bs-bt-skill-baseline-save');
@@ -129,7 +134,7 @@ try {
     await click('#bs-bt-realistic-world');
     await expect("__cardUiCtx.characters[0].data.extensions.bs_biotracker.realisticWorld===false && !document.querySelector('#bs-bt-catalog-checklist').classList.contains('is-disabled')", host + ': realistic world off');
     await click('[data-encyclopedia-tab="race"]');
-    await expect("[...document.querySelectorAll('#bs-bt-race-select option')].some((option) => option.value==='人类') && document.querySelector('#bs-bt-race-count').textContent.startsWith('物种数量：151')", host + ': human in encyclopedia');
+    await expect("[...document.querySelectorAll('#bs-bt-race-select option')].some((option) => option.value==='人类') && document.querySelector('#bs-bt-race-count').textContent.startsWith('物种数量：163')", host + ': human in encyclopedia');
     await set('#bs-bt-race-select', '西方龙'); await click('#bs-bt-race-open-editor');
     await expect("document.querySelector('#bs-bt-race-introduction-line').value.startsWith('Western Dragon')", host + ': builtin introduction prefilled');
     await set('#bs-bt-race-field-breedTolerance', '4'); await click('#bs-bt-race-save-override');
@@ -148,6 +153,14 @@ try {
     await rpc('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
     const shot = await rpc('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(artifacts, host + '-card-mobile.png'), Buffer.from(shot.data, 'base64'));
+    await click('#bs-bt-home-button');
+    await click('[data-nav-view="theme"]');
+    await click('[data-font-size-option="large"]');
+    await click('#bs-bt-home-button');
+    await click('[data-nav-view="register"]');
+    await click('[data-register-tab="registry"]');
+    await evaluate("document.querySelector('#bs-bt-register-bust-gain').closest('details').open=true");
+    await expect("['bust','hip'].every(part=>{const s=document.querySelector('#bs-bt-register-'+part+'-gain');return s.clientWidth>0 && s.scrollWidth<=s.clientWidth+1})", host + ': large slider labels fit narrow screen');
     if (errors.length > beforeErrors) throw Error(host + ': unhandled browser exceptions');
     receipts.push({ host, automaticSeed: true, skillSaveRemove: true, worldBaseline: true, physiologySaveReset: true, reproductiveSaveReset: true, siblingExtensionPreserved: await evaluate('__cardUiCtx.characters[0].data.extensions.other.keep===true'), mockHost: true });
     await rpc('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });

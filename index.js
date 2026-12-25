@@ -2535,14 +2535,15 @@ function renderWorldbookEntryList(ctx, entries = [], { scope = 'character' } = {
 
     const textWrap = document.createElement('div');
     textWrap.style.display = 'flex';
-    textWrap.style.gap = '8px';
+    textWrap.style.flexWrap = 'wrap';
+    textWrap.style.gap = '3px 8px';
+    textWrap.style.overflowWrap = 'anywhere';
     textWrap.style.alignItems = 'baseline';
 
     if (bookName) {
       const bookBadge = document.createElement('span');
       bookBadge.textContent = `[${bookName}]`;
       bookBadge.style.fontSize = '0.8em';
-      bookBadge.style.color = 'var(--bs-bt-text-dim, #888)';
       textWrap.appendChild(bookBadge);
     }
 
@@ -2550,7 +2551,6 @@ function renderWorldbookEntryList(ctx, entries = [], { scope = 'character' } = {
       const badge = document.createElement('span');
       badge.textContent = mode === 'always' ? '[常駐]' : (mode === 'keyword' ? '[關鍵字]' : `[${mode}]`);
       badge.style.fontSize = '0.8em';
-      badge.style.color = 'var(--bs-bt-text-dim, #888)';
       textWrap.appendChild(badge);
     }
 
@@ -6681,6 +6681,11 @@ const wombOpenTalents = new Set();
 // 角色间可能复用胎儿编号。只在聊天或角色切换时清空，同一角色刷新保留阅读位置。
 function selectWombCardsOwner(owner) {
   if (wombCardsOwner === owner) return;
+  // 画布会复用，上一位的事件特写与短暂动画不能跟着换人。
+  wombRenderer?.clearCue();
+  pendingVulvaCue = '';
+  vulvaRenderer?.stop();
+  vulvaRenderer = null;
   wombCardsOwner = owner;
   wombCardsOpen = false;
   cervixDetailState.open = false;
@@ -13677,6 +13682,7 @@ async function ensureModal(ctx) {
       saveSettings(ctx);
       applyTheme(settings);
       setView('theme');
+      ensureModalPosition(document.getElementById('bs-biotracker-modal'));
     }),
   );
   document.querySelectorAll('#bs-biotracker-settings [data-sphere-size-option]').forEach((node) =>

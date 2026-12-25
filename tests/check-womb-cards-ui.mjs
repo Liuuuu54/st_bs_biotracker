@@ -13,6 +13,10 @@ const server = createServer((request, response) => {
     const path = resolve(root, '.' + decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
     if (!path.startsWith(resolve(root) + sep)) throw Error('Outside root');
     let body = readFileSync(path);
+    // Observe the actual renderer during a switch without depending on animation timing.
+    if (path.endsWith('uterus_render.js')) body = Buffer.from(body.toString().replace(
+      'let cue = null;', 'let cue = null; window.activeWombCue = () => cue?.type ?? null;',
+    ));
     if (path.endsWith('ui-harness.html')) body = Buffer.from(body.toString().replace("await import('/index.js');", `
       const first = chatState.characters.望舒;
       first.profile.pregnant.fetuses[0].talents = [{skillId:2,level:1,exp:20}];
@@ -128,7 +132,11 @@ try {
       const panel = document.querySelector('#bs-bt-womb-cards');
       return [!panel.hidden,panel.scrollTop,panel.querySelector('details[data-womb-fetus]').open,panel.querySelector('details[data-womb-talents]').open];
     };
+    selectMother('小茉');
+    document.querySelector('.bs-bt-view.is-active [data-womb-replay]').click();
+    if (!window.activeWombCue()) throw Error('Expected an active replay before switching');
     selectMother('望舒');
+    if (window.activeWombCue()) throw Error('Previous character replay survived switch');
     window.metrics = () => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       const canvas = rect('[data-womb-host]');

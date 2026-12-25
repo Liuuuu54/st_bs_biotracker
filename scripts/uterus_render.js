@@ -2101,6 +2101,8 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     },
     clearCue() {
       cue = null;
+      stretch.amount = 0;
+      stretch.endAt = 0;
       kick();
     },
     destroy() {
