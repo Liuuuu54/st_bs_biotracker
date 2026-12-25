@@ -3,7 +3,9 @@
 //   1. world_preset_drug：套用世界觀名錄＋配套藥單，確認名錄縮小且模型正確呼叫奇幻藥單藥物
 //   2. display_name_override：百科族名覆蓋（啮齿族 → 斯卡文鼠娘），確認註冊名錄用別名且回傳可還原回內建種族
 //   3. new_species_174：1.7.4 新種族（镜灵）真實註冊辨識與不定型胚型套用
-// 用法：node --experimental-detect-module tests/check-api-174.mjs [SillyTavern 資料夾] [情境名,…]
+// 用法：node --experimental-detect-module tests/check-api-174.mjs --allow-paid-api [SillyTavern 資料夾] [情境名,…]
+// Real provider calls can incur charges. Explicit opt-in must precede the host path.
+import './require-paid-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 

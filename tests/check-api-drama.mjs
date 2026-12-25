@@ -1,7 +1,9 @@
 // 真 API 情境剧（1.6.3 储精囊、1.6.4 滞育）：导演指示写死，旁白由同一个 API 带着主线提示词续写，
 // 每轮之后跑真的追踪；记下每轮的工具调用、状态快照与旁白，最后照情境判读。
-// 用法：node tests/check-api-drama.mjs [SillyTavern 资料夹] [情境名,…] [报告档]
+// 用法：node tests/check-api-drama.mjs --allow-paid-api [SillyTavern 资料夹] [情境名,…] [报告档]
 // 金钥只从宿主设定读进记忆体，不写档、不印出。受孕时机用 forceConceive 压低卵的门槛（只动机制擲骰，不动模型判断）。
+// Real provider calls can incur charges. Explicit opt-in must precede the host path.
+import './require-paid-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 

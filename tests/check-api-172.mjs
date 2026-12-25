@@ -1,6 +1,8 @@
 // 1.7.2 真 ST API 情境劇測試：讀 D:/SillyTavern 宿主追蹤 API 設定進記憶體（不印、不存金鑰），
 // 用真實模型跑旁白（主線提示詞）＋ 真實追蹤（runTracker），驗證 1.7.2 全部核心路徑。
-// 用法：node tests/check-api-172.mjs [SillyTavern 资料夹] [情境名,…]
+// 用法：node tests/check-api-172.mjs --allow-paid-api [SillyTavern 资料夹] [情境名,…]
+// Real provider calls can incur charges. Explicit opt-in must precede the host path.
+import './require-paid-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 

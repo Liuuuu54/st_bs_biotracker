@@ -1,7 +1,9 @@
 // 真 API 时机测试（1.6.3 储精囊、1.6.4 滞育、1.6.5 精液转移／契约滞育／百合妊娠／剖腹）：用使用者在 SillyTavern 设好的追踪 API，
 // 喂几段剧情给真的追踪／注册／历法流程，看模型有没有在对的时机叫对的工具、给对的参数。
-// 用法：node tests/check-api-timing.mjs [SillyTavern 资料夹] [每情境次数] [情境名,…]
+// 用法：node tests/check-api-timing.mjs --allow-paid-api [SillyTavern 资料夹] [每情境次数] [情境名,…]
 // 金钥只从宿主设定读进记忆体，不写档、不印出。
+// Real provider calls can incur charges. Explicit opt-in must precede the host path.
+import './require-paid-api.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
