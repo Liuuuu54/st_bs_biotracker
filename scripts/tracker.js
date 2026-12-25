@@ -21,6 +21,7 @@ import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
+import { countPouchedEggs, describeEggCare, getDisclosedFetusSex, getEggRemainingDays, hasEggTiming, isHatchableEgg } from './egg_incubation.js';
 import { TRACKER_SCOPE, projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
@@ -936,8 +937,14 @@ function hasAnyFetus(existingState = {}) {
   ));
 }
 
+/** 能用 bsIncubateEgg 指名的蛋 */
+function listTrackedEggs(profile) {
+  return (Array.isArray(profile?.hatchingEggs) ? profile.hatchingEggs : []).filter((egg) => egg?.id && isHatchableEgg(egg) && hasEggTiming(egg));
+}
+
 export function getTrackerToolDefinitions(settings, existingState = {}) {
   const diaryEnabled = isDiarySystemEnabled(settings);
+  const hasEggs = Object.values(existingState || {}).some((item) => listTrackedEggs(item?.profile).length > 0);
   const wardrobeEnabled = isWardrobeSystemEnabled(settings);
   const skillEnabled = isSkillSystemEnabled(settings);
   // 首次推演只能由使用者在界面上做，工具不会替没推演过的人开启；没有人推演过就不送 psychology 参数
@@ -947,6 +954,7 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
   // 胎位操作只对体内有胎儿的角色有意义；第三产程胎儿都生完了，仍要靠它推／休
   if (!hasAnyFetus(existingState) && !hasLaborEffortCharacter(existingState)) hiddenTools.add('bsAssistFetalPosition');
   if (!hasAnyFetus(existingState)) hiddenTools.add('bsFetalEvent');
+  if (!hasEggs) hiddenTools.add('bsIncubateEgg');
   if (!wardrobeEnabled) {
     hiddenTools.add('bsAddWardrobeItem');
     hiddenTools.add('bsChangeOutfit');
@@ -1339,11 +1347,9 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   for (const key of ['prolapse', 'prolapseSupportUntil', 'prolapseRestUntil']) delete profile.base[key];
   const prolapseText = describeProlapse(item.profile, minutesPassed);
   if (prolapseText) profile.base.prolapse = prolapseText;
-  // 育儿袋（1.6.0）：有袋才送一句（含袋里的幼体），原始栏位不送
-  const pouchText = describePouch(getPouchView(base));
+  // 育儿袋（1.6.0）：原始栏位不送；有袋的那一句由 buildTrackerStateView 写（要看得到别人托付的蛋）
   delete profile.base.pouchBrood;
   delete profile.base.pouch;
-  if (pouchText) profile.base.pouch = pouchText;
   // 储精囊（1.6.3）：有能力才送一句，原始栏位不送
   delete profile.base.spermStore;
   delete profile.base.spermStorageDays;
@@ -1415,9 +1421,13 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
           memories: _memories, knockReadyAt: _knockReadyAt, angleSeen: _angleSeen, cephalopelvic: _cephalopelvic,
           // 1.7.2：宫内格位只送 positionText，带膜出生的暂存不外露
           row: _row, lane: _lane, birthMembrane: _birthMembrane,
+          // 1.8.0：旧孕程冻结的孕速只供结算
+          legacyEggSpeed: _legacyEggSpeed,
           ...visibleFetus
         } = fetus;
         // 1.7.3：转卵储备、候选与临时判定都留在存档。追踪只需要已确定的结果。
+        // 性别由孵化温度决定的，破壳前不送原抽值
+        if (visibleFetus.gender !== undefined) visibleFetus.gender = getDisclosedFetusSex(fetus);
         stripFetalInternals(visibleFetus);
         const hostOrder = hostId && !fetus.nestedReleased
           ? visibleFetuses.findIndex(other => other.embryoId === hostId) + 1 : 0;
@@ -1970,6 +1980,17 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       const view = item?.profile?.base?.isHere === false
         ? buildOffscreenCharacterState(item, diaryLimit, wardrobeOn, forMainFlow, minutesPassed)
         : buildPromptFacingCharacterState(item, diaryLimit, wardrobeOn, minutesPassed, reproductiveSettings, guardingSireOf, forMainFlow);
+      // 待孵蛋：追踪模型要编号才能指名；母体在镜头外也送，蛋可能正由在场的人孵
+      const eggs = forMainFlow ? [] : listTrackedEggs(item?.profile);
+      if (eggs.length) {
+        view.profile.hatchingEggList = eggs.map((egg) => ({ id: egg.id, race: [...new Set(egg.members.map((member) => member.race))].join('、'),
+          care: describeEggCare(egg, name), daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)) }));
+      }
+      // 袋里的蛋照实际由谁带着，不看是谁生的
+      if (view?.profile?.base && view.offscreen !== true) {
+        const pouch = describePouch(getPouchView(item?.profile?.base, countPouchedEggs(existingState, name)));
+        if (pouch) view.profile.base.pouch = pouch;
+      }
       if (!diaryLimit && view?.profile?.notify) view.profile.notify = withoutDiaryReminder(view.profile.notify);
       // 扶她、孕夫自己的剑（1.6.0）：大小与外形，同名精方档案才有
       const sword = item?.profile?.base?.isHere === false ? '' : swordOf(name);

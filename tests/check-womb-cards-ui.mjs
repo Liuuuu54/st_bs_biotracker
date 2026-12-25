@@ -57,7 +57,7 @@ const server = createServer((request, response) => {
       mother.profile.children=[];
       mother.profile.hatchingEggs=[
         {members:[{race:'鸟人',memory:['内部记忆']},{race:'鸟人'}],shellMaturity:0.6382},
-        {members:[{race:'龙族'}]},
+        {members:[{embryoId:3,race:'龙族'}],settledAtMinute:0,incubatedDays:7,hatchDays:28},
         {members:[{race:'精灵'},{race:'海马族'}]},
       ];
       chatState.characters.待孵=mother;
@@ -292,6 +292,7 @@ try {
   for (const width of [390,320]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
     await evaluate(`
+      setHeaderTimeCase(0, false); // 蛋的剩余天数看故事时钟，前面的案例把它拨走了
       selectMother('待孵');
       document.querySelector('[data-track-tab="experience"]').click();
       document.querySelector('.bs-bt-hatching-eggs').scrollIntoView({block:'center'});
@@ -303,7 +304,7 @@ try {
         interactive:!!section.querySelector('button,input,a'),summary:document.querySelector('.bs-bt-track-lineage-row').textContent};
     })()`);
     if(eggView.rows!==3 || eggView.overflow>1 || eggView.interactive || !eggView.summary.includes('尚未计入子女')
-       || !['恢复结束破壳 · 约剩 21 天','3 枚 · 共 5 胎','同壳 2 胎','鸟人','龙族','精灵、海马族'].every(t=>eggView.text.includes(t))
+       || !['每枚各自孵化，到期破壳','约剩 21 天','尚未开始计时','3 枚 · 共 5 胎','同壳 2 胎','鸟人','龙族','精灵、海马族'].every(t=>eggView.text.includes(t))
        || /内部记忆|0.6382/.test(eggView.text))throw Error(JSON.stringify(eggView));
     await shot('eggs-'+width);
     await evaluate(`selectMother('混合产后');document.querySelector('[data-track-tab="experience"]').click()`);

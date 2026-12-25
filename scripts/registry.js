@@ -84,6 +84,7 @@ import {
   normalizeWorldbookMode,
 } from './state.js';
 import { sanitizeFetusTagList } from './fetus_tags.js';
+import { getDisclosedFetusSex, isSexSetByHeat } from './egg_incubation.js';
 import { MAX_IDENTICAL_SPLIT, normalizeIdenticalSplit, reconcileNourishment } from './nourishment.js';
 import { canLoadHostWorldInfo, getHostChat, getHostWorldBook, loadHostWorldInfo } from './host.js';
 import {
@@ -1309,16 +1310,21 @@ const FETUS_GENDERS = Object.freeze(['男', '女', '双', '无']);
  * 没补的话孩子出生后性别一直是「未知」。同卵的几胎共用一个（已有性别的成员优先）。
  */
 function fillRegisteredFetusGenders(fetuses) {
+  const fixedGroups = new Set();
   const byGroup = new Map();
   const groupOf = (fetus) => (fetus?.identicalGroup === undefined || fetus?.identicalGroup === null ? null : String(fetus.identicalGroup));
   for (const fetus of fetuses) {
     const group = groupOf(fetus);
-    if (group !== null && FETUS_GENDERS.includes(fetus.gender) && !byGroup.has(group)) byGroup.set(group, fetus.gender);
+    if (group !== null && FETUS_GENDERS.includes(fetus.gender) && !byGroup.has(group)) { byGroup.set(group, fetus.gender); fixedGroups.add(group); }
   }
   for (const fetus of fetuses) {
-    if (FETUS_GENDERS.includes(fetus.gender)) continue;
+    if (FETUS_GENDERS.includes(fetus.gender)) {
+      if (isSexSetByHeat(fetus)) fetus.sexFixed = true; // 资料写明的性别，孵化温度不再改
+      continue;
+    }
     const group = groupOf(fetus);
     fetus.gender = group !== null && byGroup.has(group) ? byGroup.get(group) : deriveFetusGender(fetus.race, fetus.bloodline);
+    if (fixedGroups.has(group) && isSexSetByHeat(fetus)) fetus.sexFixed = true;
     if (group !== null && !byGroup.has(group)) byGroup.set(group, fetus.gender);
   }
 }
@@ -1936,7 +1942,7 @@ export async function runRegistrySkillInference(ctx, options = {}) {
   if (visibleFetuses.length > 0) {
     payload.target_fetuses = visibleFetuses.map((fetus, fetusIndex) => ({
       fetusIndex,
-      gender: fetus.gender || null,
+      gender: getDisclosedFetusSex(fetus) || null,
       race: fetus.race || null,
       fathers: fetus.fathers || null,
       fatherRace: fetus.fatherRace || null,
@@ -2764,13 +2770,13 @@ export async function runCalendarInference(ctx, options = {}) {
     '- 设定写明的照写（月名、每月天数、纪年、星期、季节、故事日期）；没写的照世界观自行补完，合理、好用即可，不要留空。',
     '- 现代或现实背景用公历（mode "gregorian"，不必写 months）；架空世界用自订历（mode "custom"，1～24 个月、每月 1～999 天）。',
     '- weekdays 是星期名称（自订历用；不分周给 []）；公历不必写。',
-    '- seasons 是每年固定的季节：[{ "name", "month", "day" }]，month 从 1 起算，季数照世界观（可以 2～8 季，不一定四季）；季节不规律、没有季节的世界给 []。',
+    '- seasons 是每年固定的季节：[{ "name", "month", "day", "heat" }]，heat 是这一季的冷热 "cool"（冷）、"mild"（适中）、"hot"（热），照当地气候判断，不靠季名猜；month 从 1 起算，季数照世界观（可以 2～8 季，不一定四季）；季节不规律、没有季节的世界给 []。',
     '- 开始日期：设定写明故事开始的日期就给 anchor "start" 与那天；对话已经进行（story_days_passed > 0）且对话里看得出今天是哪天，给 anchor "now" 与今天的日期；都没有就自己定一个合理的开始日，anchor "start"。',
     '- breedingSeasons：只能用 breeding_races 里的物种（这些物种有乏情期，每年发情一季；nature 是这族的短叙述，seasonDays 是季内大约几天）。每一族都要给，照这族的天性与栖地各自挑：设定写了何时发情照写；寒地、冰雪系偏冬末或早春，植物、花妖系随花期，喜热、火系、沙漠系偏夏，靠秋收、迁徙、储粮的偏秋，夜行或月相相关的可挑特定日子，水族随雨季或汛期。不要整批放同一季，同季的也可以错开日子（给 { "month", "day" }）。有季节就优先给 { "season": "季名" } 或季内的月日。',
     '- diapauseWakes：只能用 diapause_races 里的种族（这些精方留下的胚胎会先睡、到某个时节才醒来着床；nature 是这族的短叙述）。每一族都给，照天性挑：冬眠、寒地系挑春天或回暖时，孢子、种子、菌类挑雨季或湿润的季节，沙漠系挑雨季，水族随汛期；格式同 breedingSeasons，有季节就优先给 { "season": "季名" }。diapause_races 是空的就不写。',
     '- derivedPeaks：只能用 peak_derived_types 里的衍生类型（它们有易感期、发情期这类短高峰）。设定写明它每年固定某季或某日发作才写，格式同 breedingSeasons；没写就不写（照旧约两个月一轮）。',
     '- existing_calendar 是使用者目前的历法（可能是 null），在它上面修正与补完。',
-    '只输出 JSON：{"mode":"gregorian|custom","era":"纪年，可空","months":[{"name":"","days":30}],"weekdays":[],"seasons":[{"name":"","month":1,"day":1}],"anchor":"start|now","start":{"year":1,"month":1,"day":1,"hour":8,"minute":0,"weekday":0},"breedingSeasons":{"种族":{"season":"季名"}},"derivedPeaks":{},"diapauseWakes":{},"notes":"一两句：哪些照设定、哪些是补的"}',
+    '只输出 JSON：{"mode":"gregorian|custom","era":"纪年，可空","months":[{"name":"","days":30}],"weekdays":[],"seasons":[{"name":"","month":1,"day":1,"heat":"cool|mild|hot"}],"anchor":"start|now","start":{"year":1,"month":1,"day":1,"hour":8,"minute":0,"weekday":0},"breedingSeasons":{"种族":{"season":"季名"}},"derivedPeaks":{},"diapauseWakes":{},"notes":"一两句：哪些照设定、哪些是补的"}',
   ].join('\n');
   // 使用者的补充规矩放进系统提示词最后、单独一段：只放在 payload 里会被整份角色卡与世界书盖过（实测星期名照旧）
   const rules = String(options.userInstruction || '').trim();

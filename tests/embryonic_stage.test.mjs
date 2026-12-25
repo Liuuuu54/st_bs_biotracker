@@ -67,7 +67,7 @@ test('旧存档的孕早期第 20 天读进来按孕日重算成胚前期，过�
   assert.equal(P(chatState).base.stage, '孕早期');
 });
 
-test('著床落点超过 34 天的（注册时记下旧週期的角色）夹到胚前期最后一天', () => {
+test('著床落点超过 34 天的（注册时记下旧週期的角色）平滑落在胚前期末尾', () => {
   const chatState = setup({ stage: '排卵期', days: 0, fetuses: [], base: { race: '原兽族' } });
   // 1.6.5 以前的原兽族：週期 28 天、孕速 5，曲线落点约 55 天
   Object.assign(P(chatState).bio, { menstrualLengthRatio: 1, gestationSpeciesSpeed: 5 });
@@ -78,8 +78,8 @@ test('著床落点超过 34 天的（注册时记下旧週期的角色）夹到�
   enablePooledConception(P(chatState).base, 0, { seed: 'embryonic-clamp' });
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { minute: 30 } });
   assert.equal(P(chatState).base.stage, '胚前期');
-  assert.ok(P(chatState).pregnant.effectivePregnantDays <= 34 + 5 * (30 / 1440) + 1e-6, `${P(chatState).pregnant.effectivePregnantDays}`);
-  assert.ok(P(chatState).pregnant.effectivePregnantDays >= 34);
+  assert.ok(P(chatState).pregnant.effectivePregnantDays <= 34 + 10 * (30 / 1440) + 1e-6, `${P(chatState).pregnant.effectivePregnantDays}`);
+  assert.ok(P(chatState).pregnant.effectivePregnantDays >= 33);
 });
 
 test('胚前期没有症状、不胎动；孕早期才开始', () => {

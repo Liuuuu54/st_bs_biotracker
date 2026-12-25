@@ -318,7 +318,7 @@ test('整份存档升版：本体、楼层快照与停用的身体档都没有 e
   const reloaded = { ...ctx, extensionSettings: JSON.parse(JSON.stringify(ctx.extensionSettings)) };
   const loadedSettings = state.getSettings(reloaded);
   const next = state.getChatState(reloaded, loadedSettings);
-  assert.equal(next.schemaVersion, 26);
+  assert.equal(next.schemaVersion, 27);
   assert.doesNotMatch(JSON.stringify(next), /"expansion"/);
   assert.ok(next.characters.A.profile.metabolism.sleep <= 150);
   assert.doesNotMatch(JSON.stringify(next.snapshots), /"sleep":180/);

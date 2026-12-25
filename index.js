@@ -138,7 +138,7 @@ import { getBoonConflictKeys } from './scripts/pregnancy_boons.js';
 import { renderGestationPanel, renderFluidDebug, renderAfterbirthDebug, readAfterbirthEdit, renderFetusGestationRows, renderOrganTab, buildOrganEntries, pickWombCardsTab, renderWombCardsTabs, isMilkFed } from './scripts/gestation_panel.js';
 import { getFluidRoundSummary } from './scripts/tools.js';
 import { applyToolCall, describeBroodCrisis, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
-import { getStageLimit, HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
+import { HOLDABLE_NEEDS, reconcileEggCare, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeOrganForTracker, getOrganOfFetus, getSacId, reconcileNourishment } from './scripts/nourishment.js';
 import { getFetusRow, hasWombSlot, reconcileWombSlots } from './scripts/womb_space.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './scripts/fetal_size.js';
@@ -165,9 +165,10 @@ import { getPouchDefault, getPouchView, hasPouch } from './scripts/belly_pouch.j
 import { BELLY_THEME_MODES, applyBellyInkBrush, compactBellyWaistRows, createBellyPainter, createBellyThemePalette, halfTint } from './scripts/belly_render.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './scripts/derived_transform.js';
 import { DISPLAY_NAVELS, DISPLAY_NAVEL_SIZES, DISPLAY_NIPPLE_PRESETS, DISPLAY_ANUS_SHAPES, DISPLAY_NIPPLE_SIZES, DISPLAY_SKIN_PRESETS, DISPLAY_VULVA_SCALES, DISPLAY_STRETCH_MARKS, normalizeDisplay, normalizeDisplayColor } from './scripts/display_colors.js';
-import { averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthday, formatCalendarDate, getActiveCalendar, legalAge, minutesAtDate, nextBirthdayMinutes, monthCount, monthDays, monthName, normalizeCalendar, randomBirthday, setCalendarProvider, toLocalYears } from './scripts/calendar.js';
+import { SEASON_HEATS, averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthday, formatCalendarDate, getActiveCalendar, legalAge, minutesAtDate, nextBirthdayMinutes, monthCount, monthDays, monthName, normalizeCalendar, randomBirthday, setCalendarProvider, toLocalYears } from './scripts/calendar.js';
 import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts/story_calendar.js';
 import { getEggQualityTier } from './scripts/egg_quality.js';
+import { countPouchedEggs, describeEggCare, getDisclosedFetusSex, getEggRemainingDays } from './scripts/egg_incubation.js';
 import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
@@ -2936,17 +2937,19 @@ function getCalendarFormMonthNames() {
     : Array.from({ length: 12 }, (_, i) => `${i + 1}月`);
 }
 
-/** 季节栏：每行「季名 月 日」，月可写数字、月名或「3月」 */
+/** 季节栏：每行「季名 月 日 冷热」，月可写数字、月名或「3月」；冷热可省略 */
 function parseCalendarSeasonLines(value) {
   const names = getCalendarFormMonthNames();
   return String(value || '').split(/\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
     const parts = line.split(/[\s,，、:：]+/).filter(Boolean);
+    const heat = parts.length >= 3 ? Object.keys(SEASON_HEATS).find((key) => SEASON_HEATS[key] === parts.at(-1).replace('熱', '热').replace('適', '适')) : undefined;
+    if (heat) parts.pop();
     if (parts.length < 2) return null;
     const day = parts.length >= 3 ? Number(String(parts[parts.length - 1]).replace(/日$/, '')) : 1;
     const token = parts.length >= 3 ? parts[parts.length - 2] : parts[1];
     const byName = names.indexOf(token);
     const month = byName >= 0 ? byName + 1 : Number(String(token).replace(/月$/, ''));
-    return { name: parts.slice(0, parts.length >= 3 ? parts.length - 2 : 1).join(' '), month, day };
+    return { name: parts.slice(0, parts.length >= 3 ? parts.length - 2 : 1).join(' '), month, day, ...(heat ? { heat } : {}) };
   }).filter((item) => item && item.name && Number.isFinite(item.month) && Number.isFinite(item.day));
 }
 
@@ -3178,7 +3181,7 @@ function renderCalendarEditor(ctx, globalSettings, settings) {
     syncCalendarFormChoices();
     calendarField('start-month').value = String(start.month);
     calendarField('start-weekday').value = String(start.weekday || 0);
-    calendarField('seasons').value = (calendar?.seasons || []).map((item) => `${item.name} ${monthName(calendar, item.month)} ${item.day}`).join('\n');
+    calendarField('seasons').value = (calendar?.seasons || []).map((item) => `${item.name} ${monthName(calendar, item.month)} ${item.day} ${SEASON_HEATS[item.heat]}`).join('\n');
     renderCalendarBreedingRows(ctx, settings, calendar?.breedingSeasons || {});
     renderCalendarPeakRows(ctx, settings, calendar?.derivedPeaks || {});
     renderCalendarDiapauseRows(ctx, settings, calendar?.diapauseWakes || {});
@@ -3201,7 +3204,7 @@ function applyCalendarDraft(ctx, draft) {
     calendarField('months').value = calendar.months.map((item) => `${item.name} ${item.days}`).join('\n');
     calendarField('weekdays').value = calendar.weekdays.join(' ');
   }
-  calendarField('seasons').value = (calendar.seasons || []).map((item) => `${item.name} ${monthName(calendar, item.month)} ${item.day}`).join('\n');
+  calendarField('seasons').value = (calendar.seasons || []).map((item) => `${item.name} ${monthName(calendar, item.month)} ${item.day} ${SEASON_HEATS[item.heat]}`).join('\n');
   calendarField('anchor').value = draft?.anchor === 'now' ? 'now' : 'start';
   calendarField('start-year').value = String(calendar.start.year);
   calendarField('start-day').value = String(calendar.start.day);
@@ -6149,7 +6152,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         // 上一次生下的胎量（妊娠纹的旧纹照它）
         pastBulk: Number(base.postpartumBulk) || 0,
         // 育儿袋（注册时决定，预设照种族）与袋里的幼体（产后恢复期）
-        pouch: getPouchView(base),
+        pouch: getPouchView(base, countPouchedEggs((chatState || runtimeChatState)?.characters, character?.name || '')),
         // 体型等级（量尺旁的数字）；可变或未知时没有
         bodySizeValue: (() => { const resolved = resolveBodySize({ race: base.race, bloodline: base.bloodline, bodySize: base.bodySize }); return resolved.kind === 'fixed' ? resolved.size : null; })(),
         sigma: getBodySizeSigma(base),
@@ -6225,13 +6228,11 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         ['堕胎', `${Number(experience.abortionExperience) || 0}次`],
       ],
       // 只取展示所需信息。整枚蛋保留一行，不并入已出生子女。
-      hatchTiming: stage === '产后恢复'
-        ? `恢复结束破壳 · 约剩 ${Math.ceil(Math.max(0, getStageLimit(profile, stage) - (Number(profile.base.days) || 0)))} 天`
-        : LABOR_STAGES.includes(stage) ? '分娩后开始孵化，产后恢复结束时破壳' : '下次推进时间时自动破壳',
       hatchingEggs: (Array.isArray(profile.hatchingEggs) ? profile.hatchingEggs : []).map(egg => {
         const members = Array.isArray(egg?.members) ? egg.members : [];
         const races = [...new Set(members.map(member => String(member?.race || '').trim()).filter(Boolean))];
-        return { count: members.length, races };
+        const days = getEggRemainingDays(egg, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0);
+        return { count: members.length, races, timing: days === null ? '尚未开始计时' : `${describeEggCare(egg)} · ${days > 0 ? `约剩 ${Math.ceil(days)} 天` : '即将破壳'}` };
       }),
       children: Array.isArray(profile.children) ? profile.children.map((child) => ({
         ...child,
@@ -6289,7 +6290,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         embryoId: fetus?.embryoId ?? null,
         fathers: String(fetus?.fathers || '未知'),
         race: String(fetus?.race || '未知'),
-        gender: String(fetus?.gender || '未知'),
+        gender: String(getDisclosedFetusSex(fetus) || '未知'),
         pendingImplantation: Boolean(fetus?.pendingImplantation),
         canHostNested: canHostNestedPregnancy(fetus),
         embryoType: String(fetus?.embryoType || '胎生'),
@@ -7027,7 +7028,7 @@ function renderWombFetusCard(item, index, data) {
   const ownAge = Math.max(0, (Number(data.effectivePregnantDays) || 0) - Math.max(0, Number(item?.conceivedAtDays) || 0));
   const sprite = drawn?.sprite || inner?.sprite || getFetusSpriteSpec(item, ownAge);
   // 胚前期（自身孕龄 5 周内）性腺还没分化，性别先不显示，进孕早期才看得到
-  const gender = ownAge < PREGNANCY_STAGE_DAYS.胚前期 ? '未分化' : String(item?.gender || '').trim() || '无';
+  const gender = ownAge < PREGNANCY_STAGE_DAYS.胚前期 ? '未分化' : String(getDisclosedFetusSex(item) || '').trim() || '无';
   const talents = Array.isArray(item?.talents) ? item.talents : [];
   const id = String(item.embryoId);
   // 百合妊娠（1.6.5）：fathers 是另一位母亲
@@ -7968,17 +7969,18 @@ function renderTrackIntimacySection(viewModel) {
     </div>`;
 }
 
-function renderHatchingEggs(eggs, timing) {
+function renderHatchingEggs(eggs) {
   if (!eggs?.length) return '';
   const total = eggs.every(egg => egg.count) ? eggs.reduce((sum, egg) => sum + egg.count, 0) : 0;
   const badge = `${eggs.length} 枚${total ? ` · 共 ${total} 胎` : ''}`;
   return `<section class="bs-bt-track-section bs-bt-hatching-eggs" aria-label="待孵蛋">
     <div class="bs-bt-track-section-title">${renderTrackTitle('待孵蛋', badge)}</div>
-    <div>${escapeHtml(timing)}</div>
-    <ol>${eggs.map(({count, races}, i) => `<li>
+    <div>每枚各自孵化，到期破壳</div>
+    <ol>${eggs.map(({count, races, timing}, i) => `<li>
       <span class="bs-bt-egg-index">第 ${i + 1} 枚</span>
       <span>${escapeHtml(races.join('、') || '种族未记录')}</span>
       <strong>${count > 1 ? '同壳 ' : ''}${count ? `${count} 胎` : '胎数未记录'}</strong>
+      <span class="bs-bt-egg-timing">${escapeHtml(timing)}</span>
     </li>`).join('')}</ol>
   </section>`;
 }
@@ -7996,7 +7998,7 @@ function renderTrackExperience(viewModel) {
       .join('')}
       </div>
     </div>
-    ${renderHatchingEggs(viewModel.experience.hatchingEggs, viewModel.experience.hatchTiming)}
+    ${renderHatchingEggs(viewModel.experience.hatchingEggs)}
     ${renderTrackIntimacySection(viewModel)}
     ${renderTrackSkillSection(viewModel)}
     ${renderTrackLineageEntry(viewModel)}
@@ -11657,6 +11659,7 @@ async function unregisterCharacter(ctx, name) {
   const chatKey = getChatKey(ctx);
   const previousChatState = cloneValue(chatState);
   delete chatState.characters[name];
+  reconcileEggCare(chatState);
   for (const character of Object.values(chatState.characters || {})) {
     for (const child of (Array.isArray(character?.profile?.children) ? character.profile.children : [])) {
       if (String(child?.registeredAs || '') === name) delete child.registeredAs;
@@ -11748,7 +11751,7 @@ function renderFetalTalentDebugEditor(chatState, character) {
     </div>`;
   }
   const fetusOptions = selection.fetuses.map((fetus, index) => {
-    const details = [fetus?.gender, fetus?.race].map((value) => String(value || '').trim()).filter(Boolean).join('／');
+    const details = [getDisclosedFetusSex(fetus), fetus?.race].map((value) => String(value || '').trim()).filter(Boolean).join('／');
     return `<option value="${index}"${index === selection.fetusIndex ? ' selected' : ''}>胎儿 ${index + 1}${details ? `（${escapeHtml(details)}）` : ''}</option>`;
   }).join('');
   const skillOptions = selection.catalog.map((definition) => `<option value="${escapeHtml(definition.id)}"${Number(definition.id) === selection.skillId ? ' selected' : ''}>#${escapeHtml(definition.id)} ${escapeHtml(definition.name)}</option>`).join('');

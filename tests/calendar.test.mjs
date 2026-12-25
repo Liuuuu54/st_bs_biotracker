@@ -72,7 +72,7 @@ test('季节：每年固定，季数与长短自订；年初还没到第一季�
   assert.equal(dateAt(cal, 0).season, '旱季', '萌月1日还没到雨季：仍是去年的旱季');
   assert.equal(dateAt(cal, 100 * DAY).season, '雨季');
   assert.equal(dateAt(cal, 350 * DAY).season, '旱季');
-  assert.match(describeCalendarForPrompt(cal, 100 * DAY), /今天是 1年 炎月1日 00:00，雨季。.*季节：雨季（炎月1日起）、旱季（凋月51日起）/);
+  assert.match(describeCalendarForPrompt(cal, 100 * DAY), /今天是 1年 炎月1日 00:00，雨季。.*季节：雨季（炎月1日起，适中）、旱季（凋月51日起，适中）/);
 });
 
 test('繁殖季锚点：月日或季名；下一次到那天的时刻', () => {

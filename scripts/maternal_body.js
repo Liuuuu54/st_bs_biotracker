@@ -84,7 +84,7 @@ export function calculatePregnancyPhysiology(base, fetuses, originalBio) {
 
   for (const fetus of fetuses) {
     const raceProfile = getMergedRacePhysiologyProfile(fetus?.race, fetus?.bloodline) || {};
-    const gestationSpeed = clamp(raceProfile.gestationSpeciesSpeed, GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1.0);
+    const gestationSpeed = clamp(fetus?.legacyEggSpeed ?? raceProfile.gestationSpeciesSpeed, GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1.0);
     slowestGestation = Math.min(slowestGestation, gestationSpeed);
     birthAccumulator += clamp(raceProfile.birthDifficulty, 0.1, 100, 1.0);
   }

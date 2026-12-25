@@ -158,12 +158,12 @@ test('内建名录共 180 个物种，新增种族进入正确胚胎分组', () 
   );
   assert.deepEqual(
     [bird.gestationSpeciesSpeed, bird.orgasmOvulationAmount, bird.identicalProbability],
-    [10, 3, 1],
+    [20, 3, 1],
     '怪鸟类应短孕并以多卵表现窝产',
   );
   assert.deepEqual(
     [fish.gestationSpeciesSpeed, fish.orgasmOvulationAmount, fish.identicalProbability],
-    [4, 8, 0],
+    [8, 8, 0],
     '怪鱼类应多产而非沿用鱼人的长孕少产',
   );
   assert.equal(cocoon.gestationSpeciesSpeed, 0.667, '星繭族孕期约为人类的 1.5 倍（60 周）');

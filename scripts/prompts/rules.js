@@ -24,6 +24,7 @@ import { normalizeTargetDays } from '../speed_states.js';
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from '../diapause.js';
 import { getBaseRaceName } from '../race_config.js';
 import { calculatePregnancyPhysiology, isFetusKnownToCharacter } from '../maternal_body.js';
+import { describeEggCare, getEggCare } from '../egg_incubation.js';
 import { getMainlinePlacentaNote } from '../nourishment.js';
 import { getActiveCalendar } from '../calendar.js';
 import {
@@ -263,7 +264,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- base.bloodline / fetuses[*].bloodline: 各种族的血脉份额（0到1），合计1；比例由系统遗传计算，不能用字串去重后的种族数重新均分。bloodlineSource=estimated 表示旧资料缺少比例，属于推定。',
   '- fetuses[*].fatherDerivedType: 父方衍生类型；若没有则为 null。',
   '- fetuses[*].fatherBodySize: 父方的个体体型（受孕当下精液纪录所载）；没有则为未记录。',
-  '- fetuses[*].gender: 胎儿性别。',
+  '- fetuses[*].gender: 胎儿性别。「未定」表示这一族的性别由体外孵化时的冷热决定，破壳才知道，不要替它指定。',
   '- fetuses[*].embryoType: 胚胎型态，如 胎生、卵生、卵胎生、胎转卵生、不定型。',
   '- fetuses[*].companionEggCount: 这一胎伴随的背景卵数量（伴生卵），为 0 时不出现。出生时会随这一胎一起排出，可描写成产下整群卵，但只有这一胎会写入族谱；绝不能按伴生卵自行增加 fetusesCount、胎儿卡或孩子。',
   '- base.transforming: 她正在转化（血脉、衍生类型，或身体：长出／失去阴茎、子宫），写着转化成什么、约剩几小时；期间剧情照转化写（昏睡、发热、闭关…），时间到系统自己完成，不要再呼叫转化。',
@@ -924,7 +925,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
       lines.push('- pain：生殖刺激的强度与来源。标有「痛即为爽」的角色把这份刺激体验为快感，按等级写快感强弱；其余角色按等级写疼痛。');
     }
     if (profiles.some((profile) => profile.hatchingEggs)) {
-      lines.push('- hatchingEggs 是已产出、可见的待孵蛋，未计入 children，不要重复描写分娩或自行判定孵化。');
+      lines.push('- hatchingEggs 是已产出、可见的待孵蛋，未计入 children，不要重复描写分娩或自行判定孵化。写明由谁抱孵或袋孵的，蛋就在那人身上。');
     }
     if (profiles.some((profile) => profile.outfit)) {
       lines.push('- outfit.currentWearText 是当前穿着；mainItemId=null 表示衣着未记录，不代表裸体。pregFit.gap 低于 0 表示衣物已吃紧，只写成体感，不写数字。');
@@ -967,7 +968,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
     lines.push('- physiology 是她身体步调与平常不同的地方（妊娠、分娩、需求各自独立）与由来：用体感和旁人看得到的变化写，不报倍率。角色知不知道原因照剧情，不自动知情。刚结束的状态只写身体慢慢回到平常。');
   }
   if (profiles.some(p => p.hatchingEggs)) {
-    lines.push('- hatchingEggs 是已娩出、尚未孵化的整蛋；同壳多胎共用一枚。本次产后恢复结束时由系统统一孵化。它们不在宫内，也未计入 children，不要重复描写分娩或自行判定孵化。');
+    lines.push('- hatchingEggs 是已娩出、尚未孵化的整蛋；同壳多胎共用一枚。每枚按自己的种族与产下时刻各自计时，到期由系统孵化，与母体恢复无关。它们不在宫内，也未计入 children，不要重复描写分娩或自行判定孵化。写明由谁抱孵或袋孵的，蛋就在那人身上。');
   }
   if (profiles.some((profile) => profile.base?.stage === '胚前期')) {
     lines.push('- 胚前期：怀孕 5 周内，受精卵刚着床。没有孕吐、乳房胀痛、频尿等任何症状，肚子毫无变化，月经可能才刚迟到；除非验孕或世界观里的诊察手段，本人与旁人都察觉不到怀孕。胎儿性别还看不出来（fetuses 不带性别），不要写出性别。');
@@ -1160,7 +1161,9 @@ export function projectHatchingEggs(profile) {
   const eggs = profile.hatchingEggs;
   if (Array.isArray(eggs) && eggs.length) {
     const counts = eggs.map(egg => egg?.members?.length ? `${egg.members.length}胎` : '胎数未知');
-    profile.hatchingEggs = `待孵蛋${eggs.length}枚（${counts.join('、')}）`;
+    const cared = new Map();
+    for (const egg of eggs) if (egg?.care && getEggCare(egg).site !== 'environment') cared.set(describeEggCare(egg), (cared.get(describeEggCare(egg)) || 0) + 1);
+    profile.hatchingEggs = `待孵蛋${eggs.length}枚（${counts.join('、')}）${[...cared].map(([text, count]) => `；${text}${count}枚`).join('')}`;
   } else {
     delete profile.hatchingEggs;
   }
@@ -1168,6 +1171,7 @@ export function projectHatchingEggs(profile) {
 
 // 仅处理提示词副本。直接组装主线时也可能收到尚未投影的胎儿。
 export function stripFetalInternals(view) {
+  delete view.sexFixed;
   delete view.fluidVolume;
   delete view.nestedInEmbryoId;
   delete view.nestedReleased;
@@ -2269,7 +2273,7 @@ export function buildRegistryRacePhysiologyPrompt(payload = {}, { selection = nu
 // 注册和百科共用各型说明。运行时只按本轮可见胎儿选取，不从亲属或种族反推。
 const EMBRYO_TYPE_REFERENCE = {
   胎生: '胎生\n-胎盘供养，羊膜保护。共用胎盘可分配不均，不等于共用羊膜囊。前壁可能使胎动较闷，低置不等于完全前置。敲击或压迫可影响供养，按实际胎位、膜况与产程描写。',
-  卵生: '卵生\n-逐步积累卵黄并结壳。敲壳不等于破壳。外壳与内膜分开判定，失壳或成熟不足时直接出生，内膜完整可带膜。同壳多胎整枚娩出，按总重过产道。合格整蛋于产后恢复结束时孵化。',
+  卵生: '卵生\n-逐步积累卵黄并结壳。敲壳不等于破壳。外壳与内膜分开判定，失壳或成熟不足时直接出生，内膜完整可带膜。同壳多胎整枚娩出，按总重过产道。合格整蛋产下后在体外各自计时孵化，天数看种族，与母体恢复无关。',
   卵胎生: '卵胎生\n-先耗卵黄，宫内破壳后靠子宫乳。敲壁可索乳或刺激宫缩，不保证催产。断供时可吃可及的伴生卵。未破壳早产可带膜出生，同壳按整枚通过产道，无须体外孵化。不得自行判定同胞相残，快进与幕外禁止发生。',
   胎转卵生: '胎转卵生\n-蓄养型胎盘可增强供养。生胎或转卵依实际结算，转卵时机随生长需求和储备变化。离壁转卵后继承储备，以卵黄供养并结壳，按卵生方式娩出。锁定生胎后维持胎盘供养，临产不能自行改判。',
   不定型: '不定型\n-共生核可漂移、扎根或寄附取养，跨排仍是同一颗核。合流与分裂改变供养关系，不改变胎数。溃散时供养受阻，健康可能下降，仍可重新凝聚。敲击可引起共鸣或反哺，结果以结算为准。',
@@ -2647,6 +2651,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '- pregnant.extensionCount: 只在资料明确写角色已过预产期、正被某种手段（医疗、法术、契约等）延后生产时填，表示已经延产几次（≥1）；gestationalAgeDays 应至少 294（42 周），写得不足时系统会当作刚满 42 周。没有延产就省略。单纯过了预产期还没生是逾期，不要填。',
     '- base.uterineAtony: 子宫乏力级数，反复延产留下的后遗症；只在资料明确描写多次延产导致子宫松弛无力时填，省略时系统按延产次数推定（次数减 1）。',
     '- pregnant.fetusesCount: 这次怀孕的怀胎数',
+    '- 卵生的龟族、怪爬虫类、蜥蜴人、怪鱼类，性别由体外孵化时的冷热决定：资料没写明就让 gender 为 null，写明了才照填。',
     '- pregnant.fetuses: 每个胎儿包含 fathers、provider、race、gender、embryoType；也可填写 companionEggCount、weight、tendencyAngle、backSide、affinity',
     '- companionEggCount: 这一胎伴随的背景卵数量（伴生卵），它们不会发育，也不建立胎儿卡或孩子；不是 fetusesCount。一整群十枚卵、只有一名能长大时，就是一张胎儿卡加 9 枚伴生卵。不确定时省略，由系统依种族抽取。胎生与胎转卵生恒为 0。',
     '- 胎儿可带 tags 标注特殊来历，只接受这几个：identical（同卵）、superfetation（异期复孕）、nested（孕中孕）、rebirth（胎内回归）。代孕不必标——给了 provider 就会自动识别。写不出对应支撑栏位的标签会被撤销，宁可不标也不要留一个指向虚空的关系。',

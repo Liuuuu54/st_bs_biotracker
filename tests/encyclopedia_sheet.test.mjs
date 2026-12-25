@@ -14,7 +14,7 @@ test('物种资料：标签、五组栏位，数值短、白话另一行', () =>
   // 代谢（1.5.4）：玛坦戈是光合／吸收型，不水栖、不独居
   assert.equal(view.sections.at(-1).rows.length, 1);
   const rows = Object.fromEntries(view.sections.flatMap((section) => section.rows).map((row) => [row.label, row]));
-  assert.equal(rows.孕期.value, '约 93 天');
+  assert.equal(rows.孕期.value, '约 47 天');
   assert.equal(rows.生长型.chart, 'growth');
   assert.equal(rows.伴生卵.value, '约 8 颗');
   assert.equal(rows.性别比.value, '雌雄同体');

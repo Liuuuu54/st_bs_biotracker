@@ -9,6 +9,10 @@ export const CALENDAR_MAX_MONTH_DAYS = 999;
 export const CALENDAR_MAX_WEEKDAYS = 60;
 export const CALENDAR_MAX_SEASONS = 12;
 const CALENDAR_MAX_BREEDING = 200;
+/** 季节的冷热（1.8.0），影响体外的蛋；跟着每一笔季节走，不看季名（一年可以有两个同名季节） */
+export const SEASON_HEATS = Object.freeze({ cool: '冷', mild: '适中', hot: '热' });
+/** 没写冷热的旧历法只认得明确的春夏秋冬，其他季名一律适中 */
+const LEGACY_SEASON_HEATS = Object.freeze({ 春: 'mild', 夏: 'hot', 秋: 'mild', 冬: 'cool' });
 const MINUTES_PER_DAY = 24 * 60;
 /** 地球年：年龄存值的单位（与 tools.js 每天 +1/365 一致） */
 export const EARTH_YEAR_DAYS = 365;
@@ -27,7 +31,7 @@ const mod = (a, b) => ((a % b) + b) % b;
 /**
  * 规范化一份历法；认不出来回传 null（呼叫端当成「没设历法」），绝不丢错。
  * { mode, era, months: [{ name, days }]（只有自订历）, weekdays: [名称]（空＝不分周）, start: { year, month, day, hour, minute, weekday? },
- *   seasons: [{ name, month, day }]（每年固定的季节，照开始日排序；空＝不分季）,
+ *   seasons: [{ name, month, day, heat }]（每年固定的季节，照开始日排序；空＝不分季；heat 见 SEASON_HEATS）,
  *   breedingSeasons: { 种族: { month, day } | { season } }（有乏情期的物种每年从这天进繁殖季）,
  *   derivedPeaks: { 衍生类型: { month, day } | { season } }（有峰期的衍生，精力高峰改成每年从这天起）,
  *   diapauseWakes: { 种族: { month, day } | { season } }（带必睡型沉睡之种的精方种族，胚胎到这天才醒，1.6.4） }
@@ -77,7 +81,11 @@ const yearPosition = (cal, month, day) => dayNumberOf(cal, cal.mode === 'custom'
 function normalizeSeasons(cal, raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
-  return raw.filter(isObject).map((item) => ({ name: text(item.name, 8), ...clampMonthDay(cal, item) }))
+  return raw.filter(isObject).map((item) => {
+    const name = text(item.name, 8);
+    const heat = Object.hasOwn(SEASON_HEATS, item.heat) ? item.heat : LEGACY_SEASON_HEATS[name.replace(/(季|天)$/, '')] || 'mild';
+    return { name, ...clampMonthDay(cal, item), heat };
+  })
     .filter((item) => item.name && !seen.has(`${item.month}/${item.day}`) && seen.add(`${item.month}/${item.day}`))
     .sort((a, b) => yearPosition(cal, a.month, a.day) - yearPosition(cal, b.month, b.day))
     .slice(0, CALENDAR_MAX_SEASONS);
@@ -105,14 +113,31 @@ function anchorDayNumber(cal, year, anchor) {
   return dayNumberOf(cal, year, month, Math.min(anchor.day, monthDays(cal, year, month)));
 }
 
+/** 这一天所在的那一笔季节；不分季回传 null */
+export function seasonEntryOf(cal, date) {
+  const seasons = cal?.seasons || [];
+  if (!seasons.length) return null;
+  const today = dayNumberOf(cal, date.year, date.month, date.day);
+  let found = seasons[seasons.length - 1]; // 年初还没到第一季的开始：仍是去年最后一季
+  for (const item of seasons) if (anchorDayNumber(cal, date.year, item) <= today) found = item;
+  return found;
+}
+
 /** 这一天在哪一季；不分季回传 '' */
 export function seasonOf(cal, date) {
-  const seasons = cal?.seasons || [];
-  if (!seasons.length) return '';
-  const today = dayNumberOf(cal, date.year, date.month, date.day);
-  let found = seasons[seasons.length - 1].name; // 年初还没到第一季的开始：仍是去年最后一季
-  for (const item of seasons) if (anchorDayNumber(cal, date.year, item) <= today) found = item.name;
-  return found;
+  return seasonEntryOf(cal, date)?.name || '';
+}
+
+/** 把一段时间照季节切开：[{ from, to, heat }]（minutesPassed）；没有历法或不分季整段适中 */
+export function listHeatSpans(cal, from, to) {
+  const spans = [];
+  for (let at = from; at < to;) {
+    const season = cal ? seasonEntryOf(cal, dateAt(cal, at)) : null;
+    const next = season ? Math.min(to, ...cal.seasons.map((item) => nextAnchorMinutes(cal, item, at) ?? to)) : to;
+    spans.push({ from: at, to: next, heat: season?.heat || 'mild' });
+    at = next;
+  }
+  return spans;
 }
 
 function resolveAnchorItem(cal, item) {
@@ -415,7 +440,7 @@ export function describeCalendarStructure(cal) {
     ? cal.months.map((item) => `${item.name}${item.days}天`).join('、')
     : '公历（12 个月，平年 365 天，有闰年）';
   const week = cal.weekdays.length ? `；一周 ${cal.weekdays.length} 天（${cal.weekdays.join('、')}）` : '';
-  const seasons = cal.seasons?.length ? `；季节：${cal.seasons.map((item) => `${item.name}（${monthName(cal, item.month)}${item.day}日起）`).join('、')}` : '';
+  const seasons = cal.seasons?.length ? `；季节：${cal.seasons.map((item) => `${item.name}（${monthName(cal, item.month)}${item.day}日起，${SEASON_HEATS[item.heat] || SEASON_HEATS.mild}）`).join('、')}` : '';
   return `本聊天的历法：${cal.era ? `${cal.era}，` : ''}${months}，一年约 ${Math.round(averageYearDays(cal) * 100) / 100} 天${week}${seasons}。`;
 }
 

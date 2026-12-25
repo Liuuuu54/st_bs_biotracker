@@ -6,6 +6,7 @@ import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './
 import { describeFetalPosition, getAfterbirthStatus, getCervicalSeal, getFetusGrowthShape, getGestationPools, getLaborObstruction, getPendingAfterbirth, getPregnancyPressureRisk, isFetusKnownToCharacter, isSpermStoreOpen } from './tools.js';
 import { getSpermStorageDays, getSpermStoreCapacity, getSpermStoreEntries } from './sperm_store.js';
 import { getFetalGrowth } from './fetal_growth.js';
+import { getDisclosedFetusSex } from './egg_incubation.js';
 import { getFetusRow, getFetusSide, hasWombSlot, reconcileWombSlots } from './womb_space.js';
 import { deriveOrganShared, getNutrients, getOrganOfFetus, getOrganPosition, getSacId, getSupplyShare } from './nourishment.js';
 import {
@@ -449,7 +450,7 @@ export function computeUterusLayout(profile, options = {}) {
       amnion: clamp(finite(fetus.amnionDurability, 100), -100, 100),
       presenting: fetus === presenting,
       obstruction: blocked.has(fetus.embryoId) ? obstruction.type : null,
-      gender: String(fetus.gender || ''),
+      gender: String(getDisclosedFetusSex(fetus) || ''),
       affinity: clamp(finite(fetus.affinity), -50, 50),
       inner: [],
     };

@@ -387,7 +387,7 @@ test('1.7.6 百科与名录：163 族、尿生殖共道、伊斯族全称、飞�
   assert.match(renderRaceSheetHtml('蜂鸟'), /节律变速范例（参考）[\s\S]*夜间／低能蛰伏/);
 });
 
-test('180 族扩编：新增 17 族参数、繁简对照、既有简介修订、无 hatchDays 与卵生原速', async () => {
+test('180 族扩编：新增 17 族参数、繁简对照、既有简介修订、无 hatchDays 与卵生孕速', async () => {
   const { ALL_BUILTIN_RACES, canonicalizeRaceName, getRaceIntroductionLine, getRacePhysiologyProfile } = await import('../scripts/race_config.js');
   assert.equal(ALL_BUILTIN_RACES.length, 180);
   const tradMap = {
@@ -406,9 +406,9 @@ test('180 族扩编：新增 17 族参数、繁简对照、既有简介修订、
   assert.equal(getRacePhysiologyProfile('足具虫族').gestationSpeciesSpeed, 2);
   assert.equal(getRacePhysiologyProfile('蚯蚓族').gestationSpeciesSpeed, 5);
   assert.equal(getRacePhysiologyProfile('冢雉族').gestationSpeciesSpeed, 3.2);
-  // 既有卵生族孕速维持不动
-  assert.equal(getRacePhysiologyProfile('甲壳族').gestationSpeciesSpeed, 1.6);
-  assert.equal(getRacePhysiologyProfile('陆行鸟').gestationSpeciesSpeed, 1.6);
+  // 既有卵生族孕速在 1.8.0 加倍
+  assert.equal(getRacePhysiologyProfile('甲壳族').gestationSpeciesSpeed, 3.2);
+  assert.equal(getRacePhysiologyProfile('陆行鸟').gestationSpeciesSpeed, 3.2);
   for (const race of ['蚊族', '足具虫族', '蚯蚓族', '冢雉族']) {
     assert.equal('hatchDays' in getRacePhysiologyProfile(race), false, `${race} 暂不写入 hatchDays`);
   }

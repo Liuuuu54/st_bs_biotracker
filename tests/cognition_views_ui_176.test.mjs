@@ -1,4 +1,5 @@
 // 1.7.6 玩家只读跨人怀孕认知 UI（cognition_view.js）与 index.js unregisterCharacter 清理的正式单元测试。
+import { reconcileEggCare } from '../scripts/tools.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -283,6 +284,7 @@ test('index.js unregisterCharacter cleans holder/subject pregnancyViews and couv
     const noop = () => {};
     const deps = {
       ...state,
+      reconcileEggCare,
       cloneValue: structuredClone,
       saveSettingsNow: saveImpl,
       renderStatusPanel: noop,

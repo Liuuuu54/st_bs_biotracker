@@ -48,5 +48,5 @@ export function describePouch(view) {
   const inside = brood.kind === 'egg' ? `袋里有 ${brood.count} 颗蛋，下腹鼓着`
     : brood.kind === 'blob' ? '袋里的幼体没有固定形状，下腹鼓着、慢慢蠕动'
       : `袋里有 ${brood.count} 个幼体，下腹鼓着，偶尔从袋口探出一点头再缩回去`;
-  return `${text}；${inside}`;
+  return `${text}；${inside}${view.eggs ? `，另有 ${view.eggs} 颗蛋` : ''}`;
 }

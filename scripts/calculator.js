@@ -244,6 +244,7 @@ function getDerivedInheritanceRate({
   fatherDerivedType = null,
   fetusRace = '人类',
   fetusBloodline = null,
+  legacyEggSpeed = null,
   gestationModifierMultiplier = 1,
 } = {}) {
   const progress = clampNumber(currentProgress, -100, 100, 0);
@@ -255,7 +256,7 @@ function getDerivedInheritanceRate({
     return { progress, direction: 0, activeDerivedType: null, dailyDelta: 0, maternalPull, paternalPull };
   }
   const speciesSpeed = clampNumber(
-    getMergedRacePhysiologyProfile(fetusRace, fetusBloodline)?.gestationSpeciesSpeed,
+    legacyEggSpeed ?? getMergedRacePhysiologyProfile(fetusRace, fetusBloodline)?.gestationSpeciesSpeed,
     GESTATION_SPEED_MIN,
     GESTATION_SPEED_MAX,
     1,
@@ -287,6 +288,7 @@ export function calculateDerivedInheritanceProgress({
   fatherDerivedType = null,
   fetusRace = '人类',
   fetusBloodline = null,
+  legacyEggSpeed = null,
   passedDays = 0,
   gestationModifierMultiplier = 1,
 } = {}) {
@@ -298,6 +300,7 @@ export function calculateDerivedInheritanceProgress({
     fatherDerivedType,
     fetusRace,
     fetusBloodline,
+    legacyEggSpeed,
     gestationModifierMultiplier,
   });
   const elapsedDays = Math.max(0, Number(passedDays) || 0);

@@ -1,5 +1,6 @@
 import { DEFAULT_DRUG_CATALOG, setDrugCatalogProvider } from '../scripts/repro_effects.js';
 import { applyRegistryChildInheritance, buildRegistrySourceChild, resolveRegistryChildSource } from '../scripts/registry.js';
+import { getEggHatchMinute } from '../scripts/egg_incubation.js';
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
@@ -810,14 +811,16 @@ function verifyThirdStage(chat, expected) {
   assert.fail('第三产程未结束');
 }
 
-// 从实际产后第 1 天分岔，逐日读档与整段快进在恢复结束后第 30 天汇合。
-function verifyRecoveryHatching(recovery) {
+// 从实际产后第 1 天分岔，逐日读档与整段快进在最后一颗蛋破壳后第 30 天汇合。
+function verifyEggHatching(recovery) {
   const reload = state => JSON.parse(JSON.stringify(state));
   const p = profile(recovery);
-  const pending = (p.hatchingEggs ?? []).flatMap(e => e.members);
+  const eggs = p.hatchingEggs ?? [];
+  const pending = eggs.flatMap(e => e.members);
   const direct = p.children.length;
   const expected = direct + pending.length;
-  const remaining = (p.bio.recoveryDays - p.base.days) * 1440;
+  const last = eggs.length ? Math.max(...eggs.map(getEggHatchMinute)) : recovery.minutesPassed + 1440;
+  const remaining = last - recovery.minutesPassed;
   assert.ok(remaining > 1);
   const advance = (chat, minutes) => {
     const result = applyToolCall(chat, {name:'bsPassedTime', arguments:{day:minutes/1440}});
@@ -825,22 +828,22 @@ function verifyRecoveryHatching(recovery) {
     return reload(chat);
   };
   let daily = reload(recovery);
+  if (eggs.length) assert.equal(resolveRegistryChildSource(daily,{motherName:'A',childIndex:direct}),null);
   const end = daily.minutesPassed + remaining;
   while (end - daily.minutesPassed > 1) {
     daily = advance(daily, Math.min(1440,end - daily.minutesPassed - 1));
-    assert.equal(profile(daily).base.stage,'产后恢复');
-    assert.equal(profile(daily).children.length,direct);
-    assert.deepEqual(profile(daily).hatchingEggs,p.hatchingEggs);
+    // 没到期的蛋原封不动，到期的那几颗才变成孩子
+    const waiting = eggs.filter(e => getEggHatchMinute(e) > daily.minutesPassed);
+    assert.deepEqual(profile(daily).hatchingEggs ?? [],waiting);
+    assert.equal(profile(daily).children.length,expected - waiting.flatMap(e => e.members).length);
   }
-  assert.equal(resolveRegistryChildSource(daily,{motherName:'A',childIndex:direct}),null);
   daily = advance(daily,1);
-  assert.notEqual(profile(daily).base.stage,'产后恢复');
   assert.equal(profile(daily).hatchingEggs,undefined);
   assert.equal(profile(daily).children.length,expected);
   const ids = profile(daily).children.map(c=>c.id);
   assert.equal(new Set(ids).size,expected);
   assert.deepEqual(ids.slice(0,direct),p.children.map(c=>c.id));
-  assert.ok(profile(daily).children.slice(direct).every(c=>c.age===0));
+  assert.equal(profile(daily).children.at(-1).age === 0,pending.length>0);
   assert.equal(JSON.stringify(profile(daily).notify).includes('枚蛋已孵化'),pending.length>0);
   for (let day=0; day<30; day++) daily=advance(daily,1440);
   assert.deepEqual(profile(daily).children.map(c=>c.id),ids);
@@ -852,15 +855,17 @@ function verifyRecoveryHatching(recovery) {
     assert.equal(new Set(after.children.map(c=>c.birthPregnancy)).size,1);
     assert.deepEqual(after.children.map(c=>c.birth.order).sort((a,b)=>a-b),Array.from({length:expected},(_,i)=>i+1));
     assert.equal(new Set(after.children.map(c=>c.birthEmbryoId)).size,expected);
-    for (const [i,m] of pending.entries()) {
-      const child = after.children[direct+i];
+    for (const m of pending) {
+      const index = after.children.findIndex(c => c.birthEmbryoId === m.embryoId);
+      const child = after.children[index];
+      const egg = eggs.find(e => e.members.includes(m));
       assert.equal(child.birth.form,'egg');
       assert.equal(child.birthEmbryoId,m.embryoId);
       assert.equal(child.birthPregnancy,m.childRecord.birthPregnancy);
       assert.equal(child.fathers,m.fathers);
       assert.deepEqual(child.fetalMemories ?? [],m.memory ?? []);
-      assert.ok(Math.abs(child.age-30/365)<1e-9);
-      const source = registrationSource(chat,direct+i);
+      assert.ok(Math.abs(child.age-(chat.minutesPassed-getEggHatchMinute(egg))/525600)<1e-9);
+      const source = registrationSource(chat,index);
       assert.equal(source.birthWeightRatio,child.birthWeightRatio);
       assert.equal(source.race,m.race);
       assert.ok(source.birth && source.prenatalLog);
@@ -987,7 +992,7 @@ function runNaturalMixed(care, seed, protectedStart, realisticLabor) {
         result.phase = q.laborPhase;
         result.organs = finalOrgans.length;
         const recovery = verifyThirdStage(chat, finalOrgans);
-        result.hatch = verifyRecoveryHatching(recovery);
+        result.hatch = verifyEggHatching(recovery);
         return result;
       }
       const block = stage === '第二产程' && getLaborObstruction(p);
@@ -1155,15 +1160,18 @@ function deliveredEggs(provider = null) {
   return JSON.parse(JSON.stringify(chat));
 }
 
-test('恢复孵化：同壳、多枚与直生手足，恢复结束才可注册，跨界快进只算破壳后年龄', () => {
+test('逐蛋孵化：同壳、多枚与直生手足，破壳才可注册，跨界快进只算破壳后年龄', () => {
   const chat = deliveredEggs();
   const fast = structuredClone(chat);
-  const hours = profile(chat).bio.recoveryDays * 24;
+  // 人类 56 天；四胎把母体恢复拉长到 81 天，蛋不等她
+  assert.ok(profile(chat).bio.recoveryDays > 56);
+  const hours = 56 * 24;
   pass(chat,hours-1);
   assert.equal(profile(chat).children.length,1);
   assert.equal(profile(chat).hatchingEggs.length,2);
   pass(chat,1);
   const p = profile(chat);
+  assert.equal(p.base.stage,'产后恢复');
   assert.equal(p.hatchingEggs,undefined);
   assert.match(JSON.stringify(p.notify),/2枚蛋已孵化/);
   assert.deepEqual(p.children.map(c=>c.birth.order),[1,2,3,4]);
@@ -1181,10 +1189,10 @@ test('恢复孵化：同壳、多枚与直生手足，恢复结束才可注册�
   }
 });
 
-test('恢复孵化：跨年恢复、快照回滚、同壳手足命名与注册继承', () => {
+test('逐蛋孵化：跨年孵化、快照回滚、同壳手足命名与注册继承', () => {
   const chat = setup(['胎转卵生','卵生','卵生'],270);
   Math.random = createSeededRandom('hatch-year');
-  profile(chat).base.race = '西方龙';
+  for (const id of [1,2,3]) fetus(chat,id).race = '西方龙';
   fetus(chat,1).shellFate = 'egg';
   Object.assign(organ(chat,1),{kind:'yolk',shellStart:140});
   for (const id of [2,3]) {
@@ -1194,8 +1202,8 @@ test('恢复孵化：跨年恢复、快照回滚、同壳手足命名与注册�
   reconcileNourishment(profile(chat));
   for (const id of [1,2,3]) Object.assign(organ(chat,id),{integrity:0.95,reserve:0.95});
   birth(chat);
-  const days=profile(chat).bio.recoveryDays;
-  assert.ok(days>365);
+  const days=profile(chat).hatchingEggs[0].hatchDays;
+  assert.equal(days,392);
   const advance = day => {
     const r=applyToolCall(chat,{name:'bsPassedTime',arguments:{day}});
     assert.ok(r.applied,r.message);
@@ -1229,15 +1237,14 @@ test('恢复孵化：跨年恢复、快照回滚、同壳手足命名与注册�
   assert.match(registrationSource(chat,2).fetalMemories[0],/同胎的小羽/);
 });
 
-test('恢复孵化：同聊两位母体独立计时，代孕子女破壳后才转交且不重复', () => {
+test('逐蛋孵化：同聊两位母体各算各的，代孕子女破壳后才转交且不重复', () => {
   const chat=deliveredEggs('B');
   const other=deliveredEggs();
   chat.characters.B={...other.characters.A,name:'B'};
   const b=()=>chat.characters.B.profile;
-  const days=profile(chat).bio.recoveryDays;
-  b().bio.recoveryDays=days+7;
+  for (const egg of b().hatchingEggs) egg.hatchDays=63;
   assert.equal(b().children.length,1);
-  pass(chat,days*24);
+  pass(chat,56*24);
   assert.equal(profile(chat).children.length,2);
   assert.equal(b().children.length,3);
   assert.equal(b().hatchingEggs.length,2);
@@ -1251,11 +1258,15 @@ test('恢复孵化：同聊两位母体独立计时，代孕子女破壳后才�
   assert.ok(b().children.slice(3).every(c=>Math.abs(c.age-30/365)<1e-9));
 });
 
-test('恢复孵化：旧交接单没有子女快照，手动结束恢复仍能还原孕日和记忆', () => {
+test('逐蛋孵化：手动结束恢复不催熟也不丢蛋；旧交接单没有子女快照仍能还原孕日和记忆', () => {
   const chat = deliveredEggs();
   for (const egg of profile(chat).hatchingEggs) for (const m of egg.members) delete m.childRecord;
+  const eggs = structuredClone(profile(chat).hatchingEggs);
   const result = applyToolCall(chat,{name:'bsSetMenstrualPhases',arguments:{female:'A',stage:'月经期'}});
   assert.ok(result.applied,result.message);
+  assert.equal(profile(chat).children.length,1);
+  assert.deepEqual(profile(chat).hatchingEggs,eggs);
+  pass(chat,56*24);
   assert.equal(profile(chat).children[1].birth.gestationDays,270);
   assert.equal(profile(chat).children[1].fetalMemories[0].who,1);
   assert.equal(profile(chat).children.length,4);
@@ -1332,7 +1343,7 @@ function extract(chat) {
   assert.ok(result.applied,result.message);
 }
 
-test('恢复孵化：先助产取出同壳双胎再手术，三胎共用孕次并保留原顺位', () => {
+test('逐蛋孵化：先助产取出同壳双胎再手术，三胎共用孕次并保留原顺位', () => {
   const chat = canalCase(['卵生','卵生','胎生']);
   Math.random = createSeededRandom('mixed-extraction');
   delete fetus(chat,3).sacId;
@@ -1344,24 +1355,25 @@ test('恢复孵化：先助产取出同壳双胎再手术，三胎共用孕次�
   birth(chat);
   assert.equal(profile(chat).children.length,1);
   pass(chat,24);
-  const result=verifyRecoveryHatching(JSON.parse(JSON.stringify(chat)));
+  const result=verifyEggHatching(JSON.parse(JSON.stringify(chat)));
   assert.equal(result.registered,2);
 });
 
-test('恢复孵化：自然产同壳蛋等到第三产程与恢复都结束，过期旧档仅补孵一次', () => {
+test('逐蛋孵化：自然产同壳蛋从娩出那刻起算，恢复结束也照自己的时间破壳', () => {
   const chat = canalCase(['卵生','卵生']);
   Math.random = createSeededRandom('natural-hatch');
   pass(chat,0.5);
   assert.equal(profile(chat).base.stage,'第三产程');
+  const [egg] = profile(chat).hatchingEggs;
+  assert.ok(egg.laidAtMinute >= 0 && egg.laidAtMinute <= chat.minutesPassed);
   for (let i = 0; i < 24 && profile(chat).base.stage === '第三产程'; i++) pass(chat,1);
   assert.equal(profile(chat).base.stage,'产后恢复');
   assert.equal(profile(chat).children.length,0);
-  const legacy = structuredClone(chat);
-  legacy.characters.A.profile.base.stage = '月经期';
-  pass(legacy,1);
-  pass(legacy,1);
-  assert.equal(profile(legacy).children.length,2);
-  pass(chat,profile(chat).bio.recoveryDays*24);
+  assert.deepEqual(profile(chat).hatchingEggs,[egg]);
+  const left = getEggHatchMinute(egg) - chat.minutesPassed;
+  applyToolCall(chat,{name:'bsPassedTime',arguments:{minute:left-1}});
+  assert.equal(profile(chat).children.length,0);
+  applyToolCall(chat,{name:'bsPassedTime',arguments:{minute:1}});
   assert.equal(profile(chat).children.length,2);
   assert.equal(profile(chat).children[0].birth.mode,'natural');
 });

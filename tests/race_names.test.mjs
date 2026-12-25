@@ -81,7 +81,7 @@ test('v6 存档迁移：角色、精液、胎儿、孩子与快照里的旧名�
   settings.chatStates['rename-v7'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 26);
+  assert.equal(migrated.schemaVersion, 27);
   const profile = migrated.characters['兔娘'].profile;
   assert.equal(profile.base.race, '月兔x人类');
   assert.deepEqual(profile.base.bloodline, { 月兔: 0.5, 人类: 0.5 });
@@ -114,7 +114,7 @@ test('v9 存档迁移：植物族、真菌族、虫族的旧名在角色、精�
   settings.chatStates['rename-v10'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 26);
+  assert.equal(migrated.schemaVersion, 27);
   const profile = migrated.characters['希尔瓦'].profile;
   assert.equal(profile.base.race, '怪植类x人类');
   assert.deepEqual(profile.base.bloodline, { 怪植类: 0.5, 人类: 0.5 });
@@ -145,7 +145,7 @@ test('v15 存档迁移：怪菌类改名怪蕈类，角色、精方档案与快�
   settings.chatStates['rename-v16'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 26);
+  assert.equal(migrated.schemaVersion, 27);
   const profile = migrated.characters['菇娘'].profile;
   assert.equal(profile.base.race, '怪蕈类-寄生菇x人类');
   assert.deepEqual(profile.base.bloodline, { '怪蕈类-寄生菇': 0.5, 人类: 0.5 });
@@ -175,7 +175,7 @@ test('v22 存档迁移：1.7.4 改名（心魇→图帕、华根蕴桃→华根�
   settings.chatStates['rename-v23'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 26);
+  assert.equal(migrated.schemaVersion, 27);
   const profile = migrated.characters['桃桃'].profile;
   assert.equal(profile.base.race, '华根蕴果x乌尔萨');
   assert.deepEqual(profile.base.bloodline, { 华根蕴果: 0.5, 乌尔萨: 0.5 });
@@ -206,7 +206,7 @@ test('v23 存档迁移：三巨兽改名（比蒙族→洪兽族、雷鸟→穹�
   settings.chatStates['rename-v24'] = chatState;
 
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 26);
+  assert.equal(migrated.schemaVersion, 27);
   const profile = migrated.characters['沧浪'].profile;
   assert.equal(profile.base.race, '渊蛟族x洪兽族');
   assert.deepEqual(profile.base.bloodline, { 渊蛟族: 0.5, 洪兽族: 0.5 });

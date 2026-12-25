@@ -701,6 +701,25 @@ export const TOOL_DEFINITIONS = Object.freeze([
     },
   },
   {
+    name: 'bsIncubateEgg',
+    description: '剧情明确写到待孵蛋换了孵法、换了人或换了冷热时才用；孵化进度由 bsPassedTime 自动累积，照原样孵着不用调用，也不能用它催破壳、定性别或判死活。'
+      + 'site：environment 放在环境里（产后预设，不需要有人孵）；brood 抱孵，由人贴身抱着或趴着孵；pouch 袋孵，放进育儿袋，快 1.5 倍，孵化者要有育儿袋。'
+      + 'holder 只给 brood、pouch：谁在孵，可以是别的已登记角色或精方，省略就是产下它的母体。交给别人、取回、转手都是同一个写法，已孵的进度照算。'
+      + 'heat 是蛋周围的冷热（cool 冰窖雪地、mild 适中、hot 沙滩温泉火山沙），持续到下次改变；省略就跟季节走。只改冷热时可以不给 site。'
+      + 'eggIds 照 hatchingEggList 的 id，一次可以给多颗；有一颗不成立就整批不改。',
+    input_schema: {
+      type: 'object',
+      properties: {
+        eggIds: { type: 'array', items: { type: 'string' }, minItems: 1 },
+        site: { type: 'string', enum: ['environment', 'brood', 'pouch'] },
+        holder: { type: 'string' },
+        heat: { type: 'string', enum: ['cool', 'mild', 'hot'] },
+      },
+      required: ['eggIds'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'bsGrowBody',
     description: '记下角色身材与体质的长期变化：发育长高、发福或消瘦、长年锻炼、久病体弱、经产后身材没恢复或慢慢恢复。female（卵方）与 male（已建档的精方）二选一。'
       + '上次改变之后过了一个生日才能用（看 base.age、base.birthday 与 base.bodyChangedAtAge），之后剧情什么时候写到变化就什么时候记；用后从当下年龄重新起算，还没过生日会被跳过（回传会写还差几天）。'

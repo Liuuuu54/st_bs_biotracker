@@ -20,7 +20,7 @@ test('男、女、双、无任意互转；种族固定性别也能盖过；只�
     assert.equal(out.applied, from !== gender, out.message);
     const after = P(cs);
     assert.equal(after.pregnant.fetuses[0].gender, gender);
-    assert.deepEqual(without(after.pregnant.fetuses[0], ['gender']), without(before.pregnant.fetuses[0], ['gender']));
+    assert.deepEqual(without(after.pregnant.fetuses[0], ['gender', 'sexFixed']), without(before.pregnant.fetuses[0], ['gender']));
     assert.deepEqual(after.base, before.base);
     assert.equal(after.pregnant.effectivePregnantDays, 200);
   }

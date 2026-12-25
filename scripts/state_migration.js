@@ -12,6 +12,7 @@ import {
   getRaceComponents,
   getBloodlineInfo,
   getRacePhysiologyOverride,
+  getRacePhysiologyProfile,
   getRecoveryCoefficientByRace,
   getWeightedRaceParts,
   pickDominantRaceName,
@@ -21,12 +22,13 @@ import { eggQualityFromVitalityLevel, normalizeEggQuality } from './egg_quality.
 import { enablePooledConception } from './pooled_reproduction.js';
 import { reconcileNourishment } from './nourishment.js';
 import { migrateGestationFluid } from './gestation_pools.js';
+import { createEggId, hasEggTiming, isHatchableEgg, isSexSetByHeat, startEggTiming } from './egg_incubation.js';
 
 /**
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 26;
+export const CHAT_STATE_SCHEMA_VERSION = 27;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -503,6 +505,89 @@ function migrateCharacterV25ToV26(character) {
   }
 }
 
+/** v27 以前 41 个卵生族的内置孕速，只给进行中的旧妊娠与母体旧值比对用 */
+export const V26_EGG_SPEEDS = Object.freeze({
+  原兽族: 5, 鸟族: 2, 怪鸟类: 10, 仙鹤: 0.8, 夜枭: 1.5, 鸡蛇族: 2,
+  赛壬: 1.25, 怪植类: 2.5, 爱那温: 2, 群居虫人: 2.5, 怪虫类: 10, 沙虫族: 3,
+  蜥蜴人: 1.25, 怪爬虫类: 2, 恐龙族: 0.8, 触手怪: 5, 蜻蛉族: 3.5, 怪蕈类: 3,
+  玛坦戈: 3, 米戈: 1, 海蛞蝓族: 3.3, 龟族: 0.625, 甲壳族: 1.6, 宝箱怪: 1.67,
+  阿拉克涅: 2, 百足氏: 2, 天狗: 1, 深潜者: 1, 拜亚基: 1.6, 修格斯: 1,
+  狗头人: 2.5, 陆行鸟: 1.6, 企鹅族: 1.4, 禾灵: 2.2, 脉望: 2.5, 杜鹃族: 3.8,
+  穹鹏族: 0.9, 怪鱼类: 4, 飞棍: 8, 蜂鸟: 3.5, 独居虫人: 4,
+});
+
+/** 种族（含混血）在 1.8.0 前后的内置孕速；没有受调速影响的成分回 null。百科覆写过孕速的成分照覆写，不算受影响 */
+function getEggSpeedChange(race, bloodline) {
+  let oldDays = 0, newDays = 0, total = 0, changed = false;
+  for (const { name, weight } of getWeightedRaceParts(race, bloodline)) {
+    const current = Number(getRacePhysiologyProfile(name)?.gestationSpeciesSpeed);
+    if (!(current > 0)) continue;
+    const affected = Object.hasOwn(V26_EGG_SPEEDS, name) && getRacePhysiologyOverride(name)?.gestationSpeciesSpeed == null;
+    changed ||= affected;
+    oldDays += weight / (affected ? V26_EGG_SPEEDS[name] : current);
+    newDays += weight / current;
+    total += weight;
+  }
+  return changed && oldDays > 0 ? { before: total / oldDays, after: total / newDays } : null;
+}
+
+/**
+ * 旧存档的待孵蛋原本等母体恢复结束才破壳：把剩下的恢复时间换成蛋自己的剩余孵化时间，只换算一次。
+ * 恢复早已结束的下次推进就破壳；还在分娩、或恢复天数缺失的，从现在起孵满该族天数（timingEstimated）。
+ */
+function startPendingEggTiming(profile, minutesPassed) {
+  if (!Array.isArray(profile.hatchingEggs)) return;
+  const now = Math.max(0, Math.round(Number(minutesPassed) || 0));
+  const stage = String(profile.base?.stage || '');
+  const { recoveryDays } = profile.bio || {};
+  const { days } = profile.base || {};
+  let left = 0;
+  if (stage === '产后恢复') left = Number.isFinite(recoveryDays) && Number.isFinite(days) ? Math.max(0, recoveryDays - days) : null;
+  else if (['第一产程', '第二产程', '第三产程'].includes(stage)) left = null;
+  for (const [index, egg] of profile.hatchingEggs.entries()) {
+    if (!isHatchableEgg(egg) || hasEggTiming(egg)) continue;
+    egg.id ||= createEggId(egg, egg.birthPregnancy || `legacy${index + 1}`);
+    startEggTiming(egg, now);
+    egg.laidAtMinute = null;
+    if (left === null) egg.timingEstimated = true;
+    else {
+      egg.hatchDays = Math.max(egg.hatchDays, left);
+      egg.incubatedDays = egg.hatchDays - left;
+    }
+  }
+}
+
+/**
+ * v26 → v27（1.8.0 卵生孕期减半）：已经怀上的逐胎冻结旧孕速，照原速怀完；母体自己的孕速换成新值，下一胎才照新表。
+ * 沉睡中的胚胎还没开始妊娠，醒来着床照新表。手动改过母体孕速的不动。
+ */
+function migrateCharacterV26ToV27(character, { minutesPassed = 0 } = {}) {
+  const profile = character?.profile;
+  if (!profile || typeof profile !== 'object') return;
+  startPendingEggTiming(profile, minutesPassed);
+  const fetuses = (Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : []).filter(Boolean);
+  for (const fetus of fetuses) {
+    // 旧存档里已经看得到的性别不改成未定
+    if (isSexSetByHeat(fetus)) fetus.sexFixed = true;
+    if (fetus.legacyEggSpeed != null) continue;
+    const change = getEggSpeedChange(fetus.race, fetus.bloodline);
+    if (change) fetus.legacyEggSpeed = change.before;
+  }
+  const change = getEggSpeedChange(profile.base?.race || '人类', profile.base?.bloodline);
+  const bio = profile.bio;
+  if (!change || !bio || typeof bio !== 'object') return;
+  const original = character.runtime?.originalPregnancyBio;
+  if (original) {
+    if (isClose(original.gestationSpeciesSpeed, change.before)) original.gestationSpeciesSpeed = change.after;
+  } else if (isClose(bio.gestationSpeciesSpeed, change.before)) {
+    // 还没着床或缺孕前快照：这一胎照旧速走，另记产后要回到的新值
+    if (fetuses.length) {
+      character.runtime = { ...(character.runtime || {}), originalPregnancyBio: {
+        gestationSpeciesSpeed: change.after, birthDifficulty: bio.birthDifficulty, breedTolerance: bio.breedTolerance } };
+    } else bio.gestationSpeciesSpeed = change.after;
+  }
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -536,6 +621,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   23: migrateCharacterV23ToV24,
   24: migrateCharacterV24ToV25,
   25: migrateCharacterV25ToV26,
+  26: migrateCharacterV26ToV27,
 });
 
 export function getChatStateSchemaVersion(chatState) {

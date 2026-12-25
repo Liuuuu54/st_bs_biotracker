@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { deriveFetusAncestry, getEmbryoTypeByRace, getFetusInheritanceTag, getMergedRacePhysiologyProfile, getRaceSpermStorageDays, pickDominantRaceName } from '../scripts/race_config.js';
+import { setRacePhysiologyOverrides, deriveFetusAncestry, getEmbryoTypeByRace, getFetusInheritanceTag, getMergedRacePhysiologyProfile, getRaceSpermStorageDays, pickDominantRaceName } from '../scripts/race_config.js';
 import { applyRegistryChildInheritance, applyRegistryChildToSire } from '../scripts/registry.js';
 import { getSpermStorageDays } from '../scripts/sperm_store.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
@@ -43,7 +43,9 @@ test('没有免疫时照核型：人类母亲怀深潜者（雄核）的孩子�
   assert.equal(fetus.paternalTie, undefined);
 });
 
-test('万族相容的母亲一律混血，平手的胚型随父方，并把平手随父带到孩子', () => {
+test('万族相容的母亲一律混血，孕速平手的胚型随父方，并把平手随父带到孩子', t => {
+  setRacePhysiologyOverrides({深潜者:{gestationSpeciesSpeed:1}});
+  t.after(() => setRacePhysiologyOverrides({}));
   const chatState = setup({ crossSpecies: true });
   assert.equal(inject(chatState).applied, true);
   const [fetus] = chatState.characters.A.profile.pregnant.fetuses;
@@ -124,13 +126,16 @@ test('异种精液提示的难度算式与实际受精计算一致', () => {
 
 // 1.6.4：所有「混血取主血统」的特征共用一套平手规则——平常随母，万族相容受孕的（paternalTie）随父
 const TIED = { 蜥蜴人: 0.5, 人类: 0.5 };
-test('主血统平手：平常随母，paternalTie 随父；不知道那一方时照写法「父x母」', () => {
+test('主血统平手：平常随母，paternalTie 随父；不知道那一方时照写法「父x母」', t => {
   assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED), '人类', '不知道母方：取后写的母系');
   assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED, '蜥蜴人'), '蜥蜴人', '知道母方：取母方占比较高的');
   assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED, null, null, { paternalTie: true }), '蜥蜴人', '不知道父方：取先写的父系');
   assert.equal(pickDominantRaceName('蜥蜴人x人类', TIED, '蜥蜴人', null, { paternalTie: true, fatherRace: '人类' }), '人类', '随父时看父方，不看母方');
-  // 胚型的最后一关也一样（孕速平手的一对：人类、深潜者）
+  // 新版深潜者孕期较短，血脉各半时先看孕期。再用覆写还原同孕速的平手情形。
   const even = { 深潜者: 0.5, 人类: 0.5 };
+  assert.equal(getEmbryoTypeByRace('深潜者x人类', even, null, { paternalTie: true }), '胎生');
+  setRacePhysiologyOverrides({深潜者:{gestationSpeciesSpeed:1}});
+  t.after(() => setRacePhysiologyOverrides({}));
   assert.equal(getEmbryoTypeByRace('深潜者x人类', even), '胎生', '取后写的人类');
   assert.equal(getEmbryoTypeByRace('深潜者x人类', even, null, { paternalTie: true }), '卵生', '随父取先写的深潜者');
   // 各特征跟着走：储精（蜥蜴人 60 天、人类没有）

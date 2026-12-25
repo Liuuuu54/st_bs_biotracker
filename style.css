@@ -2239,7 +2239,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   padding: 6px 0;
   font-size: 0.88em;
   overflow-wrap: anywhere;
@@ -2247,6 +2247,11 @@
 
 #bs-biotracker-settings .bs-bt-hatching-eggs li > span:nth-child(2) {
   text-wrap: balance;
+}
+
+#bs-biotracker-settings .bs-bt-egg-timing {
+  grid-column: 2 / -1;
+  opacity: 0.75;
 }
 
 #bs-biotracker-settings .bs-bt-hatching-eggs li + li {

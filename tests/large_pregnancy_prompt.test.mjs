@@ -23,7 +23,7 @@ test('五胚型说明与百科只讲现行机制，不预告特殊经期或强�
     assert.equal(lore.split(block).length,2);
   }
   assert.doesNotMatch(lore,/月[经經蛋]|空卵|卵囊|未受精|子[宫宮][内內]膜|週期性|周期性/);
-  assert.match(lore,/恢复结束时孵化/);
+  assert.match(lore,/各自计时孵化/);
   assert.match(lore,/生胎或转卵/);
   assert.match(lore,/共生核/);
   assert.match(lore,/子宫乳/);

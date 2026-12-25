@@ -36,13 +36,16 @@ export function hasPouch(base = {}) {
 
 /**
  * 特写要不要画育儿袋、袋里有什么。只有产后恢复期、这次有活产（base.pouchBrood）时袋里有幼体。没有袋回传 null。
+ * 1.8.0：给了 eggs（袋里实际的蛋数，见 countPouchedEggs）就照它，不看产后的 pouchBrood 是不是蛋；替别人孵、恢复期外也算。
  */
-export function getPouchView(base = {}) {
+export function getPouchView(base = {}, eggs = null) {
   if (!hasPouch(base)) return null;
   const brood = base.stage === '产后恢复' && base.pouchBrood && Number(base.pouchBrood.count) >= 1
     ? { count: Math.round(Number(base.pouchBrood.count)), kind: ['fetus', 'egg', 'blob'].includes(base.pouchBrood.kind) ? base.pouchBrood.kind : 'fetus' }
     : null;
-  return { brood };
+  if (eggs === null) return { brood };
+  if (brood && brood.kind !== 'egg') return eggs > 0 ? { brood, eggs } : { brood };
+  return { brood: eggs > 0 ? { count: eggs, kind: 'egg' } : null };
 }
 
 // 袋里的东西撑成几胎的孕肚：胎、蛋照数量（最多 3），不定型算 2
