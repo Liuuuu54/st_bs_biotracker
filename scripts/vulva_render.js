@@ -80,6 +80,8 @@ export const VULVA_DEFAULTS = Object.freeze({
   "presenting-style": "silhouette",
   "presenting-angle": "left",
   "prolapse": "0",
+  "anal-prolapse": "0",
+  "anal-fissure": "off",
   "section-preset": "off",
   "section-variant": "human-duplex",
   "chamber-fill": "left",
@@ -91,7 +93,7 @@ export const VULVA_DEFAULTS = Object.freeze({
   "sword-offset": "0"
 });
 const DEFAULTS = VULVA_DEFAULTS;
-const FIELD_IDS = ["layout","visual-maturity","visual-maturity-value","visual-traces","visual-traces-value","human-sire","single-sire","single-role","sire-form","swordScrotum","swordTip","swordShaft","swordKnot","swordBarbs","swordTwin","swordLock","lock-phase","channel","sword-pulse","anus-shape","anus-color","race-preset","chimera-outlet","pouchBrood","canvas-background","edge-decoration","uterus-overlay","uterus-overlay-color","canal-material","material-light","translucent","anal-sword-size","anal-residue","play-anal-fit","hymen","play-deflower","tube-diameter","tube-texture","tube-tip","outlet-body","cloacal-rim","outlet-shape","outlet-decoration","shape","outer-shape","clitoral-length","skin","tone","libido","libido-value","sire-reserve","sire-reserve-value","sperm-quality","sperm-quality-value","pregnancy","flow","urine","stool","fit","descent","weight","weight-value","effort","fatigue","fatigue-value","parity","recovery","recovery-value","play-recovery","replay","combine","readout","presenting-position","presenting-style","presenting-angle","prolapse","section-preset","section-variant","chamber-fill","vaginal-septum"];
+const FIELD_IDS = ["layout","visual-maturity","visual-maturity-value","visual-traces","visual-traces-value","human-sire","single-sire","single-role","sire-form","swordScrotum","swordTip","swordShaft","swordKnot","swordBarbs","swordTwin","swordLock","lock-phase","channel","sword-pulse","anus-shape","anus-color","race-preset","chimera-outlet","pouchBrood","canvas-background","edge-decoration","uterus-overlay","uterus-overlay-color","canal-material","material-light","translucent","anal-sword-size","anal-residue","play-anal-fit","hymen","play-deflower","tube-diameter","tube-texture","tube-tip","outlet-body","cloacal-rim","outlet-shape","outlet-decoration","shape","outer-shape","clitoral-length","skin","tone","libido","libido-value","sire-reserve","sire-reserve-value","sperm-quality","sperm-quality-value","pregnancy","flow","urine","stool","fit","descent","weight","weight-value","effort","fatigue","fatigue-value","parity","recovery","recovery-value","play-recovery","replay","combine","readout","presenting-position","presenting-style","presenting-angle","prolapse","anal-prolapse","anal-fissure","section-preset","section-variant","chamber-fill","vaginal-septum"];
 
 /**
  * 建一個外陰正面的繪圖器。canvas 是 96×120 的畫布；options.reducedMotion 為 true 時動畫停在代表格。
@@ -410,17 +412,178 @@ export function createVulvaRenderer(canvas, options = {}) {
     frontContext.restore();
   }
 
+  function rosettePoints(cx, cy, rx, ry, lobeAmp = 0, lobes = 5, phase = -Math.PI / 2, steps = 18) {
+    const points = [];
+    for (let i = 0; i < steps; i++) {
+      const angle = i * 2 * Math.PI / steps;
+      const lobe = lobeAmp ? 1 + lobeAmp * Math.cos(lobes * angle + phase) : 1;
+      points.push([cx + Math.cos(angle) * rx * lobe, cy + Math.sin(angle) * ry * lobe]);
+    }
+    return points;
+  }
+
+  // 脫肛與痔瘡（1.8.1）：I–II 度表現局部小痔核（平時克制、用力探出），III–IV 度展開為柔和的同心花苞軟墊；
+  // 同步支援便意排氣脈動與肛門擴張動畫（擴張時中心開口撐大、肉墊隨外緣外推）
+  function drawAnalProlapseTissue(level, opening, anusColor, stool, expansion) {
+    if (level <= 0) return null;
+    const cx = opening.centerX;
+    const cy = opening.centerY;
+    const bulge = stool?.bulge ?? 0;
+    const tighten = stool?.tighten ?? 0;
+    const exp = expansion !== null && expansion !== undefined ? Math.max(0, expansion) : 0;
+    const rimShadow = uterusShade(mix(anusColor, basePalette.cavityDeep, .62));
+    const outerDark = uterusShade(mix(basePalette.wallDark, anusColor, .22));
+    const bodyMain = uterusShade(mix(basePalette.wall, basePalette.wallLight, .20 + .12 * bulge));
+    const bodyLight = uterusShade(mix(basePalette.wallLight, basePalette.lining, .35));
+    const highlight = uterusShade(mix(basePalette.lining, basePalette.shine, .48));
+    const dimpleOuter = uterusShade(basePalette.cavity);
+    const dimpleCore = uterusShade(basePalette.cavityDeep);
+    const transparent = fields.translucent.value === 'on';
+    const fillCushion = (color, points, textured = false, strength = .48) => {
+      if (textured && transparent) {
+        frontContext.save();
+        frontContext.globalAlpha = .78;
+      }
+      polygon(color, points, frontContext);
+      if (textured) canalTexture(frontContext, color, points, strength);
+      if (textured && transparent) frontContext.restore();
+    };
+    const drawNodule = (nx, ny, rx, ry, soft = false) => {
+      fillCushion(rimShadow, rosettePoints(nx, ny, rx + .75, ry + .65, 0, 4, 0, 12));
+      fillCushion(outerDark, rosettePoints(nx, ny, rx + .15, ry + .15, 0, 4, 0, 12));
+      const fill = soft ? mix(outerDark, bodyMain, .68) : bodyMain;
+      fillCushion(fill, rosettePoints(nx, ny - .1, rx * .86, ry * .84, 0, 4, 0, 12), !soft, .42);
+      fillCushion(soft ? mix(bodyMain, bodyLight, .38) : bodyLight,
+        rosettePoints(nx - rx * .12, ny - ry * .26, Math.max(.8, rx * .52), Math.max(.6, ry * .36), 0, 4, 0, 10));
+      if (!soft && rx >= 2.2) {
+        fillCushion(highlight, rosettePoints(nx - rx * .2, ny - ry * .34, Math.max(.65, rx * .24), Math.max(.5, ry * .18), 0, 4, 0, 8));
+      }
+    };
+
+    if (level === 1) {
+      // I 度·肛內墜脹（輕微內痔）：平時近乎看不出，僅一側內緣略帶一點暖色微脹，用力時稍明顯；擴張時貼在撐開的口緣
+      const pushOut = 1 + exp * .85;
+      const nx = cx + (1.45 + .45 * bulge) * pushOut;
+      const ny = cy + (.55 + .25 * bulge) * (1 + exp * .25);
+      const rx = 1.25 + .55 * bulge;
+      const ry = .95 + .35 * bulge;
+      drawNodule(nx, ny, rx, ry, true);
+      return null;
+    }
+
+    if (level === 2) {
+      // II 度·用力時脫出（內痔痔塊）：局部不對稱的 1–2 顆小圓軟丘，平時微探、用力時鼓出，擴張時被推到口緣外側不擋洞口
+      const pushX = 1 + exp * .95;
+      const pushY = 1 + exp * .30;
+      const swell = 1 + .32 * bulge - .14 * tighten;
+      // 主痔核（右下四～五點鐘方向）
+      drawNodule(
+        cx + (2.0 + .55 * bulge) * pushX,
+        cy + (.75 + .25 * bulge) * pushY,
+        2.35 * swell,
+        1.85 * swell,
+        false,
+      );
+      // 副痔核（左下七～八點鐘方向）：平時只露極小一角，便意用力時明顯鼓成第二顆小軟球
+      if (bulge > .15 || exp > .15) {
+        const sub = Math.max(.55, Math.min(1, .55 + .6 * bulge + .25 * exp));
+        drawNodule(
+          cx - (2.15 + .45 * bulge) * pushX,
+          cy + (.65 + .2 * bulge) * pushY,
+          1.95 * sub,
+          1.50 * sub,
+          false,
+        );
+      } else {
+        drawNodule(cx - 1.75 * pushX, cy - .45 * pushY, 1.25, .95, true);
+      }
+      return null;
+    }
+
+    if (level === 3) {
+      // III 度·脫出後要推回（脫肛）：飽滿圓整的單層花瓣軟墊；擴張時整體外撐、中心開口隨擴張量明顯撐大
+      const baseScale = 1 + .15 * bulge - .07 * tighten;
+      const rx = Math.min(13.5, 7.1 * baseScale * (1 + exp * .34));
+      const ry = Math.min(6.4, 4.8 * baseScale * (1 + exp * .14));
+      fillCushion(rimShadow, rosettePoints(cx, cy, rx + 1.0, ry + .95, .045 * (1 - exp * .3), 5, -Math.PI / 2, 20));
+      fillCushion(outerDark, rosettePoints(cx, cy, rx + .2, ry + .2, .045 * (1 - exp * .3), 5, -Math.PI / 2, 20));
+      fillCushion(bodyMain, rosettePoints(cx, cy - .2, rx * .88, ry * .85, .04 * (1 - exp * .3), 5, -Math.PI / 2, 20), true, .50);
+      if (exp < .75) {
+        fillCushion(outerDark, rosettePoints(cx, cy + .35, rx * .64, ry * .56, .03, 5, Math.PI / 2, 16));
+        fillCushion(mix(bodyMain, bodyLight, .24), rosettePoints(cx, cy + .1, rx * .55, ry * .47, .02, 5, -Math.PI / 2, 16), true, .38);
+      }
+      fillCushion(bodyLight, rosettePoints(cx, cy - ry * (.28 + .10 * exp), rx * .62, ry * .32, 0, 4, 0, 14));
+      fillCushion(highlight, rosettePoints(cx - 1.0, cy - ry * (.36 + .10 * exp), rx * .30, ry * .14, 0, 4, 0, 10));
+      const openT = Math.min(1, exp / 1.15);
+      const dRx = Math.max(1.2, rx * (.21 + .38 * openT) + .55 * bulge - .30 * tighten);
+      const dRy = Math.max(.75, ry * (.17 + .36 * openT) + .25 * bulge - .15 * tighten);
+      const dimpleY = cy + .45 * (1 - openT * .65);
+      fillCushion(dimpleOuter, rosettePoints(cx, dimpleY, dRx + .65, dRy + .45, 0, 4, 0, 14));
+      fillCushion(dimpleCore, rosettePoints(cx, dimpleY, dRx, dRy, 0, 4, 0, 14));
+      return { centerX: cx, centerY: cy + .4, width: rx, depth: ry };
+    }
+
+    // IV 度·脫出推不回去（重度脫肛）：雙層同心花苞軟墊；擴張時中心洞口明顯撐大、外環隨之橫向展平
+    const baseScale = 1 + .12 * bulge - .05 * tighten;
+    const rx = Math.min(15.5, 9.4 * baseScale * (1 + exp * .30));
+    const ry = Math.min(7.2, 6.2 * baseScale * (1 + exp * .10));
+    fillCushion(rimShadow, rosettePoints(cx, cy, rx + 1.05, ry + .95, .048 * (1 - exp * .3), 6, -Math.PI / 2, 24));
+    fillCushion(outerDark, rosettePoints(cx, cy, rx + .2, ry + .2, .048 * (1 - exp * .3), 6, -Math.PI / 2, 24));
+    fillCushion(bodyMain, rosettePoints(cx, cy - .2, rx * .90, ry * .86, .042 * (1 - exp * .3), 6, -Math.PI / 2, 24), true, .55);
+    fillCushion(bodyLight, rosettePoints(cx, cy - ry * .44, rx * .66, ry * .24, 0, 4, 0, 14));
+    const openT = Math.min(1, exp / 1.15);
+    if (openT < .85) {
+      const ringScale = 1 + openT * .16;
+      fillCushion(rimShadow, rosettePoints(cx, cy + .35 * (1 - openT * .5), rx * Math.min(.78, .67 * ringScale), ry * Math.min(.74, .62 * ringScale), .035 * (1 - openT * .5), 6, Math.PI / 6, 20));
+      fillCushion(outerDark, rosettePoints(cx, cy + .30 * (1 - openT * .5), rx * Math.min(.73, .61 * ringScale), ry * Math.min(.69, .56 * ringScale), .035 * (1 - openT * .5), 6, Math.PI / 6, 20));
+      fillCushion(mix(bodyMain, bodyLight, .34), rosettePoints(cx, cy + .18 * (1 - openT * .5), rx * Math.min(.66, .53 * ringScale), ry * Math.min(.60, .47 * ringScale), .03 * (1 - openT * .5), 5, -Math.PI / 2, 18), true, .42);
+    }
+    fillCushion(bodyLight, rosettePoints(cx, cy - ry * (.08 + .24 * openT), rx * .40, ry * .20, 0, 4, 0, 12));
+    fillCushion(highlight, rosettePoints(cx - 1.1, cy - ry * (.14 + .24 * openT), rx * .23, ry * .11, 0, 4, 0, 10));
+    const dRx = Math.max(1.3, rx * (.19 + .38 * openT) + .65 * bulge - .30 * tighten);
+    const dRy = Math.max(.85, ry * (.15 + .36 * openT) + .28 * bulge - .15 * tighten);
+    const dimpleY = cy + .6 * (1 - openT * .7);
+    fillCushion(dimpleOuter, rosettePoints(cx, dimpleY, dRx + .7, dRy + .45, 0, 4, 0, 14));
+    fillCushion(dimpleCore, rosettePoints(cx, dimpleY, dRx, dRy, 0, 4, 0, 14));
+    return { centerX: cx, centerY: cy + .5, width: rx, depth: ry };
+  }
+
+  // 肛裂（1.8.1）：下緣六點鐘位置一道細小的微紅裂痕，跟隨主題的經血色、克制不血腥
+  function drawAnalFissure(opening, analProlapse) {
+    const blood = flowEffects.period.color;
+    const darkLine = mix(blood, basePalette.cavityDeep, .42);
+    const x = Math.round(opening.centerX);
+    const y = Math.min(117, Math.round(opening.centerY + opening.depth - (analProlapse >= 3 ? .5 : 0)));
+    frontContext.fillStyle = darkLine;
+    frontContext.fillRect(x, y - 1, 1, 2);
+    frontContext.fillStyle = blood;
+    frontContext.fillRect(x, y, 1, 1);
+    if (y + 1 < canvas.height) {
+      frontContext.fillStyle = mix(blood, basePalette.wallLight, .45);
+      frontContext.fillRect(x + 1, y, 1, 1);
+    }
+  }
+
   function drawSeparateAnus(expansion, stool, residueElapsed) {
-    const growth = expansion ?? (stool.bulge * .55 - stool.tighten * .29);
+    const analProlapse = Math.max(0, Math.min(4, Number(fields['anal-prolapse'].value) || 0));
+    const analFissure = fields['anal-fissure'].value === 'on';
+    const baseGrowth = expansion ?? (stool.bulge * .55 - stool.tighten * .29);
+    const growth = baseGrowth + [0, .04, .12, .38, .55][analProlapse];
     const shape = selectedAnusShape(false);
     const size = shape === 'small' ? 4 : shape === 'large' ? 7.5 : 5.6;
-    const centerY = { claude: 111, gpt: 110, gemini: 110 }[shape] ?? 112;
+    const baseCenterY = { claude: 111, gpt: 110, gemini: 110 }[shape] ?? 112;
+    const centerY = baseCenterY - [0, 0, 0, 1, 2][analProlapse];
     const depth = 3 * (1 + .25 * growth);
     const opening = { centerX: 48, centerY, width: size * (1 + growth), depth };
     const color = fields['anus-color'].value;
-    drawAnusOpening(shape, opening, color, stool.bulge, 0, .57, false, frontContext);
-    drawAnalResidue(opening, shape, residueElapsed);
-    drawStoolGas(frontContext, stool.gas, opening.centerX + opening.width * .25, 113);
+    drawAnusOpening(shape, opening, color, Math.min(1, stool.bulge + [0, .12, .26, .5, .65][analProlapse]), 0, .57, false, frontContext);
+    const prolapsedOpening = analProlapse > 0
+      ? drawAnalProlapseTissue(analProlapse, opening, color, stool, expansion)
+      : null;
+    if (analFissure) drawAnalFissure(prolapsedOpening || opening, analProlapse);
+    drawAnalResidue(prolapsedOpening || opening, prolapsedOpening ? 'large' : shape, residueElapsed);
+    const gasOrigin = prolapsedOpening || opening;
+    drawStoolGas(frontContext, stool.gas, gasOrigin.centerX + gasOrigin.width * .25, prolapsedOpening ? Math.min(115, gasOrigin.centerY + 1) : 113);
   }
 
   function drawFrontView(separateAnus, analExpansion, stool, analResidueElapsed) {

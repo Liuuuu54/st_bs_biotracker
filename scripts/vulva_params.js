@@ -6,6 +6,7 @@ import { getBaseRaceName, getCharacterOutletLayout, pickDominantRaceName } from 
 import { toTraditionalName } from './race_names.js';
 import { getSireQualityState, getSireRecord } from './sires.js';
 import { getProlapseGrade } from './prolapse.js';
+import { getAnalProlapseGrade, hasAnalFissure } from './anal_prolapse.js';
 import { getExcretionUrgency, getLaborEffort, getLibidoCap, getPresentingAmnionDurability } from './tools.js';
 import { getStageProgress } from './stage_progress.js';
 
@@ -154,6 +155,8 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
   params.urine = String(urgency.urine);
   params.stool = String(urgency.stool);
   params.prolapse = String(Math.max(0, Math.min(4, getProlapseGrade(profile) || 0)));
+  params['anal-prolapse'] = String(Math.max(0, Math.min(4, getAnalProlapseGrade(profile) || 0)));
+  params['anal-fissure'] = hasAnalFissure(profile, Number(chatState?.minutesPassed) || 0) ? 'on' : 'off';
 
   // 经产与产后回缩
   params.parity = String(Math.max(0, Math.min(3, Math.floor(Number(profile.experience?.naturalBirthExperience) || 0))));

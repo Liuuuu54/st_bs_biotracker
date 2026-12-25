@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as state from '../scripts/state.js';
+import { setProlapseEnabled } from '../scripts/prolapse.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
 import { VULVA_DEFAULTS } from '../scripts/vulva_render.js';
 import { VULVA_RACE_PRESETS } from '../scripts/vulva_race_presets.js';
@@ -207,4 +208,39 @@ test('肛门造型不绑布局：没选是小型，孕夫的肛门产道也一�
   const chat = setup({ outletLayout: 'anal' });
   chat.characters.A.profile.display = { anusShape: 'large' };
   assert.equal(params(chat)['anus-shape'], 'large');
+});
+
+test('脱肛与肛裂：独立肛门照分级与愈合时间送给外阴图；共用开口与关闭开关时不画', () => {
+  const normal = setup();
+  assert.deepEqual([params(normal)['anal-prolapse'], params(normal)['anal-fissure']], ['0', 'off']);
+
+  const chat = setup({ analProlapse: 3.6, analFissureUntil: 2000 });
+  chat.minutesPassed = 1000;
+  assert.deepEqual([params(chat)['anal-prolapse'], params(chat)['anal-fissure']], ['3', 'on']);
+
+  chat.minutesPassed = 2000;
+  assert.equal(params(chat)['anal-fissure'], 'off', '肛裂到期就不画');
+
+  const uro = setup({ race: '豕族', analProlapse: 2.2, analFissureUntil: 2000 });
+  uro.minutesPassed = 500;
+  assert.deepEqual([params(uro)['anal-prolapse'], params(uro)['anal-fissure']], ['2', 'on'], '尿生殖共道肛门独立');
+
+  const tube = setup({ race: '鬣狗族', analProlapse: 4 });
+  assert.equal(params(tube)['anal-prolapse'], '4', '管状肛门独立');
+
+  const cloaca = setup({ race: '蛇人', analProlapse: 3.5, analFissureUntil: 2000 });
+  cloaca.minutesPassed = 500;
+  assert.deepEqual([params(cloaca)['anal-prolapse'], params(cloaca)['anal-fissure']], ['0', 'off'], '泄殖腔不画独立脱肛');
+
+  const analBirth = setup({ outletLayout: 'anal', analProlapse: 3.5, analFissureUntil: 2000 });
+  analBirth.minutesPassed = 500;
+  assert.deepEqual([params(analBirth)['anal-prolapse'], params(analBirth)['anal-fissure']], ['0', 'off'], '肛门分娩走宫脱');
+
+  try {
+    setProlapseEnabled(false);
+    chat.minutesPassed = 1000;
+    assert.deepEqual([params(chat)['anal-prolapse'], params(chat)['anal-fissure']], ['0', 'off'], '关掉开关不画');
+  } finally {
+    setProlapseEnabled(true);
+  }
 });
