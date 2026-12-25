@@ -28,6 +28,20 @@ export function getRejectionPainLevel(crisis) {
   const worst = Object.values(crisis?.losses || {}).reduce((top, entry) => Math.max(top, Number(entry?.total) || 0), 0);
   return Math.max(REJECTION_PAIN_MIN, Math.min(REJECTION_PAIN_MAX, REJECTION_PAIN_MIN + REJECTION_PAIN_PER_LOSS_RATE * (worst / totalHours)));
 }
+/** 排斥搅动极性（1.8.1）：照疼痛强度加快累积，最痛时 +40% */
+export const REJECTION_FLUX_BONUS = 0.4;
+export function getRejectionFluxFactor(crisis) {
+  return 1 + REJECTION_FLUX_BONUS * getRejectionPainLevel(crisis) / REJECTION_PAIN_MAX;
+}
+
+/** 转化落地时的初生极性（1.8.1）：瞬间转化 +30，拖得越久越缓，一天以上 +20 */
+export const TRANSFORM_FLUX_SUDDEN = 30;
+export const TRANSFORM_FLUX_GRADUAL = 20;
+export function getTransformInitialFlux(hours = 0) {
+  const share = Math.max(0, Math.min(1, (Number(hours) || 0) / 24));
+  return Math.round((TRANSFORM_FLUX_SUDDEN - (TRANSFORM_FLUX_SUDDEN - TRANSFORM_FLUX_GRADUAL) * share) * 100) / 100;
+}
+
 /** 危机中的亲近（bonding）另外加健康：slight／significant／severe */
 export const REJECTION_BONDING_HEALTH = Object.freeze({ slight: 3, significant: 6, severe: 10 });
 /** 熬过排斥的胎儿亲密度 +2 */

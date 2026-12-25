@@ -137,6 +137,7 @@ import {
   getRaceOutletOptions,
   getRaceSwordSuggestion,
   getNormalLitterSize,
+  getBaseDerivedTypeName,
   getDerivedTypeFluxProfile,
 } from './race_config.js';
 import { getFetalGrowth, getFetalGrowthRate, getFetalKickStrength, getFetalLoadFactor } from './fetal_growth.js';
@@ -162,6 +163,8 @@ import {
   describeDerivedTransform, getAffinityCoefficient, getRejectionHours, getRejectionLoss, normalizeDerivedTransformLog,
   remapInheritanceProgress, resolveDerivedTypeInput,
   BODY_TRANSFORMS,
+  getRejectionFluxFactor,
+  getTransformInitialFlux,
 } from './derived_transform.js';
 import { SPECIAL_TOOLS, getDisabledSpecialToolNames, normalizeSpecialTools } from './world_mode.js';
 import { getFetalSizeTier } from './fetal_size.js';
@@ -4194,8 +4197,8 @@ const ROUTINE_NEED_RATIO = 60 / 150;
 export const ROUTINE_INTERVAL_HOURS = Object.freeze({ urine: 4, thirst: 3, food: 5, stool: 24, sleep: 16, odor: 24, companionship: 72 });
 /**
  * 衍生种族的极性需求（1.5.4）：flux 是一种平衡，没解放就沿着目前的方向（正往更正、负往更负，0 时往正）慢慢偏，
- * 约两天到满；心理压力与快积照样加速。照常生活里约一天解放一次。
- * 怀胎是否带衍生血脉、转化进度怎么影响 flux 还没做（见 plan）。
+ * 步调 1 约两天到 100；心理压力与快积照样加速。照常生活里约一天解放一次。
+ * 1.8.1 起乘衍生类型自己的步调（getDerivedFluxPace），累积得快就解放得勤；不看原种族的代谢型。
  */
 export const HOURLY_FLUX_RATE = 100 / 48;
 const ROUTINE_FLUX_INTERVAL_HOURS = 24;
@@ -4205,7 +4208,14 @@ function getFluxStressMultiplier(profile) {
   return clampNumber(1 + ((clampNumber(profile?.base?.psyStress, 0, 200, 100) - 100) / 200), 0.5, 1.5, 1.0);
 }
 
-function driftDerivedFlux(profile, amount, factor = 1) {
+/** 衍生类型的极性步调（1.8.1），见 DERIVED_TYPE_FLUX_PROFILES；没有收录回 1 */
+export function getDerivedFluxPace(profile) {
+  const pace = Number(getDerivedTypeFluxProfile(profile?.base?.derivedType)?.fluxPace);
+  return pace > 0 ? pace : 1;
+}
+
+/** factor 没给时（敲胎盘等一次性的增量）照当下有没有血脉排斥 */
+function driftDerivedFlux(profile, amount, factor = getRejectionFluxFactor(profile?.pregnant?.rejectionCrisis)) {
   if (!(amount > 0) || !hasDerivedMetabolism(profile)) return;
   const metabolism = profile.metabolism || {};
   const direction = getDerivedFluxDirection(metabolism.flux, 1);
@@ -4220,7 +4230,7 @@ function driftDerivedFlux(profile, amount, factor = 1) {
  * 跳过的总时数除以各自的处理间隔，余数乘上累积速度。跳不同长度落点就不同，不会六项都整整齐齐停在同一格；
  * 同样的跳跃得到同样的结果（不用乱数）。最后仍压在「中」以下。
  */
-function settleRoutineNeeds(profile, hours, tick = {}) {
+function settleRoutineNeeds(profile, hours, tick = {}, { accrued = true } = {}) {
   if (profile?.immune?.metabolism || !profile?.metabolism) return;
   ensureNeedPools(profile);
   const metabolism = profile.metabolism;
@@ -4249,12 +4259,21 @@ function settleRoutineNeeds(profile, hours, tick = {}) {
     }
   }
   if (hasDerivedMetabolism(profile) && !isNeedHeld(profile, 'flux')) {
-    // 极性需求同样换成「上次解放后又过了多久」，方向不变
+    // 极性需求同样换成「上次解放后又过了多久」，方向不变。
+    // 跳过的时间还不到一次解放的间隔（1.8.1）：没解放过，只累积；长周期的衍生才不会每跳一晚就归零
+    const pace = getDerivedFluxPace(profile);
+    const interval = ROUTINE_FLUX_INTERVAL_HOURS / pace;
+    if (getFluxPacedHours(tick.needClock, total) < interval) {
+      if (!accrued) driftDerivedFlux(profile, HOURLY_FLUX_RATE * pace * total, getNeedRate(tick.needClock, 'flux', 0, total));
+      if (tick.selfCare !== false) applyFluxSelfCare(profile);
+      syncNeedTotals(profile);
+      return;
+    }
     const flux = Number(metabolism.flux) || 0;
     const direction = getDerivedFluxDirection(flux, 1);
     const fluxCap = getMetabolismCap(profile, 'flux', flux || direction);
-    const since = sinceLast('flux', ROUTINE_FLUX_INTERVAL_HOURS);
-    if (since !== null) metabolism.flux = Math.round(direction * Math.min(fluxCap * ROUTINE_NEED_RATIO, HOURLY_FLUX_RATE * since) * 100) / 100;
+    const since = sinceLast('flux', interval);
+    if (since !== null) metabolism.flux = Math.round(direction * Math.min(fluxCap * ROUTINE_NEED_RATIO, HOURLY_FLUX_RATE * pace * since) * 100) / 100;
   }
   syncNeedTotals(profile);
 }
@@ -4290,16 +4309,25 @@ function beginNeedClock(profile, tick, before, spans) {
     pieces.push({ from: start - pastMinutes, to: start, speed: valid ? Number(carry.speed) : 1, boons: (valid && carry.boons) || {} });
   }
   const { boon } = before;
+  // 极性另有两段（1.8.1）：血脉排斥期间加快；这次推进里转化落地之前的不算（落地时已给初生极性）
+  const crisis = profile.pregnant?.rejectionCrisis;
+  const crisisUntil = crisis ? start + Math.max(0, Number(crisis.remainingHours) || 0) * 60 : start;
+  const crisisFactor = getRejectionFluxFactor(crisis);
+  const landedAt = Number.isFinite(tick.derivedLandedAt) ? tick.derivedLandedAt : null;
+  if (landedAt !== null) for (const piece of pieces) piece.boons = { ...piece.boons, flux: 0 };
   const changedAt = Number.isFinite(tick.speedChangedAt) ? tick.speedChangedAt : end;
   const speedAfter = getNeedSpeed(profile);
-  const cuts = [start, end, changedAt, ...(boon ? [Number(boon.since), Number(boon.until), ...spans.flatMap((span) => [span.fromMinute, span.toMinute])] : [])]
+  const cuts = [start, end, changedAt, crisisUntil, ...(landedAt === null ? [] : [landedAt]), ...(boon ? [Number(boon.since), Number(boon.until), ...spans.flatMap((span) => [span.fromMinute, span.toMinute])] : [])]
     .filter((minute) => minute >= start && minute <= end).sort((a, b) => a - b);
   for (let index = 1; index < cuts.length; index += 1) {
     if (cuts[index] - cuts[index - 1] <= 1e-9) continue;
     const middle = (cuts[index] + cuts[index - 1]) / 2;
     const active = boon && middle >= Number(boon.since) && middle < Number(boon.until)
       && spans.some((span) => middle >= span.fromMinute && middle < span.toMinute && BOON_STAGES.includes(span.stage));
-    pieces.push({ from: cuts[index - 1], to: cuts[index], speed: middle < changedAt ? before.speed : speedAfter, boons: active ? { [boon.key]: BOON_NEED_FACTOR } : {} });
+    const boons = active ? { [boon.key]: BOON_NEED_FACTOR } : {};
+    if (landedAt !== null && middle < landedAt) boons.flux = 0;
+    else if (middle < crisisUntil && crisisFactor !== 1) boons.flux = (boons.flux ?? 1) * crisisFactor;
+    pieces.push({ from: cuts[index - 1], to: cuts[index], speed: middle < changedAt ? before.speed : speedAfter, boons });
   }
   tick.needClock = { from, to, pieces };
   // 剩下的零头留给下一次
@@ -4333,6 +4361,13 @@ function integrateNeedRate(clock, key, from, to) {
 function getNeedRate(clock, key, fromHour, toHour) {
   if (!clock || !(toHour > fromHour)) return 1;
   return integrateNeedRate(clock, key, clock.from + fromHour * 60, clock.from + toHour * 60) / ((toHour - fromHour) * 60);
+}
+
+/** 这次推进对极性来说过了几小时（乘需求变速）；转化落地之前的不算 */
+function getFluxPacedHours(clock, total) {
+  if (!clock) return total;
+  return clock.pieces.reduce((sum, piece) => (piece.boons.flux === 0 ? sum
+    : sum + Math.max(0, Math.min(clock.to, piece.to) - Math.max(clock.from, piece.from)) * piece.speed), 0) / 60;
 }
 
 /** 照常生活：离上次处理的那一段，折算成几小时的累积。没有时钟就照原速 */
@@ -4390,7 +4425,7 @@ function accrueNeeds(profile, hours, clock, fromHour = 0) {
     if (POOL_PARENT[key]) addPoolValue(profile, key, amount);
     else addMetabolismValue(profile, key, amount, 0, 150);
   }
-  driftDerivedFlux(profile, HOURLY_FLUX_RATE * hours, factor('flux'));
+  driftDerivedFlux(profile, HOURLY_FLUX_RATE * getDerivedFluxPace(profile) * hours, factor('flux'));
 }
 
 /**
@@ -4506,12 +4541,16 @@ function applySelfCareStep(profile) {
     applyNutritionReliefGain(profile, levelsBefore);
     handled += 1;
   }
-  if (hasDerivedMetabolism(profile) && !isMetabolismExempt(profile, 'flux') && !isNeedHeld(profile, 'flux')
-    && levelAtLeast(getNeedLevel(profile, 'flux'), threshold)) {
-    releaseFluxQuietly(profile, 40);
-    handled += 1;
-  }
   if (handled) metabolism.selfCareCount = (Number(metabolism.selfCareCount) || 0) + handled;
+  applyFluxSelfCare(profile);
+}
+
+/** 镜头外到了自理档位就自己解放一次极性 */
+function applyFluxSelfCare(profile) {
+  if (!hasDerivedMetabolism(profile) || isMetabolismExempt(profile, 'flux') || isNeedHeld(profile, 'flux')) return;
+  if (!levelAtLeast(getNeedLevel(profile, 'flux'), SELF_CARE_LEVELS[getSelfCareLevel(profile)].threshold)) return;
+  releaseFluxQuietly(profile, 40);
+  profile.metabolism.selfCareCount = (Number(profile.metabolism.selfCareCount) || 0) + 1;
 }
 
 /** 镜头外的极性解放：照阻塞打折，不越过 0（不翻转），不写通知 */
@@ -4817,6 +4856,32 @@ export function getPregnancyAppetite(profile) {
   return drain * clampNumber(profile?.bio?.breedTolerance, 0.1, 100, 1.0);
 }
 
+/** 这一胎现在算哪种衍生：与出生时同一个门槛（buildChildRecord），没过就是凡胎 */
+function getFetusDerivedType(profile, fetus) {
+  const progress = clampNumber(fetus?.maternalDerivedTypeProgress, -100, 100, 0);
+  if (progress > DERIVED_INHERITANCE_THRESHOLD) return profile?.base?.derivedType ? String(profile.base.derivedType) : null;
+  if (progress < -DERIVED_INHERITANCE_THRESHOLD) return fetus?.fatherDerivedType ? String(fetus.fatherDerivedType) : null;
+  return null;
+}
+
+/**
+ * 胎儿的衍生血脉对母亲极性的加成（1.8.1）：同类共振 ×1.2，每多一胎同类 +0.1、最多 ×1.5；有异种 ×1.3；
+ * 两样都有取大的。只比大类；正负不互抵。
+ */
+export function getFetalBloodlineFluxFactor(profile) {
+  const mother = getBaseDerivedTypeName(profile?.base?.derivedType);
+  if (!mother) return 1;
+  let same = 0;
+  let other = false;
+  for (const fetus of Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : []) {
+    const type = isImplantedFetus(fetus) ? getBaseDerivedTypeName(getFetusDerivedType(profile, fetus)) : null;
+    if (!type) continue;
+    if (type === mother) same += 1;
+    else other = true;
+  }
+  return Math.max(same ? Math.min(1.5, 1.2 + 0.1 * (same - 1)) : 1, other ? 1.3 : 1);
+}
+
 function applyHourlyPregnancyMetabolism(profile, tick) {
   const immune = profile?.immune || {};
   if (immune.metabolism) return;
@@ -4824,23 +4889,11 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
   if (!isTruePregnancyStage(stage)) return;
   if (tick.passedHours <= 0) return;
 
-  const pregnant = profile?.pregnant || {};
-  const metabolism = profile?.metabolism || {};
-  const fetalEnergyDrain = clampNumber(pregnant.fetalEnergyDrain, 0, 9999, 0);
-  const delta = (1 + fetalEnergyDrain) * 2 * tick.passedHours;
   // 这一轮只有前段或后段在妊娠中时，只取那几个小时的倍率
   const allHours = tick.needClock ? Math.round((tick.needClock.to - tick.needClock.from) / 60) : tick.passedHours;
   const offset = tick.pregnantFromStart === false ? Math.max(0, allHours - tick.passedHours) : 0;
   const rateOf = (key) => getNeedRate(tick.needClock, key, offset, offset + tick.passedHours);
 
-  if (hasDerivedMetabolism(profile)) {
-    const stressMultiplier = clampNumber(1 + ((clampNumber(profile?.base?.psyStress, 0, 200, 100) - 100) / 200), 0.5, 1.5, 1.0);
-    const direction = getDerivedFluxDirection(metabolism.flux, 1);
-    const acceleration = getActiveAccelerationMultiplier(profile, 'flux', Number(metabolism.flux) || direction);
-    const fluxCap = getMetabolismCap(profile, 'flux', Number(metabolism.flux) || direction);
-    metabolism.flux = clampNumber((Number(metabolism.flux) || 0) + (delta * stressMultiplier * direction * acceleration * rateOf('flux')), -fluxCap, fluxCap, metabolism.flux || 0);
-    profile.metabolism = metabolism;
-  }
   // 孕期多出来的这一份（1.5.4）：基本速度 × 胎儿的代谢步调 × 0.3 × 胎儿的胃口。
   // 胃口＝胎儿负荷 × 索取，不除以母亲的承载耐受（与孕肚大小同理）：耐受是「扛不扛得住」，
   // 胎儿要吃多少只看胎儿；单胎足月约 +33%、双胎 28 周约 +60%。耐受怎么让母体扛得住留给供养器官层（plan）。
@@ -4849,6 +4902,8 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
   const load = PREGNANCY_LOAD_FACTOR * getPregnancyAppetite(profile) * tick.passedHours;
   for (const key of ['urine', 'stool', 'thirst', 'food']) addPoolValue(profile, key, HOURLY_NEED_RATE[key] * pace[key] * load * rateOf(key));
   addMetabolismValue(profile, 'sleep', HOURLY_NEED_RATE.sleep * pace.sleep * load * rateOf('sleep'), 0, 150);
+  // 极性（1.8.1）也照同一个写法，步调看母亲的衍生类型；胎儿的血脉只加快、不改方向
+  driftDerivedFlux(profile, HOURLY_FLUX_RATE * getDerivedFluxPace(profile) * load * getFetalBloodlineFluxFactor(profile), rateOf('flux'));
   applyDerivedMetabolismExemptions(profile);
 }
 
@@ -6777,16 +6832,7 @@ function prepareEggBirths(profile, fetuses) {
 
 function buildChildRecord(profile, fetus, { birthPregnancy, mode, order, total }) {
   const motherDerivedType = profile.base?.derivedType ? String(profile.base.derivedType) : null;
-  const progress = clampNumber(fetus?.maternalDerivedTypeProgress, -100, 100, 0);
-  const fatherDerivedType = fetus?.fatherDerivedType ? String(fetus.fatherDerivedType) : null;
-  let childDerivedType = null;
-
-  if (progress > DERIVED_INHERITANCE_THRESHOLD && motherDerivedType) {
-    childDerivedType = motherDerivedType;
-  }
-  if (progress < -DERIVED_INHERITANCE_THRESHOLD && fatherDerivedType) {
-    childDerivedType = fatherDerivedType;
-  }
+  const childDerivedType = getFetusDerivedType(profile, fetus);
 
   // 代孕／寄生：孩子不属于承载者，但先如实记下并标注 provider。
   // 之前是直接 continue 跳过，孩子记录会凭空消失——承载者不得、提供者也没有。
@@ -11500,7 +11546,7 @@ function completeBodyTransform(chatState, name, record) {
 }
 
 /** 转化完成：改写衍生、遗传轴重新对位、清掉未着床的受精卵（换大类与去衍生）、记经历与通知 */
-function completeDerivedTransform(profile, female, record, minutesPassed) {
+function completeDerivedTransform(profile, female, record, minutesPassed, hours = 0) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   const from = record.from || null;
@@ -11533,6 +11579,10 @@ function completeDerivedTransform(profile, female, record, minutesPassed) {
   }
   profile.base = base;
   profile.pregnant = pregnant;
+  // 新的本源还没站稳（1.8.1）：得到衍生或换大类时，极性从偏正开始；同类再转化照旧
+  if (['gain', 'switch'].includes(record.kind) && !profile.immune?.metabolism) {
+    profile.metabolism = { ...(profile.metabolism || {}), flux: getTransformInitialFlux(hours) };
+  }
   applyDerivedMetabolismExemptions(profile);
   const text = `${female}${describeDerivedTransform(record)}`;
   profile.notify = { ...(profile.notify || {}), secondly: text };
@@ -11559,7 +11609,8 @@ function advanceDerivedTransforming(profile, tick, female) {
     }
     delete record.body;
     // 时间到了才完成的转化是系统结算的（1.6.7）：主线读不到 notify，交给导演
-    noteNarrativeEvent(profile, `转化完成了：${completeDerivedTransform(profile, female, record, until)}`);
+    noteNarrativeEvent(profile, `转化完成了：${completeDerivedTransform(profile, female, record, until, transforming.hours)}`);
+    if (['gain', 'switch'].includes(record.kind)) tick.derivedLandedAt = until;
     tick.onDerivedTransformed?.(female, record.to || null);
   }
 }
@@ -12551,7 +12602,7 @@ function applyTimeToCharacter(character, tick) {
   // 人不在场：不累积，但离开够久就当作照常生活（需求最多停在「中」）；
   // 在幕外还忍着（例如被关着，1.6.2）就照常累积、照样会撑不住
   if (isHere || hasHeldNeeds(profile)) applyPassiveMetabolism(profile, tick);
-  else if (tick.passedHours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, tick.passedHours, tick);
+  else if (tick.passedHours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, tick.passedHours, tick, { accrued: false });
   applyNaturalMetabolismRecovery(profile, tick);
   applyWeeklyMetabolismRoutine(profile, tick, { enteredFollicular, stage });
   applyProlapseTimeTick(profile, tick, next.name);

@@ -301,13 +301,13 @@ test('睡饱一觉退回最近一次推进一半的累积；先降困再推进�
 });
 
 test('衍生种族的极性需求随时间沿目前方向偏，约两天到满；照常生活一天解放一次', () => {
-  const chat = one('卵泡期', { flux: -10 }, { derivedType: '修炼', psyStress: 100 });
+  const chat = one('卵泡期', { flux: -10 }, { derivedType: '魔导', psyStress: 100 });
   pass(chat, 10);
   assert.ok(Math.abs(M(chat).flux - (-10 - 100 / 48 * 10)) < 0.01, `flux ${M(chat).flux}`);
-  const fresh = one('卵泡期', { flux: 0 }, { derivedType: '修炼', psyStress: 100 });
+  const fresh = one('卵泡期', { flux: 0 }, { derivedType: '魔导', psyStress: 100 });
   pass(fresh, 6);
   assert.ok(M(fresh).flux > 0, '0 时往正');
-  const long = one('卵泡期', { flux: 140 }, { derivedType: '修炼', psyStress: 100 });
+  const long = one('卵泡期', { flux: 140 }, { derivedType: '魔导', psyStress: 100 });
   pass(long, 30);
   // 30 小时：一天解放一次，余 6 小时 → 12.5
   assert.ok(Math.abs(M(long).flux - 12.5) < 0.01, `long ${M(long).flux}`);

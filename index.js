@@ -4357,10 +4357,11 @@ function renderDerivedTypeEditor(derivedType) {
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>衍生短敘述</span><textarea id="bs-bt-derived-introduction-line" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(introductionLine) + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>Flux 描述</span><textarea id="bs-bt-derived-flux-definition" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(flux.fluxDefinition || '') + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field"><span>遗传速度</span><input id="bs-bt-derived-inheritance-speed" class="text_pole" type="number" min="0" step="0.01" value="' + escapeHtml(inheritance.inheritanceSpeed) + '" /></label>' +
+    '<label class="bs-bt-race-editor-field" title="极性需求累积的快慢：1 是 48 小时从 0 到 100，越大越急。可填 0.05–5"><span>极性步调</span><input id="bs-bt-derived-flux-pace" class="text_pole" type="number" min="0.05" max="5" step="0.05" value="' + escapeHtml(flux.fluxPace ?? 1) + '" /></label>' +
     '<label class="bs-bt-race-editor-field" title="精方精力周期的起伏：波峰品质 ×(1＋幅度)。填 0 没有周期，默认 0.1"><span>精力周期幅度</span><input id="bs-bt-derived-sire-cycle-amplitude" class="text_pole" type="number" min="0" max="3" step="0.05" value="' + escapeHtml(cycle.sireCycleAmplitude ?? 0.1) + '" /></label>' +
     '<label class="bs-bt-race-editor-field" title="填 0 是平滑起伏；填几天就平时持平，每轮只有这几天冲高（易感期、发情期）"><span>精力周期峰期（天）</span><input id="bs-bt-derived-sire-cycle-peak" class="text_pole" type="number" min="0" max="60" step="1" value="' + escapeHtml(cycle.sireCyclePeakDays ?? 0) + '" /></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide" title="精方冲到高峰时，摘要行写给模型的状态。留空就写通用的「正值精力高峰，精液浓稠量多」"><span>精力周期短叙述</span><textarea id="bs-bt-derived-sire-cycle-prompt" class="text_pole bs-bt-race-introduction-input" placeholder="例：正值易感期：信息素浓烈失控……">' + escapeHtml(cycle.sireCyclePrompt || '') + '</textarea></label>';
-  const fields = ['displayName', 'introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
+  const fields = ['displayName', 'introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'fluxPace', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
   editor.querySelectorAll('label').forEach((label, index) => {
     const badge = document.createElement('span');
     badge.className = 'bs-bt-race-editor-badge';
@@ -4389,6 +4390,8 @@ function collectDerivedTypeEditorOverride(derivedType) {
   if (introductionLine && introductionLine !== (globalOverride.introductionLine || DERIVED_TYPE_INTRODUCTION_LINES[derivedType] || '')) result.introductionLine = introductionLine;
   if (fluxDefinition && fluxDefinition !== (globalOverride.fluxDefinition || builtinFlux.fluxDefinition)) result.fluxDefinition = fluxDefinition;
   if (Number.isFinite(speed) && speed >= 0 && Math.abs(speed - (globalOverride.inheritanceSpeed ?? builtinInheritance.inheritanceSpeed)) > 0.0001) result.inheritanceSpeed = speed;
+  const fluxPace = Number(document.getElementById('bs-bt-derived-flux-pace')?.value);
+  if (Number.isFinite(fluxPace) && fluxPace > 0 && Math.abs(fluxPace - (globalOverride.fluxPace ?? builtinFlux.fluxPace ?? 1)) > 0.0001) result.fluxPace = fluxPace;
   // 精力周期：与（全域覆写或内建）不同才存；短叙述可以清空，代表这个衍生不写高峰叙述
   const builtinCycle = DERIVED_TYPE_SIRE_CYCLE_PROFILES[derivedType] || {};
   const baseCycle = { ...builtinCycle, ...globalOverride };
@@ -4595,6 +4598,7 @@ function renderRaceEncyclopediaPage(ctx = null) {
   const fluxDefinition = String(fluxProfile?.fluxDefinition || '').trim();
   const exemptions = getDerivedTypeMetabolismExemptions(selectedDerivedEncyclopedia);
   const inheritanceSpeed = Number(getDerivedTypeInheritanceProfile(selectedDerivedEncyclopedia)?.inheritanceSpeed);
+  const fluxPace = Number(getDerivedTypeFluxProfile(selectedDerivedEncyclopedia)?.fluxPace) || 1;
   const sireCycle = getDerivedTypeSireCycleProfile(selectedDerivedEncyclopedia);
   const sireCycleLine = !(sireCycle.sireCycleAmplitude > 0)
     ? '无（品质恒定）'
@@ -4610,6 +4614,7 @@ function renderRaceEncyclopediaPage(ctx = null) {
       title: '衍生参数',
       rows: [
         { label: 'Flux', value: fluxName, note: fluxDefinition || '暂无额外说明。' },
+        { label: '极性步调', value: `×${fluxPace}`, note: `没有解放时约 ${Math.round(480 / fluxPace) / 10} 小时从 0 偏到 100；照常生活约 ${Math.round(240 / fluxPace) / 10} 小时解放一次。` },
         { label: '代谢抵免', value: exemptions.length > 0 ? exemptions.join('、') : '无', note: exemptions.length > 0 ? '这些需求不会累积。' : '需求照原种族累积。' },
         { label: '遗传速度', value: Number.isFinite(inheritanceSpeed) ? `×${inheritanceSpeed}` : '未知', note: '孕期中衍生特征往孩子身上推进的快慢。' },
         { label: '精方精力周期', value: sireCycle.sireCycleAmplitude > 0 ? (sireCycle.sireCyclePeakDays > 0 ? `每 ${sireCycle.sireCyclePeakDays} 天冲高` : '平滑起伏') : '无', note: `${sireCycleLine}${sireCycle.sireCyclePrompt && sireCycle.sireCycleAmplitude > 0 ? `；高峰时：${sireCycle.sireCyclePrompt}` : ''}` },
