@@ -173,7 +173,7 @@ import {
   shellFloor, resolveEggBirthForm, buildHatchHandoff, isShellStarted, applyShellNodeWear, getEggPassageForm, resolveEggKnock, capEggKnockPressure, applyEggImpact, EGG_SIBLING_PUSH_DAMAGE, getDrugShellRepair, getOffscreenEggDamage, getEggDemand, getEggDepositionHealthDelta,
 } from './egg_development.js';
 import { hasPouch } from './belly_pouch.js';
-import { describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, isSelfPouchRace, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
+import { EGG_DAMAGE, EGG_DAMAGE_LABELS, damageEgg, describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, isSelfPouchRace, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
 import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
 import { getOrganStorageModifiers, getStorageModifiers } from './placenta_conversion.js';
 import { getMaternalActivity, getCoreConversionFactor, calculateAmorphousLaborSignal,
@@ -6945,7 +6945,7 @@ export function reconcileEggCare(chatState) {
   }
 }
 
-/** bsIncubateEgg：换孵法、换人或换冷热，破膜后保育或放弃。先全部检查过才动，任何一颗不行就整批不改 */
+/** bsIncubateEgg：换孵法、换人或换冷热，记蛋受伤，破膜后保育或放弃。先全部检查过才动，任何一颗不行就整批不改 */
 function applyIncubateEgg(chatState, args) {
   const skip = (reason) => ({ applied: false, message: `bsIncubateEgg skipped: ${reason}` });
   const ids = [...new Set((Array.isArray(args?.eggIds) ? args.eggIds : [args?.eggIds]).map((id) => String(id ?? '').trim()).filter(Boolean))];
@@ -6954,7 +6954,10 @@ function applyIncubateEgg(chatState, args) {
   const caring = given('site') || given('heat') || given('holder');
   const rescue = args.rescue === true;
   const decline = args.decline === true;
-  if (!caring && !rescue && !decline) return skip('site、holder、heat、rescue、decline 至少给一项。');
+  const damage = given('damage') ? args.damage : '';
+  if (damage && !Object.hasOwn(EGG_DAMAGE, damage)) return skip(`damage 必须是 ${Object.keys(EGG_DAMAGE).join('、')}。`);
+  if (!caring && !rescue && !decline && !damage) return skip('site、holder、heat、damage、rescue、decline 至少给一项。');
+  if (damage && (rescue || decline)) return skip('damage 不能和 rescue、decline 一起给；先记受伤，再决定保育或放弃。');
   if (decline && (rescue || caring)) return skip('decline 是放弃，不能同时保育或换孵法。');
   const memberIds = new Set((Array.isArray(args.memberIds) ? args.memberIds : given('memberIds') ? [args.memberIds] : []).map(Number));
   if (memberIds.size && !rescue && !decline) return skip('memberIds 只配合 rescue 或 decline。');
@@ -6970,6 +6973,8 @@ function applyIncubateEgg(chatState, args) {
     if (matches.length !== 1) return skip(`找不到待孵蛋 ${id}（可能已经破壳）。`);
     const [owner, item] = matches[0];
     const egg = item.profile.hatchingEggs.find((entry) => entry.id === id);
+    if (damage && egg.breach) return skip(`${id} 的内膜已经破了，不用再记受伤，只剩保育或放弃。`);
+    const hurts = damage && damageEgg(egg, damage, now) !== null;
     let targets = null;
     if (rescue || decline) {
       if (!egg.breach) return skip(`${id} 的内膜还没破，不需要保育或放弃。`);
@@ -6979,7 +6984,7 @@ function applyIncubateEgg(chatState, args) {
     }
     const before = getEggCare(egg);
     if (!caring) {
-      if (targets.size) plans.set(id, { owner, care: null, targets });
+      if (targets?.size || hurts) plans.set(id, { owner, care: null, targets, hurts });
       continue;
     }
     const site = given('site') ? args.site : before.site;
@@ -6988,9 +6993,9 @@ function applyIncubateEgg(chatState, args) {
     const problem = site === 'environment' ? '' : getHolderProblem(chatState, holder, site);
     if (problem) return skip(`${problem}，不能${EGG_SITES[site].label}。`);
     const care = { site, holder: holder === owner ? null : holder, heat: given('heat') ? args.heat : null };
-    if (['site', 'holder', 'heat'].some((key) => care[key] !== before[key]) || targets?.size) plans.set(id, { owner, care, targets });
+    if (['site', 'holder', 'heat'].some((key) => care[key] !== before[key]) || targets?.size || hurts) plans.set(id, { owner, care, targets, hurts });
   }
-  if (!plans.size) return skip(rescue ? '已经在保育了，额度不会重新计算。' : '这些蛋已经是这样孵了。');
+  if (!plans.size) return skip(damage ? '今天已经记过一样或更重的伤，不重复扣。' : rescue ? '已经在保育了，额度不会重新计算。' : '这些蛋已经是这样孵了。');
   const calendar = getActiveCalendar();
   const done = [];
   for (const owner of new Set([...plans.values()].map((plan) => plan.owner))) {
@@ -6999,7 +7004,8 @@ function applyIncubateEgg(chatState, args) {
     next.profile.hatchingEggs = next.profile.hatchingEggs.flatMap((egg) => {
       const plan = plans.get(egg.id);
       if (!plan) return egg;
-      const moved = settleEgg(egg, now, calendar);
+      let moved = settleEgg(egg, now, calendar);
+      if (plan.hurts) moved = damageEgg(moved, damage, now);
       if (plan.care) moved.care = plan.care;
       if (decline) {
         const given = moved.members.filter((member) => plan.targets.has(member.embryoId));
@@ -7009,7 +7015,9 @@ function applyIncubateEgg(chatState, args) {
         return moved.members.length ? moved : [];
       }
       if (rescue) moved.members = moved.members.map((member) => (plan.targets.has(member.embryoId) ? startRescue(member, now) : member));
-      done.push(`${owner}的 ${egg.id}：${describeEggCare(moved, owner)}，${describeEggStatus(moved, now)}`);
+      const told = `${owner}的 ${egg.id}：${plan.hurts ? `${EGG_DAMAGE_LABELS[damage]}，` : ''}`;
+      const after = plan.hurts ? resolveEgg(moved, now).egg : moved;
+      done.push(after ? `${told}${describeEggCare(after, owner)}，${describeEggStatus(after, now)}` : `${told}幼体已经够大，提前离壳`);
       return moved;
     });
     if (!next.profile.hatchingEggs.length) delete next.profile.hatchingEggs;
@@ -7017,8 +7025,10 @@ function applyIncubateEgg(chatState, args) {
       recordLostEggs(next.profile, lost, 'declined');
       addEggNotice(next.profile, [`${owner}有${lost.length}名没能离壳的幼体被放弃了`]);
     }
+    if (damage) hatchDueEggs(next.profile, owner, now); // 当场破膜的立刻结算，撑不到足期的重新提醒
     chatState.characters[owner] = next;
   }
+  if (damage) transferProviderChildren(chatState);
   return { applied: true, message: `bsIncubateEgg applied: ${done.join('；')}.` };
 }
 

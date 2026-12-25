@@ -192,3 +192,67 @@ test('提示词：追踪模型看得到预估、编号与预后，主线只知�
   assert.doesNotMatch(main, /lostEggs|memberId/);
   assert.doesNotMatch(JSON.stringify(buildTrackerPayload(ctx, settings).existing_state), /lostEggs/);
 });
+
+test('产下后受伤：扣壳完整度，扣完才伤内膜；之后的预估与袋孵建议跟着变', () => {
+  const { chat } = world(egg(1));
+  pass(chat, 10);
+  assert.match(ok(chat, { eggIds: ['e1'], damage: 'slight' }), /轻微裂痕，环境孵，约剩 90 天/);
+  assert.equal(P(chat).hatchingEggs[0].shellIntegrity, 0.9);
+  pass(chat, 1);
+  ok(chat, { eggIds: ['e1'], damage: 'severe' });
+  near(P(chat).hatchingEggs[0].shellIntegrity, 0.4);
+  P(chat).notify = {};
+  pass(chat, 1);
+  assert.match(ok(chat, { eggIds: ['e1'], damage: 'severe' }), /壳碎了一大片，环境孵，内膜约 \d+ 天后失守/);
+  near(P(chat).hatchingEggs[0].shellIntegrity, 0);
+  assert.ok(P(chat).hatchingEggs[0].membrane < 0.9 && P(chat).hatchingEggs[0].membrane > 0.85);
+  assert.match(P(chat).notify.secondly, /壳伤较重，内膜约/);
+  assert.ok(chat.characters.凛.profile.base.narrativeEvents.some((text) => /壳伤较重/.test(text)));
+});
+
+test('同一天同一件事不重复扣，更重的只补差额，隔天另算', () => {
+  const { chat } = world(egg(1));
+  pass(chat, 1);
+  ok(chat, { eggIds: ['e1'], damage: 'significant' });
+  assert.match(call(chat, { eggIds: ['e1'], damage: 'significant' }).message, /不重复扣/);
+  assert.equal(call(chat, { eggIds: ['e1'], damage: 'slight' }).applied, false);
+  ok(chat, { eggIds: ['e1'], damage: 'severe' });
+  assert.equal(P(chat).hatchingEggs[0].shellIntegrity, 0.5);
+  pass(chat, 1);
+  ok(chat, { eggIds: ['e1'], damage: 'slight' });
+  near(P(chat).hatchingEggs[0].shellIntegrity, 0.4);
+});
+
+test('当场破膜：够大的立刻离壳，不够的停着等决定，不会直接判死', () => {
+  const late = world(egg(1)).chat;
+  pass(late, 85);
+  assert.match(ok(late, { eggIds: ['e1'], damage: 'broken' }), /提前离壳/);
+  assert.equal(P(late).hatchingEggs, undefined);
+  assert.equal(P(late).children.length, 1);
+  assert.equal(P(late).children[0].age, 0);
+  assert.equal(P(late).children[0].birth.hatchProgress, 0.85);
+  const early = world(egg(1)).chat;
+  pass(early, 30);
+  assert.match(ok(early, { eggIds: ['e1'], damage: 'broken' }), /内膜已破，待决定，保育额度也不够/);
+  assert.equal(P(early).lostEggs, undefined);
+  assert.match(call(early, { eggIds: ['e1'], damage: 'slight' }).message, /已经破了/);
+  ok(early, { eggIds: ['e1'], decline: true });
+  assert.equal(P(early).lostEggs[0].progress, 0.3);
+});
+
+test('受伤可以同时换孵法；旧存档的蛋真的受伤才开始算内膜；整批检查过才动', () => {
+  const old = egg(1, 1, { id: 'old' });
+  delete old.membrane;
+  const { chat } = world(egg(1), old);
+  pass(chat, 5);
+  assert.match(ok(chat, { eggIds: ['e1'], damage: 'severe', site: 'pouch' }), /凛袋孵/);
+  assert.equal(P(chat).hatchingEggs[0].shellIntegrity, 0.5);
+  assert.equal(P(chat).hatchingEggs[1].membrane, undefined);
+  ok(chat, { eggIds: ['old'], damage: 'slight' });
+  assert.equal(P(chat).hatchingEggs[1].membrane, 1);
+  const before = reload(P(chat).hatchingEggs);
+  for (const args of [{ eggIds: ['e1', 'x'], damage: 'broken' }, { eggIds: ['e1'], damage: 'huge' }, { eggIds: ['e1'], damage: 'broken', rescue: true }]) {
+    assert.equal(call(chat, args).applied, false);
+    assert.deepEqual(P(chat).hatchingEggs, before);
+  }
+});

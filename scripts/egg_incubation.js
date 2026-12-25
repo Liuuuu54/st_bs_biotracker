@@ -167,6 +167,25 @@ export function getRescuePlan(egg, member) {
   return { gap, canLive, days: (canLive ? gap : RESCUE_LIMIT) * egg.hatchDays };
 }
 
+/** 产下后受的外伤，每一级扣多少壳完整度；扣到零后剩下的伤在内膜。broken 连内膜一起破 */
+export const EGG_DAMAGE = Object.freeze({ slight: 0.1, significant: 0.25, severe: 0.5, broken: Infinity });
+export const EGG_DAMAGE_LABELS = Object.freeze({ slight: '轻微裂痕', significant: '明显裂开', severe: '壳碎了一大片', broken: '壳与内膜都破了' });
+
+/**
+ * 蛋受外伤，要先结清到 minute。同一个故事日算同一件事：再记一样或更轻的不重复扣（回 null），更重的只补差额。
+ */
+export function damageEgg(egg, degree, minute) {
+  const day = Math.floor(minute / MINUTES_PER_DAY);
+  const before = egg.hurt?.day === day ? EGG_DAMAGE[egg.hurt.degree] : 0;
+  const amount = EGG_DAMAGE[degree] - before;
+  if (!(amount > 0)) return null;
+  const shell = Number.isFinite(egg.shellIntegrity) ? egg.shellIntegrity : 1;
+  // 旧存档的蛋没有内膜记录，真的受了伤才开始算
+  const membrane = Number.isFinite(egg.membrane) ? egg.membrane : 1;
+  const { warned: _warned, ...rest } = egg;
+  return { ...rest, hurt: { day, degree }, shellIntegrity: Math.max(0, shell - amount), membrane: Math.max(0, membrane - Math.max(0, amount - shell)) };
+}
+
 /** 保育已经多长了几天，照孵法的速度算，用完额度为止 */
 function getRescueGain(egg, member, minute) {
   const passed = Math.max(0, minute - member.rescue.settledAt) * getEggSpeed(egg) / MINUTES_PER_DAY;
