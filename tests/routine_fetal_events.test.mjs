@@ -25,6 +25,7 @@ function setup(level, seed = 'routine-seed', days = 14) {
         ...(level ? { prenatalCare: level } : {}),
         fetuses: [{ embryoId: 1, fathers: '甲', race: '人类', gender: '女', embryoType: '胎生', weight: 1, tendencyAngle: 0, affinity: 0, health: 50 }],
       },
+      belief: { pregnancyBelief: 'convinced' },
       experience: {}, immune: { metabolism: true, labor: true, miscarriage: true }, metabolism: {}, cooldown: {}, skills: [], talents: [], children: [], notify: {},
     },
   };

@@ -5068,6 +5068,15 @@ const DEBUG_BLOCKAGE_LABELS = Object.freeze({
   fluxNegative: '极需负极',
 });
 
+const DEBUG_BOON_LABELS = Object.freeze({
+  sleep: '精力旺盛（困意慢积）',
+  odor: '孕期体香（臭意慢积）',
+  companionship: '胎伴（伴意慢积）',
+  flux: '极性安定（极性慢积）',
+  milk: '乳房舒缓（乳意慢积）',
+  pain: '耐痛（胎动、假宫缩）',
+});
+
 const DEBUG_BLOCKAGE_DEFAULT_SEVERITY = Object.freeze({
   urine: 0.70,
   stool: 0.70,
@@ -5095,15 +5104,10 @@ const NEED_POOL_LABELS = Object.freeze({ urine: '尿意', stool: '便意', food:
 const NEED_LEAD_LABELS = Object.freeze({ urine: '尿意', stool: '便意', food: '饿意', thirst: '渴意' });
 const symptomHits = (symptomKey, key) => symptomKey === key || (NEED_POOL_KEYS[key] || []).includes(symptomKey);
 
-function normalizeMetabolismNeed(key, metabolism = {}, blockage = null, acceleration = null, expansion = null) {
-  const expansionKey = String(expansion?.key || '');
-  const rawValue = Number(metabolism[key]) || 0;
+function normalizeMetabolismNeed(key, metabolism = {}, blockage = null, acceleration = null, boons = null) {
   const pools = NEED_POOL_KEYS[key];
-  const expanded = key === 'flux'
-    ? (rawValue > 0 && expansionKey === 'fluxPositive') || (rawValue < 0 && expansionKey === 'fluxNegative')
-    : symptomHits(expansionKey, key);
-  // 泄意、食意的容量跟着比较急的那一池（引擎同步时记下）
-  const cap = pools && Number(metabolism[`${key}Cap`]) > 0 ? Number(metabolism[`${key}Cap`]) : (expanded ? 200 : 150);
+  // 1.7.6 起每一项的容量都是 150
+  const cap = 150;
   const value = key === 'flux'
     ? clampUiNumber(metabolism[key], -cap, cap, 0)
     : clampUiNumber(metabolism[key], 0, cap, 0);
@@ -5128,17 +5132,17 @@ function normalizeMetabolismNeed(key, metabolism = {}, blockage = null, accelera
     blockageSeverity: blocked ? clampUiNumber(blockage?.severity, 0, 1, 0) : 0,
     accelerated,
     accelerationSeverity: accelerated ? clampUiNumber(acceleration?.severity, 0, 1, 0) : 0,
-    expanded,
+    slowed: boons?.need?.key === key,
   };
 }
 
-function getMetabolismSummary(metabolism = {}, immune = {}, derivedType = null, blockage = null, acceleration = null, expansion = null) {
+function getMetabolismSummary(metabolism = {}, immune = {}, derivedType = null, blockage = null, acceleration = null, boons = null) {
   if (immune?.metabolism) return '代谢免疫';
   if (derivedType) {
     const exemptions = new Set(getDerivedTypeMetabolismExemptions(derivedType));
-    const visible = (key) => (exemptions.has(key) ? null : normalizeMetabolismNeed(key, metabolism, blockage, acceleration, expansion));
+    const visible = (key) => (exemptions.has(key) ? null : normalizeMetabolismNeed(key, metabolism, blockage, acceleration, boons));
     return {
-      flux: normalizeMetabolismNeed('flux', metabolism, blockage, acceleration, expansion),
+      flux: normalizeMetabolismNeed('flux', metabolism, blockage, acceleration, boons),
       hunger: visible('hunger'),
       sleep: visible('sleep'),
       excretion: visible('excretion'),
@@ -5149,12 +5153,12 @@ function getMetabolismSummary(metabolism = {}, immune = {}, derivedType = null, 
     };
   }
   return {
-    hunger: normalizeMetabolismNeed('hunger', metabolism, blockage, acceleration, expansion),
-    sleep: normalizeMetabolismNeed('sleep', metabolism, blockage, acceleration, expansion),
-    excretion: normalizeMetabolismNeed('excretion', metabolism, blockage, acceleration, expansion),
-    milk: normalizeMetabolismNeed('milk', metabolism, blockage, acceleration, expansion),
-    odor: normalizeMetabolismNeed('odor', metabolism, blockage, acceleration, expansion),
-    companionship: normalizeMetabolismNeed('companionship', metabolism, blockage, acceleration, expansion),
+    hunger: normalizeMetabolismNeed('hunger', metabolism, blockage, acceleration, boons),
+    sleep: normalizeMetabolismNeed('sleep', metabolism, blockage, acceleration, boons),
+    excretion: normalizeMetabolismNeed('excretion', metabolism, blockage, acceleration, boons),
+    milk: normalizeMetabolismNeed('milk', metabolism, blockage, acceleration, boons),
+    odor: normalizeMetabolismNeed('odor', metabolism, blockage, acceleration, boons),
+    companionship: normalizeMetabolismNeed('companionship', metabolism, blockage, acceleration, boons),
   };
 }
 
@@ -5172,7 +5176,7 @@ function getMetabolismNeedItems(summary) {
 function renderMetabolismNeedIcon(item) {
   const key = String(item?.key || '');
   const value = Number(item?.value) || 0;
-  // 容量不只 150（扩容时 200）：「满」的门槛照容量比例算
+  // 「满」的门槛照容量比例算
   const cap = Number(item?.cap) > 0 ? Number(item.cap) : 150;
   const full = (100 * cap) / 150;
   const fillValue = key === 'flux' ? Math.abs(value) : value;
@@ -5185,7 +5189,7 @@ function renderMetabolismNeedIcon(item) {
   const tone = key === 'flux'
     ? value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral'
     : value >= full ? 'high' : 'normal';
-  const title = `${item.label}: ${item.level}${key === 'flux' ? '' : ` (${Math.round(value)})`}${item.poolText ? `（${item.poolText}）` : ''}${item.blocked ? `；阻塞 ${Math.round((item.blockageSeverity || 0) * 100)}%` : ''}${item.accelerated ? `；快积 ${Math.round((item.accelerationSeverity || 0) * 100)}%` : ''}${item.expanded ? '；扩容至 200' : ''}`;
+  const title = `${item.label}: ${item.level}${key === 'flux' ? '' : ` (${Math.round(value)})`}${item.poolText ? `（${item.poolText}）` : ''}${item.blocked ? `；阻塞 ${Math.round((item.blockageSeverity || 0) * 100)}%` : ''}${item.accelerated ? `；快积 ${Math.round((item.accelerationSeverity || 0) * 100)}%` : ''}${item.slowed ? '；慢积 ×0.7' : ''}`;
   const displayValue = key === 'flux'
     ? (value > 0 ? '正极' : value < 0 ? '负极' : '平衡')
     : String(Math.round(value));
@@ -8340,8 +8344,17 @@ function renderTrackDiary(viewModel) {
   const entries = Array.isArray(viewModel.diary?.entries) ? viewModel.diary.entries : [];
   return `
     ${viewModel.description?.psychology ? renderTrackPsychology(viewModel) : ''}
-    <div class="bs-bt-track-section"><div class="bs-bt-track-section-title">认知纪录</div>
+    <div class="bs-bt-track-section" data-cognition-section="belief"><div class="bs-bt-track-section-title">本人认知现况</div>
+      ${renderBeliefOverview(viewModel.description?.belief, { stage: viewModel.base?.stage || '' })}
+    </div>
+    <div class="bs-bt-track-section" data-cognition-section="last-exam"><div class="bs-bt-track-section-title">最新产检（GM 对照）</div>
+      ${renderLastExamCard(viewModel.description?.lastExam)}
+    </div>
+    <div class="bs-bt-track-section" data-cognition-section="history"><div class="bs-bt-track-section-title">本人认知滚动历史</div>
       ${renderCognitionTimeline(viewModel.description?.cognitionRecords || [], viewModel.description?.cognitionEarlier || '')}
+    </div>
+    <div class="bs-bt-track-section" data-cognition-section="cross-views"><div class="bs-bt-track-section-title">跨人怀孕认知（只读）</div>
+      ${renderCrossPersonViewsSection(viewModel.description?.crossViews, viewModel.name, { role: 'female', pinBadgeHtml: PIN_BADGE_HTML })}
     </div>
     ${diaryEnabled ? renderCardCarouselSection(
       '日记',
@@ -8363,10 +8376,10 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const currentStage = viewModel.base?.stage || '';
   const currentBlockageKey = String(viewModel.debug?.blockage?.key || '');
   const currentAccelerationKey = String(viewModel.debug?.acceleration?.key || '');
-  const currentExpansionKey = String(viewModel.debug?.expansion?.key || '');
+  const boons = viewModel.debug?.boons || {};
   const blockageExemptions = derivedType ? new Set(getDerivedTypeMetabolismExemptions(derivedType)) : new Set();
-  // 泄意、食意的症状落在底下的池（1.5.4）：每种症状只列它能落的池（扩容没有尿意、快积没有便意）
-  const SYMPTOM_POOLS = { blockage: ['stool', 'urine', 'food'], acceleration: ['urine', 'thirst', 'food'], expansion: ['stool', 'food', 'thirst'] };
+  // 泄意、食意的症状落在底下的池（1.5.4）：每种症状只列它能落的池（快积没有便意）
+  const SYMPTOM_POOLS = { blockage: ['stool', 'urine', 'food'], acceleration: ['urine', 'thirst', 'food'] };
   const POOL_PARENTS = { urine: 'excretion', stool: 'excretion', food: 'hunger', thirst: 'hunger' };
   const symptomKeysFor = (type) => {
     const keys = [
@@ -8389,10 +8402,10 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
       `<option value="${escapeHtml(key)}"${currentAccelerationKey === key ? ' selected' : ''}>${escapeHtml(DEBUG_BLOCKAGE_LABELS[key] || key)}</option>`,
     ),
   ].join('');
-  const expansionOptions = [
-    `<option value=""${currentExpansionKey ? '' : ' selected'}>无</option>`,
-    ...symptomKeysFor('expansion').map((key) =>
-      `<option value="${escapeHtml(key)}"${currentExpansionKey === key ? ' selected' : ''}>${escapeHtml(DEBUG_BLOCKAGE_LABELS[key] || key)}</option>`,
+  const needBoonOptions = [
+    `<option value=""${boons.need ? '' : ' selected'}>无</option>`,
+    ...[...new Set([...(boons.needKeys || []), boons.need].filter(Boolean))].map((key) =>
+      `<option value="${escapeHtml(key)}"${boons.need === key ? ' selected' : ''}>${escapeHtml(DEBUG_BOON_LABELS[key] || key)}</option>`,
     ),
   ].join('');
 
@@ -8906,7 +8919,7 @@ function renderDrugPies(pies = []) {
 
 // 八意代谢与经前专用 SVG（固定池）＋ 17 种覆盖 129 族＋13 衍生的通用躯体 SVG
 const SYMPTOM_ICON_PATHS = Object.freeze({
-  // ---- 八意阻塞／快积／扩容／经前专用 ----
+  // ---- 八意阻塞／快积／增益／经前专用 ----
   nausea: '<path d="M4 13c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 4.5 0 2.5 1.5 2.5 0"/><path d="M6.5 8c1.5-1.5 3.5-1.5 5 0s3.5 1.5 5 0"/><path d="M8 18h8"/>',
   blockedDrop: '<path d="M12 3.5C8.5 8 6.5 11 6.5 14a5.5 5.5 0 0 0 11 0c0-3-2-6-5.5-10.5Z"/><line x1="7" y1="17" x2="17" y2="7"/>',
   constipation: '<path d="M7 7h8a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/><line x1="15" y1="4.5" x2="9" y2="19.5"/>',
@@ -8926,11 +8939,13 @@ const SYMPTOM_ICON_PATHS = Object.freeze({
   gasBloat: '<circle cx="12" cy="12" r="5.2"/><path d="M4.5 9 3 12l1.5 3M19.5 9 21 12l-1.5 3"/>',
   cravingFood: '<path d="M5 13.5h14a7 7 0 0 1-14 0Z"/><path d="M12 4l.8 2.2L15 7l-2.2.8L12 10l-.8-2.2L9 7l2.2-.8Z"/>',
   cravingDrink: '<path d="M7 7h10l-1.2 12a1.8 1.8 0 0 1-1.8 1.5h-4a1.8 1.8 0 0 1-1.8-1.5L7 7Z"/><path d="M14.5 3.5 13 7"/><rect x="10" y="11.5" width="4" height="4" rx="0.6"/>',
-  milkExpand: '<path d="M9 5h6v3l2 3v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-7l2-3V5Z"/><path d="M10 14h4M12 12v4"/>',
+  milkEase: '<path d="M5 12a7 7 0 0 0 14 0"/><circle cx="12" cy="13.5" r="1.4" fill="currentColor" stroke="none"/><path d="M7 6.5c1.7-1.3 3.3-1.3 5 0s3.3 1.3 5 0"/>',
   energetic: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
   scent: '<circle cx="12" cy="12" r="2.2"/><path d="M12 5a2.5 2.5 0 0 1 2.5 2.5M19 12a2.5 2.5 0 0 1-2.5 2.5M12 19a2.5 2.5 0 0 1-2.5-2.5M5 12a2.5 2.5 0 0 1 2.5-2.5"/><path d="M12 5a2.5 2.5 0 0 0-2.5 2.5M19 12a2.5 2.5 0 0 0-2.5-2.5M12 19a2.5 2.5 0 0 0 2.5-2.5M5 12a2.5 2.5 0 0 0 2.5 2.5"/>',
   calmCompanion: '<circle cx="12" cy="12" r="7.5"/><path d="M12 15.5s-3.5-2.2-3.5-4.7a2.1 2.1 0 0 1 3.5-1.5 2.1 2.1 0 0 1 3.5 1.5c0 2.5-3.5 4.7-3.5 4.7Z"/>',
-  fluxExpand: '<polygon points="12 4 20 12 12 20 4 12"/><circle cx="12" cy="12" r="2"/>',
+  fluxCalm: '<polygon points="12 4 20 12 12 20 4 12"/><path d="M8.5 12c1.2-1.2 2.3-1.2 3.5 0s2.3 1.2 3.5 0"/>',
+  painRelief: '<path d="M12 3.5 5.5 6v5.5c0 4.2 2.7 7.2 6.5 9 3.8-1.8 6.5-4.8 6.5-9V6L12 3.5Z"/><path d="M8.5 12h7"/>',
+  halo: '<ellipse cx="12" cy="6" rx="5.5" ry="2"/><path d="M12 20s-5-3-5-6.4A2.9 2.9 0 0 1 12 11.7a2.9 2.9 0 0 1 5 1.9C17 17 12 20 12 20Z"/>',
   irritability: '<path d="M7 7.5 10 10.5 7 13.5M17 7.5l-3 3 3 3M9.5 17.5 12 14.5l2.5 3"/>',
   // ---- 17 种通用躯体 SVG（覆盖 129 族＋13 衍生） ----
   pain: '<path d="M3.5 12h3.5l2-5 3 10 2.5-7 1.5 2h4.5"/>',
@@ -8971,15 +8986,16 @@ const SYMPTOM_ID_TO_ICON = Object.freeze({
   'acceleration:companionship': 'clingy',
   'acceleration:fluxPositive': 'fluxFast',
   'acceleration:fluxNegative': 'fluxFast',
-  'expansion:stool': 'gasBloat',
-  'expansion:food': 'cravingFood',
-  'expansion:thirst': 'cravingDrink',
-  'expansion:milk': 'milkExpand',
-  'expansion:sleep': 'energetic',
-  'expansion:odor': 'scent',
-  'expansion:companionship': 'calmCompanion',
-  'expansion:fluxPositive': 'fluxExpand',
-  'expansion:fluxNegative': 'fluxExpand',
+  'boon:sleep': 'energetic',
+  'boon:odor': 'scent',
+  'boon:companionship': 'calmCompanion',
+  'boon:flux': 'fluxCalm',
+  'boon:milk': 'milkEase',
+  'boon:pain': 'painRelief',
+  'boon:halo': 'halo',
+  'somatic:cravingFood': 'cravingFood',
+  'somatic:cravingDrink': 'cravingDrink',
+  'somatic:gasBloat': 'gasBloat',
   'pms:breast': 'tenderChest',
   'pms:cravings': 'cravingFood',
   'pms:bloating': 'gasBloat',
@@ -8988,9 +9004,8 @@ const SYMPTOM_ID_TO_ICON = Object.freeze({
 });
 
 function renderSymptomIconSvg(badge) {
-  const iconKey = (badge?.icon && SYMPTOM_ICON_PATHS[badge.icon])
-    ? badge.icon
-    : (SYMPTOM_ID_TO_ICON[badge?.id] || 'pain');
+  const iconKey = SYMPTOM_ID_TO_ICON[badge?.id]
+    || (badge?.icon && SYMPTOM_ICON_PATHS[badge.icon] ? badge.icon : 'pain');
   const paths = SYMPTOM_ICON_PATHS[iconKey] || SYMPTOM_ICON_PATHS.pain;
   return `<svg class="bs-bt-symptom-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 }
@@ -9712,21 +9727,9 @@ function clearSelectedTrackContainer(ctx, container) {
   globalThis.toastr?.success?.(`[BS BioTracker] 已为 ${selectedTrackName} 淨空${label}`);
 }
 
-function clampSelectedTrackExpansionCapacity(profile) {
-  const metabolism = profile?.metabolism;
-  if (!metabolism || typeof metabolism !== 'object') return;
-  const expansionKey = String(profile?.pregnant?.expansion?.key || '');
-  for (const key of METABOLISM_DISPLAY_ORDER) {
-    // 泄意、食意由引擎按两池重算（扩容落在池上）
-    if (key === 'excretion' || key === 'hunger') continue;
-    const cap = expansionKey === key ? 200 : 150;
-    metabolism[key] = Math.max(0, Math.min(cap, Number(metabolism[key]) || 0));
-  }
-  syncNeedTotals(profile);
-  const flux = Number(metabolism.flux) || 0;
-  const isExpandedFlux = (flux > 0 && expansionKey === 'fluxPositive') || (flux < 0 && expansionKey === 'fluxNegative');
-  const fluxCap = isExpandedFlux ? 200 : 150;
-  metabolism.flux = Math.max(-fluxCap, Math.min(fluxCap, flux));
+/** 调试设定阻塞、快积时，同一项需求的慢积让位 */
+function dropConflictingBoon(profile, symptomKey) {
+  if (getBoonConflictKeys(profile.pregnant?.boons?.need?.key).includes(symptomKey)) setPregnancyBoon(profile, 'need', '');
 }
 
 function setSelectedTrackBlockage(ctx, key) {
@@ -9760,10 +9763,9 @@ function setSelectedTrackBlockage(ctx, key) {
       severity: DEBUG_BLOCKAGE_DEFAULT_SEVERITY[nextKey] || 0.5,
     };
     if (profile.pregnant.acceleration?.key === nextKey) profile.pregnant.acceleration = null;
-    if (profile.pregnant.expansion?.key === nextKey) profile.pregnant.expansion = null;
+    dropConflictingBoon(profile, nextKey);
   }
 
-  clampSelectedTrackExpansionCapacity(profile);
   recordChatStateSnapshot(ctx, chatState, { reason: 'debug_set_pregnancy_blockage' });
   saveSettings(ctx);
   renderStatusPanel(ctx);
@@ -9805,9 +9807,8 @@ function setSelectedTrackAcceleration(ctx, key) {
       severity: DEBUG_BLOCKAGE_DEFAULT_SEVERITY[nextKey] || 0.5,
     };
     if (profile.pregnant.blockage?.key === nextKey) profile.pregnant.blockage = null;
-    if (profile.pregnant.expansion?.key === nextKey) profile.pregnant.expansion = null;
+    dropConflictingBoon(profile, nextKey);
   }
-  clampSelectedTrackExpansionCapacity(profile);
   recordChatStateSnapshot(ctx, chatState, { reason: 'debug_set_pregnancy_acceleration' });
   saveSettings(ctx);
   renderStatusPanel(ctx);
@@ -9819,44 +9820,28 @@ function setSelectedTrackAcceleration(ctx, key) {
   );
 }
 
-function setSelectedTrackExpansion(ctx, key) {
+function setSelectedTrackBoon(ctx, slot, key) {
   if (!selectedTrackName) return;
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const character = chatState.characters?.[selectedTrackName];
-  if (!character?.profile) return;
-
-  const profile = character.profile;
-  const derivedType = String(profile?.base?.derivedType || '').trim();
-  const exemptions = derivedType ? new Set(getDerivedTypeMetabolismExemptions(derivedType)) : new Set();
-  const allowed = new Set(METABOLISM_DISPLAY_ORDER.filter((item) => !exemptions.has(item)));
-  // 1.5.4 拆池：泄意、食意的症状落在底下的池
-  for (const [pool, parent] of Object.entries({ urine: 'excretion', stool: 'excretion', food: 'hunger', thirst: 'hunger' })) if (!exemptions.has(parent)) allowed.add(pool);
-  if (derivedType) {
-    allowed.add('fluxPositive');
-    allowed.add('fluxNegative');
-  }
+  const profile = chatState.characters?.[selectedTrackName]?.profile;
+  if (!profile) return;
   const nextKey = String(key || '').trim();
-  profile.pregnant = profile.pregnant && typeof profile.pregnant === 'object' ? profile.pregnant : {};
-  if (!nextKey) {
-    profile.pregnant.expansion = null;
-  } else if (!allowed.has(nextKey)) {
-    globalThis.toastr?.warning?.('[BS BioTracker] 该角色不能使用这个妊娠扩容项');
+  const label = slot === 'halo' ? '孕期光环' : '妊娠增益';
+  if (!profile.pregnant || !setPregnancyBoon(profile, slot, nextKey, Number(chatState.minutesPassed) || 0)) {
+    globalThis.toastr?.warning?.(slot === 'halo'
+      ? '[BS BioTracker] 现在不能设置孕期光环：需要在妊娠期，且她心里有认定的父亲'
+      : '[BS BioTracker] 该角色现在不能使用这个妊娠增益');
     return;
-  } else {
-    profile.pregnant.expansion = { key: nextKey, severity: 1 };
-    if (profile.pregnant.blockage?.key === nextKey) profile.pregnant.blockage = null;
-    if (profile.pregnant.acceleration?.key === nextKey) profile.pregnant.acceleration = null;
   }
-  clampSelectedTrackExpansionCapacity(profile);
-  recordChatStateSnapshot(ctx, chatState, { reason: 'debug_set_pregnancy_expansion' });
+  recordChatStateSnapshot(ctx, chatState, { reason: 'debug_set_pregnancy_boon' });
   saveSettings(ctx);
   renderStatusPanel(ctx);
   renderFullStatePage(ctx);
   globalThis.toastr?.success?.(
     nextKey
-      ? `[BS BioTracker] 已设置 ${selectedTrackName} 的妊娠扩容：${DEBUG_BLOCKAGE_LABELS[nextKey] || nextKey}`
-      : `[BS BioTracker] 已清除 ${selectedTrackName} 的妊娠扩容`,
+      ? `[BS BioTracker] 已设置 ${selectedTrackName} 的${label}${slot === 'halo' ? '' : `：${DEBUG_BOON_LABELS[nextKey] || nextKey}`}`
+      : `[BS BioTracker] 已清除 ${selectedTrackName} 的${label}`,
   );
 }
 
@@ -9980,12 +9965,13 @@ function bindDebugPanelControls(ctx, root, refresh = () => renderFullStatePage(c
       setSelectedTrackAcceleration(ctx, key);
     }),
   );
-  root.querySelectorAll('[data-debug-action="set-expansion"]').forEach((node) =>
-    node.addEventListener('click', () => {
-      const key = root.querySelector('#bs-bt-debug-expansion-select')?.value || '';
-      setSelectedTrackExpansion(ctx, key);
-    }),
-  );
+  for (const slot of ['need', 'halo']) {
+    root.querySelectorAll(`[data-debug-action="set-${slot}-boon"]`).forEach((node) =>
+      node.addEventListener('click', () => {
+        setSelectedTrackBoon(ctx, slot, root.querySelector(`#bs-bt-debug-${slot}-boon-select`)?.value || '');
+      }),
+    );
+  }
   root.querySelectorAll('[data-debug-clear]').forEach((node) =>
     node.addEventListener('click', () => {
       clearSelectedTrackContainer(ctx, String(node.getAttribute('data-debug-clear') || ''));

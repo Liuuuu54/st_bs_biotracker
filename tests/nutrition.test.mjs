@@ -101,7 +101,7 @@ test('进入「爆」扣一次；停在爆不重复扣；降下来再爆才会�
 });
 
 test('停在爆每满 24 小时再扣一次（分段推进、每段不到 12 小时）', () => {
-  // 钉死随机：妊娠扩容若抽中伴意，容量升到 200、爆的门槛随之升到 166，141 会掉回满
+  // 钉死随机：妊娠症状与增益不进场
   Math.random = () => 0.99;
   const chatState = one({ immune: {}, metabolism: { companionship: 140 } });
   touch(chatState);

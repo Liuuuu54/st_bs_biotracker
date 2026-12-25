@@ -35,6 +35,7 @@ import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AU
 import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
+import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
 import { clampIndividualBodySize, describeBodySizeFit, getBodySizePaceFactor, normalizeSwordOffset, getAltFormBodySize, getBodySizeSigma, getBodySizeVolumeFactor, getUterusVolumeFactor, resolveBodySize, resolveConceptionWeightRatio } from './body_size.js';
 import {
@@ -3057,10 +3058,14 @@ const SYMPTOM_TEXT = Object.freeze({
     milk: '乳房胀得快', sleep: '晕眩、嗜睡', odor: '体温高、容易出汗', companionship: '黏人',
     fluxPositive: '正极需求累积加快', fluxNegative: '负极需求累积加快',
   }),
-  expansion: Object.freeze({
-    stool: '肠胃变慢、胀气、容易放屁：便意来得晚，一来就多', food: '孕期怪口味：特别想吃某些东西，胃口变大', thirst: '想喝怪东西（冰的、酸的），喝得比平常多',
-    milk: '储奶量变大', sleep: '精力旺盛（代偿）', odor: '孕期体香盖过了不适', companionship: '胎儿带来陪伴感，较耐孤独',
-    fluxPositive: '正极需求容量变大', fluxNegative: '负极需求容量变大',
+  boon: Object.freeze({
+    sleep: '精力旺盛：精神好，没那么容易困',
+    odor: '孕期体香：身上带着淡淡的香气，没那么快显脏',
+    companionship: '胎伴：心里像有个伴，比平常耐得住独处',
+    flux: '极性安定：体内的极性比平常平稳，积得慢',
+    milk: '乳房舒缓：胸口松软舒服，没那么快发胀',
+    pain: '耐痛：胎动、肚子发紧时的痛比平常轻',
+    halo: '孕期光环：和心里那个人在一起时格外安稳，亲近时身体也更贴合',
   }),
   somatic: Object.freeze({
     dizziness: '头晕目眩，起身或站久了容易眼前发黑',
@@ -3081,22 +3086,25 @@ const SYMPTOM_TEXT = Object.freeze({
     soreness: '骨盆与下身酸痛，坐卧都得小心',
     weakness: '全身虚软无力，站久了发飘',
     nightSweats: '产后盗汗，稍微一动就出虚汗',
+    cravingFood: '孕期怪口味：特别想吃某些平常不碰的东西',
+    cravingDrink: '想喝怪东西：总惦记冰的、酸的',
+    gasBloat: '肠胃胀气，老想打嗝、放屁',
   }),
 });
 
 /** 症状风味与躯体症状的 5 个阶段档位（1.6.7）：假孕与孕早共用，产后独立一档，换档滚动覆盖不累积 */
 export const SYMPTOM_STAGE_BAND_HINTS = Object.freeze({
-  early: '孕早期／假孕期：荷尔蒙刚变化，害喜敏感、头晕倦怠，肚子还没明显撑大',
-  mid: '孕中期：开始显怀，胃口和肠胃渐慢，腰背与下肢开始出现负担',
+  early: '孕早期／假孕期：荷尔蒙刚变化，害喜敏感、口味变怪、头晕倦怠，肚子还没明显撑大',
+  mid: '孕中期：开始显怀，口味变怪、肠胃渐慢容易胀气，腰背与下肢开始出现负担',
   late: '孕晚期／临产期：大肚子带来明显物理压迫（顶胃、压膀胱、腰骶吃重、翻身或喘气费劲）',
   over: '逾期／延产期：超期滞留、超负荷沉重与持续紧绷，骨盆与腰背压迫感极强',
   postpartum: '产后恢复期：胎儿已娩出，处于泌乳、子宫收缩复旧、骨盆酸痛与身体虚弱阶段',
 });
 
 const SOMATIC_BAND_KEYS = Object.freeze({
-  early: Object.freeze(['dizziness', 'mildCramps', 'smellSensitivity', 'headache']),
-  mid: Object.freeze(['backache', 'legCramp', 'heartburn', 'edema', 'dizziness']),
-  late: Object.freeze(['backache', 'breathless', 'pelvicPain', 'edema', 'heartburn', 'legCramp']),
+  early: Object.freeze(['dizziness', 'mildCramps', 'smellSensitivity', 'headache', 'cravingFood', 'cravingDrink']),
+  mid: Object.freeze(['backache', 'legCramp', 'heartburn', 'edema', 'dizziness', 'cravingFood', 'cravingDrink', 'gasBloat']),
+  late: Object.freeze(['backache', 'breathless', 'pelvicPain', 'edema', 'heartburn', 'legCramp', 'gasBloat']),
   over: Object.freeze(['pelvicOverload', 'breathless', 'heavyBackache', 'heavyEdema', 'skinTight']),
   postpartum: Object.freeze(['afterpains', 'soreness', 'weakness', 'nightSweats']),
 });
@@ -3139,6 +3147,9 @@ export const SOMATIC_KEY_TO_ICON = Object.freeze({
   soreness: 'pain',
   weakness: 'weak',
   nightSweats: 'fluid',
+  cravingFood: 'instinct',
+  cravingDrink: 'instinct',
+  gasBloat: 'pressure',
 });
 
 export const SOMATIC_BAND_POOL_SIZE = 3;
@@ -3157,11 +3168,18 @@ function getCustomSomaticItem(somatic, somaticBandPool) {
   return { slot, title, desc, icon };
 }
 
-/** pregnant 上的四种症状（阻塞／快积／扩容／纯体感躯体症状）；非写实异种优先读本档 somaticBandPool */
+/** pregnant 上的症状（阻塞／快积／增益／纯体感躯体症状）；非写实异种优先读本档 somaticBandPool */
 function listPregnancySymptomEntries(pregnant = {}, { metabolismImmune = false, somaticBandPool = null } = {}) {
   const entries = [];
-  const types = metabolismImmune ? ['somatic'] : ['blockage', 'acceleration', 'expansion', 'somatic'];
+  const types = metabolismImmune ? ['boon', 'somatic'] : ['blockage', 'acceleration', 'boon', 'somatic'];
   for (const type of types) {
+    if (type === 'boon') {
+      // 增益（1.7.6）：代谢免疫时慢积没有意义，只剩耐痛与光环；光环的对象不写进文字
+      const needKey = String(pregnant?.boons?.need?.key || '');
+      const keys = [needKey && (!metabolismImmune || needKey === 'pain') ? needKey : '', pregnant?.boons?.halo ? 'halo' : ''];
+      for (const key of keys) if (SYMPTOM_TEXT.boon[key]) entries.push({ id: `boon:${key}`, type, key, plain: SYMPTOM_TEXT.boon[key] });
+      continue;
+    }
     if (type === 'somatic') {
       const somatic = pregnant?.somatic;
       const custom = getCustomSomaticItem(somatic, somaticBandPool);
@@ -3207,7 +3225,7 @@ const SYMPTOM_TYPE_LABELS = Object.freeze({
   pms: '经前',
   blockage: '阻塞',
   acceleration: '快积',
-  expansion: '扩容',
+  boon: '增益',
 });
 
 const SYMPTOM_BADGE_META = Object.freeze({
@@ -3230,6 +3248,9 @@ const SYMPTOM_BADGE_META = Object.freeze({
     soreness: ['酸', '下身酸痛'],
     weakness: ['虚', '全身虚软'],
     nightSweats: ['汗', '产后盗汗'],
+    cravingFood: ['味', '怪口味'],
+    cravingDrink: ['饮', '想喝怪饮'],
+    gasBloat: ['胀', '肠胃胀气'],
   }),
   pms: Object.freeze({
     breast: ['乳', '经前乳胀'],
@@ -3260,20 +3281,20 @@ const SYMPTOM_BADGE_META = Object.freeze({
     fluxPositive: ['正', '正极加快'],
     fluxNegative: ['负', '负极加快'],
   }),
-  expansion: Object.freeze({
-    stool: ['胀', '肠胃胀气'],
-    food: ['味', '怪口味'],
-    thirst: ['饮', '想喝怪饮'],
-    milk: ['储', '储奶扩容'],
+  boon: Object.freeze({
     sleep: ['旺', '精力旺盛'],
     odor: ['香', '孕期体香'],
-    companionship: ['伴', '较耐孤独'],
-    fluxPositive: ['正', '正极扩容'],
-    fluxNegative: ['负', '负极扩容'],
+    companionship: ['伴', '胎伴'],
+    flux: ['稳', '极性安定'],
+    milk: ['舒', '乳房舒缓'],
+    pain: ['耐', '耐痛'],
+    halo: ['晕', '孕期光环'],
   }),
 });
 
-/** UI 症状区块的图标资料（1.6.7）：统一汇总 somatic、经前与阻塞／快积／扩容；代谢免疫时仍保留纯体感 somatic */
+const BOON_BADGE_DETAIL = Object.freeze({ pain: '痛感 ×0.8', halo: '契合累积 ×1.25' });
+
+/** UI 症状区块的图标资料（1.6.7）：统一汇总 somatic、经前与阻塞／快积／增益；代谢免疫时仍保留纯体感 somatic */
 export function listActiveSymptomBadges(profile) {
   if (!profile || typeof profile !== 'object') return [];
   const metabolismImmune = Boolean(profile?.immune?.metabolism);
@@ -3283,7 +3304,7 @@ export function listActiveSymptomBadges(profile) {
     ...listPregnancySymptomEntries(pregnant, { metabolismImmune, somaticBandPool: profile.somaticBandPool }),
     ...(metabolismImmune ? [] : getPmsKeys(profile).map((key) => ({ id: `pms:${key}`, type: 'pms', key, plain: PMS_TEXT[key] }))),
   ];
-  return entries.map((entry) => {
+  return entries.filter((entry) => entry.id !== 'boon:halo' || getHaloTargets(profile).includes(pregnant.boons?.halo?.target)).map((entry) => {
     const typeLabel = SYMPTOM_TYPE_LABELS[entry.type] || entry.type;
     if (entry.custom) {
       const headline = `${typeLabel}·${entry.title}`;
@@ -3305,7 +3326,7 @@ export function listActiveSymptomBadges(profile) {
     let detail = '';
     if (entry.type === 'blockage') detail = `阻塞 ${Math.round((Number(pregnant.blockage?.severity) || 0) * 100)}%`;
     else if (entry.type === 'acceleration') detail = `快积 ${Math.round((Number(pregnant.acceleration?.severity) || 0) * 100)}%`;
-    else if (entry.type === 'expansion') detail = '扩容至 200';
+    else if (entry.type === 'boon') detail = BOON_BADGE_DETAIL[entry.key] || '随时间累积 ×0.7';
     const headline = `${typeLabel}·${shortLabel}${detail ? `（${detail}）` : ''}`;
     const body = flavor ? `${flavor}｜${entry.plain}` : entry.plain;
     return {
@@ -3527,12 +3548,16 @@ export function syncSymptomFlavorIdentity(chatState) {
   return changed;
 }
 
+function cleanSymptomFlavor(value) {
+  return String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/<\/?/g, '').trim().slice(0, SYMPTOM_FLAVOR_MAX)
+    // 句尾标点去掉：显示时后面紧接「（原文）」
+    .replace(/[。．.，,；;！!、\s]+$/u, '');
+}
+
 /** 存一句症状风味：只认合法编号（不要求还在生效：同一轮症状重掷掉了照样收）；去掉换行与闭合标签、截到上限 */
 export function setSymptomFlavor(profile, id, value) {
   const symptom = String(id || '').trim();
-  const text = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/<\/?/g, '').trim().slice(0, SYMPTOM_FLAVOR_MAX)
-    // 句尾标点去掉：显示时后面紧接「（原文）」
-    .replace(/[。．.，,；;！!、\s]+$/u, '');
+  const text = cleanSymptomFlavor(value);
   if (!profile || !isKnownSymptomId(symptom) || !text) return false;
   profile.symptomFlavors = { ...(profile.symptomFlavors && typeof profile.symptomFlavors === 'object' ? profile.symptomFlavors : {}), [symptom]: text };
   return true;
@@ -3545,8 +3570,7 @@ export function getNeedLeadLabel(metabolism, parent) {
 }
 
 function getPoolCap(profile, pool) {
-  const base = getActiveExpansion(profile, pool) ? EXPANDED_METABOLISM_CAP : BASE_METABOLISM_CAP;
-  return base;
+  return getMetabolismCap(profile, pool);
 }
 
 /**
@@ -3569,7 +3593,7 @@ function addPoolValue(profile, pool, delta, { accelerate = true } = {}) {
 
 /**
  * 八意（1.5.4）：尿、便、饿、渴、困、乳、臭、伴。bsAdjustMetabolism 加减同一种写法——分级，不给数字；
- * 幅度照那一项当下的容量算（扩容时跟着缩放）。
+ * 幅度照那一项的容量算。
  */
 export const METABOLISM_NEED_KEYS = Object.freeze(['urine', 'stool', 'food', 'thirst', 'sleep', 'milk', 'odor', 'companionship']);
 export const METABOLISM_GRADE_RATIO = Object.freeze({ slight: 0.15, significant: 0.4, severe: 0.8 });
@@ -3641,21 +3665,9 @@ function raiseNeed(profile, key, amount) {
   return metabolism[key] - current;
 }
 
-function getActiveExpansion(profile, key, currentFlux = 0) {
-  const expansion = profile?.pregnant?.expansion;
-  if (!expansion || typeof expansion !== 'object') return false;
-  const expansionKey = normalizeSymptomKey('expansion', String(expansion.key || '').trim());
-  const isMatch = expansionKey === key
-    || (key === 'flux' && currentFlux > 0 && expansionKey === 'fluxPositive')
-    || (key === 'flux' && currentFlux < 0 && expansionKey === 'fluxNegative');
-  return isMatch && !isMetabolismExempt(profile, key);
-}
-
-function getMetabolismCap(profile, key, currentFlux = 0) {
-  // 泄意、食意：容量跟着主导的那一池（同步时记下）
-  if (NEED_POOLS[key]) return Number(profile?.metabolism?.[`${key}Cap`]) || BASE_METABOLISM_CAP;
-  if (POOL_PARENT[key]) return getPoolCap(profile, key);
-  return getActiveExpansion(profile, key, currentFlux) ? EXPANDED_METABOLISM_CAP : BASE_METABOLISM_CAP;
+/** 每一项需求的容量：1.7.6 拿掉扩容后一律 150（衍生极性是正负 150） */
+function getMetabolismCap(_profile, _key, _currentFlux = 0) {
+  return BASE_METABOLISM_CAP;
 }
 
 function applyMetabolismCapacityLimits(profile) {
@@ -3786,7 +3798,7 @@ const PREGNANCY_BLOCKAGE_STAGE_SEVERITY = Object.freeze({
 });
 
 // 各阶段症状落在哪一池的权重（1.5.4 拆池）：孕早期孕吐、频尿；孕中期便秘、口渴；孕晚期起频尿最重；产后便秘、哺乳口渴。
-// 每种症状只在它能落的池里挑（SYMPTOM_POOL_KEYS），这里的权重对三种症状共用
+// 每种症状只在它能落的池里挑（SYMPTOM_POOL_KEYS），这里的权重对两种症状共用
 const PREGNANCY_BLOCKAGE_STAGE_WEIGHTS = Object.freeze({
   假孕期: { milk: 3, food: 3, sleep: 2, companionship: 2, odor: 1, thirst: 1 },
   孕早期: { food: 5, urine: 4, sleep: 3, thirst: 2, companionship: 2, odor: 1, milk: 1, stool: 1 },
@@ -3845,12 +3857,11 @@ function canHavePregnancyBlockage(profile) {
 
 /**
  * 每种症状能落在哪几池（1.5.4）：快积＝频尿、口渴、嘴馋；阻塞＝便秘、尿不干净、孕吐；
- * 扩容＝肠胃变慢胀气、怪口味（饥渴）。尿池不扩容（孕期改成撑不住得快，见 getPregnancyHoldFactor）。
+ * 怪口味、想喝怪饮、胀气自 1.7.6 起是躯体症状，不带数值。
  */
 const SYMPTOM_POOL_KEYS = Object.freeze({
   blockage: Object.freeze(['stool', 'urine', 'food']),
   acceleration: Object.freeze(['urine', 'thirst', 'food']),
-  expansion: Object.freeze(['stool', 'food', 'thirst']),
 });
 
 export function getAvailablePregnancySymptomKeys(profile, type = 'blockage') {
@@ -3930,26 +3941,166 @@ function refreshPregnancySymptoms(profile, tick) {
   if (!canHavePregnancyBlockage(profile)) {
     pregnant.blockage = null;
     pregnant.acceleration = null;
-    pregnant.expansion = null;
     pregnant.somatic = null;
     profile.pregnant = pregnant;
     return;
   }
   const chance = getPregnancyBlockageChance(profile);
-  const key = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, [], 'blockage') : null;
+  // 正在慢积的那一项不落阻塞、快积（1.7.6）
+  const boonKeys = getBoonConflictKeys(pregnant.boons?.need?.key);
+  const key = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, boonKeys, 'blockage') : null;
   pregnant.blockage = key
     ? { key, severity: getPregnancyBlockageSeverity(profile, key) }
     : null;
-  const acceleratedKey = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, [key], 'acceleration') : null;
+  const acceleratedKey = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, [key, ...boonKeys], 'acceleration') : null;
   pregnant.acceleration = acceleratedKey
     ? { key: acceleratedKey, severity: getPregnancyBlockageSeverity(profile, acceleratedKey) }
     : null;
-  const expandedKey = chance > 0 && Math.random() * 100 < chance ? pickPregnancySymptomKey(profile, [key, acceleratedKey], 'expansion') : null;
-  pregnant.expansion = expandedKey ? { key: expandedKey, severity: 1 } : null;
   const somaticKey = chance > 0 && Math.random() * 100 < chance ? pickSomaticSymptomKey(profile) : null;
   const poolLen = Array.isArray(profile.somaticBandPool) && profile.somaticBandPool.length ? profile.somaticBandPool.length : SOMATIC_BAND_POOL_SIZE;
   pregnant.somatic = somaticKey ? { slot: Math.floor(Math.random() * poolLen), key: somaticKey } : null;
   profile.pregnant = pregnant;
+}
+
+// ---- 妊娠增益（1.7.6，数值与光环对象见 pregnancy_boons.js）----
+
+/** 照料与陪伴的累计：每个故事日掷完就清 */
+function addBoonCare(profile, kind, amount) {
+  if (!(amount > 0) || !profile?.pregnant || !isBoonStage(profile)) return;
+  const care = profile.pregnant.boonCare || {};
+  profile.pregnant.boonCare = { ...care, [kind]: (Number(care[kind]) || 0) + amount };
+}
+
+/** 她现在能得到哪几种需求／痛感增益：抵免的需求、产乳体质的乳意不抽，感觉不到胎动时不抽耐痛 */
+export function getAvailableNeedBoonKeys(profile) {
+  if (!isBoonStage(profile)) return [];
+  const immune = Boolean(profile?.immune?.metabolism);
+  return NEED_BOON_KEYS.filter((key) => {
+    if (key === 'pain') return canFeelFetalMovement(profile);
+    if (immune || isMetabolismExempt(profile, key)) return false;
+    if (key === 'flux') return hasDerivedMetabolism(profile);
+    if (key === 'milk') return profile?.immune?.lactating !== true && getMilkGainMultiplier(profile) > 0;
+    return true;
+  });
+}
+
+function judgeCurrentBoonCare(profile, tick = {}) {
+  const immune = Boolean(profile?.immune?.metabolism);
+  const levels = immune ? [] : Object.values(getNutritionNeedLevels(profile));
+  return judgeBoonCare(profile, {
+    burst: levels.includes('爆'),
+    strained: levels.includes('满'),
+    routine: immune || Number(tick.passedHours) >= ROUTINE_SKIP_HOURS,
+  });
+}
+
+/** 已经不适用的增益当场拿掉：离开妊娠期、体质或认知变了、改认别人；光环不看照料 */
+function dropInvalidBoons(profile) {
+  const boons = profile?.pregnant?.boons;
+  if (!boons) return;
+  const need = boons.need && getAvailableNeedBoonKeys(profile).includes(boons.need.key) ? boons.need : null;
+  const halo = boons.halo && isBoonStage(profile) && getHaloTargets(profile).includes(boons.halo.target) ? boons.halo : null;
+  if (need !== (boons.need ?? null) || halo !== (boons.halo ?? null)) profile.pregnant.boons = need || halo ? { ...(need ? { need } : {}), ...(halo ? { halo } : {}) } : null;
+}
+
+/** 每次推进时间：到期、离开妊娠期、照顾不好、不再适用的增益先结束，再记下这段时间谁陪着她 */
+function settlePregnancyBoons(profile, tick) {
+  const pregnant = profile?.pregnant;
+  if (!pregnant) return;
+  if (!isBoonStage(profile)) {
+    pregnant.boons = null;
+    delete pregnant.boonCare;
+    return;
+  }
+  const now = Number(tick.nowMinutes) || 0;
+  const targets = getHaloTargets(profile);
+  // 光环还在的那几分钟不算下一次的陪伴，只算它结束以后
+  const haloEnd = pregnant.boons?.halo ? Number(pregnant.boons.halo.until) || 0 : 0;
+  dropInvalidBoons(profile);
+  dropExpiredBoons(profile, now);
+  if (pregnant.boons?.need && judgeCurrentBoonCare(profile, tick) === 'poor') pregnant.boons = pregnant.boons.halo ? { halo: pregnant.boons.halo } : null;
+  if (profile.base?.isHere === false || pregnant.boons?.halo || !targets.length || typeof tick.presentCompanionsOf !== 'function') return;
+  const present = tick.presentCompanionsOf().filter((name) => targets.includes(name));
+  if (!present.length) return;
+  // 跨过故事日的那次推进：前一天的份先记，过了日界的留到掷完再记
+  const start = Math.max(now - Math.max(0, Number(tick.deltaMinutes) || 0), haloEnd);
+  const dayEnd = tick.passedDays > 0 ? now - Math.max(0, Number(tick.nextRuntime?.dayCarryMinutes) || 0) : now;
+  addBoonCompany(pregnant, present, dayEnd - start);
+  tick.lateCompany = { present, minutes: now - Math.max(start, dayEnd) };
+}
+
+function addBoonCompany(pregnant, names, minutes) {
+  if (!(minutes > 0)) return;
+  const care = pregnant.boonCare || {};
+  const company = { ...(care.company || {}) };
+  for (const name of names) company[name] = (Number(company[name]) || 0) + minutes;
+  pregnant.boonCare = { ...care, company };
+}
+
+/** 工具做完当场检查：不适用的拿掉；处置或疏忽造成照顾不好（撑爆、不良纪录、产前护理转差）时需求／痛感增益立刻结束，不等下一次推进 */
+function revokePoorCareBoon(profile) {
+  const pregnant = profile?.pregnant;
+  dropInvalidBoons(profile);
+  if (!pregnant?.boons?.need || !isBoonStage(profile) || judgeCurrentBoonCare(profile) !== 'poor') return;
+  pregnant.boons = pregnant.boons.halo ? { halo: pregnant.boons.halo } : null;
+}
+
+/** 每个故事日掷一次：需求／痛感合抽一项（照顾得好）、光环另计（认定的对象有陪伴）。离场不掷，只清累计 */
+function rollPregnancyBoons(profile, tick) {
+  const pregnant = profile?.pregnant;
+  if (!(tick.passedDays > 0) || !pregnant || !isBoonStage(profile)) return;
+  const stage = String(profile.base?.stage || '');
+  const now = Number(tick.nowMinutes) || 0;
+  const boons = { ...(pregnant.boons || {}) };
+  if (profile.base?.isHere !== false) {
+    if (!boons.need && NEED_BOON_STAGE_CHANCE[stage] && judgeCurrentBoonCare(profile, tick) === 'good') {
+      const taken = [pregnant.blockage?.key, pregnant.acceleration?.key];
+      const keys = getAvailableNeedBoonKeys(profile).filter((key) => !getBoonConflictKeys(key).some((item) => taken.includes(item)));
+      if (keys.length && Math.random() < NEED_BOON_STAGE_CHANCE[stage]) {
+        const key = keys[Math.min(keys.length - 1, Math.floor(Math.random() * keys.length))];
+        boons.need = { key, since: now, until: now + rollBoonMinutes() };
+      }
+    }
+    if (!boons.halo && HALO_STAGE_CHANCE[stage]) {
+      const company = pregnant.boonCare?.company || {};
+      const window = Math.max(1440, Number(tick.deltaMinutes) || 0);
+      const target = getHaloTargets(profile).find((name) => {
+        const last = Number(profile.intimacy?.[name]?.lastInsertMinutes ?? NaN);
+        return Number(company[name]) >= HALO_COMPANY_MINUTES || now - last <= window;
+      });
+      if (target && Math.random() < HALO_STAGE_CHANCE[stage]) boons.halo = { since: now, until: now + rollBoonMinutes(), target };
+    }
+  }
+  delete pregnant.boonCare;
+  pregnant.boons = boons.need || boons.halo ? boons : null;
+  if (!boons.halo && tick.lateCompany) addBoonCompany(pregnant, tick.lateCompany.present, tick.lateCompany.minutes);
+}
+
+/** 调试页手动设定：slot 是 need／halo；key 空字串＝清除。撞到同一项的阻塞、快积一起拿掉。回传有没有套用 */
+export function setPregnancyBoon(profile, slot, key, now = 0) {
+  const pregnant = profile?.pregnant;
+  if (!pregnant || !['need', 'halo'].includes(slot)) return false;
+  const boons = { ...(pregnant.boons || {}) };
+  delete boons[slot];
+  if (key) {
+    const span = { since: now, until: now + rollBoonMinutes() };
+    if (slot === 'halo') {
+      const [target] = isBoonStage(profile) ? getHaloTargets(profile) : [];
+      if (!target) return false;
+      boons.halo = { ...span, target };
+    } else {
+      if (!getAvailableNeedBoonKeys(profile).includes(key)) return false;
+      boons.need = { key, ...span };
+      for (const type of ['blockage', 'acceleration']) if (getBoonConflictKeys(key).includes(pregnant[type]?.key)) pregnant[type] = null;
+    }
+    // 只清这一格自己的累计：需求看照料分，光环看陪伴
+    const { good, bad, company } = pregnant.boonCare || {};
+    const rest = slot === 'halo' ? { ...(good ? { good } : {}), ...(bad ? { bad } : {}) } : { ...(company ? { company } : {}) };
+    if (Object.keys(rest).length) pregnant.boonCare = rest;
+    else delete pregnant.boonCare;
+  }
+  pregnant.boons = boons.need || boons.halo ? boons : null;
+  return true;
 }
 
 function getActiveBlockageRetention(profile, key, currentFlux = 0) {
@@ -5973,6 +6124,7 @@ function syncNutritionBurst(profile) {
   }
   pregnant.nutritionBurst = next;
   if (charged === 0) return 0;
+  addBoonCare(profile, 'bad', charged);
   return addNutrition(profile, -charged * getNutritionPointScale(levels));
 }
 
@@ -5998,6 +6150,7 @@ function accrueNutritionBurst(profile, deltaMinutes) {
     if (scoring) charged += Math.min(repeats, FETAL_BURST_MAX_DAYS_PER_PASS);
   }
   if (charged === 0) return 0;
+  addBoonCare(profile, 'bad', charged);
   return addNutrition(profile, -charged * getNutritionPointScale(levels));
 }
 
@@ -6429,7 +6582,8 @@ function clearPregnancyState(profile) {
   delete pregnant.leakNotice;
   pregnant.blockage = null;
   pregnant.acceleration = null;
-  pregnant.expansion = null;
+  pregnant.boons = null;
+  delete pregnant.boonCare;
   pregnant.somatic = null;
   profile.base = base;
   profile.pregnant = pregnant;
@@ -8318,6 +8472,9 @@ function enterProdromalStage(profile, female, stage, message, { cue = true } = {
   }
   base.stage = '产兆前驱';
   base.days = 0;
+  // 妊娠增益到产兆前驱为止；当场清掉，引产后立刻再延产也不会带回来
+  pregnant.boons = null;
+  delete pregnant.boonCare;
   pregnant.laborHours = 0;
   pregnant.effectiveLaborHours = 0;
   pregnant.laborPhase = null;
@@ -10137,7 +10294,9 @@ export function getReproductivePain(profile) {
   if (candidates.length === 0) return null;
   // 个人差异：分娩痛的公式里已经算过，其他来源加一半的同一套修正
   const personal = (4 - clampNumber(base.vitalityLevel, 1, 7, 4)) * 0.5 + (clampNumber(base.psyStressLevel, 1, 7, 4) - 4) * 0.25;
-  const scored = candidates.map((item) => ({ ...item, level: clampNumber(item.level + (item.personal && item.level > 0 ? personal : 0), 0, 10, 0) }));
+  // 耐痛（1.7.6）：胎动（含胎儿互踢）与假宫缩的痛打折，别的来源不动
+  const relief = (source) => (['胎动', '假宫缩'].includes(source) && hasNeedBoon(profile, 'pain') ? BOON_PAIN_FACTOR : 1);
+  const scored = candidates.map((item) => ({ ...item, level: clampNumber(item.level + (item.personal && item.level > 0 ? personal : 0), 0, 10, 0) * relief(item.source) }));
   const top = scored.reduce((best, item) => (item.level > best.level ? item : best), scored[0]);
   const level = Math.round(top.level * 2) / 2;
   return level >= 0.5 ? { level, source: top.source } : null;
@@ -11608,6 +11767,9 @@ function applyTimeToCharacter(character, tick) {
   wombClockMinutes = Math.max(0, Number(tick.nowMinutes) || 0);
   decayAssistPainBoost(profile, tick.deltaMinutes);
   decayReproPainBoost(profile, tick.deltaMinutes);
+  dropInvalidBoons(profile);
+  noteExpiredSpeedStates(profile, next.name, Number(tick.nowMinutes) - tick.deltaMinutes);
+  const needBefore = { boon: profile.pregnant?.boons?.need || null, speed: getNeedSpeed(profile) };
   advanceDerivedTransforming(profile, tick, next.name);
 
   // 胎儿健康的周结算起点：这一刻已在妊娠中才有意义；这一步才著床的从著床当下起算
@@ -11790,9 +11952,11 @@ function applyTimeToCharacter(character, tick) {
     ...pregnant,
     blockage: profile.pregnant?.blockage ?? null,
     acceleration: profile.pregnant?.acceleration ?? null,
-    expansion: profile.pregnant?.expansion ?? null,
+    boons: profile.pregnant?.boons ?? null,
+    boonCare: profile.pregnant?.boonCare,
     fetusesCount: Array.isArray(pregnant.fetuses) ? pregnant.fetuses.length : clampNumber(pregnant.fetusesCount, 0, 99, 0),
   };
+  if (!profile.pregnant.boonCare) delete profile.pregnant.boonCare;
   const currentNotify = profile.notify || notify;
   profile.notify = {
     ...currentNotify,
