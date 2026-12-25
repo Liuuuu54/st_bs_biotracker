@@ -29,6 +29,7 @@ const HOST_EVENT_TYPE_KEYS = Object.freeze({
   chatCreated: 'CHAT_CREATED',
   chatDeleted: 'CHAT_DELETED',
   chatRenamed: 'CHAT_RENAMED',
+  messageSent: 'MESSAGE_SENT',
   characterRenamed: 'CHARACTER_RENAMED',
   groupChatCreated: 'GROUP_CHAT_CREATED',
   groupChatDeleted: 'GROUP_CHAT_DELETED',

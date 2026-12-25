@@ -69,7 +69,7 @@
 
 例如第 20 有效孕日著床，可靠的手段從第 25 日才驗得出來。在此之前結果與沒懷孕相同。全知旁白可能另見「太早」的說明，角色自己看不到這個理由。
 
-[主線提示](../../scripts/tracker.js)只在最近兩則非系統訊息提到驗孕時提供 `self_test_results`。全知視角列在場卵方，角色視角若有多名卵方在場，只列訊息點名的人。正文真的驗了，才用 `bsRecordExperience` 的 `action=cognition`、`method=test` 記她看到了什麼、信不信。由他人診察才用 `bsReproductiveExam`。
+[主線提示](../../scripts/tracker.js)只在最近兩則非系統訊息提到驗孕時提供 `self_test_results`。全知視角列在場卵方，角色視角若有多名卵方在場，只列訊息點名的人。使用者送出訊息時會先重算主線提示，所以當輪就拿得到結果；使用者沒提、由 AI 自己寫到驗孕的那一輪仍沒有結果，只寫到等待為止。正文真的驗了，才用 `bsRecordExperience` 的 `action=cognition`、`method=test` 記她看到了什麼、信不信。由他人診察才用 `bsReproductiveExam`。
 
 ## 自然假孕（1.7.6）
 

@@ -304,6 +304,7 @@ const APP_READY_HANDLER_KEY = '__bs_biotracker_app_ready_handler__';
 const CHAT_DELETED_HANDLER_KEY = '__bs_biotracker_chat_deleted_handler__';
 const GROUP_CHAT_DELETED_HANDLER_KEY = '__bs_biotracker_group_chat_deleted_handler__';
 const CHAT_RENAMED_HANDLER_KEY = '__bs_biotracker_chat_renamed_handler__';
+const MESSAGE_SENT_HANDLER_KEY = '__bs_biotracker_message_sent_handler__';
 const CHARACTER_RENAMED_HANDLER_KEY = '__bs_biotracker_character_renamed_handler__';
 /** 已改名、旧聊天键还没清的角色卡：宿主切到新卡名后才清（见 copyCharacterChatStates） */
 const renamedAvatars = new Set();
@@ -15692,6 +15693,13 @@ async function bootstrap() {
         renderStatusPanel(ctx);
         updateMainFlowPrompt(ctx);
       },
+    );
+    // 使用者送出的话要赶在这一轮生成前算进主线提示（自行验孕的结果看最近两则讯息）：宿主把讯息放进聊天后才发、会等处理完才组提示
+    globalThis[MESSAGE_SENT_HANDLER_KEY] = replaceHostEventSubscription(
+      ctx,
+      'messageSent',
+      globalThis[MESSAGE_SENT_HANDLER_KEY],
+      () => updateMainFlowPrompt(getContextSafe() || ctx),
     );
     globalThis[CHARACTER_RENAMED_HANDLER_KEY] = replaceHostEventSubscription(
       ctx,

@@ -1,5 +1,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { replaceHostEventSubscription } from '../scripts/host.js';
 import { getSelfTestResult, mentionsSelfTest } from '../scripts/self_test.js';
 import { normalizeReproductiveSettings } from '../scripts/reproductive.js';
 import { setDrugCatalogProvider } from '../scripts/repro_effects.js';
@@ -61,6 +63,22 @@ test('主线：没在验就不送结果；在验才送，没有验孕工具的�
   const none = world(people(), '凛拿出验孕棒。', 0);
   assert.match(buildMainFlowPrompt(none.ctx, none.settings), /自行验孕[\s\S]*本世界不存在/);
   assert.doesNotMatch(buildMainFlowPrompt(none.ctx, none.settings), /现在验会看到/);
+});
+
+test('使用者这一句才说要验孕：宿主发出 MESSAGE_SENT 时就算进主线，不必等下一轮', async () => {
+  const { ctx, settings } = world([person('凛', '胚前期', 30)], '散步。', 2);
+  const handlers = [];
+  ctx.event_types = { MESSAGE_SENT: 'message_sent' };
+  ctx.eventSource = { on: (type, handler) => handlers.push([type, handler]) };
+  let prompt = buildMainFlowPrompt(ctx, settings);
+  assert.doesNotMatch(prompt, /现在验会看到/);
+  replaceHostEventSubscription(ctx, 'messageSent', undefined, () => { prompt = buildMainFlowPrompt(ctx, settings); });
+  ctx.chat.push({ is_user: true, name: 'U', mes: '凛拿出验孕棒。' });
+  for (const [type, handler] of handlers) if (type === 'message_sent') handler(ctx.chat.length - 1);
+  assert.match(prompt, /现在验会看到：凛 阳性/);
+  // 真正的接线在 index.js（浏览器入口，这里载不进来）：订阅还在，而且处理时会重算主线提示
+  const entry = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+  assert.match(entry, /'messageSent',\s+globalThis\[MESSAGE_SENT_HANDLER_KEY\],\s+\(\) => updateMainFlowPrompt\(/);
 });
 
 test('没设定过的世界照旧由世界观判断，不会突然冒出验孕棒', () => {
