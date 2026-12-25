@@ -34,9 +34,9 @@
 
 | 類別 | 工具 |
 | --- | --- |
-| 時間與身體 | `bsPassedTime`、`bsUpdateCharacterStatus`、`bsAdjustMetabolism`、`bsReproductiveIntervention`、`bsSetCharacterPresence` |
-| 生殖與分娩 | `bsAddSperm`、`bsDrainSperm`、`bsImplantEmbryo`、`bsAbortion`、`bsChildbirth`、`bsAssistFetalPosition`、`bsFetalEvent`、`bsWombReturn` |
-| 記錄與描述 | `bsWriteDiary`、`bsRecordExperience`（心理變化也由它的 `psychology` 帶）、`bsSetDescription` |
+| 時間與身體 | `bsPassedTime`、`bsUpdateCharacterStatus`、`bsAdjustMetabolism`、`bsReproductiveIntervention`、`bsPhysiology`（`state`／`derived`／`body`／`fetus`）、`bsSetCharacterPresence` |
+| 生殖與分娩 | `bsAddSperm`、`bsDrainSperm`、`bsImplantEmbryo`、`bsAbortion`、`bsChildbirth`、`bsAssistFetalPosition`、`bsFetalEvent`（`treatment`／`eggTransition` 等）、`bsReproductiveCare`（含 `target=policy` 產前護理方針）、`bsReproductiveExam`、`bsWombReturn` |
+| 記錄與描述 | `bsWriteDiary`、`bsRecordExperience`（`cognition` 含 `belief` 與 `psychology`、關係、`child`、`claim`、`companion`）、`bsSetDescription` |
 | 技能與衣物 | `bsTrainSkill`（含 `define` 登記新技能）、`bsAddWardrobeItem`、`bsChangeOutfit`（含 `discardItemIds` 刪衣物） |
 | 測試／診斷 | `bsDebugInjectPregnancy`、`bsDebugClearContainers`、`bsDebugSetGestationModifier`、`bsDebugFetalActivity`、`bsDebugSetProdromal`、`bsDebugSetFetalPosition` |
 
@@ -45,6 +45,11 @@
 這個投影有兩個容易踩到的邊界。世界書排除／白名單處理後，會重新建立只含書名與通過篩選條目的物件；宿主原物件的 `originalData` 可能仍有被排除的完整條目，不能整包傳給模型。[世界書投影](../../scripts/state.js)。角色狀態則遞迴省略 `null`、空字串、空陣列與空物件，但保留 `outfit.mainItemId=null`，因為它表示「衣著未記錄」。只有妊娠相關階段才傳 `pregnantDescription`。[狀態投影](../../scripts/tracker.js)、[妊娠欄位條件](../../scripts/tracker.js)。
 
 1.7.3 起，主線與追蹤共用三層妊娠說明，依序提供共通規則、可見胚型及當輪相關情境。主線先過濾不可見狀態，再產生物種與妊娠摘要。多人同場時依事件所屬角色選取情境，追蹤端的手足記憶不送入主線。單人可見胎數達五胎時，主線可將重複資料合併為共有欄位與逐胎表格，行號只供本輪指認。
+
+1.7.6 起，主線提示支援依 `payload.narrative_perspective` 切換**全知 GM（`gm`）**與**角色視角（`character`）**（[narrative_perspective.js](../../scripts/prompts/narrative_perspective.js)、[rules.js](../../scripts/prompts/rules.js)）：
+- **`gm`（預設）**：保留既有隱藏胎防洩漏，並以四層規則區分 GM 客觀真相、角色私有認知（`profile.belief` 與跨週期永久滾動的 `cognitionRecords`）、公開說法（`paternityClaims`）與他人知情；若 `payload.pregnancy_companions` 存在，僅在 GM 模式輸出 `[有向伴侣知情范围（GM 参考）]`，限定特定伴侶對特定孕育者的知情狀態，不得跨角色遷移或推論胎數與生父；`belief.fetuses[*].embryoId` 內部編號不暴露給主線。
+- **`character`**：在進入種族生理、標籤與妊娠共通規則之前先將 `existing_state` 投影為純主觀＋可感知體感（`perceivedBody`），徹底移除整個 `profile.lastExam`（不直接送 `checkup` 或 `truth`，避免未告知本人的秘診污染主觀；角色實際獲知內容改由本人 `belief`／`cognitionRecords` 呈現；GM、追蹤與玩家面板仍保留 `checkup` 與 `truth` 兩字串），同時移除真實 `pregnant.fetuses`、`fathers`、`embryoType`、未察覺孕期／假孕階段名、秘密步調狀態、`recent_operation_results`、有向伴侶表、離場角色私有認知／摘要／日記以及離場精方，避免透過主線狀態、種族指引、特殊標籤或深度 1 導演提示旁路劇透。
+- 紀錄摘要整理器（`buildRecordNotesSystemPrompt`）嚴格規定認知摘要只讀同一角色的 `cognition` 原文，不可根據胎兒事件、`birth_logs` 或 GM 旁白補寫或糾正認知。
 
 追蹤 payload 的 `pregnant.fetuses` 按胎提供 `size`（胎重分級）、`growth`（相對受孕潛力的發育遲緩）與 `supply`（供養狀況）。符合門檻才附標籤，待著床胚胎省略三欄。1.7.2 的卵胎生供養文字會提示在膜內等候或孵出後的子宮乳不足。器官種類、位置、共用及狀態另由 `placenta` 摘要提供。胎兒的 `row`、`lane`、`knockReadyAt`、`angleSeen`、`cephalopelvic` 和妊娠的 `familiarMinutes` 留在存檔。[每胎追蹤投影](../../scripts/tracker.js)、[標籤門檻](pregnancy-and-labor.md#追蹤標籤)。
 
@@ -105,15 +110,17 @@ DeepSeek、Gemini 等服務會自動快取「從開頭起完全相同」的提�
 | `pregnant.pregnancyKey`、孩子的 `birthPregnancy` | 同一次妊娠的識別，用於對應手足記憶。 |
 | 孩子的 `birth.membrane`、`birth.yolkReserve` | 出生時的卵膜狀況與剩餘卵黃。 |
 
+1.7.6 另存 `couvade`（伴孕反應的伴侶紀錄、固定抽值、還在的反應、命名與導演冷卻）與 `pregnancyViews`（跨人懷孕認知與各方向歷史，[pregnancy_views.js](../../scripts/pregnancy_views.js)）；舊快照沒有這兩欄，還原後視為沒有紀錄。於介面註銷角色（或刪除未兼具卵方身分的精方）時，寫入註銷快照前會一併移除與該角色姓名完全相符的 `pregnancyViews`（持有人或對象）及 `couvade`（配對、反應、風味與暫存），避免同名新角色繼承舊人私密認知；既有歷史快照不被刪改仍可回滾，且若存檔落盤失敗會完整回復原狀態（[index.js](../../index.js)）。
+
 快照與聊天訊息邊界綁定。回頭編輯訊息後，[對帳邏輯](../../scripts/tracker.js)會尋找仍吻合的最近快照，將狀態還原到該邊界再往前處理；不能假設會從最早一則訊息完整重跑。快照以差量為主，定期或差量過大時改存完整內容，修剪時保留可還原的基底。[快照記錄／還原](../../scripts/state.js)、[匹配](../../scripts/state.js)。
 
 SillyTavern 的聊天狀態在擴充設定內，另存一份在聊天檔的 metadata（`chat_metadata.bs_biotracker`，含全部快照），匯出、匯入、改名與分支都帶著走；TauriTavern／Luker 使用每聊天的宿主 sidecar，存檔時同樣另寫一份進聊天檔 metadata：它們的聊天旁存檔不會跟著匯出（Luker 的匯出只帶標頭、`chat_metadata` 與訊息；TT 的聊天旁存檔按穩定 ID 放在聊天資料夾旁），開聊天時聊天旁讀不到資料（匯入後拿到新 ID）就改用聊天檔那份，平常仍以聊天旁為準。[寫入 metadata](../../scripts/host.js)。SillyTavern 開聊天時，擴充設定裡沒有這個聊天的狀態（例如重新匯入後聊天 ID 變了），或聊天檔那份的存檔版本較新，就採用聊天檔那份；快照照常依訊息內容對帳，所以分支會停在分支點。寫入聊天檔時只寫當下開著的聊天，排程到寫入之間換了聊天就不寫；還沒讀過聊天檔的空狀態不寫，免得蓋掉匯入的進度。[讀聊天檔](../../scripts/host.js)、[採用條件](../../scripts/state.js)。TauriTavern 剛開的聊天在穩定 ID 解析出來前，暫時用聊天檔名當 key；解析出來時，檔名 key 下已寫的狀態搬到穩定 ID 那份（穩定 ID 已有資料就不蓋）。註冊等 API 回來後重新取一次當前聊天的狀態再寫入，等待期間切到別的聊天就不寫、回報要回原聊天重註冊。[搬 key](../../scripts/state.js)、[註冊寫入](../../scripts/registry.js)。載入前避免把空狀態覆寫尚未水合的資料，保存會合併／延遲，必要時立即 flush。[宿主載入](../../scripts/host.js)、[延遲保存](../../scripts/host.js)、[立即保存](../../scripts/host.js)。
 
 **存檔時機與多分頁（1.1.5）**：宿主把插件資料整份寫回，舊做法有兩個丟資料的情況，三個宿主都重現過：
 - **存完很快就重新整理**：SillyTavern 的設定存檔有約 1 秒延遲，送出前還要先壓縮整份設定；頁面在這之前刷新，資料就沒寫進去。離開確認框跳出時頁面腳本是暫停的，補存也送不出去。現在插件只合併 0.05 秒內的連續存檔，隨即呼叫宿主的立即存檔並依序送出；TauriTavern／Luker 的聊天旁檔案延遲同樣是 0.05 秒。仍有存檔沒寫完時關閉或刷新，會跳確認框，讓正在傳的請求傳完。[設定存檔排程](../../scripts/state.js)、[離開前防護](../../index.js)。
-- **舊分頁蓋掉新資料**：每個聊天狀態帶存檔版本號 `saveRevision`，最新版本記在同源分頁共享的 `localStorage`；內容真的變了才領新號，載入時的例行存檔不搶號。存檔前，記憶體裡比別的分頁舊、而且自己沒改過的聊天先從宿主讀回，不拿舊副本覆蓋；這個分頁剛有改動的則以它為準；輪詢自己記的暫存欄位（等 AI 正文穩定用的 `pendingAssistantSignature`、`pendingAssistantUpdatedAt`），以及打開聊天組主線提示時補寫的症狀風味標記（`symptomFlavorIdentity`、`symptomFlavorBand`、`symptomFlavorFetalRaces`，1.8.0 起）都不算改動，閒著的分頁不會因此拿舊副本強制蓋掉別的分頁的追蹤結果。每輪追蹤開始前，當前聊天若過期又沒改過也先讀回。[暫存欄位](../../scripts/state.js)。存檔寫完後用 `BroadcastChannel` 通知其他分頁讀回並重繪。只涵蓋同一個瀏覽器的分頁，跨裝置（手機與電腦）不共享 `localStorage`，管不到。[版本號](../../scripts/save_sync.js)、[領號](../../scripts/state.js)、[讀回](../../scripts/state.js)。
+- **舊分頁蓋掉新資料**：每個聊天狀態帶存檔版本號 `saveRevision`，最新版本記在同源分頁共享的 `localStorage`；內容真的變了才領新號，載入時的例行存檔不搶號。存檔前，記憶體裡比別的分頁舊、而且自己沒改過的聊天先從宿主讀回，不拿舊副本覆蓋；這個分頁剛有改動的則以它為準；輪詢自己記的暫存欄位（等 AI 正文穩定用的 `pendingAssistantSignature`、`pendingAssistantUpdatedAt`），以及打開聊天組主線提示時補寫的症狀風味標記（`symptomFlavorIdentity`、`symptomFlavorBand`、`symptomFlavorFetalRaces`，1.7.6 起）都不算改動，閒著的分頁不會因此拿舊副本強制蓋掉別的分頁的追蹤結果。每輪追蹤開始前，當前聊天若過期又沒改過也先讀回。[暫存欄位](../../scripts/state.js)。存檔寫完後用 `BroadcastChannel` 通知其他分頁讀回並重繪。只涵蓋同一個瀏覽器的分頁，跨裝置（手機與電腦）不共享 `localStorage`，管不到。[版本號](../../scripts/save_sync.js)、[領號](../../scripts/state.js)、[讀回](../../scripts/state.js)。
 
-**聊天鍵（1.8.0）**：SillyTavern 與 Luker 的聊天狀態以「角色卡 avatar 檔名／聊天檔名」為鍵，群組聊天用 `group/聊天檔名`；檔名只在同一張卡內唯一，所以不同卡的同名聊天各有一格。TauriTavern 仍用穩定 ID，只有穩定 ID 的快取與解析出來前的暫時鍵帶歸屬。訊息簽名與送給模型的 `chat_id` 不含歸屬，升級或角色卡改名不會讓已處理的訊息重新追蹤。[組鍵](../../scripts/host.js)。SillyTavern 的舊鍵只有檔名，打開聊天時才搬：舊格的快照要有一個對得上這個聊天的訊息（整段摘要或邊界訊息），對不上就視為別張卡的同名聊天、原樣保留。[搬舊鍵](../../scripts/state.js)。
+**聊天鍵（1.7.6）**：SillyTavern 與 Luker 的聊天狀態以「角色卡 avatar 檔名／聊天檔名」為鍵，群組聊天用 `group/聊天檔名`；檔名只在同一張卡內唯一，所以不同卡的同名聊天各有一格。TauriTavern 仍用穩定 ID，只有穩定 ID 的快取與解析出來前的暫時鍵帶歸屬。訊息簽名與送給模型的 `chat_id` 不含歸屬，升級或角色卡改名不會讓已處理的訊息重新追蹤。[組鍵](../../scripts/host.js)。SillyTavern 的舊鍵只有檔名，打開聊天時才搬：舊格的快照要有一個對得上這個聊天的訊息（整段摘要或邊界訊息），對不上就視為別張卡的同名聊天、原樣保留。[搬舊鍵](../../scripts/state.js)。
 
 **改名**：聊天改名時把舊鍵搬到新鍵，新鍵已有較新的版本就只清舊鍵。角色卡改名時先讓新舊鍵指向同一份，等宿主切到新卡名後才清舊鍵。[改名](../../scripts/state.js)。
 
@@ -121,7 +128,7 @@ SillyTavern 的聊天狀態在擴充設定內，另存一份在聊天檔的 meta
 
 樓層快照的 `runtime` 只保存兩類：孕期的孕前原值（`runtime.originalPregnancyBio`），回溯後分娩才能還原正確的承載耐受、分娩難度與孕速；以及時間零頭（不滿一小時、一天、一週的分鐘：`hourCarryMinutes`、`dayCarryMinutes`、`lifestyleWeekCarryMinutes`）。追蹤每一輪開始都從最近的快照還原狀態，1.1.7 以前零頭不進快照、每輪歸零，每輪推進短於一小時、一天、一週時永遠湊不滿，按小時、天、週結算的事（產程胎動、停滯、快速通道、每小時代謝與冷卻重置、每日恢復與跨日提醒、每週生活習慣等）都不會發生；現在零頭跟著快照走，回溯到某一樓也還原到那一樓的零頭。舊快照沒有零頭，從 0 開始。
 
-聊天狀態帶有存檔結構版本 `schemaVersion`（1.0.5 以前的存檔沒有此欄位，視為 1）。讀取時若版本較舊，會逐版遷移角色資料與每一層樓層快照，完成後寫回。v2（1.0.6）把仍等於舊內置值的承載耐受換成新內置值（自訂過的不動），並為不在產後恢復的角色按新公式重算恢復天數。v3（1.0.7）補上延產次數、延產到期日與子宮乏力級數，舊存檔一律從「沒延產過、沒有乏力」開始。v8（1.1.5）把角色描述從「欄名|內容;;」字串改成帶時間戳的陣列，見[角色系統](character-systems.md#衣櫃服裝和描述)。v11（1.2.3）把經期倍率仍等於舊內建值的長週期、季節性物種角色換成新倍率、乏情天數與每季輪數（百科或手動改過的不動），正處於活動週期某一期中間的，已過天數按新舊倍率等比縮放。v15（1.3.1）補上身材（體重 50、胸 40、臀 50；母體傾向與胸臀增長傾向按名字固定抽樣，主檔與樓層快照一致）與身材錨點（當下年齡），進行中、沒設產前護理的妊娠補成一般，見[母胎分配與孕期身體](pregnancy-and-labor.md#母胎分配與孕期身體)。[v2→v3](../../scripts/state_migration.js)。[遷移入口](../../scripts/state.js)、[v1→v2](../../scripts/state_migration.js)。
+聊天狀態帶有存檔結構版本 `schemaVersion`（1.0.5 以前的存檔沒有此欄位，視為 1）。讀取時若版本較舊，會逐版遷移角色資料與每一層樓層快照，完成後寫回。v2（1.0.6）把仍等於舊內置值的承載耐受換成新內置值（自訂過的不動），並為不在產後恢復的角色按新公式重算恢復天數。v3（1.0.7）補上延產次數、延產到期日與子宮乏力級數，舊存檔一律從「沒延產過、沒有乏力」開始。v8（1.1.5）把角色描述從「欄名|內容;;」字串改成帶時間戳的陣列，見[角色系統](character-systems.md#衣櫃服裝和描述)。v11（1.2.3）把經期倍率仍等於舊內建值的長週期、季節性物種角色換成新倍率、乏情天數與每季輪數（百科或手動改過的不動），正處於活動週期某一期中間的，已過天數按新舊倍率等比縮放。v15（1.3.1）補上身材（體重 50、胸 40、臀 50；母體傾向與胸臀增長傾向按名字固定抽樣，主檔與樓層快照一致）與身材錨點（當下年齡），進行中、沒設產前護理的妊娠補成一般，見[母胎分配與孕期身體](pregnancy-and-labor.md#母胎分配與孕期身體)。v26（1.7.6）清掉擴容並把超過 150 的需求夾回、換症狀風味編號，另替進行中的怪魚類孕程記下原本的胚型與生長方式，讓那一胎照舊規則走完；變速的欄位缺值等同 1，不另補。[v2→v3](../../scripts/state_migration.js)。[遷移入口](../../scripts/state.js)、[v1→v2](../../scripts/state_migration.js)。
 
 
 v4（v1.1.0）遷移關係名單、舊損失歸入流產、單側心理與子女選定身份，也保留原資料備查。認知、接觸來源、抽樣与來源去重隨角色快照還原；詳見[生殖認知與避孕](reproductive-tracking.md)。

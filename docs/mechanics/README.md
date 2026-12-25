@@ -10,7 +10,7 @@
 4. [妊娠、供養與分娩](pregnancy-and-labor.md)：孕程、供養器官、胎兒健康與記憶、胎位、羊膜、分娩時鐘、產程和出生。
 5. [代謝與角色附屬系統](character-systems.md)：需求、心理、技能、衣櫃、日記和經歷。
 6. [服裝與技能機制](wardrobe-and-skills.md)：衣物數值、孕期合身、換裝及技能／天賦計算。
-7. [全部工具參考](tool-reference.md)：23 個公開工具和 6 個 UI 診斷工具逐項說明。
+7. [全部工具參考](tool-reference.md)：22 個公開工具和 6 個 UI 診斷工具逐項說明。
 8. [特殊流程與資料不變條件](special-cases.md)：九種胚胎 tag 的生成、胚胎移植、胎內回歸、隱藏胎與直接流產。
 9. [呈現與程式地圖](presentation-and-source-map.md)：PDA、子宮畫板、主流程提示，以及模組索引。
 10. [系統設定、百科與計算器](settings-and-encyclopedia.md)：連接與追蹤設定、功能開關、參數覆寫、世界基準、提示詞名錄與計算器。

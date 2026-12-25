@@ -29,7 +29,13 @@
 | [`bsWombReturn`](../../scripts/tools.js) | 必填 `female`、`returner`；可傳 `returnerRace`、非負 `hours`。 | 清空承載者原有子宮內容、建立回歸胎並按小時過渡；已註冊回歸者凍結。只可在月經階段／無經期使用，不可自我回歸或重複回歸。詳見[胎內回歸](special-cases.md#胎內回歸)。 |
 | [`bsChildbirth`](../../scripts/tools.js) | 必填 `female`；可傳 `mode`（`surgical` 預設、`natural`）。 | 將剩餘已著床胎兒轉為 `children`，結束妊娠並進產後恢復；直接呼叫記為手術產（剖腹、手術取胎、急救），胚前期起任何妊娠階段都能用，不必等發動；自然走完產程則記自然產。`mode=natural` 用來同步劇情搶在第二產程前寫出的自然分娩，記為自然產；胚前期、孕早期、孕中期拒絕自然產。沒有已著床胎兒或未進入妊娠／產兆／產程時拒絕。 |
 | [`bsAssistFetalPosition`](../../scripts/tools.js) | 必填 `female`、`action`，可傳 `fetusIndex`、`targetAngle`、`backSide`、`actor`。`sibling` 另有 `otherFetusIndex`、`interaction`。 | `rotate` 轉角／胎背或解肩難產，`lift` 托高，`descend` 推低，`rupture` 破膜，`extract` 助產取出先露胎，`push`／`rest` 切換產婦用力或休息。`tighten` 只演假宮縮，適用於胎量夠大（人類型約孕 20 週）至延產期。`sibling`、`knock`、`devour` 的條件見下。未指定索引時，單胎操作預設選領頭胎；索引按可見胎從 0 起算。`actor=fetus` 不耗母體活力，但不能自行 `extract` 或解自己的肩難產。階段、胎位、體力、宮壓不符會拒絕。[胎位與羊膜](pregnancy-and-labor.md#胎位羊膜與宮壓)、[假宮縮](pregnancy-and-labor.md#假宮縮與察覺分娩)。 |
-| [`bsFetalEvent`](../../scripts/tools.js) | 必填 `female`、`time`、`kind`、`change`（`slight/significant/severe` 加 `_increase`／`_decrease`，只看程度）、`content`；可傳 `fetusIndex`、`pin`、`routineId`（1.6.2）。 | `bonding` 母胎親近、`estrangement` 母胎疏離改親近度；傷害（`substance`、`trauma`、`overexertion`、`illness`、`curse`、`other_harm`）與照料（`medicine`、`checkup`、`rest`、`blessing`、`other_care`）改胎兒健康，外傷與過勞另加宮壓。省略 `fetusIndex` 時傷害與照料作用於全部已著床胎、親和作用於隨機一胎。同日同胎同 kind 只結算一次，親和與照料 7 天內遞減、每天有上限；每次都記進事件堆。沒有已著床胎時拒絕。給 `routineId` 時是補寫鏡頭外事件：只取 `content`，其餘照那一條、不另結算，見[產前護理](pregnancy-and-labor.md#產前護理)。見[胎兒事件](pregnancy-and-labor.md#胎兒事件)。 |
+| [`bsFetalEvent`](../../scripts/tools.js) | 必填 `female`、`content`；除了給 `routineId` 補寫（1.6.2）以外，`time`、`kind`、`change`（`slight/significant/severe` 加 `_increase`／`_decrease`，只看程度）也必填；可傳 `fetusIndex`、`pin`。 | `bonding` 母胎親近、`estrangement` 母胎疏離改親近度；傷害（`substance`、`trauma`、`overexertion`、`illness`、`curse`、`other_harm`）與照料（`medicine`、`treatment` 直接治療、`rest`、`blessing`、`other_care`）改胎兒健康；`eggTransition` 影響胎轉卵生的轉卵傾向，不加減健康（1.7.6 改名，舊的 `checkup`、`shell` 照收；純檢查用 `bsReproductiveExam`），外傷與過勞另加宮壓。省略 `fetusIndex` 時傷害與照料作用於全部已著床胎、親和作用於隨機一胎。同日同胎同 kind 只結算一次，親和與照料 7 天內遞減、每天有上限；每次都記進事件堆。沒有已著床胎時拒絕。給 `routineId` 時是補寫鏡頭外事件：只取 `content`，其餘照那一條、不另結算，見[產前護理](pregnancy-and-labor.md#產前護理)。見[胎兒事件](pregnancy-and-labor.md#胎兒事件)。 |
+
+`bsReproductiveCare`（1.7.6）：必填 `female`、`time`、`target`（`policy/prolapse/fluid/placenta/core/shell/amnion/cervix`）、`operation`、`content`，多數對象另需 `degree`（`slight/significant/severe`），可傳 `fetusIndex`、`hours`、`independentCause`、`pin`。只處理直接作用在器官上的事；不屬於該對象的參數、未知胎兒、階段不符都會拒絕。幅度、上限與去重見[生殖處置](pregnancy-and-labor.md#生殖處置)。`target=policy` 設定護理方針，`operation` 為 `abusive/neglect/normal/attentive/devoted/reset`，見[產前護理](pregnancy-and-labor.md#產前護理)。
+
+`bsReproductiveExam`（1.7.6）：必填 `female`、`time`、`checkup`、`truth`。記最近一次生殖或產前檢查，沒懷孕、假孕也能用；不改身體、健康或認知。見[目前的認知](reproductive-tracking.md#目前的認知176)。
+
+`bsPhysiology`（1.7.6）：必填 `female`、`action`、`time`、`content`。`state` 是身體步調、`derived` 衍生轉化、`body` 母體或精方性轉、`fetus` 胎兒性轉；各自的參數與下方 `bsRecordExperience` 的 `physiology`、`transform` 相同，不能混用。模型只看得到這個入口，舊的呼叫仍照收、結果相同。「衍生轉化」「身體轉化」關掉時，對應的動作不送也不執行。
 
 `bsAssistFetalPosition` 的宮內互動：
 
@@ -44,8 +50,17 @@
 | [`bsAdjustMetabolism`](../../scripts/tools.js) | 必填 `female`、`options`、`reason`；`options` 的 `urine`、`stool`、`food`、`thirst`、`sleep`、`milk`、`odor`、`companionship` 各給 `slight`／`significant`／`severe` 加 `_increase` 或 `_decrease`；衍生類型另可給 `flux`（數值）；`hold`（1.6.2）標忍著：`needs`（省略＝尿、便、餓、渴）、`reason`、`release`。 | 幅度是那一項當下容量的 15%／40%／80%。降照解除的流程（堵塞打折、交叉回升、快積回彈），升直接加；處理前後需求等級影響胎兒健康。認不出的分級不動並在結果列出；代謝免疫會拒絕。降了某一項會放開那一項的忍著。舊名 `bsExcreteMetabolism` 與舊的數字減量照樣認得（不帶選項時用預設減量）。[代謝細節](character-systems.md#需求累積與處理)、[敘事導演](character-systems.md#敘事導演)。 |
 | [`bsWriteDiary`](../../scripts/tools.js) | 必填 `female`、日期標題 `time`、正文 `content`。 | 追加一則主觀日記並記錄故事日；同角色同故事日（`floor(minutesPassed/1440)`）已有日記時拒絕。`time` 是文字標題，不決定故事日索引；角色離場仍可寫。 |
 | [`bsSetDescription`](../../scripts/tools.js) | 必填 `female`、`options.normalDescription` 或 `pregnantDescription`，值為以欄位名為鍵的物件。 | 只傳有變化或被點名待確認的欄位，未傳的保留。逐欄處理：不存在的欄位名只略過那一欄並回報，其餘照常更新；內容與原文相同算「確認未變」，刷新時間戳；空字串不改。原本空白的描述可首次建立欄位。過渡期仍接受舊的「欄名|內容;;」字串。`female` 查不到卵方但有同名[精方檔案](registration.md#精方檔案)時改寫精方描述，只接受 `normalDescription`。[合併實作](../../scripts/descriptions.js)。 |
-| [`bsRecordExperience`](../../scripts/tools.js) | 必填 `female/action/time`；`cognition` 另需 `method/content`，方法為 `perception/guess/informed/test/prenatal/experience`，可附 `pin`、`prenatalCare`（`devoted/attentive/normal/unaware/neglect/abusive`，見[產前護理](pregnancy-and-labor.md#產前護理)）與 `psychology`（每軸 `slight/significant/severe` 加 `_increase/_decrease`，取代 1.2.4 的 `bsUpdatePsychology`，見[心理](character-systems.md)）；四種關係 action 需 `partner`；`child` 需從 0 起的 `childIndex` 及 `name`；`claim` 需 `fetusIndex` 或 `childIndex` 擇一及 `content`，選填 `selectedFather`；`transform`（1.5.0）需 `derivedType`（空字串為去衍生）或 `body`（1.5.1 性轉：`gainSword`／`loseSword`／`gainWomb`／`loseWomb`，二擇一）與 `content`，選填 `partner`（轉化者）、`hours`；`female` 也可以是已註冊的精方（1.5.1）。 | action 參數互斥，認知只追加角色主觀紀錄；關係每次改一人且婚姻與交往互不連動。`claim` 追加胎父認定紀錄，`selectedFather=null` 取消、省略保留，不改實際血緣與後臺經驗次數。`transform` 改衍生類型（有 `hours` 時先進入轉化中），懷孕中換大類或去衍生會引起血脈排斥；回歸期、產兆前驅、產程中與相同類型拒絕，「衍生轉化」開關關閉或寫實世界時不送也不執行。 |
+| [`bsRecordExperience`](../../scripts/tools.js) | 必填 `female/action/time`；`cognition` 另需 `method/content`，方法為 `perception/guess/informed/test/prenatal/experience`，可附 `pin`、`belief`（[目前的認知](reproductive-tracking.md#目前的認知176)）、`subject`（[對別人懷孕的看法](reproductive-tracking.md#對別人懷孕的看法176)）與 `psychology`（每軸 `slight/significant/severe` 加 `_increase/_decrease`，取代 1.2.4 的 `bsUpdatePsychology`，見[心理](character-systems.md)）；四種關係 action 需 `partner`；`child` 需從 0 起的 `childIndex` 及 `name`；`claim` 需 `fetusIndex` 或 `childIndex` 擇一及 `content`，選填 `selectedFather`；`transform`（1.5.0）需 `derivedType`（空字串為去衍生）或 `body`（1.5.1 性轉：`gainSword`／`loseSword`／`gainWomb`／`loseWomb`，二擇一）與 `content`，選填 `partner`（轉化者）、`hours`；`female` 也可以是已註冊的精方（1.5.1）。 | action 參數互斥，認知只追加角色主觀紀錄；關係每次改一人且婚姻與交往互不連動。`claim` 追加胎父認定紀錄，`selectedFather=null` 取消、省略保留，不改實際血緣與後臺經驗次數。`transform` 改衍生類型（有 `hours` 時先進入轉化中），懷孕中換大類或去衍生會引起血脈排斥；回歸期、產兆前驅、產程中與相同類型拒絕，「衍生轉化」開關關閉或寫實世界時不送也不執行。 |
 | [`bsGrowBody`](../../scripts/tools.js) | 必填 `time`、`reason`，`female` 與 `male` 二選一。卵方可傳 `vitalityLevel`、`psyStressLevel`（等級變化）與 `build`、`bust`、`hip`、`bodySize`、`eggQuality`（變化量；卵子品質夾在 0.25～4，改的是天生基準，下一輪週期起生效）；精方可傳 `bodySize`、`swordOffset`（−2～+2，步長 0.5）、`spermQuality`（檔案品質 0.25～4）；至少一項，給錯一方的欄位會整筆拒絕。 | 記下身材與體質的長期變化。上次改變（卵方 `base.bodyChangedAtAge`、精方檔案 `bodyChangedAtAge`）之後過了一個生日才生效，否則跳過；扶她的體型在卵方那份，`male` 不能改；精方沒有認知紀錄，變化只寫在回傳；改的是孕前基準，不設上限、只夾在欄位範圍內，懷孕中也能用；成功時錨點更新為當下年齡，並記一條「身材變化：…」的經歷認知。體重藥用 `bsReproductiveIntervention` 記錄，由時間推進結算。見[母胎分配與孕期身體](pregnancy-and-labor.md#母胎分配與孕期身體)。 |
+
+`bsRecordExperience` 在 1.7.6 的其他用法。前兩項改由 `bsPhysiology` 送給模型，這裡只留給舊呼叫：
+
+- **`physiology`**：需 `content`（依據）與 `state`。`state` 給 `name`，加上 `gestation` 或 `gestationDays`（二擇一）、`labor`、`need`，以及 `duration`（`permanent/pregnancy/timed/condition`；`timed` 要 `hours`、`condition` 要 `condition`）。同名是修改，沒給的欄位照舊；`clear=true` 解除。超出範圍、三軸都是 1、沒有依據，或要動玩家設的狀態都會拒絕。見[身體變速](pregnancy-and-labor.md#身體變速)。
+- **胎兒性轉**：`action=transform` 給 `fetusIndex` 與 `gender`（男／女／双／无），立刻改那一胎的性別，種族固定性別也能蓋過，同卵手足與宿主不受牽連，胎重不變。跟著「身體轉化」開關，不能與母體的 `body`、`derivedType` 同用。
+
+- **`companion`**：記伴侶與懷孕的她。`female` 是懷孕的人，`partner` 是已註冊的伴侶（卵方精方皆可），需 `content`（依據）與 `bond`；`bond` 至少給一項布林值：`knows`、`livingTogether`、`activeCare`、`empathyPact`，省略的保留原紀錄。沒有已著床的胎兒、也不在假孕期時，`knows` 與 `activeCare` 不會記下。只記事實，不直接產生反應。追蹤請求的 `pregnancy_companions` 只列兩人都在場、而且寫過的紀錄；幾胎、多久、真假這些具體看法改用 `cognition` 的 `subject`。系統頁關閉伴孕反應時不提供。見[伴孕反應](character-systems.md#伴孕反應)。
+
+宮脫改由 `bsReproductiveCare` 記錄。
 
 ## 服裝與技能
 
@@ -63,11 +78,19 @@
 | --- | --- | --- |
 | [`bsDebugInjectPregnancy`](../../scripts/tools.js) | `female`、`mode`（`normal/surrogacy/womb_return/superfetation/nested`）、`father/race/fetusCount/genders/equivalentDays`，以及模式用的 provider、returner、host 索引、強制同卵／嵌合旗標，以及強制同卵時逐顆的分裂胎數 `identicalSizes`（如 `4,3`，每顆 1–4，1 為不分裂；沒給到的沿用最後一個值，留空為雙胎）。[逐顆分裂](../../scripts/tools.js)。 | 直接建立測試胚胎或指定有效孕日；`fetusCount` 夾在 1–9，`equivalentDays` 夾在 0–300。追加異期／巢狀胚胎須在胚前期、孕早期窗口、有已著床胎；強制嵌合限一般／代孕且至少兩個基礎胚胎。 |
 | [`bsDebugClearContainers`](../../scripts/tools.js) | `female`、`container=sperms/fetuses/children`。 | 清精源、子女紀錄或受孕狀態。清精源會同步將接觸物理量歸零，保留來源編號與既有胚胎關聯；混合池另使積分錨點失效並重建匯總，之後推進不恢復舊殘留或產生其新受精，不撤銷既有胚胎。清已著床妊娠會轉產後恢復並增加流產經歷，清著床前則只清胚胎。空容器拒絕。 |
-| [`bsDebugSetGestationModifier`](../../scripts/tools.js) | `female`、`clear`，或 `name/multiplier/description`。 | 設定／清除妊娠速度修飾器；倍率夾在 0–30，0 可凍結有效孕日。調試面板用對數刻度拉桿（0.03–30）加「凍結」勾選設定，並即時換算整個孕期長度。非清除操作須有名稱，已有孕胎時重算孕期生理。 |
+| [`bsDebugSetGestationModifier`](../../scripts/tools.js) | `female`、`clear`，或 `name/multiplier/description`。 | 設定／清除妊娠速度修飾器；有效孕速最高 280，0 可凍結有效孕日；設定倍率會取消目標孕期天數。調試面板用對數刻度拉桿（0.03–280）加「凍結」勾選設定，並即時換算整個孕期長度。非清除操作須有名稱，已有孕胎時重算孕期生理。 |
 | [`bsDebugFetalActivity`](../../scripts/tools.js) | `female`、非空 `activityText`。 | 把最多 500 字的胎動敘述附加到通知；須有胎兒且處於妊娠／產兆／產程。它不直接改胎位。 |
 | [`bsDebugSetFetalPosition`](../../scripts/tools.js) | `female`、**完整胎兒陣列**的 `fetusIndex`；可傳 `tendencyAngle/backSide/descentStage/makePresenting/allowPathologicalState`。 | 直接設定胎位與先露，再經下降位置校正；待著床胎拒絕。`allowPathologicalState` 限真實分娩模式下測試互鎖雙胎，與公開助產工具的可見胎索引不同。 |
 | [`bsDebugSetProdromal`](../../scripts/tools.js) | `female`、`progressPercent`（0–100）。 | 在孕晚期、臨產期、逾期或已有產兆時，直接設前驅進度、剩餘小時及疼痛；其他階段拒絕。 |
 
 ## 工具間共用的邊界
+
+同一輪內的 `fetusIndex`、`otherFetusIndex` 與 `hostFetusIndex` 都按模型收到的可見胎序，從 0 起算。若先前操作改變了排列，後續操作會追蹤原本那一胎。指定的宿主已不存在時，植入會被拒絕。省略 `hostFetusIndex` 或填 `null` 表示一般植入，空字串與數字字串都無效。跨人認知中的胎序依 `subject` 的可見清單解讀。
+
+已脫離宿主的內胎會保留血緣紀錄。移除宿主時，只有仍包在宿主體內的後代會隨之移除。若因此沒有胎兒留下，系統會結束這次妊娠。
+
+關閉代孕／注卵、胎歸或延產後，即使模型仍回傳相應工具，追蹤結算也會拒絕。正在延產的角色仍按原期限到期。除錯頁的直接操作另計。
+
+歷史胎兒事件仍可讀取 `kind=checkup`。新模型回包使用此舊事件會被拒絕。純檢查用 `bsReproductiveExam`，實際治療才用 `bsFetalEvent` 的 `kind=treatment`。
 
 人名參數中的完整 `user`、`{user}`、`{{user}}`、`<user>` 別名會解析成宿主使用者名稱，避免同一人在精源、子女和族譜裡變成多個節點。[名稱解析](../../scripts/tools.js)。每次工具前會同步胚胎 ID、羊膜與背向，工具後會同步供養「爆」扣分、巢狀胎釋放、先露參照與下降位置。[統一入口](../../scripts/tools.js)。若某工具被拒絕，仍須看操作紀錄中的 `applied` 與訊息，不應只根據模型曾呼叫它就認定故事狀態已改變。
