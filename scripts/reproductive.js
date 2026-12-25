@@ -104,6 +104,31 @@ function updateMates(holder, action, partner) {
   return { ...holder, [field]: add ? [...mates, partner] : mates.filter((x) => x !== partner) };
 }
 
+/** 改名单里的一方：卵方（含扶她）写 profile.experience，纯精方写精方档案；没有档案或没有变动回 false */
+function updateMatesOf(chatState, name, action, partner) {
+  if (Object.hasOwn(chatState.characters || {}, name)) {
+    const character = chatState.characters[name];
+    const updated = updateMates(normalizeExperience(character.profile?.experience), action, partner);
+    if (!updated) return false;
+    chatState.characters[name] = { ...character, profile: { ...character.profile, experience: updated } };
+    return true;
+  }
+  if (!Object.hasOwn(chatState.sires || {}, name)) return false;
+  const updated = updateMates(chatState.sires[name], action, partner);
+  if (!updated) return false;
+  for (const field of ['emotionalMates', 'marriageMates']) if (!updated[field]?.length) delete updated[field];
+  chatState.sires[name] = updated;
+  return true;
+}
+
+/** 交往与婚姻是两个人的事（1.8.1）：对方也有档案就一起改；先前只记了一方的，再记一次会补齐 */
+function updateRelation(chatState, name, action, partner) {
+  const own = updateMatesOf(chatState, name, action, partner);
+  const other = partner !== name && updateMatesOf(chatState, partner, action, name);
+  if (!own && !other) return { applied: false, unchanged: true, message: '关系未变更。' };
+  return { applied: true, message: other ? `关系已更新，${partner}那一方也已同步。` : '关系已更新。' };
+}
+
 export function normalizeCognitionRecords(value) {
   return (Array.isArray(value) ? value : []).filter((x) => x && COGNITION_METHODS.includes(x.method)
     && typeof x.time === 'string' && x.time.trim() && typeof x.content === 'string' && x.content.trim())
@@ -175,17 +200,13 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
   const character = Object.hasOwn(chatState.characters || {}, female) ? chatState.characters[female] : null;
   const { action, time } = args;
   if (!character) {
-    // 纯精方（1.8.1）：只有关系四项；认知、孩子、胎父认定都是卵方的纪录。一次只改 female 这一方
+    // 纯精方（1.8.1）：只有关系四项；认知、孩子、胎父认定都是卵方的纪录
     if (!Object.hasOwn(chatState.sires || {}, female)) return fail('未知角色。');
     if (!RELATION_ACTIONS.includes(action)) return fail(`${female}是精方，只能记 ${RELATION_ACTIONS.join('、')}。`);
     if (typeof time !== 'string' || !time.trim()) return fail('action 或 time 无效。');
     if (Object.keys(args).some((x) => !['female', 'action', 'time', 'partner'].includes(x))) return fail('含不属于该 action 的参数。');
     if (typeof args.partner !== 'string' || !args.partner.trim()) return fail('partner 必填。');
-    const updated = updateMates(chatState.sires[female], action, args.partner.trim());
-    if (!updated) return { applied: false, unchanged: true, message: '关系未变更。' };
-    for (const field of ['emotionalMates', 'marriageMates']) if (!updated[field]?.length) delete updated[field];
-    chatState.sires[female] = updated;
-    return { applied: true, message: '关系已更新。' };
+    return updateRelation(chatState, female, action, args.partner.trim());
   }
   if (!EXPERIENCE_ACTIONS.includes(action)) return fail('action 或 time 无效。');
   if (action !== 'child' && (typeof time !== 'string' || !time.trim())) return fail('action 或 time 无效。');
@@ -283,16 +304,13 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
     if (!recordPaternityClaim(target, args, time.trim(), source, minutesPassed)) return { applied: false, unchanged: true, message: '认定来源已记录。' };
     syncBeliefFathers(profile);
   } else {
-    profile.experience = normalizeExperience(profile.experience);
-    const updated = updateMates(profile.experience, action, args.partner.trim());
-    if (!updated) return { applied: false, unchanged: true, message: '关系未变更。' };
-    profile.experience = updated;
+    return updateRelation(chatState, female, action, args.partner.trim());
   }
   chatState.characters[female] = next;
   const psychologyText = Object.keys(psychologyEffects).length > 0
     ? `心理变化：${Object.entries(psychologyEffects).map(([field, delta]) => `${field} ${delta > 0 ? '+' : ''}${delta}`).join('、')}。` : '';
   return { applied: true, message: action === 'cognition' ? `认知已记录；不代表内容客观正确。${careSkipped ? '目前没有已着床的胎儿，prenatalCare 没有记下。' : ''}${psychologyText}${psychologyNotes.length > 0 ? `心理没有套用：${psychologyNotes.join('；')}。` : ''}` : action === 'child' ? '孩子资料已更新。'
-    : action === 'claim' ? '胎父认定已记录；不改遗传父方，也不代表任何人知道真相。' : '关系已更新。' };
+    : '胎父认定已记录；不改遗传父方，也不代表任何人知道真相。' };
 }
 
 export function syncPsychologyLifecycle(profile, previousStage, menstrualEntry = false) {

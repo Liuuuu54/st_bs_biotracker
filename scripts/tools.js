@@ -15592,9 +15592,15 @@ function applyReproductiveCare(chatState, args) {
   if (!time || !content) return skip('time and content are required.');
   if (args.pin !== undefined && typeof args.pin !== 'boolean') return skip('pin must be a boolean.');
   const only = (key, allowed) => args[key] === undefined || args[key] === null || allowed;
-  if (!only('degree', !['prolapse', 'analProlapse', 'policy'].includes(target))) return skip(`${target} 的轻重写在 operation，不给 degree。`);
-  if (!only('fetusIndex', !['prolapse', 'analProlapse'].includes(target))) return skip(`${target} 不分胎儿，不给 fetusIndex。`);
-  if (!only('hours', ['prolapse', 'analProlapse'].includes(target) && operation === 'support')) return skip('hours 只给 prolapse、analProlapse 的 support。');
+  if (['prolapse', 'analProlapse'].includes(target)) {
+    // 模型顺手多带的参数不影响意思就忽略（1.8.1），免得整笔处置漏结算；只有 strain 的轻重与 degree 互相矛盾才挡
+    const strain = operation.startsWith('strain_') ? operation.slice('strain_'.length) : '';
+    if (strain && !only('degree', args.degree === strain)) return skip(`degree（${args.degree}）与 operation（${operation}）的轻重不一致；轻重写在 operation，不给 degree。`);
+    const { degree, fetusIndex, hours, ...rest } = args;
+    args = operation === 'support' && hours !== undefined && hours !== null ? { ...rest, hours } : rest;
+  }
+  if (!only('degree', target !== 'policy')) return skip(`${target} 的轻重写在 operation，不给 degree。`);
+  if (!only('hours', ['prolapse', 'analProlapse'].includes(target))) return skip('hours 只给 prolapse、analProlapse 的 support。');
   if (!only('independentCause', target === 'fluid')) return skip('independentCause 只给 fluid。');
   if (target === 'policy') {
     const extra = ['fetusIndex', 'hours', 'independentCause', 'pin'].filter((key) => args[key] !== undefined && args[key] !== null);

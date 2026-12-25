@@ -190,10 +190,28 @@ test('处置：推回、托住、修复与拒绝', () => {
   assert.equal(care(chat, 'reduce').applied, false);
   assert.equal(care(chat, 'repair').applied, true);
   assert.equal(describeAnalProlapse(P(chat), chat.minutesPassed), '修复后休养中，容易再脱');
-  assert.equal(care(chat, 'strain_slight', { degree: 'slight' }).applied, false);
-  assert.equal(care(chat, 'strain_slight', { hours: 3 }).applied, false);
+  assert.equal(care(chat, 'strain_slight', { degree: 'severe' }).applied, false, '轻重矛盾');
+  assert.equal(care(chat, 'support', { hours: 0 }).applied, false);
+  assert.equal(P(chat).base.analProlapse, undefined);
   assert.equal(care(chat, 'strain_severe').applied, true);
   assert.equal(getAnalProlapseGrade(P(chat)), 2, '休养中加倍');
+});
+
+test('处置：多带的 degree、fetusIndex、hours 不影响意思就忽略，脱肛与宫脱相同', () => {
+  const extra = { degree: 'severe', fetusIndex: 0, hours: 5 };
+  const chat = setup({ analProlapse: 2.5, analFissureUntil: 99999, prolapse: 3.2 });
+  assert.equal(care(chat, 'repair', extra).applied, true);
+  assert.equal(P(chat).base.analProlapse, undefined);
+  assert.equal(P(chat).base.analFissureUntil, undefined);
+  const uterine = (operation, more) => applyToolCall(chat, { name: 'bsReproductiveCare',
+    arguments: { female: 'A', time: '今日', content: '剧情处置', target: 'prolapse', operation, ...more } });
+  assert.equal(uterine('reduce', extra).applied, true);
+  assert.equal(uterine('support', { ...extra, hours: 48 }).applied, true);
+  assert.equal(P(chat).base.prolapseSupportUntil, (chat.minutesPassed || 0) + 48 * 60, 'support 的 hours 照用');
+  assert.equal(uterine('repair', extra).applied, true);
+  assert.equal(P(chat).base.prolapse, 0);
+  assert.equal(uterine('strain_severe', { degree: 'severe' }).applied, true);
+  assert.equal(uterine('strain_severe', { degree: 'slight' }).applied, false);
 });
 
 test('关掉脱肛开关：独立于宫脱；不加重、不回复、没影响，数值留着', () => {

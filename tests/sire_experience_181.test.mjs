@@ -126,18 +126,21 @@ test('旧档案：有证据补不明、没有就未记录，绝不当成童贞�
   assert.equal(chat.sires.己.virginity, '不明');
 });
 
-test('关系工具：纯精方可以交往、结婚，只改一方；其他 action 拒绝', () => {
+test('关系工具：纯精方可以交往、结婚，双方同步；其他 action 拒绝', () => {
   const chat = setup();
   assert.equal(relate(chat, '乙', 'date', 'A').applied, true);
   assert.equal(relate(chat, '乙', 'date', 'A').unchanged, true);
   assert.equal(relate(chat, '乙', 'marry', 'A').applied, true);
   assert.deepEqual(chat.sires.乙.emotionalMates, ['A']);
   assert.deepEqual(chat.sires.乙.marriageMates, ['A']);
-  assert.deepEqual(exp(chat).emotionalMates, []);
+  assert.deepEqual(exp(chat).emotionalMates, ['乙']);
+  assert.deepEqual(exp(chat).marriageMates, ['乙']);
   assert.equal(haveRelationship(chat, 'A', '乙'), true);
   assert.equal(relate(chat, '乙', 'breakup', 'A').applied, true);
   assert.equal(relate(chat, '乙', 'divorce', 'A').applied, true);
   assert.equal(chat.sires.乙.emotionalMates, undefined);
+  assert.deepEqual(exp(chat).emotionalMates, []);
+  assert.deepEqual(exp(chat).marriageMates, []);
   assert.equal(haveRelationship(chat, 'A', '乙'), false);
   const child = applyToolCall(chat, { name: 'bsRecordExperience', arguments: { female: '乙', action: 'child', time: '今日', childIndex: 0, name: '小B' } });
   assert.equal(child.applied, false);
@@ -145,6 +148,32 @@ test('关系工具：纯精方可以交往、结婚，只改一方；其他 acti
   assert.equal(relate(chat, '路人', 'date', 'A').applied, false);
   assert.equal(relate(chat, 'A', 'date', '乙').applied, true);
   assert.deepEqual(exp(chat).emotionalMates, ['乙']);
+});
+
+test('关系工具：从卵方记一次也同步精方；漏记的一方再记会补齐，离婚两边都解除', () => {
+  const chat = setup();
+  assert.match(relate(chat, 'A', 'marry', '乙').message, /同步/);
+  assert.deepEqual(chat.sires.乙.marriageMates, ['A']);
+  assert.equal(relate(chat, '乙', 'marry', 'A').unchanged, true, '各记一次也不重复');
+  delete chat.sires.乙.marriageMates;
+  assert.equal(relate(chat, 'A', 'marry', '乙').applied, true);
+  assert.deepEqual(chat.sires.乙.marriageMates, ['A']);
+  assert.deepEqual(exp(chat).marriageMates, ['乙']);
+  assert.equal(relate(chat, 'A', 'divorce', '乙').applied, true);
+  assert.equal(chat.sires.乙.marriageMates, undefined);
+  assert.equal(haveRelationship(chat, 'A', '乙'), false);
+});
+
+test('关系工具：卵方之间同步；没有档案的对象只记一方、不建档；自己对自己不重复', () => {
+  const chat = setup();
+  chat.characters.B = structuredClone(chat.characters.A);
+  assert.equal(relate(chat, 'A', 'date', 'B').applied, true);
+  assert.deepEqual(chat.characters.B.profile.experience.emotionalMates, ['A']);
+  assert.equal(relate(chat, 'A', 'date', '路人').message, '关系已更新。');
+  assert.equal(chat.sires.路人, undefined);
+  assert.equal(chat.characters.路人, undefined);
+  assert.equal(relate(chat, 'A', 'date', 'A').applied, true);
+  assert.deepEqual(exp(chat).emotionalMates, ['B', '路人', 'A']);
 });
 
 test('关系工具：走整批套用也一样', () => {

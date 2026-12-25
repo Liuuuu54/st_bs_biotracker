@@ -703,7 +703,7 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
     return [
       '[已注册精方]',
       '- payload.registered_sires 是已建档的精方，都不在场，只是本轮相关者的摘要（当前胎儿的父亲或认定父亲，或最近讯息提到）。',
-      '- 他们在新讯息里登场时用 bsSetCharacterPresence {"female":"精方名字","isPresent":true}；bsAddSperm 的 male 写精方名字即可，种族与体型由档案带入。他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（female 填精方名字）；不要为精方调用其他工具。',
+      '- 他们在新讯息里登场时用 bsSetCharacterPresence {"female":"精方名字","isPresent":true}；bsAddSperm 的 male 写精方名字即可，种族与体型由档案带入。他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（对象也有档案时 female 填任一方，记一次双方同步；否则填精方名字）；不要为精方调用其他工具。',
     ].join('\n');
   }
   return [
@@ -712,7 +712,7 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
     '- bsAddSperm 的 male 写精方名字时，种族、衍生类型、体型与精子品质由档案带入：race 照填档案种族，maleBodySize 省略；传了不同的 race 也以档案为准。',
     '- virility 是精方天生的体质（精力与繁殖力），condition 是他此刻的状态（刚射过存量偏低、繁殖季与否、精力高峰），都只供叙事参考；精液此刻的稀稠与多寡以 condition 为准，没有 condition 就照常；condition 写存量偏低或很低时，这次射精的 bsAddSperm amount 要比他平时少（偏低约七成、很低约一半），描写也写成较稀；没有这些栏代表一般。sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小；没有这栏代表与体型相称）与外形，体型契合由系统按剑对鞘计算；sword 里的「精量多／很多…」是他每次射得比一般人多几倍，描写照它，bsAddSperm 的 amount 仍照平常给（系统会乘）。',
     `- 在场精方的描述用 bsSetDescription（female 填精方名字，只有 normalDescription），只传剧情影响到的字段${fieldNames.length > 0 ? `；描述还空着时按这些字段名建立：${fieldNames.join('、')}` : ''}。`,
-    '- 精方进出场景照样用 bsSetCharacterPresence（female 填精方名字）：isHere=true 的精方在新讯息里出门、告别或已不在这一幕，就传 {"female":"精方名字","isPresent":false}；在场精方的完整档案每轮都会送，离场不切会一直占用提示词。精方不追踪生理需求、经期或妊娠；他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（female 填精方名字），其余工具不要为精方调用。',
+    '- 精方进出场景照样用 bsSetCharacterPresence（female 填精方名字）：isHere=true 的精方在新讯息里出门、告别或已不在这一幕，就传 {"female":"精方名字","isPresent":false}；在场精方的完整档案每轮都会送，离场不切会一直占用提示词。精方不追踪生理需求、经期或妊娠；他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（对象也有档案时 female 填任一方，记一次双方同步；否则填精方名字），其余工具不要为精方调用。',
     ...(sires.some(hasSireExperience) ? [`- ${SIRE_EXPERIENCE_NOTE}初次与最近对象由系统照 bsAddSperm 记录。`] : []),
   ].join('\n');
 }
