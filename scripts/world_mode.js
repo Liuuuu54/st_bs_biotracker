@@ -6,10 +6,10 @@ export const SPECIAL_TOOLS = Object.freeze({
   implantEmbryo: 'bsImplantEmbryo',
   wombReturn: 'bsWombReturn',
   extendPregnancy: 'bsExtendPregnancy',
-  // 衍生转化是 bsRecordExperience 的 action=transform，不是独立工具：关掉时只拿掉那一段（见 tracker.js）
-  transformDerivedType: 'bsRecordExperience:transform',
-  // 身体转化（1.5.1 性转）：transform 的 body 参数；写实世界照样能用
-  transformBody: 'bsRecordExperience:body',
+  // 衍生转化是 bsPhysiology 的 action=derived，不是独立工具：关掉时只拿掉那一段（见 tracker.js）
+  transformDerivedType: 'bsPhysiology:derived',
+  // 身体转化（1.5.1 性转）：bsPhysiology 的 action=body 与 fetus；写实世界照样能用
+  transformBody: 'bsPhysiology:body',
   // 生殖药物（1.5.3）：bsReproductiveIntervention 的药效部分；关掉时只留切换阶段与事后避孕
   reproductiveDrugs: 'bsReproductiveIntervention:drugs',
 });

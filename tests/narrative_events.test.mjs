@@ -63,6 +63,7 @@ test('a period that arrives with the cycle is an event; days inside the period a
   assert.deepEqual(events(chatState), [], '经期第二天不再给');
 });
 
+/** pregnant.prenatalCare 给 null 代表她还没想到自己怀孕；其余情况她相信自己怀孕 */
 function laborChat({ base = {}, pregnant = {} } = {}) {
   const chatState = state.createEmptyChatState();
   chatState.characters['艾拉'] = {
@@ -76,6 +77,7 @@ function laborChat({ base = {}, pregnant = {} } = {}) {
         fetalEnergyDrain: 1, prodromalRemainingHours: 2, prodromalDelayProgressHours: 0, ...pregnant,
       },
       bio: { birthDifficulty: 1, breedTolerance: 1 },
+      belief: { pregnancyBelief: pregnant.prenatalCare === null ? 'unaware' : 'convinced' },
       immune: {},
       metabolism: {},
       notify: {},
@@ -201,7 +203,7 @@ test('body changes: unaware wording, new symptoms and clothes newly outgrown in 
   assert.match(line, /扣子快扣不上/);
   assert.doesNotMatch(line, /遮不住肚子/);
   assert.match(line, /新出现的孕期变化：孕吐/);
-  assert.match(line, /她还不知道自己怀孕/);
+  assert.match(line, /她还没想到自己怀孕/);
   assert.deepEqual(bodyCues(chatState), [], '还是紧的不重复');
   profile().outfit.pregFit.gap.capacity = 2;
   bodyCues(chatState);
@@ -835,20 +837,20 @@ test('1.6.7 somatic symptoms: pure body sensation by band, plain in realistic mo
   }
 });
 
-test('1.6.7 listActiveSymptomBadges & metabolism immunity: unifies somatic/pms/blockage/acceleration/expansion; metabolism immunity keeps somatic', () => {
+test('1.6.7 listActiveSymptomBadges & metabolism immunity: unifies somatic/pms/blockage/acceleration/boon; metabolism immunity keeps somatic', () => {
   const { ctx, settings, profile } = flavorSetup('西方龙', { stage: '孕晚期', days: 230 });
   profile().pregnant = {
-    fetuses: [{ embryoId: 1, race: '西方龙', weight: 2200, health: 75 }],
+    fetuses: [{ embryoId: 1, race: '西方龙', weight: 2200, health: 75, selectedFather: '凯' }],
     blockage: { key: 'food', severity: 0.35 },
     acceleration: { key: 'urine', severity: 0.25 },
-    expansion: { key: 'stool', severity: 1 },
+    boons: { need: { key: 'sleep', since: 0, until: 9999 }, halo: { since: 0, until: 9999, target: '凯' } },
     somatic: { key: 'breathless' },
   };
   profile().base.pms = { keys: ['cravings'] };
   setSymptomFlavor(profile(), 'somatic:breathless', '胸口发烫，喘气带火星');
 
   const all = listActiveSymptomBadges(profile());
-  assert.deepEqual(all.map((b) => b.id), ['blockage:food', 'acceleration:urine', 'expansion:stool', 'somatic:breathless', 'pms:cravings']);
+  assert.deepEqual(all.map((b) => b.id), ['blockage:food', 'acceleration:urine', 'boon:sleep', 'boon:halo', 'somatic:breathless', 'pms:cravings']);
   const somaticBadge = all.find((b) => b.id === 'somatic:breathless');
   assert.equal(somaticBadge.typeLabel, '躯体');
   assert.equal(somaticBadge.glyph, '喘');
@@ -860,11 +862,11 @@ test('1.6.7 listActiveSymptomBadges & metabolism immunity: unifies somatic/pms/b
   assert.equal(pmsBadge.typeLabel, '经前');
   assert.equal(pmsBadge.glyph, '馋');
 
-  // 开启代谢免疫后：阻塞／快积／扩容／经前隐藏，但纯体感 somatic 仍然保留（UI 独立症状区块与主线提示词都看得到）
+  // 开启代谢免疫后：阻塞／快积／慢积／经前隐藏，但光环与纯体感 somatic 仍然保留（UI 独立症状区块与主线提示词都看得到）
   profile().immune = { metabolism: true };
   const immuneBadges = listActiveSymptomBadges(profile());
-  assert.deepEqual(immuneBadges.map((b) => b.id), ['somatic:breathless']);
-  assert.deepEqual(listSymptomsToName({ ...profile(), symptomFlavors: {} }).map((e) => e.id), ['somatic:breathless']);
+  assert.deepEqual(immuneBadges.map((b) => b.id), ['boon:halo', 'somatic:breathless']);
+  assert.deepEqual(listSymptomsToName({ ...profile(), symptomFlavors: {} }).map((e) => e.id), ['boon:halo', 'somatic:breathless']);
   assert.match(buildMainFlowPrompt(ctx, settings), /胸口发烫，喘气带火星/);
   assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /孕吐、消化不良/);
 });

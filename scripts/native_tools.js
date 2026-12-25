@@ -56,6 +56,9 @@ function collectToolCalls(data) {
   return calls.length ? calls : null;
 }
 
+/** 检查清单的内容；旧名 character_checks 也收 */
+const readChecksList = (args) => (args && typeof args === 'object' ? (args.checks ?? args.character_checks) : null);
+
 /** 工具调用转成追踪器原本的 { tool_calls, character_checks } */
 function toTrackerResult(calls) {
   const toolCalls = [];
@@ -64,7 +67,7 @@ function toTrackerResult(calls) {
   for (const { name, args } of calls) {
     if (name === CHARACTER_CHECKS_TOOL_NAME) {
       checksReported = true;
-      const list = args && typeof args === 'object' ? (args.checks ?? args.character_checks) : null;
+      const list = readChecksList(args);
       if (Array.isArray(list)) checks.push(...list);
       continue;
     }
@@ -98,6 +101,7 @@ function isJsonObject(value) {
  * 追踪的方案。read 回传 { result }（可用）、{ invalid, toolCalls }（有参数解析不了）、
  * { incomplete, toolCalls }（调用没发完）或 null（没用工具）。
  * - 任一工具（含检查清单）的参数解析不了就整批不用：派发下去那一项会被工具层略过，该楼却已标成追踪完成。
+ * - 检查清单不是阵列（字串、漏给）也整批不用；空阵列是有效的清单。
  * - 检查清单工具是「本轮调用已全部发出」的标记：有调用却没交检查清单，多半是模型调用一个就停下
  *   等工具结果（实测 GPT、Kimi 常这样），其余更新全落掉了，不能用这份残缺结果。
  */
@@ -111,7 +115,8 @@ function buildTrackerToolPlan(payload) {
     read(data) {
       const calls = collectToolCalls(data);
       if (!calls) return null;
-      const invalid = calls.filter((call) => !isJsonObject(call.args));
+      const invalid = calls.filter((call) => !isJsonObject(call.args)
+        || (call.name === CHARACTER_CHECKS_TOOL_NAME && !Array.isArray(readChecksList(call.args))));
       if (invalid.length) return { invalid: true, toolCalls: invalid.map((call) => call.name) };
       const native = toTrackerResult(calls);
       return Array.isArray(native.character_checks) ? { result: native } : { incomplete: true, toolCalls: native.tool_calls };

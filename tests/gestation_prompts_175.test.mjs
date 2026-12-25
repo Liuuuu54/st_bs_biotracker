@@ -29,7 +29,7 @@ test('混合分囊只向追踪送可见池状态，正文没有精确液量或�
   assert.doesNotMatch(tracking.fluidState, /第4胎|近乎无液/);
   assert.doesNotMatch(JSON.stringify(tracking), /fluidVolume|cervicalSeal/);
   assert.doesNotMatch(story, /fluidVolume|fluidState|cervicalSeal|已破即破水|independentCause/);
-  const event = tools.find(t => t.name === 'bsFetalEvent');
+  const event = tools.find(t => t.name === 'bsReproductiveCare');
   assert.equal(event.input_schema.properties.independentCause.type, 'boolean');
   assert.ok(!event.input_schema.required?.includes('independentCause'));
 });

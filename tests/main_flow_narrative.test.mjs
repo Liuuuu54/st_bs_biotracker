@@ -212,6 +212,10 @@ test('bsChildbirth records a natural birth only when asked, and refuses it befor
   const deliver = (equivalentDays, mode) => {
     const { chatState } = setup([['甲', '卵泡期']]);
     applyToolCall(chatState, { name: 'bsDebugInjectPregnancy', arguments: { female: '甲', fetusCount: 2, equivalentDays } });
+    // 这项只验证分娩方式与孕龄限制。固定胎盘在宫顶，排除随机完全前置造成的顺产禁忌。
+    for (const organ of chatState.characters.甲.profile.pregnant.nutrients || []) {
+      if (organ.kind === 'placenta') organ.position = { height: -3, side: 0, face: 'posterior' };
+    }
     const result = applyToolCall(chatState, { name: 'bsChildbirth', arguments: { female: '甲', ...(mode ? { mode } : {}) } });
     return { result, profile: chatState.characters['甲'].profile };
   };
@@ -305,7 +309,7 @@ test('1.7.3 提示：转卵候选与储备双端隐藏，已决结果及手足�
   }
   const tracked = tracker.existing_state['甲'].profile.pregnant;
   assert.equal(tracked.pendingOffscreen[0].routineId, 32);
-  assert.match(tracked.prenatalCare, /cognition 必须附 prenatalCare/);
+  assert.match(tracked.prenatalCare, /^未察觉（没设方针/);
   assert.match(tracked.fetuses[0].memories.join(''), /第2胎/);
   assert.doesNotMatch(tracked.fetuses[0].placenta || '', /已转卵|已定生胎/);
   assert.match(tracked.fetuses[1].placenta, /已转卵/);

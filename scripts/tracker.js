@@ -5,18 +5,23 @@ import { inferPendingPsychology } from './registry.js';
 import { findWorldInfoMissingFromSnapshot, resolveHostWorldInfo, stripExcludedFromSnapshot } from './worldinfo_resolve.js';
 import { isOwnRequest } from './own_requests.js';
 import { getWorldbookEntryActivationMode, worldbookEntryKeywordsMatch } from './worldbook_match.js';
+import { describePhysiology } from './speed_states.js';
+import { getGestationEffectiveSpeed, getGestationSpeciesSpeed } from './state.js';
+import { SPEED_STATE_LORE_EXAMPLES } from './encyclopedia_sheet.js';
+import { describeBelief } from './cognition.js';
+import { listAbsentNames, normalizeNarrativePerspective, projectCharacterPayload, projectNarrativeCues } from './perspective.js';
 import { getDisabledSpecialToolNames, isRealisticWorld } from './world_mode.js';
 import { BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCatalog, hasCustomDrugCatalog, isEffectInCatalog } from './repro_effects.js';
-import { describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
+import { describePhysiologyTool, describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
 import { describeBroodCrisis, describeFetusMemoriesForTracker } from './tools.js';
-import { describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents, withoutDiaryReminder } from './tools.js';
+import { listPregnancyCompanions, listPregnancyViews, describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents, withoutDiaryReminder } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
-import { projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
+import { TRACKER_SCOPE, projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
@@ -71,7 +76,7 @@ import {
   normalizeNarrativeStyle,
   normalizeAutoTrackEveryReplies,
 } from './state.js';
-import { OUTLET_LAYOUT_LABELS, getMergedRacePhysiologyProfile, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture } from './race_config.js';
+import { OUTLET_LAYOUT_LABELS, getMergedRacePhysiologyProfile, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture, pickDominantRaceName } from './race_config.js';
 import { describeOutletLook, describePouch } from './outlet_look.js';
 import { describeSpermStore } from './sperm_store.js';
 import { getPouchView } from './belly_pouch.js';
@@ -935,6 +940,7 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
   const diaryEnabled = isDiarySystemEnabled(settings);
   const wardrobeEnabled = isWardrobeSystemEnabled(settings);
   const skillEnabled = isSkillSystemEnabled(settings);
+  // 首次推演只能由使用者在界面上做，工具不会替没推演过的人开启；没有人推演过就不送 psychology 参数
   const psychologyEnabled = hasBreedingPsychology(existingState);
   const hiddenTools = new Set();
   if (!diaryEnabled) hiddenTools.add('bsWriteDiary');
@@ -955,29 +961,19 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
   if (settings?.timeFlowEnabled === false) hiddenTools.add('bsPassedTime');
   // 写实世界没有衍生类型，也不送转化
   // 写实世界没有衍生类型，但身体转化照样能用
-  const derivedOff = hiddenTools.has('bsRecordExperience:transform') || isRealisticWorld(settings);
-  const bodyOff = hiddenTools.has('bsRecordExperience:body');
-  const transformOff = derivedOff || bodyOff;
+  const derivedOff = hiddenTools.has('bsPhysiology:derived') || isRealisticWorld(settings);
+  const bodyOff = hiddenTools.has('bsPhysiology:body');
   const allowedEffects = getAllowedReproEffects(settings);
   return TOOL_DEFINITIONS.filter((tool) => !hiddenTools.has(tool?.name)).map((tool) => {
-    if (transformOff && tool.name === 'bsRecordExperience' && settings?.genitalDetail === true) return withoutTransformAction(tool, { derivedOff, bodyOff });
-    if (tool.name === 'bsReproductiveIntervention') return withAllowedEffects(tool, allowedEffects);
+    if (tool.name === 'bsRecordExperience') {
+      const base = settings?.couvadeEnabled === false ? withoutCompanionAction(tool) : tool;
+      return psychologyEnabled ? base : withoutPsychology(base);
+    }
+    if (tool.name === 'bsPhysiology') return withAllowedPhysiology(tool, { derivedOff, bodyOff, outletOff: settings?.genitalDetail !== true });
+    if (tool.name === 'bsReproductiveIntervention') return withAllowedEffects(tool, allowedEffects, settings?.pseudoPregnancyEnabled !== false);
     if (tool.name === 'bsAddSperm' && settings?.genitalDetail !== true) return withoutGenitalDetail(tool);
-    // 生殖器细节关着：身体转化不给指定外口（从肛门、阴茎尿道口生的那些说法）
-    if (tool.name === 'bsRecordExperience' && settings?.genitalDetail !== true) return withoutOutletChoice(withoutTransformOrSelf(tool, transformOff, derivedOff, bodyOff));
     return tool;
   });
-}
-
-function withoutTransformOrSelf(tool, transformOff, derivedOff, bodyOff) {
-  return transformOff ? withoutTransformAction(tool, { derivedOff, bodyOff }) : tool;
-}
-
-/** 生殖器细节关着（1.6.0）：身体转化的 outletLayout 参数不给 */
-function withoutOutletChoice(tool) {
-  const properties = { ...(tool.input_schema?.properties || {}) };
-  delete properties.outletLayout;
-  return { ...tool, input_schema: { ...tool.input_schema, properties } };
 }
 
 /** 生殖器细节关着（1.6.0）：bsAddSperm 只记产道，不给肛交、双穴与硬拔 */
@@ -1008,30 +1004,64 @@ export function getAllowedReproEffects(settings, { forCatalog = false } = {}) {
 }
 
 /** 只送开放的效果：enum 与说明都只留这几种（没开放的效果说明不占 token） */
-function withAllowedEffects(tool, allowed) {
-  if (allowed.length === REPRO_EFFECT_KEYS.length) return tool;
+function withAllowedEffects(tool, allowed, pseudoEnabled) {
+  if (pseudoEnabled && allowed.length === REPRO_EFFECT_KEYS.length) return tool;
   const properties = { ...(tool.input_schema?.properties || {}) };
   properties.effect = { ...properties.effect, enum: allowed };
-  return { ...tool, description: describeReproductiveInterventionTool(allowed), input_schema: { ...tool.input_schema, properties } };
+  return { ...tool, description: describeReproductiveInterventionTool(allowed, pseudoEnabled), input_schema: { ...tool.input_schema, properties } };
 }
 
-/** 衍生转化关掉时：bsRecordExperience 拿掉 transform 这个 action、它的参数与说明 */
-function withoutTransformAction(tool, { derivedOff = true, bodyOff = true } = {}) {
+/** 伴孕反应关掉时（1.7.6）：bsRecordExperience 拿掉 companion 与它的参数、说明 */
+function withoutCompanionAction(tool) {
   const properties = { ...(tool.input_schema?.properties || {}) };
-  let description = String(tool.description || '');
-  if (derivedOff) {
-    delete properties.derivedType;
-    description = description.replace(/transform 记血脉[^]*?产程中不能转化。/, '');
-  }
-  if (bodyOff) {
-    delete properties.body;
-    description = description.replace(/transform 的 body 记身体转化[^]*?只改描述。/, '');
-  }
-  if (derivedOff && bodyOff) {
-    delete properties.hours;
-    properties.action = { ...properties.action, enum: (properties.action?.enum || []).filter((value) => value !== 'transform') };
-  }
-  return { ...tool, description, input_schema: { ...tool.input_schema, properties } };
+  delete properties.bond;
+  properties.action = { ...properties.action, enum: (properties.action?.enum || []).filter((value) => value !== 'companion') };
+  return { ...tool, description: String(tool.description || '').replace(/companion 记伴侣[^]*?没明写就不要记。/, ''), input_schema: { ...tool.input_schema, properties } };
+}
+
+/** 没有人推演过繁育心理时：bsRecordExperience 拿掉 psychology 与提到它的说明（给了也不会套用） */
+function withoutPsychology(tool) {
+  const properties = { ...(tool.input_schema?.properties || {}) };
+  delete properties.psychology;
+  return { ...tool, description: String(tool.description || '').replace('（附 psychology）', '').replace('，不给 psychology', ''), input_schema: { ...tool.input_schema, properties } };
+}
+
+/** 产程栏位与临产宫压的说明从孕晚期送到产后恢复 */
+const LABOR_GUIDE_STAGES = new Set(['孕晚期', '临产期', '逾期', '延产期', '产兆前驱', ...LABOR_STAGES, '产后恢复']);
+
+/**
+ * 系统提示词的状态说明要送哪几段（1.7.6）。看完整状态、含不在场的人：角色进出场时提示词不变，快取才留得住；
+ * 主观看不见的异期胎不算进来历，免得说明本身露出伏笔。
+ */
+export function describeTrackerScope(existingState = {}) {
+  const profiles = Object.values(existingState || {}).map((item) => item?.profile).filter(Boolean);
+  // 还没有任何角色资料（空聊天）时不裁剪
+  if (!profiles.length) return null;
+  const stageOf = (profile) => String(profile.base?.stage || '');
+  const isWombReturn = (profile) => stageOf(profile) === '回归期' || Boolean(profile.pregnant?.wombReturn);
+  const records = profiles.flatMap((profile) => [
+    ...(profile.pregnant?.fetuses || []).filter(isFetusKnownToCharacter), ...(profile.children || []),
+  ]).filter(Boolean);
+  return {
+    pregnancy: profiles.some((profile) => shouldSendPregnantState(profile.base, profile.pregnant) || isWombReturn(profile)),
+    labor: profiles.some((profile) => LABOR_GUIDE_STAGES.has(stageOf(profile))),
+    wombReturn: profiles.some(isWombReturn),
+    extension: profiles.some((profile) => stageOf(profile) === '延产期' || Number(profile.pregnant?.extensionCount) > 0 || Number(profile.base?.uterineAtony) > 0),
+    origin: records.some((record) => record.provider || record.providerSources?.length || record.chimera || record.ovumFusion || record.identicalGroup
+      || Number(record.conceivedAtDays) > 0 || (record.nestedInEmbryoId ?? null) !== null),
+    children: profiles.some((profile) => profile.children?.length > 0),
+    childOrigins: ['ovumFusion', 'identicalGroup'].filter((key) => profiles.some((profile) => (profile.children || []).some((child) => child?.[key]))),
+  };
+}
+
+/** 衍生转化、身体转化（含胎儿性转）关掉时，或生殖器细节关着时：bsPhysiology 拿掉那几个 action、参数与说明 */
+function withAllowedPhysiology(tool, { derivedOff, bodyOff, outletOff }) {
+  if (!derivedOff && !bodyOff && !outletOff) return tool;
+  const properties = { ...(tool.input_schema?.properties || {}) };
+  const drop = [...(derivedOff ? ['derivedType'] : []), ...(bodyOff ? ['body', 'fetusIndex', 'gender'] : []), ...(bodyOff || outletOff ? ['outletLayout'] : []), ...(derivedOff && bodyOff ? ['hours', 'partner'] : [])];
+  for (const key of drop) delete properties[key];
+  properties.action = { ...properties.action, enum: ['state', ...(derivedOff ? [] : ['derived']), ...(bodyOff ? [] : ['body', 'fetus'])] };
+  return { ...tool, description: describePhysiologyTool({ derived: !derivedOff, body: !bodyOff }), input_schema: { ...tool.input_schema, properties } };
 }
 
 function getRecentDiaryEntries(profile, limit) {
@@ -1366,9 +1396,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       // 待补写的镜头外胎儿事件（1.6.2）：数值已结算，追踪模型用 bsFetalEvent 给 routineId 补一句
       ...(listPendingRoutineEvents(profile).length ? { pendingOffscreen: listPendingRoutineEvents(profile) } : {}),
       // 产前护理（文字）：没设定时是「未察觉」，有着床的胎儿才送
-      // 还没设定时写明要做什么：实机验证时模型记了「确认怀孕」的认知却没附护理
       ...(visibleFetuses.some((fetus) => !fetus?.pendingImplantation)
-        ? { prenatalCare: pregnant.prenatalCare ? PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].label : forMainFlow ? '未察觉' : '未察觉（还没设定；她一知道或相信自己怀孕，那条 cognition 必须附 prenatalCare）' }
+        ? { prenatalCare: `${PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant, item?.profile?.belief)].label}${pregnant.prenatalCare || forMainFlow ? '' : '（没设方针，照她的认知推的）'}` }
         : {}),
       fetuses: visibleFetuses.map((fetus) => {
         const {
@@ -1570,6 +1599,11 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   }
   if (Array.isArray(profile.children)) profile.children = profile.children.map(projectChildForPrompt);
   projectHatchingEggs(profile);
+  // 身体步调（1.7.6）：只送文字；原始状态、计时零头与个体倍率不送。百科有节律范例的种族，另给追踪模型参考
+  Object.assign(profile, getPromptFacingPhysiology(item?.profile, minutesPassed, forMainFlow));
+  delete profile.speedStates;
+  delete profile.needRateCarry;
+  if (profile.pregnant) for (const key of ['prodromalSealLoss', 'boonCare']) delete profile.pregnant[key];
   delete profile.bio;
   // immune 只留 metabolism 与 crossSpecies：前者让 prompt 不发本人的需求与衍生需求说明，
   // 后者让异种精液的核型判定照免疫写
@@ -1606,6 +1640,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
     profile.psychology = side ? { activeSide: side, pendingSide: psychology.pendingSide,
       [side]: psychology[side] || {} } : undefined;
   }
+  projectSubjective(profile, item?.profile, forMainFlow);
   profile.diary = getRecentDiaryEntries(item?.profile || {}, diaryLimit);
   // 性爱纪录只送契合度前三名的一行，原始汇总值是系统内部的
   delete profile.intimacy;
@@ -1619,7 +1654,32 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   return next;
 }
 
-function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true, forMainFlow = false) {
+/**
+ * 她的认知与最近一次检查（1.7.6）。追踪模型拿到主观胎儿的 id 与可见序号，才能更新同一笔；
+ * 系统栏位（周期轮次、离场分钟、内部编号）都不送。关联的那一胎不可见或已不在，就只是没有序号，不声张。
+ */
+function projectSubjective(view, source, forMainFlow) {
+  const away = source?.base?.isHere === false;
+  // 不在场的人心里怎么想、检查了什么，主线这一楼用不到
+  if (forMainFlow && away) { delete view.belief; delete view.lastExam; return; }
+  const visible = (Array.isArray(source?.pregnant?.fetuses) ? source.pregnant.fetuses : []).filter(isFetusKnownToCharacter);
+  const belief = describeBelief(source, { labelOf: forMainFlow ? null : (id) => visible.findIndex((fetus) => fetus?.embryoId === id) });
+  if (belief) view.belief = belief;
+  else delete view.belief;
+  if (away) delete view.lastExam;
+  else if (source?.lastExam) view.lastExam = { ...source.lastExam };
+}
+
+function getPromptFacingPhysiology(source, minutesPassed, forMainFlow) {
+  const physiology = describePhysiology(source, { now: minutesPassed, gestationSpeed: getGestationEffectiveSpeed(source), speciesSpeed: getGestationSpeciesSpeed(source), forModel: !forMainFlow });
+  const lore = forMainFlow ? null : SPEED_STATE_LORE_EXAMPLES[pickDominantRaceName(source?.base?.race || '人类', source?.base?.bloodline || null)];
+  return {
+    ...(physiology ? { physiology } : {}),
+    ...(lore ? { physiologyReference: lore.rows.map((row) => `${row.label}：${row.value}。${row.note}`) } : {}),
+  };
+}
+
+function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true, forMainFlow = false, minutesPassed = 0) {
   const profile = item?.profile || {};
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
@@ -1668,7 +1728,10 @@ function buildOffscreenCharacterState(item, diaryLimit = 0, wardrobeOn = true, f
           currentWearText: getOutfitCurrentWearText(profile),
         },
       } : {}),
-      diary: getRecentDiaryEntries(profile, diaryLimit),
+      ...getPromptFacingPhysiology(profile, minutesPassed, forMainFlow),
+      // 追踪模型仍要处理她幕外的变化，只留认知本身；主线不送
+      ...(() => { const view = {}; projectSubjective(view, profile, forMainFlow); return view; })(),
+      diary: forMainFlow ? [] : getRecentDiaryEntries(profile, diaryLimit),
       skills: Array.isArray(profile.skills) ? profile.skills : [],
       talents: Array.isArray(profile.talents) ? profile.talents : [],
       skillHistory: Array.isArray(profile.skillHistory) ? profile.skillHistory.slice(-10) : [],
@@ -1905,7 +1968,7 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
   return Object.fromEntries(
     Object.entries(existingState).map(([name, item]) => {
       const view = item?.profile?.base?.isHere === false
-        ? buildOffscreenCharacterState(item, diaryLimit, wardrobeOn, forMainFlow)
+        ? buildOffscreenCharacterState(item, diaryLimit, wardrobeOn, forMainFlow, minutesPassed)
         : buildPromptFacingCharacterState(item, diaryLimit, wardrobeOn, minutesPassed, reproductiveSettings, guardingSireOf, forMainFlow);
       if (!diaryLimit && view?.profile?.notify) view.profile.notify = withoutDiaryReminder(view.profile.notify);
       // 扶她、孕夫自己的剑（1.6.0）：大小与外形，同名精方档案才有
@@ -2118,7 +2181,10 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
   // 栏位顺序就是送出的顺序（1.5.4）：服务商的提示快取只认「从开头起完全相同」的那一段，
   // 所以同一个聊天里不变的放前面（工具定义、设定、角色卡），每轮会变的放最后（状态、今天、最近对话）
   const { description: _cardDescription, worldBook: _cardWorldBook, ...cardRest } = currentCharacter;
-  return {
+  const perspective = normalizeNarrativePerspective(settings?.narrativePerspective);
+  const cues = forMainFlow ? projectNarrativeCues(chatState, perspective) : [];
+  const payload = {
+    [TRACKER_SCOPE]: forMainFlow ? null : describeTrackerScope(existingState),
     chat_id: getChatSignatureKey(ctx),
     // ── 同一个聊天里不变 ──
     available_tools: getTrackerToolDefinitions(settings, existingState),
@@ -2143,7 +2209,8 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     ...(forMainFlow ? {
       narrative_density: normalizeNarrativeDensity(settings?.narrativeDensity),
       visible_pregnancy_physiology: visiblePregnancyPhysiology(existingState, stateView),
-      ...(Array.isArray(chatState.narrativeCues) && chatState.narrativeCues.length ? { narrative_cues: [...chatState.narrativeCues] } : {}),
+      narrative_perspective: perspective,
+      ...(cues.length ? { narrative_cues: cues } : {}),
     } : {}),
     contraception_levels: contraceptionLevels(settings?.reproductiveSettings),
     ...(psychologyEnabled ? { breeding_psychology_enabled: true } : {}),
@@ -2167,6 +2234,11 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     reason,
     mainflow_context_snapshot: mainflowContextSnapshot,
     tracked_females: getRegisteredTargetNames(ctx, settings, chatState),
+    // 伴侣知情（1.7.6）：一笔只管「这位伴侣知不知道这位的怀孕」，共用配偶时各记各的；抽值与反应不送。
+    // 追踪模型用来补纪录；全知旁白只拿知情那一项，当作谁知道谁的范围
+    // 1.7.6 只送两人都在场、剧情明写过的；没写过的不列
+    ...(() => { const rows = listPregnancyCompanions(chatState); const companions = forMainFlow ? rows.filter((row) => row.knows !== undefined).map(({ pregnant, partner, knows }) => ({ female: pregnant, partner, knows })) : rows; return companions.length ? { pregnancy_companions: companions } : {}; })(),
+    ...(() => { const views = listPregnancyViews(chatState, !forMainFlow ? 'tracker' : perspective); return views.length ? { pregnancy_views: views } : {}; })(),
     priority_character_names: getPriorityCharacterNames(ctx, settings, chatState),
     registered_sires: localizeSireAges(buildSirePromptEntries(chatState, {
       genitalDetail: settings?.genitalDetail === true,
@@ -2181,6 +2253,13 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     recent_operation_results: (chatState.lastOperationLogs || []).filter((log) => (['bsAddSperm', 'bsAbortion'].includes(log.name) || (log.name === 'bsReproductiveIntervention' && String(log.message || '').includes('事后避孕'))) && Object.entries(existingState).some(([name, item]) => name === String(log.arguments?.female || '').trim() && item.profile?.base?.isHere !== false)).map(({ name, applied, message, arguments: args }) => ({ name, female: String(args?.female || '').trim(), applied, message })),
     recent_messages: recentMessages,
   };
+  return forMainFlow && perspective === 'character' ? projectCharacterPayload(payload, chatState, { listSymptomTexts: listPerceivedSymptoms }) : payload;
+}
+
+/** 角色视角：她身上感觉得到的症状原文；是哪一种怀孕反应不写 */
+function listPerceivedSymptoms(profile) {
+  const symptoms = getPromptFacingMetabolismSymptoms(profile?.pregnant || {}, profile?.symptomFlavors, { metabolismImmune: profile?.immune?.metabolism === true, somaticBandPool: profile?.somaticBandPool }).symptoms;
+  return Array.isArray(symptoms) ? symptoms : [];
 }
 
 export function buildMainFlowPrompt(ctx, settings) {
@@ -2193,7 +2272,9 @@ export function buildMainFlowPrompt(ctx, settings) {
 export function buildMainFlowCuePrompt(ctx, settings) {
   const chatState = getChatState(ctx, settings);
   reconcileChatStateSnapshots(ctx, chatState, settings);
-  return buildMainFlowCueBlock(chatState.narrativeCues, normalizeNarrativeStyle(settings?.narrativeStyle));
+  // 导演提示存的是全知文字；每次送出时才照当下的视角、在场与认知过滤，不重跑导演
+  const perspective = normalizeNarrativePerspective(settings?.narrativePerspective);
+  return buildMainFlowCueBlock(projectNarrativeCues(chatState, perspective), normalizeNarrativeStyle(settings?.narrativeStyle), { perspective, offscreenNames: listAbsentNames(chatState) });
 }
 
 function normalizeTrackerCall(call) {
