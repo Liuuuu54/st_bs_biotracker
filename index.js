@@ -88,6 +88,7 @@ import {
   validateRaceDisplayName,
   OUTLET_LAYOUTS,
   OUTLET_LAYOUT_LABELS,
+  ANAL_BIRTH_CANAL_LAYOUTS,
   getCharacterOutletLayout,
   getRaceOutletLayout,
   getRegistryOutletOptions,
@@ -148,7 +149,7 @@ import { describeStoredAge, getSpermStorageDays, getSpermStoreCapacity, getSperm
 import { DIAPAUSE_MODES, getRaceDiapauseMode } from './scripts/diapause.js';
 import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_FITS, seedIntimacy } from './scripts/intimacy.js';
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
-import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
+import { FIRST_PARTNER_UNKNOWN, describeFirstPartner, getSireExperience, LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
 import { buildRaceCatalogHint, describeRaceFieldValue } from './scripts/prompts/rules.js';
 import { getAllocationAlpha, getAllocationText, getBodyBaseline, getBuildText, getCupLabel, getHipText, hasHumanFigure, shiftCareTarget } from './scripts/maternal_body.js';
 import { applyPaceAction, bindPacePanel, buildPaceView, renderPacePanel } from './scripts/pace_panel.js';
@@ -1947,6 +1948,11 @@ async function registerSireFromForm(ctx) {
       ...(current ? {} : getRaceSwordSuggestion(race)),
       ...(extracted.sword || {}),
       isHere: extracted.isHere,
+      // 经历与关系（1.8.1）：已经记录的不被重新推估盖掉；初次只知道「不明」时，模型给得出名字就补上
+      ...(current?.virginity === undefined || (current.virginity === FIRST_PARTNER_UNKNOWN && extracted.virginity) ? { virginity: extracted.virginity } : {}),
+      ...(current?.latestSexPartner ? {} : { latestSexPartner: extracted.latestSexPartner }),
+      ...(current?.emotionalMates ? {} : { emotionalMates: extracted.emotionalMates }),
+      ...(current?.marriageMates ? {} : { marriageMates: extracted.marriageMates }),
       // 天赋与技能：技能系统关着时模型不判断（null），保留原本的
       ...(extracted.talents !== null ? { talents: extracted.talents } : {}),
       ...(extracted.skills !== null && extracted.skills !== undefined ? { skills: extracted.skills } : {}),
@@ -6254,6 +6260,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
     experience: {
       items: [
         ['初次对象', experience.virginity ?? '无'],
+        ...(runtimeSettings?.genitalDetail === true && !ANAL_BIRTH_CANAL_LAYOUTS.has(getCharacterOutletLayout(base))
+          ? [['肛门初次', describeFirstPartner(experience.analVirginity, '无')]] : []),
         ['最近对象', experience.latestSexPartner ?? '无'],
         ['情感对象', (experience.emotionalMates || []).join('、') || '无'],
         ['婚姻对象', (experience.marriageMates || []).join('、') || '无'],
@@ -10584,6 +10592,7 @@ function renderTrackSirePage(chatState) {
     ].join('')),
     // 转化中（1.5.1）：与卵方同一条独立进度条
     !isFuta && record.transforming ? `<div class="bs-bt-track-section bs-bt-track-stage-progress"><div class="bs-bt-track-section-title">转化</div>${renderProgressList(getTransformProgressItems({ base: { transforming: record.transforming } }, minutesPassed))}</div>` : '',
+    section('经历与关系', renderSireExperienceRows(chatState, name, metaRow, isFuta)),
     renderSireCycleSections(chatState, name),
     !isFuta && listCouvadeBadges(chatState, name).length ? `<div class="bs-bt-track-section"><div class="bs-bt-symptom-bar"><span class="bs-bt-symptom-bar-label">症状</span>${renderSymptomBadges(listCouvadeBadges(chatState, name))}</div></div>` : '',
     isFuta
@@ -10615,6 +10624,19 @@ function renderTrackSirePage(chatState) {
   bindSymptomBadges(content, isFuta ? [] : listCouvadeBadges(chatState, name));
 }
 
+/** 经历与关系（1.8.1）：初次是插入别人的初次；扶她的最近对象与关系在卵方经历页，这里只列初次 */
+function renderSireExperienceRows(chatState, name, metaRow, isFuta) {
+  const experience = getSireExperience(chatState, name);
+  const first = metaRow('初次对象', describeFirstPartner(experience.virginity, '无（童贞）'), '插入别人的初次。未记录：旧档案没有记过，不等于童贞；到变量页的调试分页修改');
+  if (isFuta) return `${first}${metaRow('对象与关系', '同名卵方已注册（扶她），见卵方的经历页')}`;
+  return [
+    first,
+    metaRow('最近对象', experience.latestSexPartner || '无'),
+    metaRow('情感对象', experience.emotionalMates.join('、') || '无'),
+    metaRow('婚姻对象', experience.marriageMates.join('、') || '无'),
+  ].join('');
+}
+
 /** 扶她卵方页的「精方」段：精子品质、剑、胎儿守护与精力周期；不是扶她回传空字串 */
 function renderFutaSireSection(chatState, name) {
   if (!name || !Object.prototype.hasOwnProperty.call(chatState?.characters || {}, name)) return '';
@@ -10626,6 +10648,7 @@ function renderFutaSireSection(chatState, name) {
   const rows = [
     ...renderSireQualityRows(chatState, name, record, metaRow),
     ...(sword ? [metaRow('剑', sword.value, sword.title)] : []),
+    metaRow('插入方初次', describeFirstPartner(record.virginity, '无（童贞）'), '她用自己的剑插入别人的初次，与被插入的「初次对象」分开'),
     ...(record.fetalGuard ? [metaRow('胎儿守护', '作弊开启')] : []),
   ].join('');
   return `<div class="bs-bt-track-section"><div class="bs-bt-track-section-title">精方（扶她）</div><div class="bs-bt-track-meta">${rows}</div></div>${renderSireCycleSections(chatState, name)}`;
@@ -11624,7 +11647,7 @@ function renderFutaSireCheats(record) {
         </button>`).join('');
   return `<div class="bs-bt-track-debug-subtitle">精方（扶她）</div>
       <div class="bs-bt-track-debug-list">${buttons}
-      </div>${renderSireVolumeChips(record)}`;
+      </div>${renderSireVolumeChips(record)}${renderSireExperienceEditor(record, true)}`;
 }
 
 function renderSireDebug(record) {
@@ -11639,7 +11662,51 @@ function renderSireDebug(record) {
       <div class="bs-bt-track-debug-list">${buttons}
       </div>
       ${renderSireVolumeChips(record)}
+      ${renderSireExperienceEditor(record)}
     </div>`;
+}
+
+/** 调试页的经历与关系（1.8.1）；扶她只有插入方的初次，其余在卵方变量里 */
+function renderSireExperienceEditor(record, isFuta = false) {
+  if (!record) return '';
+  const { virginity } = record;
+  const state = virginity === undefined ? 'unrecorded' : virginity === null ? 'never' : 'had';
+  const options = [['unrecorded', '未记录'], ['never', '童贞'], ['had', '有过']]
+    .map(([value, label]) => `<option value="${value}"${value === state ? ' selected' : ''}>${label}</option>`).join('');
+  const field = (label, key, value, placeholder) => `<label class="bs-bt-track-debug-field"><span class="bs-bt-track-debug-label">${label}</span><input class="text_pole" type="text" data-sire-experience="${key}" value="${escapeHtml(value)}" placeholder="${placeholder}"></label>`;
+  return `<div class="bs-bt-track-debug-subtitle">${isFuta ? '插入方的初次' : '经历与关系'}</div>
+      <div class="bs-bt-track-debug-form">
+        <label class="bs-bt-track-debug-field"><span class="bs-bt-track-debug-label">初次</span><select class="text_pole" data-sire-experience="state">${options}</select></label>
+        ${field('初次对象', 'first', virginity && virginity !== FIRST_PARTNER_UNKNOWN ? virginity : '', '选「有过」时填，留空为不明')}
+        ${isFuta ? '' : `${field('最近对象', 'latest', record.latestSexPartner || '', '留空为无')}
+        ${field('情感对象', 'lovers', (record.emotionalMates || []).join('、'), '多人用、分开')}
+        ${field('婚姻对象', 'spouses', (record.marriageMates || []).join('、'), '多人用、分开')}`}
+        <button type="button" class="menu_button bs-bt-inline-button" data-sire-experience-apply>套用</button>
+      </div>`;
+}
+
+/** 表单值 → 精方档案栏位；没有的栏位（扶她）不动 */
+function applySireExperience(ctx, name, root) {
+  const chatState = getChatState(ctx, getSettings(ctx));
+  const record = getSireRecord(chatState, name);
+  if (!record) return;
+  const read = (key) => root.querySelector(`[data-sire-experience="${key}"]`)?.value;
+  const first = String(read('first') || '').trim();
+  const state = read('state');
+  const list = (value) => String(value).split(/[、,，\n]/).map((item) => item.trim()).filter(Boolean);
+  chatState.sires[name] = normalizeSireRecord({
+    ...record,
+    virginity: state === 'never' ? null : state === 'had' ? first || FIRST_PARTNER_UNKNOWN : undefined,
+    ...(read('latest') !== undefined ? { latestSexPartner: read('latest') } : {}),
+    ...(read('lovers') !== undefined ? { emotionalMates: list(read('lovers')) } : {}),
+    ...(read('spouses') !== undefined ? { marriageMates: list(read('spouses')) } : {}),
+  }, Number(chatState.minutesPassed) || 0);
+  recordChatStateSnapshot(ctx, chatState, { reason: 'debug_sire_experience' });
+  saveSettings(ctx);
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  updateMainFlowPrompt(ctx);
+  globalThis.toastr?.success?.(`[BS BioTracker] 已更新 ${name} 的经历`);
 }
 
 /** 精量（1.6.0）：每次射精量的倍率，口味设定、不影响身体构造，所以调试页随时可改 */
@@ -12239,6 +12306,7 @@ function renderFullStatePage(ctx) {
         node.addEventListener('click', () => toggleSireCheat(ctx, sireName, String(node.dataset.debugSireCheat || ''))));
       debugPanel.querySelectorAll('[data-debug-sire-volume]').forEach((node) =>
         node.addEventListener('click', () => setSireVolume(ctx, sireName, node.dataset.debugSireVolume)));
+      debugPanel.querySelector('[data-sire-experience-apply]')?.addEventListener('click', () => applySireExperience(ctx, sireName, debugPanel));
     }
   } else if (selectedFullStateName && chatState.characters[selectedFullStateName]) {
     const current = chatState.characters[selectedFullStateName];
@@ -12253,6 +12321,7 @@ function renderFullStatePage(ctx) {
         node.addEventListener('click', () => toggleSireCheat(ctx, futaName, String(node.dataset.debugSireCheat || ''))));
       debugPanel.querySelectorAll('[data-debug-sire-volume]').forEach((node) =>
         node.addEventListener('click', () => setSireVolume(ctx, futaName, node.dataset.debugSireVolume)));
+      debugPanel.querySelector('[data-sire-experience-apply]')?.addEventListener('click', () => applySireExperience(ctx, futaName, debugPanel));
       bindFetalTalentDebugControls(ctx, debugPanel);
       bindDebugPanelControls(ctx, debugPanel, () => renderFullStatePage(ctx));
     }

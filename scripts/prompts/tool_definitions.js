@@ -249,7 +249,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
     description: '记录单一角色的认知或更新长期关系/孩子。各 action 参数互斥，纪录跨周期长期保留。系统结果不等于角色知情；尚未结算的操作不得预写亲历结果，下一轮依实际结果与剧情补记。'
       + '\ncognition：需 method、content，记角色感知、猜测、被告知或检查解读，也记她对生殖、性与母职的心境转变（附 psychology），允许错误与矛盾，不执行检查、不改真实胎父/胎数/孕程。content 一两句说清楚，约 100 字内，先写结论。她对怀孕、孕龄、胎数、胎儿、预产期、周期或避孕的看法变了，同一条附 belief。别人做的检查本身用 bsReproductiveExam，她听见并相信了结果才另记；养胎的整体态度用 bsReproductiveCare target=policy。'
       + '她得知、怀疑或误会另一个人怀孕：female 写形成看法的那个人（纯精方也可以），subject 写被认为怀孕的那位，两人不必是伴侣；belief 只给 pregnancyBelief、gestationDays、fetusCount、dueDate、pregnancyHealth、fetuses，不给 psychology；不改 subject 自己的认知，也不会传给别人。'
-      + '\ndate/breakup/marry/divorce：需 partner，一次一人，不连带修改其他关系。'
+      + '\ndate/breakup/marry/divorce：需 partner，一次一人，不连带修改其他关系。female 也可以是已注册的精方（纯精方只收这四项）；一次只改 female 这一方，双方都确认关系时各记一次。'
       + '\nchild：只改名，需已存在的 childIndex（从0起）及 name。'
       + '\nclaim：记胎父认定，fetusIndex（胎儿，从0起，按本轮开始时的可见顺序，勿自行重排）或 childIndex（已出生的孩子）二择一，content 必填，用一句白描写角色认定孩子是谁的、为什么；若告诉了谁、对方相信、怀疑、否认还是认领，也写进这句，不必一定有告知对象。selectedFather 为她自己心里认定的父亲，可以是未注册人物，null 取消，省略保留；认定可以与真相不符。对外说法与心里认定不同时（谎称、隐瞒），selectedFather 仍记心里的认定，对外怎么说写进 content，例如「她心里认定是乙的，却对甲谎称是甲的」；心里认定改变（独自想通、起疑、改认）也用 claim 记，不改用 cognition。不改遗传父方，也不代表任何人知道真相；之后再变就再记一笔，不改旧纪录。'
       + '\ncompanion 记伴侣与怀孕（含假孕）的她：female=怀孕的人，partner=已注册的伴侣（不分卵方精方），content 写剧情依据，bond 只给剧情明写的那几项；payload.pregnancy_companions 没列的就是没写过；真孕还是假孕、几胎、怀多久这些具体看法改用 cognition 的 subject 记，不用再写 knows。她自己知情、伴侣是孩子的父亲、两人同场，都不等于伴侣知情，没明写就不要记。',

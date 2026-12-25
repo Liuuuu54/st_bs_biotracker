@@ -154,7 +154,7 @@ export function projectNarrativeCues(chatState, perspective = 'gm') {
 const BASE_FIELDS = Object.freeze(['isHere', 'age', 'race', 'derivedType', 'vitality', 'libido', 'psyStress', 'vitalityLevelText', 'psyStressLevelText', 'selfCareLevel',
   'sword', 'outletLayout', 'outletLook', 'canalTexture', 'penetrationState', 'penetrationSource', 'penetrationCondom', 'penetrationChannel', 'penetrationLocked', 'analPenetration', 'analSemen']);
 const PROFILE_FIELDS = Object.freeze(['cognitionRecords', 'cognitionEarlier', 'diary', 'metabolism', 'wardrobe', 'outfit', 'skills', 'talents', 'bodyFamiliarity']);
-const EXPERIENCE_FIELDS = Object.freeze(['virginity', 'latestSexPartner', 'emotionalMates', 'marriageMates', 'naturalBirthExperience', 'surgicalBirthExperience']);
+const EXPERIENCE_FIELDS = Object.freeze(['virginity', 'analVirginity', 'swordVirginity', 'latestSexPartner', 'emotionalMates', 'marriageMates', 'naturalBirthExperience', 'surgicalBirthExperience']);
 const CHILD_FIELDS = Object.freeze(['name', 'gender', 'age', 'race', 'derivedType', 'selectedFather', 'paternityClaims', 'registeredAs']);
 const pick = (source, fields) => Object.fromEntries(fields.filter((key) => source?.[key] !== undefined && source[key] !== null).map((key) => [key, source[key]]));
 

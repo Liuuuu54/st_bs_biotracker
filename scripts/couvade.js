@@ -145,10 +145,11 @@ export function isCouvadePartnerHere(chatState, name) {
   const sire = getSireRecord(chatState, name);
   return Boolean(sire) && sire.isHere !== false;
 }
-/** 交往或婚姻，任一方的纪录还在就算（精方没有自己的关系纪录）；两边都解除才算完全解除 */
+/** 交往或婚姻，任一方的纪录还在就算（纯精方的在精方档案，1.8.1）；两边都解除才算完全解除 */
 export function haveRelationship(chatState, a, b) {
   const lists = (from, to) => ['emotionalMates', 'marriageMates'].some((field) => {
-    const mates = own(chatState?.characters, from)?.profile?.experience?.[field];
+    const character = own(chatState?.characters, from);
+    const mates = (character ? character.profile?.experience : getSireRecord(chatState, from))?.[field];
     return Array.isArray(mates) && mates.includes(to);
   });
   return lists(a, b) || lists(b, a);

@@ -19,7 +19,7 @@ import { clampIndividualBodySize, getExpectedBodySize, normalizeSheathOffset, no
 import { findSeasonReference } from './season_phase.js';
 import { BUST_GAIN_MAX, HIP_GAIN_MAX, sampleBodyTraits } from './maternal_body.js';
 import { descriptionListToObject, normalizeDescriptionList } from './descriptions.js';
-import { SEMEN_VOLUMES, SWORD_SHAFTS, SWORD_TIPS, getSireRecord, normalizeSpermQuality, pruneFutaSireRecord, upsertSireRecord } from './sires.js';
+import { SEMEN_VOLUMES, SWORD_SHAFTS, SWORD_TIPS, getSireRecord, normalizeSireExperience, normalizeSpermQuality, pruneFutaSireRecord, upsertSireRecord } from './sires.js';
 import {
   buildEmptyPsychologyGroup,
   normalizePsychologyGroup,
@@ -42,6 +42,8 @@ import {
   getRaceDescriptorComponents,
   getRegistryOutletOptions,
   getRaceSwordSuggestion,
+  ANAL_BIRTH_CANAL_LAYOUTS,
+  getCharacterOutletLayout,
   parseRaceDescriptor,
   rollCompanionEggCount,
   SPERM_STORAGE_DAYS_MAX,
@@ -707,6 +709,8 @@ export function sanitizeSireExtractionResult(result) {
     // 剑的外形与锁住（1.6.0）：只收设定写到的项，没写的留给档案原本的值
     sword: sanitizeSwordExtraction(value.sword),
     isHere: value.isHere !== false,
+    // 经历与关系（1.8.1）：写「童贞」才是没有过，null 是设定没提到（未记录）
+    ...normalizeSireExperience({ ...value, virginity: ((text) => (text === '童贞' ? null : text))(String(value.virginity ?? '').trim()) }),
     // 初始契合度（1.6.2）：[{ female, level }]，名字对不上已注册卵方的在套用时略过
     bodyFamiliarity: normalizeIntimacySeeds((Array.isArray(value.bodyFamiliarity) ? value.bodyFamiliarity : []).map((item) => ({ partner: item?.female, level: item?.level }))),
     descriptions,
@@ -911,6 +915,7 @@ export async function inferPendingPsychology(ctx, settings, chatState, isCurrent
 
 const EXPERIENCE_FIELDS = [
   'virginity',
+  'analVirginity',
   'latestSexPartner',
   'emotionalMates',
   'marriageMates',
@@ -1621,6 +1626,18 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
 }
 
 /**
+ * 肛门初次（1.8.1）：只有肛门与产道分开的身体才记；泄殖腔与肛门分娩的肛门就是产道，只看 virginity。
+ * 第一次注册、生殖器细节开着而模型没写，就是没有过；其余没写的留着未记录。
+ */
+function resolveRegisteredExperience(sanitizedProfile, previousProfile, chatState, initialized) {
+  const { analVirginity: given, ...experience } = sanitizedProfile.experience || {};
+  const layout = getCharacterOutletLayout({ ...(previousProfile?.base || {}), ...(sanitizedProfile.base || {}) });
+  if (ANAL_BIRTH_CANAL_LAYOUTS.has(layout)) return experience;
+  if (given !== undefined) return { ...experience, analVirginity: String(given ?? '').trim() || null };
+  return !initialized && chatState.genitalDetail === true ? { ...experience, analVirginity: null } : experience;
+}
+
+/**
  * 注册时先按单胎定一个产后恢复天数；真正的分娩／流产会按当下重算。
  * 注册在产后恢复中的角色，最近那一次分娩不算「之前的分娩」。
  */
@@ -1774,7 +1791,7 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
       },
       experience: {
         ...base.profile.experience,
-        ...(sanitizedProfile.experience || {}),
+        ...resolveRegisteredExperience(sanitizedProfile, base.profile, chatState, Boolean(current?.initialized)),
       },
       cognitionRecords: seededRecords ?? base.profile.cognitionRecords ?? [],
       diary: (allowDiary ? sanitizedProfile.diary : undefined) ?? base.profile.diary,

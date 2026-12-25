@@ -33,7 +33,7 @@ import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
 import { findMostReliableDrug, getDrugReliability, needsConstitutionRoll, bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AUGMENT_PRESSURE, INDUCE_CHANCE, INDUCE_RIPEN, getInduceSealFactor, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
 import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
-import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
+import { FIRST_PARTNER_UNKNOWN, advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, recordSirePartner, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, applyThrustProlapse, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, isProlapseEnabled, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
@@ -11474,7 +11474,7 @@ function completeBodyTransform(chatState, name, record) {
       delete dormant.sires[name];
     } else {
       // 剑的外形照她的种族建议（1.6.0），之后可在注册页或变量页改
-      upsertSireRecord(chatState, name, { race: base.race, age: base.age, bodySize: base.bodySize, spermQuality: 1, swordOffset: 0, ...getRaceSwordSuggestion(base.race || '人类', base.bloodline || null, base), isHere: base.isHere !== false, descriptions: [] }, { source: 'manual' });
+      upsertSireRecord(chatState, name, { race: base.race, age: base.age, bodySize: base.bodySize, spermQuality: 1, swordOffset: 0, virginity: null, ...getRaceSwordSuggestion(base.race || '人类', base.bloodline || null, base), isHere: base.isHere !== false, descriptions: [] }, { source: 'manual' });
     }
     pruneFutaSireRecord(chatState, name);
     logOn(egg.profile);
@@ -11495,6 +11495,10 @@ function completeBodyTransform(chatState, name, record) {
       age: base.age, bodySize: base.bodySize, isHere: base.isHere !== false,
       descriptions: { normalDescription: profile.descriptions?.normalDescription || [] },
       talents: profile.talents || [], skills: profile.skills || [],
+      // 最近对象与关系跟着人走（1.8.1）；插入方的初次本来就在精方档案
+      latestSexPartner: profile.experience?.latestSexPartner,
+      emotionalMates: profile.experience?.emotionalMates,
+      marriageMates: profile.experience?.marriageMates,
     }, minutesPassed);
     logOn(chatState.sires[name]);
     base.sperms = [];
@@ -11526,7 +11530,15 @@ function completeBodyTransform(chatState, name, record) {
         if (sire.age !== null && sire.age !== undefined && Number.isFinite(Number(sire.age))) created.profile.base.age = Number(sire.age);
         if (Array.isArray(sire.talents) && sire.talents.length) created.profile.talents = sire.talents;
         if (Array.isArray(sire.skills) && sire.skills.length) created.profile.skills = sire.skills;
+        // 子宫是新长的，肛门不是：以前有没有过没人记录
+        delete created.profile.experience?.analVirginity;
       }
+    }
+    // 最近对象与关系以精方档案为准（1.8.1）：停用期间分手、离婚的不能从旧档并回来
+    const moved = chatState.characters[name]?.profile;
+    if (moved) {
+      moved.experience = { ...(moved.experience || {}), latestSexPartner: sire.latestSexPartner || null, emotionalMates: [...(sire.emotionalMates || [])], marriageMates: [...(sire.marriageMates || [])] };
+      for (const field of ['latestSexPartner', 'emotionalMates', 'marriageMates']) delete chatState.sires[name][field];
     }
     // 外口布局（1.6.0）：孕夫的产道通到肛门；本来就是泄殖腔或管状的种族照种族
     const grown = chatState.characters[name]?.profile?.base;
@@ -13623,6 +13635,27 @@ function describeBodyConflicts(chatState, female, male) {
   return notes.length ? `${notes.join('；')}（工具照记，剧情若有魔法或特殊设定请写清楚）。` : '';
 }
 
+/**
+ * 插入或射精套用之后（1.8.1）：精方那一侧的初次与最近对象，以及卵方的肛门初次。
+ * 照结算后的实际状态判断插在哪里；泄殖腔与肛门分娩的肛门就是产道，只有 virginity，不另记肛门初次。
+ */
+function recordSexPartners(chatState, args) {
+  if (!['insert', 'deposit'].includes(String(args?.action || '').trim())) return;
+  const female = String(args.female || '').trim();
+  const male = String(args.male || '').trim();
+  const profile = chatState.characters?.[female]?.profile;
+  const base = profile?.base;
+  if (!base) return;
+  const vaginal = base.penetrationSource === male && ['inserted', 'spent'].includes(base.penetrationState);
+  const anal = base.analPenetration?.source === male || (vaginal && base.penetrationChannel === 'both');
+  if (anal && !ANAL_BIRTH_CANAL_LAYOUTS.has(getCharacterOutletLayout(base))) {
+    const first = profile.experience?.analVirginity;
+    // 没记录过的旧角色：只能确定现在有过了
+    if (first === null || first === undefined) profile.experience = { ...(profile.experience || {}), analVirginity: first === null ? male : FIRST_PARTNER_UNKNOWN };
+  }
+  recordSirePartner(chatState, male, female, { vaginal });
+}
+
 function applyAddSperm(chatState, args) {
   const female = String(args?.female || '').trim();
   const male = String(args?.male || '').trim();
@@ -15691,7 +15724,11 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
   if (name === 'bsRecordExperience') return recordExperience(chatState, args, call.sourceId || '', { resolveFetus: resolveVisibleFetus, shiftPsychology: shiftCognitionPsychology });
   if (name === 'bsRegisterSkillDefinition') return applyRegisterSkillDefinition(chatState, args);
   if (name === 'bsTrainSkill') return applyTrainSkill(chatState, args);
-  if (name === 'bsAddSperm') return applyAddSperm(chatState, args);
+  if (name === 'bsAddSperm') {
+    const result = applyAddSperm(chatState, args);
+    if (result.applied) recordSexPartners(chatState, args);
+    return result;
+  }
   if (name === 'bsDrainSperm') return applyDrainSperm(chatState, args);
   if (name === 'bsSetMenstrualPhases') return applySetMenstrualPhases(chatState, args);
   if (name === 'bsReproductiveIntervention') return applyReproductiveIntervention(chatState, args);

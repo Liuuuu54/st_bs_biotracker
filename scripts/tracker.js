@@ -21,7 +21,7 @@ import { listPregnancyCompanions, listPregnancyViews, describePmsSymptoms, descr
 import { syncCardSettings } from './card_settings.js';
 import { getSelfTestKey, getSelfTestResult, mentionsSelfTest } from './self_test.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
-import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
+import { buildSirePromptEntries, describeFirstPartner, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
 import { countPouchedEggs, describeEggCare, describeEggOutlook, getDisclosedFetusSex, getEggRemainingDays, hasEggTiming, listRescueStates, isHatchableEgg } from './egg_incubation.js';
 import { TRACKER_SCOPE, projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
@@ -79,7 +79,7 @@ import {
   normalizeNarrativeStyle,
   normalizeAutoTrackEveryReplies,
 } from './state.js';
-import { OUTLET_LAYOUT_LABELS, getMergedRacePhysiologyProfile, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture, pickDominantRaceName } from './race_config.js';
+import { ANAL_BIRTH_CANAL_LAYOUTS, OUTLET_LAYOUT_LABELS, getMergedRacePhysiologyProfile, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture, pickDominantRaceName } from './race_config.js';
 import { describeOutletLook, describePouch } from './outlet_look.js';
 import { describeSpermStore } from './sperm_store.js';
 import { getPouchView } from './belly_pouch.js';
@@ -2000,7 +2000,7 @@ function trimPaternityClaims(view) {
   return view;
 }
 
-function buildTrackerStateView(existingState, settings = null, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', swordOf = () => '', forMainFlow = false) {
+function buildTrackerStateView(existingState, settings = null, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', swordOf = () => '', forMainFlow = false, insertedFirstOf = () => undefined) {
   const characterCount = Object.keys(existingState || {}).length;
   const diaryLimit = getDiaryRecentLimit(settings, characterCount);
   const wardrobeOn = isWardrobeSystemEnabled(settings);
@@ -2030,6 +2030,17 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       // 生殖器细节关着（1.6.0）：外口、外观、内壁与肛门那一格都不送；储精囊是生殖功能、不是外观，照送（1.6.4）
       if (settings?.genitalDetail !== true && view?.profile?.base) {
         for (const key of ['outletLayout', 'outletLook', 'canalTexture', 'analPenetration', 'penetrationChannel', 'analSemen', 'penetrationLocked']) delete view.profile.base[key];
+      }
+      // 肛门初次与插入方的初次（1.8.1）：转成文字另组一份，不改档案
+      if (view?.profile?.experience) {
+        const { analVirginity, ...experience } = view.profile.experience;
+        const hasAnus = settings?.genitalDetail === true && !ANAL_BIRTH_CANAL_LAYOUTS.has(getCharacterOutletLayout(item?.profile?.base || {}));
+        const inserted = insertedFirstOf(name);
+        view.profile = { ...view.profile, experience: {
+          ...experience,
+          ...(hasAnus && analVirginity !== undefined ? { analVirginity: describeFirstPartner(analVirginity) } : {}),
+          ...(inserted !== undefined ? { swordVirginity: describeFirstPartner(inserted) } : {}),
+        } };
       }
       return [name, pruneEmptyFields(trimPaternityClaims(skillOn ? view : stripSkillFields(view)))];
     }),
@@ -2245,6 +2256,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
       return sire ? describeSireSword(sire, minutes, existingState[name]?.profile?.base?.race || '人类', { detail: settings?.genitalDetail === true }) : '';
     },
     forMainFlow,
+    name => getSireRecord(chatState, name)?.virginity,
   ), getActiveCalendar(), minutes);
   // 栏位顺序就是送出的顺序（1.5.4）：服务商的提示快取只认「从开头起完全相同」的那一段，
   // 所以同一个聊天里不变的放前面（工具定义、设定、角色卡），每轮会变的放最后（状态、今天、最近对话）

@@ -702,7 +702,7 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
     return [
       '[已注册精方]',
       '- payload.registered_sires 是已建档的精方，都不在场，只是本轮相关者的摘要（当前胎儿的父亲或认定父亲，或最近讯息提到）。',
-      '- 他们在新讯息里登场时用 bsSetCharacterPresence {"female":"精方名字","isPresent":true}；bsAddSperm 的 male 写精方名字即可，种族与体型由档案带入。不要为精方调用其他工具。',
+      '- 他们在新讯息里登场时用 bsSetCharacterPresence {"female":"精方名字","isPresent":true}；bsAddSperm 的 male 写精方名字即可，种族与体型由档案带入。他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（female 填精方名字）；不要为精方调用其他工具。',
     ].join('\n');
   }
   return [
@@ -711,7 +711,8 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
     '- bsAddSperm 的 male 写精方名字时，种族、衍生类型、体型与精子品质由档案带入：race 照填档案种族，maleBodySize 省略；传了不同的 race 也以档案为准。',
     '- virility 是精方天生的体质（精力与繁殖力），condition 是他此刻的状态（刚射过存量偏低、繁殖季与否、精力高峰），都只供叙事参考；精液此刻的稀稠与多寡以 condition 为准，没有 condition 就照常；condition 写存量偏低或很低时，这次射精的 bsAddSperm amount 要比他平时少（偏低约七成、很低约一半），描写也写成较稀；没有这些栏代表一般。sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小；没有这栏代表与体型相称）与外形，体型契合由系统按剑对鞘计算；sword 里的「精量多／很多…」是他每次射得比一般人多几倍，描写照它，bsAddSperm 的 amount 仍照平常给（系统会乘）。',
     `- 在场精方的描述用 bsSetDescription（female 填精方名字，只有 normalDescription），只传剧情影响到的字段${fieldNames.length > 0 ? `；描述还空着时按这些字段名建立：${fieldNames.join('、')}` : ''}。`,
-    '- 精方进出场景照样用 bsSetCharacterPresence（female 填精方名字）：isHere=true 的精方在新讯息里出门、告别或已不在这一幕，就传 {"female":"精方名字","isPresent":false}；在场精方的完整档案每轮都会送，离场不切会一直占用提示词。精方不追踪生理需求、经期或妊娠，不要为精方调用其他工具。',
+    '- 精方进出场景照样用 bsSetCharacterPresence（female 填精方名字）：isHere=true 的精方在新讯息里出门、告别或已不在这一幕，就传 {"female":"精方名字","isPresent":false}；在场精方的完整档案每轮都会送，离场不切会一直占用提示词。精方不追踪生理需求、经期或妊娠；他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（female 填精方名字），其余工具不要为精方调用。',
+    ...(sires.some(hasSireExperience) ? [`- ${SIRE_EXPERIENCE_NOTE}初次与最近对象由系统照 bsAddSperm 记录。`] : []),
   ].join('\n');
 }
 
@@ -922,6 +923,19 @@ const BASE_FIELD_NOTES = Object.freeze([
   ['outletLook', 'outletLook 外口的样子（口缘、口上方与外缘的鳞、羽、软褶等），写到外阴照它'],
   ['pouch', 'pouch 育儿袋：下腹有袋口、没有肚脐，产后恢复期写着袋里有几个幼体或蛋时，下腹是鼓的，描写照它'],
 ]);
+/** 精方的经历与关系（1.8.1）：有送才说明 */
+const SIRE_EXPERIENCE_NOTE = 'virginity 是他插入别人的初次给了谁（童贞＝还没有过；没有这栏是未记录，不等于童贞），latestSexPartner 最近的性对象，emotionalMates 交往对象，marriageMates 配偶。';
+const hasSireExperience = (sire) => ['virginity', 'latestSexPartner', 'emotionalMates', 'marriageMates'].some((key) => sire?.[key] !== undefined);
+
+/** 卵方的肛门初次与插入方的初次（1.8.1）：有送才说明 */
+function firstTimeNotes(profiles) {
+  const notes = [
+    ['analVirginity', 'analVirginity 是肛门的初次给了谁，与 virginity（产道）各自独立'],
+    ['swordVirginity', 'swordVirginity 是她用自己的剑插入别人的初次给了谁，与她被插入的 virginity 各自独立'],
+  ].filter(([key]) => profiles.some((profile) => profile.experience?.[key] !== undefined)).map(([, text]) => text);
+  return notes.length ? [`- experience：${notes.join('；')}。`] : [];
+}
+
 function baseFieldNotes(bases) {
   const notes = BASE_FIELD_NOTES.filter(([key]) => bases.some((base) => base && base[key] !== undefined && base[key] !== null && base[key] !== '')).map(([, text]) => text);
   return notes.length ? `，${notes.join('；')}` : '';
@@ -938,6 +952,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
       '- profile.belief 与 cognitionRecords / cognitionEarlier 仅是该角色本人当下的主观信念与回忆，允许错算孕龄、漏胎、认错爹、误诊或陈旧（belief.stale）；其他角色无法读心，只有对外公开说法（paternityClaims）或明确对话才算他人知情。检查中本人实际听见或相信的内容已体现在认知里，角色视角不另送 lastExam。',
       ...(profiles.some((profile) => profile.bodyFamiliarity) ? ['- bodyFamiliarity 是身体对各性伴的熟悉度：只描述身体的记忆与反应，不代表感情或爱意。'] : []),
       `- base：vitality 活力、psyStress 情压、libido 性欲、uterinePressure 宫压都已按她自己的上限换成文字；vitalityLevelText 与 psyStressLevelText 分别描述长期体能与情绪反应强度；activeDrugs 身上生效中的药与还剩多久；figure 当下身材（胸部大小与奶量无关）；penetrationState 为 idle 未插入／inserted 插入中／spent 已射精${baseFieldNotes(bases)}。描写照这些文字，不写数字。`,
+      ...firstTimeNotes(profiles),
     ];
     if (profiles.some((profile) => profile.metabolism)) {
       lines.push('- metabolism：excretion 泄意、hunger 食意、sleep 困意、milk 乳意、odor 臭意、companionship 伴意，flux 为衍生种族的正负极需求；分级为 低／中／高／满／爆（没列的就是没有）。需求高时可自然体现身体状态，何时处理由剧情决定。');
@@ -970,6 +985,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
     ...(profiles.some((profile) => profile.bodyFamiliarity) ? ['- bodyFamiliarity 是身体对各性伴的熟悉度（系统按次数、体型相容与时间算出，前三名）：只描述身体的记忆与反应，例如对谁的触碰更快有反应，不代表感情或爱意。'] : []),
     ...(profiles.some((profile) => profile.lastCondomResult || profile.lastEmergencyResult) ? ['- lastCondomResult/lastEmergencyResult 只在结算后的下一次叙事出现：是系统结果，不等于角色察觉；可据此描写合理可见的后果，不要求本轮处理。'] : []),
     `- base：vitality 活力、psyStress 情压、libido 性欲、uterinePressure 宫压都已按她自己的上限换成文字（宫压在产程中表示宫缩强弱）；vitalityLevelText 与 psyStressLevelText 分别描述长期的基础体能与情绪反应强度；activeDrugs 身上生效中的药与还剩多久；fertility 天生的生育力、cycleCondition 这一轮的状态（她自己察觉得到的只有月经准不准，其余是体质，角色不会知道自己的卵好不好）；figure 当下身材（含孕期变化，胸部大小与奶量无关）；sperms 为体内残留精液（value 是多寡），每天自然衰减；penetrationState 为 idle 未插入／inserted 插入中／spent 已射精${baseFieldNotes(bases)}。描写照这些文字，不写数字。`,
+    ...firstTimeNotes(profiles),
   ];
   if (profiles.some((profile) => profile.metabolism)) {
     lines.push('- metabolism：excretion 泄意、hunger 食意、sleep 困意、milk 乳意（孕晚期以前是乳房胀痛敏感，孕晚期起才可能溢乳）、odor 臭意、companionship 伴意，flux 为衍生种族的正负极需求；分级为 低／中／高／满／爆（没列的就是没有）；泄意、食意后面的括号是比较急的那一种（尿意／便意、饿意／渴意），写剧情照它分小便、大号、吃东西、喝水。pregnant.symptoms 是当天的妊娠症状（便秘、频尿、胀气、怪口味……）与孕期增益（精力旺盛、孕期体香、孕期光环……，是好的变化），可以自然带进身体描写；孕期光环只写她的感受，不拿来推断或暗示孩子的父亲是谁。需求高时可自然体现身体状态，何时处理由剧情决定，不要求每轮安排。');
@@ -1139,7 +1155,7 @@ export function buildMainFlowStatePrompt(payload = {}) {
       '每笔只是 holder 自己对 subject 是否怀孕、孕龄、胎数等的看法，可能有误；只用来写 holder 的言行，不得当成事实，也不代表 subject 本人或其他人知道。没列出的看法一律视为未知。',
       serializeStateForPrompt(views),
     ] : []),
-    ...(presentSires.length > 0 ? ['[在场精方]', '已建档的精方（精液提供者）；只读，描写须与描述一致。virility 是天生的精力与繁殖力，condition 是此刻的状态（存量、繁殖季、精力高峰；存量偏低时射精较稀、量较少），精液的稀稠多寡以 condition 为准；sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小）；没有这些栏代表一般、与体型相称。', serializeStateForPrompt(presentSires)] : []),
+    ...(presentSires.length > 0 ? ['[在场精方]', '已建档的精方（精液提供者）；只读，描写须与描述一致。virility 是天生的精力与繁殖力，condition 是此刻的状态（存量、繁殖季、精力高峰；存量偏低时射精较稀、量较少），精液的稀稠多寡以 condition 为准；sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小）；没有这些栏代表一般、与体型相称。', ...(presentSires.some(hasSireExperience) ? [SIRE_EXPERIENCE_NOTE] : []), serializeStateForPrompt(presentSires)] : []),
     ...(!isCharacterMode && payload.recent_operation_results?.length ? ['[上轮已结算的生殖操作结果]', '可据此描写合理可见的后果（例如破套可能当场被发现），不要求本轮处理；这不是角色已知的事实，不得让角色无依据得知受孕、胎数或胎父，也不能自动写入认知。', serializeStateForPrompt(payload.recent_operation_results.map(({ name, applied, message }) => ({ name, applied, message })))] : []),
     fetusTagBlock,
     '</bs_biotracker>',
@@ -2513,6 +2529,8 @@ export function buildSireExtractionSystemPrompt(settings, options = {}) {
     '- bodyFamiliarity（选填）: 已注册的卵方里，谁的身体和此人已经很熟，[{"female":"名字","level":"初识|熟悉|默契|刻骨"}]；名字只能用 payload.registered_females 里的。只在设定写明有长期的性关系时给：交往后有过几次给熟悉、多年夫妻或长期情人给默契、身体完全被对方调教熟透给刻骨；只是认识、没有过性关系的不给（例如青梅竹马）。看的是现在还有的性生活，不看名分：公关夫妇、形式婚姻、协议婚姻没有真的同床的不给，夫妻但已经很久没做（分居、冷战多年、无性婚姻）的也不给。这是身体的记忆，不是感情。',
     ...(options.withTalents ? ['- talents: 此人的天赋（资质），阵列 [{"skill":"技能名","level":整数}]，level 为 -5～5，正为擅长、负为苦手；技能名只能用 payload.skill_catalog 里的。天赋是与生俱来的资质，会有一部分遗传给孩子；只写设定里明确的长处或短处，没有就给空阵列。',
       '- skills: 此人后天练成的技能，阵列 [{"skill":"技能名","level":1～10}]；只能用 payload.skill_catalog 里 body 为 any 或 sword 的（精方没有子宫，body 为 womb 的不能有）。只写设定里明确练过、熟练的，没有就给空阵列；精方之后不会自动成长，只能手动改。'] : []),
+    '- virginity: 此人插入别人的初次给了谁：写初次对象的名字；有过经验但不知道是谁写「不明」；设定写明或明显没有过性经验才写「童贞」；看不出来填 null（null 是没提到，不会当成童贞）。',
+    '- latestSexPartner: 最近一次性对象的名字，看不出来填 null。emotionalMates: 正在交往的对象名单；marriageMates: 配偶名单；没有就给空阵列，单方面的暗恋不算。',
     '- payload.father_snapshot 若有，是这人当年在子女或胎儿记录里留下的父方资料（种族、血脉、体型），可作体型参考，以角色卡与设定为准。',
     '- payload.source_child 若有，这个精方是由已有角色的孩子长大后注册的：种族、血脉、衍生与天赋由系统照孩子继承，不必再判断 talents（给空阵列即可）。' + CHILD_SOURCE_BACKGROUND_RULE,
     '- swordOffset: 剑（阳物）的个人偏移，−2～+2，步长 0.5，一般为 0。剑的大小 ＝ 体型 ＋ 偏移，体型已由 bodySize 决定，这里只写比同体型的人大或小多少：设定写明阳物特别粗大（小个子巨根）约 +1～+2，偏小约 −0.5～−1。设定没有着墨填 null。要与描述里性器的写法一致。',
@@ -2523,7 +2541,7 @@ export function buildSireExtractionSystemPrompt(settings, options = {}) {
     '[描述规则]',
     guide,
     ...(instruction ? ['[使用者补充]', sanitizePromptText(instruction)] : []),
-    `只输出 JSON：{"age":数字或null,"bodySize":数字或null,"swordOffset":数字或null,"spermQuality":数字或null,"semenVolume":数字或null,"sword":{"tip":"tapered","knot":true,"lock":true}或null,"isHere":true,"bodyFamiliarity":[],${options.withTalents ? '"talents":[],"skills":[],' : ''}"descriptions":{"字段名":"内容"}}`,
+    `只输出 JSON：{"age":数字或null,"bodySize":数字或null,"swordOffset":数字或null,"spermQuality":数字或null,"semenVolume":数字或null,"sword":{"tip":"tapered","knot":true,"lock":true}或null,"isHere":true,"virginity":"名字、不明、童贞或null","latestSexPartner":"名字或null","emotionalMates":[],"marriageMates":[],"bodyFamiliarity":[],${options.withTalents ? '"talents":[],"skills":[],' : ''}"descriptions":{"字段名":"内容"}}`,
   ].join('\n');
 }
 
@@ -2639,6 +2657,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '【2. 情感与妊娠经验】',
     '参数说明：',
     '- virginity: 初次性对象名称，处女时为 null；不是处女但不知道初次对象是谁（角色卡只写有过经验、经验丰富、风尘出身…）时写「不明」，不要留 null（null 会被当成处女，画面上处女膜还在）',
+    ...(settings?.genitalDetail === true ? ['- analVirginity: 肛门的初次对象名称，没有过肛交时为 null；有过但不知道是谁写「不明」。与 virginity 各自独立；泄殖腔、肛门分娩的身体肛门就是产道，不要填。'] : []),
     '- latestSexPartner: 最新性对象，仅在最近一月经周期(ex: 人类28天)内仍有意义，否则可为 null',
     '- 若填写 latestSexPartner，最好同时填写 base.latestSexDays，表示距离最近一次性行为过去了几天',
     '- emotionalMates: 多人交往名单，无则 []',
@@ -2790,6 +2809,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '    },',
     '    "experience": {',
     '      "virginity": "string|null",',
+    ...(settings?.genitalDetail === true ? ['      "analVirginity": "string|null",'] : []),
     '      "latestSexPartner": "string|null",',
     '      "emotionalMates": ["string"],',
     '      "marriageMates": ["string"],',

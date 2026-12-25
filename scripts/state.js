@@ -18,7 +18,7 @@ import { dropExpiredBoons, getBoonConflictKeys, normalizePregnancyBoons } from '
 import { GESTATION_MODIFIER_MAX, LABOR_SPEED_MAX, NEED_SPEED_MAX, normalizeSpeedStates, normalizeTargetDays, resolveGestationSpeed } from './speed_states.js';
 import { moveContraceptiveRates } from './repro_effects.js';
 import { CHAT_STATE_SCHEMA_VERSION, assignPresetSkillBodies, getChatStateSchemaVersion, migrateCharacters, normalizeCharacterBloodlines, renameStoredRaces } from './state_migration.js';
-import { createEmptySires, normalizeSires, pruneFutaSireRecord } from './sires.js';
+import { backfillSireVirginity, createEmptySires, normalizeSires, pruneFutaSireRecord } from './sires.js';
 import { normalizePregnancyViews } from './pregnancy_views.js';
 import { normalizeCouvade, syncCouvadeSwitch } from './couvade.js';
 import { normalizeBelief, normalizeLastExam } from './cognition.js';
@@ -1971,6 +1971,7 @@ export function getChatState(ctx, settings) {
     pruneFutaSireRecord(chatState, name);
     if (JSON.stringify(chatState.sires[name]) !== before) shouldSave = true;
   }
+  if (backfillSireVirginity(chatState)) shouldSave = true;
   const normalizedSkillCatalog = normalizeSkillCatalog(chatState.skillCatalog);
   if (JSON.stringify(chatState.skillCatalog || []) !== JSON.stringify(normalizedSkillCatalog)) shouldSave = true;
   chatState.skillCatalog = normalizedSkillCatalog;
