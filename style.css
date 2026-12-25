@@ -1,13 +1,31 @@
-@import url('https://fonts.googleapis.com/css2?family=Chewy&family=Chiron+GoRound+TC:wght@400;700&family=Ma+Shan+Zheng&family=Long+Cang&family=LXGW+WenKai+TC&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&family=Special+Elite&family=UnifrakturCook:wght@700&family=Zhi+Mang+Xing&family=Audiowide&family=Chakra+Petch:wght@400;600;700&family=Chocolate+Classical+Sans&family=Silkscreen&family=DotGothic16&family=WDXL+Lubrifont+SC&family=ZCOOL+KuaiLe&family=ZCOOL+XiaoWei&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;700&family=LXGW+WenKai+TC&family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@400;700&family=Special+Elite&family=Audiowide&family=Chakra+Petch:wght@400;600;700&family=Chocolate+Classical+Sans&display=swap');
+/* 分包中文字体（WOFF2 unicode-range 按需载入，简繁全覆盖，13 套主题字形零重复） */
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/maple-mono-cn@2.0.0/dist/MapleMono-CN-Regular/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/maple-mono-cn@2.0.0/dist/MapleMono-CN-Bold/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/moon-stars-kai@2.0.0/dist/MoonStarsKai-Regular/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/moon-stars-kai@2.0.0/dist/MoonStarsKai-Bold/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/jhlst@3.0.0/dist/%E4%BA%AC%E8%8F%AF%E8%80%81%E5%AE%8B%E4%BD%93v2_002/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/jpdzt@3.0.0/dist/BoutiqueBitmap9x9_1_6/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/hcqyt@2.0.0/dist/ChillRoundFRegular/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/mkzyt@3.0.0/dist/%E7%8C%AB%E5%95%83%E7%8F%A0%E5%9C%86%E4%BD%93/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/hwmct@3.0.0/dist/%E6%B1%87%E6%96%87%E6%98%8E%E6%9C%9D%E4%BD%93/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/sypxzs@3.0.0/dist/%E6%80%9D%E6%BA%90%E5%B1%8F%E6%98%BE%E8%87%BB%E5%AE%8B/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/toneoz-tsuipita@2.0.0/dist/ToneOZ-Tsuipita-TC/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/tjl@3.0.0/dist/Tiejili_Regular/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/lxgwwenkai@3.0.0/dist/LXGWWenKai-Regular/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/lxgwwenkai@3.0.0/dist/LXGWWenKai-Medium/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/stdgt@2.0.0/dist/%E4%B8%8A%E5%9B%BE%E4%B8%9C%E8%A7%82%E4%BD%93-%E5%B8%B8%E8%A7%84/result.css');
+@import url('https://cdn.jsdelivr.net/npm/@chinese-fonts/stdgt@2.0.0/dist/%E4%B8%8A%E5%9B%BE%E4%B8%9C%E8%A7%82%E4%BD%93-%E7%B2%97%E4%BD%93/result.css');
 
 :root {
   --bsbt-pager-bg: #2d3436;
   --bsbt-lcd-bg: #87a96b;
   /* 原本是 #2d3436（4.78），说明小字降一点不透明度就跌破 AA。压深一档到 5.83，
      绿屏＋深炭灰的观感不变，但小字有了余量。 */
-  --bsbt-lcd-text: #212526;
+  --bsbt-lcd-text: #1b211c;
   --bsbt-border-color: #1a1a1a;
-  --bsbt-font-main: 'Courier New', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', Courier, monospace;
+  --bsbt-font-main: 'Maple Mono CN', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', monospace;
+  --bsbt-font-display: var(--bsbt-font-main);
   --bsbt-btn-grad-1: #4d5456;
   --bsbt-btn-grad-2: #282e30;
   --bsbt-btn-text: #ffffff;
@@ -19,65 +37,94 @@
   --bsbt-home-tile-bg: rgba(255, 255, 255, 0.12);
   --bsbt-home-tile-glow: rgba(255, 255, 255, 0.18);
   --bsbt-home-tile-shadow: rgba(0, 0, 0, 0.28);
+  /* 轻量内联 SVG 材质颗粒（零外部请求、不挡点击）：纸张纤维与 CRT 细粒 */
+  --bsbt-tex-paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.55'/%3E%3C/svg%3E");
+  --bsbt-tex-crt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.35' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23c)' opacity='0.45'/%3E%3C/svg%3E");
 }
 
 #bs-biotracker-settings.theme-retro, .bs-bt-floating-sphere.theme-retro, .bs-bt-lineage.theme-retro {
-  --bsbt-pager-bg: #2d3436;
-  --bsbt-lcd-bg: #87a96b;
-  /* 原本是 #2d3436（4.78），说明小字降一点不透明度就跌破 AA。压深一档到 5.83，
-     绿屏＋深炭灰的观感不变，但小字有了余量。 */
-  --bsbt-lcd-text: #212526;
-  --bsbt-border-color: #1a1a1a;
-  --bsbt-font-main: 'Courier New', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', Courier, monospace;
-  --bsbt-btn-grad-1: #4d5456;
-  --bsbt-btn-grad-2: #282e30;
-  --bsbt-btn-text: #ffffff;
-  --bsbt-off-bg: #3d4446;
+  /* 仿真液晶（1.8.0 重做）：90s 专业传呼仪，Maple Mono CN 简繁全等宽，100% 跟随背光切换 */
+  --bsbt-pager-bg: #2a3032;
+  --bsbt-lcd-bg: #8baa6e;
+  --bsbt-lcd-text: #182018;
+  --bsbt-border-color: #171b1c;
+  --bsbt-font-main: 'Maple Mono CN', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', monospace;
+  --bsbt-font-display: 'Maple Mono CN', 'Noto Sans TC', monospace;
+  --bsbt-btn-grad-1: #4d5558;
+  --bsbt-btn-grad-2: #242a2c;
+  --bsbt-btn-text: #eaf0e6;
+  --bsbt-off-bg: #3a4144;
   --bsbt-off-text: #dfe7dc;
-  --bsbt-case-radius: 40px;
-  --bsbt-case-shadow: 0 25px 0 rgba(0, 0, 0, 0.3);
-  --bsbt-case-border: 5px solid rgba(255, 255, 255, 0.1);
-  --bsbt-home-tile-bg: rgba(255, 255, 255, 0.12);
-  --bsbt-home-tile-glow: rgba(255, 255, 255, 0.18);
-  --bsbt-home-tile-shadow: rgba(0, 0, 0, 0.28);
+  --bsbt-case-radius: 30px;
+  --bsbt-case-shadow:
+    0 20px 0 #15191a,
+    0 26px 40px rgba(0, 0, 0, 0.55),
+    inset 0 2px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.45);
+  --bsbt-case-border: 3px solid #161a1b;
+  --bsbt-home-tile-bg: color-mix(in srgb, var(--bsbt-lcd-text) 6%, transparent);
+  --bsbt-home-tile-glow: color-mix(in srgb, var(--bsbt-lcd-text) 18%, transparent);
+  --bsbt-home-tile-shadow: color-mix(in srgb, var(--bsbt-lcd-text) 28%, transparent);
 }
 
 #bs-biotracker-settings.theme-cultivation, .bs-bt-floating-sphere.theme-cultivation, .bs-bt-lineage.theme-cultivation {
-  --bsbt-pager-bg: linear-gradient(135deg, #1a3c34 0%, #2d5a4e 50%, #1a3c34 100%);
-  --bsbt-lcd-bg: #e0f2f1;
-  --bsbt-lcd-text: #004d40;
-  --bsbt-border-color: #00695c;
-  --bsbt-font-main: 'Ma Shan Zheng', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', cursive;
-  --bsbt-btn-grad-1: #264d4d;
-  --bsbt-btn-grad-2: #0d1a1a;
-  --bsbt-btn-text: #a7ffeb;
-  --bsbt-off-bg: #051a14;
-  --bsbt-off-text: #a7ffeb;
-  --bsbt-case-radius: 60px 20px 60px 20px;
-  --bsbt-case-shadow: 0 15px 30px rgba(0, 77, 64, 0.4);
-  --bsbt-case-border: 4px solid #4db6ac;
-  --bsbt-home-tile-bg: rgba(8, 77, 67, 0.18);
-  --bsbt-home-tile-glow: rgba(167, 255, 235, 0.24);
-  --bsbt-home-tile-shadow: rgba(0, 50, 44, 0.35);
+  /* 修仙（1.8.0 重做）：深岫玉匣＋凝脂白玉屏＋鎏金细丝；正文月星楷简繁无缺字 */
+  --bsbt-pager-bg: linear-gradient(155deg, #102a25 0%, #1e4940 48%, #0d231e 100%);
+  --bsbt-lcd-bg: #e7f4f0;
+  --bsbt-lcd-text: #0a352d;
+  --bsbt-border-color: #104a3f;
+  --bsbt-font-main: 'Moon Stars Kai', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
+  --bsbt-font-display: 'Moon Stars Kai', 'Noto Serif TC', serif;
+  --bsbt-btn-grad-1: #245b51;
+  --bsbt-btn-grad-2: #0f2c27;
+  --bsbt-btn-text: #e6fff8;
+  --bsbt-off-bg: #081c17;
+  --bsbt-off-text: #b9f5e6;
+  --bsbt-case-radius: 38px 16px 38px 16px;
+  --bsbt-case-shadow:
+    0 18px 36px rgba(4, 24, 20, 0.58),
+    0 0 0 1px rgba(224, 194, 128, 0.45),
+    inset 0 0 0 2px rgba(167, 255, 235, 0.14),
+    inset 0 0 32px rgba(4, 20, 17, 0.55);
+  --bsbt-case-border: 3px solid #2b6e61;
+  --bsbt-home-tile-bg: rgba(255, 255, 255, 0.55);
+  --bsbt-home-tile-glow: rgba(212, 177, 106, 0.34);
+  --bsbt-home-tile-shadow: rgba(10, 53, 45, 0.18);
+  --bsbt-cult-jade: #0e5a4d;
+  --bsbt-cult-jade-light: #2d8a7b;
+  --bsbt-cult-gold: #b88e3d;
+  --bsbt-cult-gold-bright: #ead093;
+  --bsbt-cult-paper: #f3fbf8;
 }
 
 #bs-biotracker-settings.theme-fantasy, .bs-bt-floating-sphere.theme-fantasy, .bs-bt-lineage.theme-fantasy {
-  --bsbt-pager-bg: #4e342e;
-  --bsbt-lcd-bg: #f5e6c8;
-  --bsbt-lcd-text: #3e2723;
-  --bsbt-border-color: #795548;
-  --bsbt-font-main: 'Long Cang', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
-  --bsbt-btn-grad-1: #8d6e63;
-  --bsbt-btn-grad-2: #3e2723;
-  --bsbt-btn-text: #efebe9;
-  --bsbt-off-bg: #21130d;
-  --bsbt-off-text: #efebe9;
-  --bsbt-case-radius: 10px;
-  --bsbt-case-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-  --bsbt-case-border: 8px solid #3e2723;
-  --bsbt-home-tile-bg: rgba(62, 39, 35, 0.18);
-  --bsbt-home-tile-glow: rgba(245, 230, 200, 0.2);
-  --bsbt-home-tile-shadow: rgba(31, 20, 17, 0.4);
+  /* 奇幻（1.8.0 重做）：压纹小牛皮魔导书封＋暖羊皮纸页＋烫金封蜡；京华老宋体古籍活字 */
+  --bsbt-pager-bg: linear-gradient(155deg, #4f2f24 0%, #371f17 48%, #26140e 100%);
+  --bsbt-lcd-bg: #f4e6c9;
+  --bsbt-lcd-text: #2c1a12;
+  --bsbt-border-color: #5b3a29;
+  --bsbt-font-main: 'KingHwa_OldSong', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
+  --bsbt-font-display: 'KingHwa_OldSong', 'Noto Serif TC', serif;
+  --bsbt-btn-grad-1: #7d4e38;
+  --bsbt-btn-grad-2: #3b2017;
+  --bsbt-btn-text: #f9ecd2;
+  --bsbt-off-bg: #20110c;
+  --bsbt-off-text: #e8cfa0;
+  --bsbt-case-radius: 12px;
+  --bsbt-case-shadow:
+    0 20px 40px rgba(12, 5, 2, 0.68),
+    0 0 0 1px rgba(212, 175, 55, 0.35),
+    inset 0 0 0 2px rgba(212, 175, 55, 0.24),
+    inset 0 0 36px rgba(18, 8, 4, 0.62);
+  --bsbt-case-border: 6px solid #2b1610;
+  --bsbt-home-tile-bg: rgba(251, 243, 226, 0.62);
+  --bsbt-home-tile-glow: rgba(212, 175, 55, 0.32);
+  --bsbt-home-tile-shadow: rgba(44, 26, 18, 0.22);
+  --bsbt-fant-gold: #c99a32;
+  --bsbt-fant-gold-bright: #f0d28c;
+  --bsbt-fant-crimson: #8e1b1b;
+  --bsbt-fant-ink: #2c1a12;
+  --bsbt-fant-paper: #fbf3e2;
 }
 
 #bs-biotracker-settings.theme-cyber-egypt, .bs-bt-floating-sphere.theme-cyber-egypt, .bs-bt-lineage.theme-cyber-egypt {
@@ -107,168 +154,210 @@
 }
 
 #bs-biotracker-settings.theme-wasteland, .bs-bt-floating-sphere.theme-wasteland, .bs-bt-lineage.theme-wasteland {
-  --bsbt-pager-bg: #515c30;
-  --bsbt-lcd-bg: #0d120a;
-  --bsbt-lcd-text: #18ff62;
-  --bsbt-border-color: #3d4421;
-  --bsbt-font-main: 'Silkscreen', 'DotGothic16', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', cursive;
+  /* 废土（1.8.0 重做）：军用抗辐射 CRT 终端；精品点阵体 9×9 简繁全点阵不缺字，100% 跟随磷光背光 */
+  --bsbt-pager-bg: linear-gradient(155deg, #566233 0%, #3f4824 52%, #2d3419 100%);
+  --bsbt-lcd-bg: #0b1109;
+  --bsbt-lcd-text: #20ff6a;
+  --bsbt-border-color: #2b3117;
+  --bsbt-font-main: 'BoutiqueBitmap9x9 1.6 R', 'Maple Mono CN', 'Noto Sans TC', monospace;
+  --bsbt-font-display: 'BoutiqueBitmap9x9 1.6 R', 'Maple Mono CN', monospace;
   --bsbt-btn-grad-1: #6b7a3f;
   --bsbt-btn-grad-2: #2d3516;
   --bsbt-btn-text: var(--bsbt-lcd-text);
-  --bsbt-off-bg: #000000;
+  --bsbt-off-bg: #070a05;
   --bsbt-off-text: var(--bsbt-lcd-text);
-  --bsbt-case-radius: 5px;
-  --bsbt-case-shadow: 0 25px 0 #2d3516;
-  --bsbt-case-border: 10px solid #3d4421;
-  --bsbt-home-tile-bg: color-mix(in srgb, var(--bsbt-lcd-text) 8%, transparent);
-  --bsbt-home-tile-glow: color-mix(in srgb, var(--bsbt-lcd-text) 26%, transparent);
-  --bsbt-home-tile-shadow: rgba(13, 18, 10, 0.55);
+  --bsbt-case-radius: 6px;
+  --bsbt-case-shadow:
+    0 20px 0 #1e240e,
+    0 26px 40px rgba(0, 0, 0, 0.65),
+    inset 0 2px 0 rgba(205, 218, 155, 0.18),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.55);
+  --bsbt-case-border: 6px solid #2b3117;
+  --bsbt-home-tile-bg: color-mix(in srgb, var(--bsbt-lcd-text) 6%, transparent);
+  --bsbt-home-tile-glow: color-mix(in srgb, var(--bsbt-lcd-text) 28%, transparent);
+  --bsbt-home-tile-shadow: rgba(8, 12, 6, 0.65);
 }
 
 #bs-biotracker-settings.theme-sakura, .bs-bt-floating-sphere.theme-sakura, .bs-bt-lineage.theme-sakura {
-  --bsbt-pager-bg: linear-gradient(to bottom, #ffffff, #f8bbd0);
-  --bsbt-lcd-bg: #ffffff;
-  /* 原本是 #ff4081，在纯白屏上只有 3.33，标签与说明小字一起不达 AA。
-     换成同系的深玫瑰（与按钮字色 #ad1457 同族）后升到 5.87，粉色调不变。 */
-  --bsbt-lcd-text: #c2185b;
-  --bsbt-border-color: #f8bbd0;
-  --bsbt-font-main: 'Chewy', 'ZCOOL KuaiLe', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  /* 樱花（1.8.0 重做）：平成水钻翻盖贝壳手帐机；寒蝉全圆体正文＋猫啃珠圆体标题，简繁无缺字 */
+  --bsbt-pager-bg: linear-gradient(180deg, #fffafd 0%, #fde1ec 52%, #f7b8cf 100%);
+  --bsbt-lcd-bg: #fffbfd;
+  /* 比 #c2185b 再沉半档到 #9e154c（纯白屏对比 7.5:1），保留粉玫瑰感且小字极清晰 */
+  --bsbt-lcd-text: #9e154c;
+  --bsbt-border-color: #f6b0ca;
+  --bsbt-font-main: '寒蝉全圆体', 'Chiron GoRound TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --bsbt-font-display: 'MaokenZhuyuanTi', '寒蝉全圆体', sans-serif;
   --bsbt-btn-grad-1: #ffffff;
   --bsbt-btn-grad-2: #f48fb1;
-  --bsbt-btn-text: #ad1457;
+  --bsbt-btn-text: #9e154c;
   --bsbt-off-bg: #f8bbd0;
   --bsbt-off-text: #ffffff;
   --bsbt-case-radius: 50px;
-  --bsbt-case-shadow: 0 15px 40px rgba(248, 187, 208, 0.5);
+  --bsbt-case-shadow:
+    0 16px 38px rgba(214, 80, 145, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 2px 10px rgba(255, 255, 255, 0.95);
   --bsbt-case-border: 2px solid #ffffff;
-  --bsbt-home-tile-bg: rgba(255, 255, 255, 0.45);
-  --bsbt-home-tile-glow: rgba(255, 255, 255, 0.55);
-  --bsbt-home-tile-shadow: rgba(173, 20, 87, 0.18);
+  --bsbt-home-tile-bg: rgba(255, 255, 255, 0.85);
+  --bsbt-home-tile-glow: rgba(244, 143, 177, 0.34);
+  --bsbt-home-tile-shadow: rgba(173, 20, 87, 0.14);
+  --bsbt-sakura-rose: #c2185b;
+  --bsbt-sakura-pink: #f48fb1;
+  --bsbt-sakura-blush: #fce8f0;
+  --bsbt-sakura-berry: #880e4f;
 }
 
 #bs-biotracker-settings.theme-holo, .bs-bt-floating-sphere.theme-holo, .bs-bt-lineage.theme-holo {
-  --bsbt-pager-bg: rgba(2, 18, 36, 0.18);
-  --bsbt-lcd-bg: rgba(3, 28, 52, 0.22);
+  /* 全息（1.8.0 重做）：深空蓝青透明全息投影仪，Chiron GoRound TC 全圆科技字体 */
+  --bsbt-pager-bg: rgba(3, 20, 40, 0.34);
+  --bsbt-lcd-bg: rgba(4, 28, 54, 0.42);
   --bsbt-womb-overlay-bg: rgba(4, 24, 46, 0.94);
-  --bsbt-lcd-text: #8df7ff;
-  --bsbt-border-color: rgba(74, 223, 255, 0.74);
+  --bsbt-lcd-text: #9cf8ff;
+  --bsbt-border-color: rgba(84, 228, 255, 0.78);
   --bsbt-font-main: 'Chiron GoRound TC', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', sans-serif;
-  --bsbt-btn-grad-1: rgba(22, 198, 255, 0.16);
-  --bsbt-btn-grad-2: rgba(10, 82, 155, 0.1);
-  --bsbt-btn-text: #b8fbff;
-  --bsbt-off-bg: rgba(2, 14, 28, 0.14);
-  --bsbt-off-text: #8df7ff;
+  --bsbt-font-display: 'Chiron GoRound TC', 'Noto Sans TC', sans-serif;
+  --bsbt-btn-grad-1: rgba(32, 206, 255, 0.22);
+  --bsbt-btn-grad-2: rgba(10, 82, 155, 0.16);
+  --bsbt-btn-text: #d6fdff;
+  --bsbt-off-bg: rgba(2, 14, 28, 0.28);
+  --bsbt-off-text: #9cf8ff;
   --bsbt-case-radius: 18px;
   --bsbt-case-shadow:
-    0 0 0 1px rgba(141, 247, 255, 0.28),
-    0 0 24px rgba(52, 204, 255, 0.24),
-    inset 0 0 26px rgba(65, 217, 255, 0.1);
-  --bsbt-case-border: 2px solid rgba(141, 247, 255, 0.58);
-  --bsbt-home-tile-bg: rgba(47, 202, 255, 0.08);
-  --bsbt-home-tile-glow: rgba(141, 247, 255, 0.32);
-  --bsbt-home-tile-shadow: rgba(17, 197, 255, 0.22);
+    0 0 0 1px rgba(156, 248, 255, 0.36),
+    0 0 28px rgba(42, 206, 255, 0.28),
+    inset 0 0 28px rgba(65, 217, 255, 0.14);
+  --bsbt-case-border: 2px solid rgba(141, 247, 255, 0.68);
+  --bsbt-home-tile-bg: rgba(47, 202, 255, 0.1);
+  --bsbt-home-tile-glow: rgba(141, 247, 255, 0.38);
+  --bsbt-home-tile-shadow: rgba(17, 197, 255, 0.24);
+  --bsbt-holo-cyan: #72f2ff;
+  --bsbt-holo-ice: #d6fdff;
+  --bsbt-holo-deep: #03172d;
 }
 
 #bs-biotracker-settings.theme-gothic, .bs-bt-floating-sphere.theme-gothic, .bs-bt-lineage.theme-gothic {
+  /* 哥特（1.8.0 重做）：暗红黑曜石切面圣匣，汇文明朝体简繁全覆盖 */
   --bsbt-pager-bg:
-    radial-gradient(circle at 50% 0%, rgba(137, 60, 76, 0.34), transparent 34%),
-    linear-gradient(155deg, #22141f 0%, #110911 46%, #2b1119 100%);
-  --bsbt-lcd-bg: #1a1016;
-  --bsbt-lcd-text: #e8d8cf;
-  --bsbt-border-color: #8f3f4b;
-  --bsbt-font-main: 'ZCOOL XiaoWei', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
-  --bsbt-btn-grad-1: #5c2734;
-  --bsbt-btn-grad-2: #160a10;
-  --bsbt-btn-text: #eadbd2;
-  --bsbt-off-bg: #0d070b;
-  --bsbt-off-text: #c9aaa4;
+    radial-gradient(circle at 50% 0%, rgba(156, 62, 82, 0.38), transparent 36%),
+    linear-gradient(155deg, #241320 0%, #110810 48%, #2e111a 100%);
+  --bsbt-lcd-bg: #180d14;
+  --bsbt-lcd-text: #efe0d6;
+  --bsbt-border-color: #96414f;
+  --bsbt-font-main: 'Huiwen-mincho', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
+  --bsbt-font-display: 'Huiwen-mincho', 'Noto Serif TC', serif;
+  --bsbt-btn-grad-1: #642837;
+  --bsbt-btn-grad-2: #180a11;
+  --bsbt-btn-text: #f3e6dd;
+  --bsbt-off-bg: #0d060a;
+  --bsbt-off-text: #d4b4ad;
   --bsbt-case-radius: 0;
   --bsbt-case-shadow:
-    0 18px 34px rgba(4, 0, 4, 0.72),
-    0 0 0 1px rgba(222, 198, 174, 0.18),
-    inset 0 0 0 2px rgba(181, 106, 114, 0.28),
-    inset 0 0 34px rgba(4, 0, 4, 0.52);
+    0 18px 34px rgba(4, 0, 4, 0.76),
+    0 0 0 1px rgba(226, 200, 174, 0.22),
+    inset 0 0 0 2px rgba(185, 106, 114, 0.32),
+    inset 0 0 34px rgba(4, 0, 4, 0.56);
   --bsbt-case-border: 0;
-  --bsbt-home-tile-bg: rgba(91, 40, 52, 0.22);
-  --bsbt-home-tile-glow: rgba(181, 106, 114, 0.2);
-  --bsbt-home-tile-shadow: rgba(8, 3, 8, 0.56);
+  --bsbt-home-tile-bg: rgba(96, 38, 52, 0.26);
+  --bsbt-home-tile-glow: rgba(214, 186, 164, 0.28);
+  --bsbt-home-tile-shadow: rgba(8, 3, 8, 0.6);
+  --bsbt-goth-crimson: #a83b4e;
+  --bsbt-goth-rose: #d9a7a8;
+  --bsbt-goth-silver: #e5d2c5;
 }
 
 #bs-biotracker-settings.theme-steampunk, .bs-bt-floating-sphere.theme-steampunk, .bs-bt-lineage.theme-steampunk {
+  /* 蒸汽（1.8.0 重做）：维多利亚黄铜铆钉压力仪表，思源屏显臻宋简繁全覆盖 */
   --bsbt-pager-bg:
-    radial-gradient(circle at 12% 10%, rgba(209, 168, 90, 0.22), transparent 28%),
-    radial-gradient(circle at 88% 90%, rgba(138, 75, 45, 0.22), transparent 26%),
-    linear-gradient(145deg, #3b2a1e 0%, #211711 48%, #4a2f1f 100%);
-  --bsbt-lcd-bg: #ead8b4;
-  --bsbt-lcd-text: #2a1b12;
-  --bsbt-border-color: #8a4b2d;
-  --bsbt-font-main: 'Special Elite', 'Noto Serif TC', 'Courier New', serif;
-  --bsbt-btn-grad-1: #b88a3d;
-  --bsbt-btn-grad-2: #4a2f1f;
-  --bsbt-btn-text: #f4e4c2;
-  --bsbt-off-bg: #1d1b18;
-  --bsbt-off-text: #d1a85a;
+    radial-gradient(circle at 12% 10%, rgba(218, 174, 92, 0.26), transparent 30%),
+    radial-gradient(circle at 88% 90%, rgba(148, 82, 46, 0.26), transparent 28%),
+    linear-gradient(145deg, #402c1e 0%, #221710 48%, #4d301e 100%);
+  --bsbt-lcd-bg: #ece0c2;
+  --bsbt-lcd-text: #26170e;
+  --bsbt-border-color: #8f502d;
+  --bsbt-font-main: 'Source Han Serif CN for Display', 'Noto Serif TC', 'Microsoft JhengHei', serif;
+  --bsbt-font-display: 'Source Han Serif CN for Display', 'Noto Serif TC', serif;
+  --bsbt-btn-grad-1: #c2913e;
+  --bsbt-btn-grad-2: #4c2f1d;
+  --bsbt-btn-text: #f9eccf;
+  --bsbt-off-bg: #1d1a16;
+  --bsbt-off-text: #dbb160;
   --bsbt-case-radius: 14px;
   --bsbt-case-shadow:
-    0 20px 0 rgba(21, 13, 8, 0.62),
-    0 24px 38px rgba(0, 0, 0, 0.48),
-    inset 0 0 0 2px rgba(209, 168, 90, 0.24),
-    inset 0 0 28px rgba(21, 13, 8, 0.5);
-  --bsbt-case-border: 6px solid #1d1b18;
-  --bsbt-home-tile-bg: rgba(138, 75, 45, 0.18);
-  --bsbt-home-tile-glow: rgba(209, 168, 90, 0.22);
-  --bsbt-home-tile-shadow: rgba(42, 27, 18, 0.42);
+    0 20px 0 rgba(21, 13, 8, 0.65),
+    0 24px 38px rgba(0, 0, 0, 0.52),
+    inset 0 0 0 2px rgba(218, 174, 92, 0.28),
+    inset 0 0 28px rgba(21, 13, 8, 0.52);
+  --bsbt-case-border: 6px solid #1d1a16;
+  --bsbt-home-tile-bg: rgba(252, 245, 228, 0.62);
+  --bsbt-home-tile-glow: rgba(209, 168, 90, 0.3);
+  --bsbt-home-tile-shadow: rgba(42, 27, 18, 0.28);
+  --bsbt-steam-brass: #c99a42;
+  --bsbt-steam-brass-bright: #f0d088;
+  --bsbt-steam-copper: #8f4c29;
+  --bsbt-steam-paper: #f6edd7;
 }
 
 #bs-biotracker-settings.theme-eldritch, .bs-bt-floating-sphere.theme-eldritch, .bs-bt-lineage.theme-eldritch {
+  /* 克系（1.8.0 重做）：深渊活体异质契碑；澳声通翠笔体正文＋铁蒺藜体骨刺标题，简繁无缺字 */
   --bsbt-pager-bg:
-    radial-gradient(circle at 16% 12%, rgba(91, 59, 115, 0.28), transparent 30%),
-    radial-gradient(circle at 84% 86%, rgba(104, 214, 194, 0.16), transparent 28%),
-    linear-gradient(145deg, #101714 0%, #18221f 48%, #3b2430 100%);
-  --bsbt-lcd-bg: #12302f;
-  --bsbt-lcd-text: #d7efe8;
-  --bsbt-border-color: #5c8f83;
-  --bsbt-font-main: 'UnifrakturCook', 'Zhi Mang Xing', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
-  --bsbt-btn-grad-1: #3b2430;
-  --bsbt-btn-grad-2: #101714;
-  --bsbt-btn-text: #d7efe8;
+    radial-gradient(circle at 16% 12%, rgba(98, 62, 126, 0.34), transparent 32%),
+    radial-gradient(circle at 84% 86%, rgba(104, 214, 194, 0.2), transparent 30%),
+    linear-gradient(145deg, #0e1613 0%, #16221e 48%, #3c2231 100%);
+  --bsbt-lcd-bg: #102a29;
+  --bsbt-lcd-text: #def5ee;
+  --bsbt-border-color: #5ea092;
+  --bsbt-font-main: 'ToneOZ-Tsuipita-TC', 'Noto Serif TC', 'Microsoft JhengHei', serif;
+  --bsbt-font-display: 'Tiejili', 'ToneOZ-Tsuipita-TC', serif;
+  --bsbt-btn-grad-1: #412636;
+  --bsbt-btn-grad-2: #0f1613;
+  --bsbt-btn-text: #def5ee;
   --bsbt-off-bg: #070b0a;
-  --bsbt-off-text: #68d6c2;
+  --bsbt-off-text: #74e2ce;
   --bsbt-case-radius: 44px 18px 46px 20px;
   --bsbt-case-shadow:
-    0 18px 34px rgba(3, 7, 6, 0.72),
-    0 0 34px rgba(104, 214, 194, 0.16),
-    inset 0 0 0 2px rgba(185, 168, 138, 0.24),
-    inset 0 0 38px rgba(91, 59, 115, 0.34);
+    0 18px 34px rgba(3, 7, 6, 0.76),
+    0 0 36px rgba(104, 214, 194, 0.2),
+    inset 0 0 0 2px rgba(185, 168, 138, 0.28),
+    inset 0 0 38px rgba(91, 59, 115, 0.38);
   --bsbt-case-border: 0;
-  --bsbt-home-tile-bg: rgba(18, 48, 47, 0.34);
-  --bsbt-home-tile-glow: rgba(104, 214, 194, 0.2);
-  --bsbt-home-tile-shadow: rgba(3, 7, 6, 0.58);
+  --bsbt-home-tile-bg: rgba(16, 48, 46, 0.44);
+  --bsbt-home-tile-glow: rgba(116, 226, 206, 0.28);
+  --bsbt-home-tile-shadow: rgba(3, 7, 6, 0.62);
+  --bsbt-eld-teal: #6fe0cb;
+  --bsbt-eld-violet: #8c5ba8;
+  --bsbt-eld-bone: #cfc0a2;
 }
 
 #bs-biotracker-settings.theme-ink, .bs-bt-floating-sphere.theme-ink, .bs-bt-lineage.theme-ink {
+  /* 水墨（1.8.0 重做）：陈旧绫裱木轴古宣画卷，霞鹜文楷全字集（简繁 0 缺字）＋旧纸茶晕与朱砂印泥 */
   --bsbt-pager-bg:
-    radial-gradient(ellipse at 50% 12%, rgba(31, 37, 34, 0.1), transparent 30%),
-    linear-gradient(90deg, #c9b98f 0 5%, #f3ead8 5% 95%, #c9b98f 95% 100%);
-  --bsbt-lcd-bg: rgba(243, 234, 216, 0.82);
-  --bsbt-womb-overlay-bg: #f3ead8;
-  --bsbt-lcd-text: #1f2522;
-  --bsbt-border-color: rgba(31, 37, 34, 0.42);
-  --bsbt-font-main: 'LXGW WenKai TC', 'Noto Serif TC', 'Microsoft JhengHei', 'PingFang TC', serif;
-  --bsbt-btn-grad-1: #f3ead8;
-  --bsbt-btn-grad-2: #dfd1b6;
-  --bsbt-btn-text: #1f2522;
-  --bsbt-off-bg: #dfd1b6;
-  --bsbt-off-text: #1f2522;
+    repeating-linear-gradient(0deg, rgba(84, 62, 34, 0.04) 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 16% 10%, rgba(128, 92, 44, 0.16), transparent 34%),
+    radial-gradient(ellipse at 86% 88%, rgba(112, 78, 38, 0.18), transparent 36%),
+    linear-gradient(90deg, #b59f70 0 5.5%, #d6c39b 5.5% 6.4%, #ecdfc2 6.4% 93.6%, #d6c39b 93.6% 94.5%, #b59f70 94.5% 100%);
+  --bsbt-lcd-bg: rgba(237, 224, 194, 0.92);
+  --bsbt-womb-overlay-bg: #ede0c2;
+  --bsbt-lcd-text: #1c221f;
+  --bsbt-border-color: rgba(44, 38, 28, 0.48);
+  --bsbt-font-main: 'LXGW WenKai', 'LXGW WenKai TC', 'Noto Serif TC', serif;
+  --bsbt-font-display: 'LXGW WenKai Medium', 'LXGW WenKai', serif;
+  --bsbt-btn-grad-1: #efe3c8;
+  --bsbt-btn-grad-2: #d8c59e;
+  --bsbt-btn-text: #1c221f;
+  --bsbt-off-bg: #d6c39e;
+  --bsbt-off-text: #1c221f;
   --bsbt-case-radius: 3px;
   --bsbt-case-shadow:
-    0 18px 28px rgba(31, 37, 34, 0.24),
-    inset 0 0 0 1px rgba(31, 37, 34, 0.12),
-    inset 0 0 34px rgba(75, 81, 76, 0.08);
+    0 18px 28px rgba(31, 37, 34, 0.28),
+    inset 0 0 0 1px rgba(48, 38, 24, 0.18),
+    inset 0 0 38px rgba(102, 74, 38, 0.16);
   --bsbt-case-border: 0;
-  --bsbt-home-tile-bg: transparent;
-  --bsbt-home-tile-glow: rgba(31, 37, 34, 0.08);
-  --bsbt-home-tile-shadow: rgba(31, 37, 34, 0.16);
+  --bsbt-home-tile-bg: rgba(245, 236, 214, 0.68);
+  --bsbt-home-tile-glow: rgba(164, 56, 47, 0.14);
+  --bsbt-home-tile-shadow: rgba(44, 34, 20, 0.16);
+  --bsbt-ink-vermilion: #a8322a;
+  --bsbt-ink-charcoal: #1c221f;
+  --bsbt-ink-paper: #f3e9d2;
 }
 
 /* ── 樱花：水钻装饰 ────────────────────────────────────────
@@ -471,30 +560,35 @@
 }
 
 #bs-biotracker-settings.theme-constructivism, .bs-bt-floating-sphere.theme-constructivism, .bs-bt-lineage.theme-constructivism {
+  /* 建构（1.8.0 重做）：先锋海报构成主义，上图东观体常规＋粗体（简繁全覆盖） */
   --bsbt-pager-bg:
     repeating-linear-gradient(90deg, rgba(236, 227, 207, 0.05) 0 1px, transparent 1px 10px),
-    linear-gradient(135deg, rgba(182, 37, 37, 0.24) 0 17%, transparent 17%),
-    linear-gradient(315deg, rgba(20, 20, 20, 0.28) 0 18%, transparent 18%),
-    linear-gradient(90deg, #5f6668 0%, #3f4547 48%, #6c7375 100%);
-  --bsbt-lcd-bg: #d8d2c3;
+    linear-gradient(135deg, rgba(182, 37, 37, 0.26) 0 17%, transparent 17%),
+    linear-gradient(315deg, rgba(20, 20, 20, 0.3) 0 18%, transparent 18%),
+    linear-gradient(90deg, #5f6668 0%, #3d4345 48%, #6a7173 100%);
+  --bsbt-lcd-bg: #dfd8c8;
   --bsbt-lcd-text: #141414;
   --bsbt-border-color: #141414;
-  --bsbt-font-main: 'WDXL Lubrifont SC', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
-  --bsbt-btn-grad-1: #b62525;
+  --bsbt-font-main: 'STDongGuanTi', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --bsbt-font-display: 'STDongGuanTi Bld', 'STDongGuanTi', sans-serif;
+  --bsbt-btn-grad-1: #be2222;
   --bsbt-btn-grad-2: #141414;
-  --bsbt-btn-text: #ece3cf;
+  --bsbt-btn-text: #f0e8d6;
   --bsbt-off-bg: #141414;
-  --bsbt-off-text: #ece3cf;
+  --bsbt-off-text: #f0e8d6;
   --bsbt-case-radius: 0;
   --bsbt-case-shadow:
-    10px 10px 0 rgba(20, 20, 20, 0.62),
-    0 18px 34px rgba(0, 0, 0, 0.4),
-    inset 0 0 0 2px rgba(236, 227, 207, 0.16),
+    10px 10px 0 rgba(20, 20, 20, 0.64),
+    0 18px 34px rgba(0, 0, 0, 0.42),
+    inset 0 0 0 2px rgba(236, 227, 207, 0.18),
     inset 0 0 28px rgba(20, 20, 20, 0.28);
   --bsbt-case-border: 6px solid #141414;
-  --bsbt-home-tile-bg: transparent;
-  --bsbt-home-tile-glow: rgba(182, 37, 37, 0.18);
+  --bsbt-home-tile-bg: rgba(244, 238, 224, 0.68);
+  --bsbt-home-tile-glow: rgba(190, 34, 34, 0.22);
   --bsbt-home-tile-shadow: rgba(20, 20, 20, 0.36);
+  --bsbt-const-red: #be2222;
+  --bsbt-const-ink: #141414;
+  --bsbt-const-cream: #efe8d8;
 }
 
 .bs-bt-modal {
@@ -709,6 +803,22 @@
 #bs-biotracker-settings,
 #bs-biotracker-settings * {
   font-family: var(--bsbt-font-main);
+}
+
+/* 标题／品牌／九宫格标签走独立展示字体（未设 --bsbt-font-display 时自动回落 --bsbt-font-main） */
+#bs-biotracker-settings .bs-bt-brand,
+#bs-biotracker-settings .bs-bt-screen-header,
+#bs-biotracker-settings .bs-bt-screen-header > span,
+#bs-biotracker-settings .bs-bt-section-title,
+#bs-biotracker-settings .bs-bt-home-tile__label,
+#bs-biotracker-settings .bs-bt-status-title,
+#bs-biotracker-settings .bs-bt-doc-viewer-title,
+#bs-biotracker-settings .bs-bt-story-calendar__title,
+#bs-biotracker-settings .bs-bt-wardrobe-page-title,
+#bs-biotracker-settings .bs-bt-wardrobe-character-title,
+#bs-biotracker-settings .bs-bt-track-title-badge,
+.bs-bt-lineage .bs-bt-lineage__title {
+  font-family: var(--bsbt-font-display, var(--bsbt-font-main));
 }
 
 #bs-biotracker-settings .bs-bt-drag-handle {
@@ -4416,6 +4526,16 @@
     0 0 16px rgba(209, 168, 90, 0.14);
 }
 
+#bs-biotracker-settings.theme-steampunk .bs-bt-screen::after {
+  /* 老报刊铜版纸细微颗粒＋暗角 */
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 62%, rgba(42, 27, 18, 0.14) 100%),
+    var(--bsbt-tex-paper);
+  background-size: 100% 100%, 160px 160px;
+  mix-blend-mode: multiply;
+  opacity: 0.22;
+}
+
 #bs-biotracker-settings.theme-steampunk .bs-bt-screen-header {
   border-bottom-color: rgba(42, 27, 18, 0.5);
 }
@@ -4542,24 +4662,25 @@
 #bs-biotracker-settings.theme-eldritch.bs-bt-device::before {
   content: '';
   position: absolute;
-  inset: 14px;
+  inset: 0;
   pointer-events: none;
-  opacity: 0.28;
+  opacity: 0.92;
   background:
-    radial-gradient(ellipse at 50% 50%, transparent 0 19%, rgba(104, 214, 194, 0.16) 20% 21%, transparent 22%),
-    repeating-radial-gradient(ellipse at 50% 52%, transparent 0 18px, rgba(104, 214, 194, 0.08) 19px 20px, transparent 21px 42px);
-  filter: blur(0.2px);
+    radial-gradient(ellipse at 50% 50%, transparent 56%, rgba(8, 3, 14, 0.78) 92%, rgba(4, 1, 8, 0.96) 100%),
+    radial-gradient(ellipse at 50% 50%, transparent 0 19%, rgba(104, 214, 194, 0.12) 20% 21%, transparent 22%),
+    repeating-radial-gradient(ellipse at 50% 52%, transparent 0 18px, rgba(140, 91, 168, 0.08) 19px 20px, transparent 21px 42px);
   z-index: 0;
 }
 
 #bs-biotracker-settings.theme-eldritch.bs-bt-device::after {
+  /* 空间裂缝厚边：深紫黑撕裂厚壁 → 虚空紫能晕 → 幽青高能裂脉＋内伸碎裂枝纹 → 古骨细丝 */
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 100 100' preserveAspectRatio='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolygon points='8,1.5 26,0 44,1.2 61,0.2 82,2 98,9 100,28 98.2,48 100,69 96,91 82,99 61,97.8 43,100 24,98.4 6,94 0,76 1.8,54 0,33 2.8,12' fill='none' stroke='%2368d6c2' stroke-width='2.25' stroke-linejoin='round' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3Cpolygon points='8,1.5 26,0 44,1.2 61,0.2 82,2 98,9 100,28 98.2,48 100,69 96,91 82,99 61,97.8 43,100 24,98.4 6,94 0,76 1.8,54 0,33 2.8,12' fill='none' stroke='%23b9a88a' stroke-width='.85' stroke-linejoin='round' stroke-linecap='round' vector-effect='non-scaling-stroke' opacity='.78'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-  filter: drop-shadow(0 0 4px rgba(104, 214, 194, 0.28));
+  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 100 100' preserveAspectRatio='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolygon points='8,1.5 26,0 44,1.2 61,0.2 82,2 98,9 100,28 98.2,48 100,69 96,91 82,99 61,97.8 43,100 24,98.4 6,94 0,76 1.8,54 0,33 2.8,12' fill='none' stroke='%2308040d' stroke-width='13' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3Cpolygon points='8,1.5 26,0 44,1.2 61,0.2 82,2 98,9 100,28 98.2,48 100,69 96,91 82,99 61,97.8 43,100 24,98.4 6,94 0,76 1.8,54 0,33 2.8,12' fill='none' stroke='%238c5ba8' stroke-width='7.2' stroke-linejoin='round' vector-effect='non-scaling-stroke' opacity='0.82'/%3E%3Cpath d='M8,1.5 L12.5,5.5 M82,2 L78,6.2 M98,9 L93.5,12.5 M96,91 L91,87.5 M6,94 L11,89.5 M1.8,54 L5.5,52.5 M98.2,48 L94.2,49.5' fill='none' stroke='%238c5ba8' stroke-width='2.6' stroke-linecap='round' vector-effect='non-scaling-stroke' opacity='0.72'/%3E%3Cpath d='M8,1.5 L11.5,4.8 M82,2 L79,5.4 M96,91 L92,88.2 M6,94 L9.8,90.4' fill='none' stroke='%236fe0cb' stroke-width='1.1' stroke-linecap='round' vector-effect='non-scaling-stroke' opacity='0.9'/%3E%3Cpolygon points='8,1.5 26,0 44,1.2 61,0.2 82,2 98,9 100,28 98.2,48 100,69 96,91 82,99 61,97.8 43,100 24,98.4 6,94 0,76 1.8,54 0,33 2.8,12' fill='none' stroke='%236fe0cb' stroke-width='2.6' stroke-linejoin='round' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3Cpolygon points='8,1.5 26,0 44,1.2 61,0.2 82,2 98,9 100,28 98.2,48 100,69 96,91 82,99 61,97.8 43,100 24,98.4 6,94 0,76 1.8,54 0,33 2.8,12' fill='none' stroke='%23d8caa8' stroke-width='0.9' stroke-linejoin='round' stroke-linecap='round' vector-effect='non-scaling-stroke' opacity='0.82'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 0 6px rgba(111, 224, 203, 0.45)) drop-shadow(0 0 12px rgba(140, 91, 168, 0.45));
 }
 
 #bs-biotracker-settings.theme-eldritch > :not(.bs-bt-hardware-detail) {
@@ -4892,6 +5013,16 @@
 
 #bs-biotracker-settings.theme-constructivism .bs-bt-screen-shell {
   border-radius: 0;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-screen::after {
+  /* 胶印海报颗粒＋极淡版画网线 */
+  background:
+    repeating-linear-gradient(90deg, transparent 0 10px, rgba(20, 20, 20, 0.035) 10px 11px),
+    var(--bsbt-tex-paper);
+  background-size: 100% 100%, 160px 160px;
+  mix-blend-mode: multiply;
+  opacity: 0.24;
 }
 
 #bs-biotracker-settings.theme-constructivism .bs-bt-screen-header {
@@ -9952,6 +10083,2474 @@
 
 #bs-biotracker-settings.theme-cyber-egypt .bs-bt-track-progress-fill {
   background: repeating-linear-gradient(90deg, var(--bsbt-cyber-cyan) 0 5px, transparent 5px 7px);
+}
+
+/* ===== 修仙（1.8.0 重做）：翠玉传讯玉简，鎏金曲尺角框、白玉卡片与玉佩灵珠 ===== */
+#bs-biotracker-settings.theme-cultivation.bs-bt-device {
+  background:
+    radial-gradient(circle at 18% 8%, rgba(167, 255, 235, 0.16), transparent 36%),
+    radial-gradient(circle at 86% 90%, rgba(201, 162, 85, 0.18), transparent 34%),
+    var(--bsbt-pager-bg);
+}
+
+#bs-biotracker-settings.theme-cultivation.bs-bt-device::before,
+#bs-biotracker-settings.theme-cultivation.bs-bt-device::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#bs-biotracker-settings.theme-cultivation.bs-bt-device::before {
+  /* 玉匣内圈鎏金双丝边框＋顶部细玉云纹 */
+  inset: 7px;
+  border-radius: 31px 10px 31px 10px;
+  border: 1px solid rgba(234, 208, 147, 0.46);
+  box-shadow:
+    inset 0 0 0 3px rgba(10, 42, 36, 0.52),
+    inset 0 0 0 4px rgba(167, 255, 235, 0.16);
+  background:
+    linear-gradient(90deg, transparent 18%, rgba(234, 208, 147, 0.55) 50%, transparent 82%) top 7px center / 68% 1px no-repeat,
+    linear-gradient(90deg, transparent 22%, rgba(167, 255, 235, 0.32) 50%, transparent 78%) bottom 7px center / 58% 1px no-repeat;
+}
+
+#bs-biotracker-settings.theme-cultivation.bs-bt-device::after {
+  /* 温润玉面斜光 */
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.08) 0 18%, transparent 36%);
+}
+
+#bs-biotracker-settings.theme-cultivation > :not(.bs-bt-hardware-detail):not(.bs-bt-side-key) {
+  position: relative;
+  z-index: 1;
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-brand {
+  color: var(--bsbt-cult-gold-bright);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-shadow: 0 1px 2px rgba(4, 20, 17, 0.85), 0 0 10px rgba(234, 208, 147, 0.34);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-brand::before,
+#bs-biotracker-settings.theme-cultivation .bs-bt-brand::after {
+  content: ' ◈ ';
+  color: #8ee8d4;
+  letter-spacing: 0;
+  text-shadow: 0 0 8px rgba(142, 232, 212, 0.5);
+}
+
+/* 玉屏：凝脂白玉底＋四角金色中式曲尺纹＋极淡青烟玉晕 */
+#bs-biotracker-settings.theme-cultivation .bs-bt-screen {
+  border-radius: 14px 6px 14px 6px;
+  border: 5px solid #124c41;
+  background:
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) top 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) top 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) top 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) top 5px right 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) bottom 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) bottom 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) bottom 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) bottom 5px right 5px / 1.5px 14px no-repeat,
+    radial-gradient(ellipse at 50% 0%, rgba(77, 182, 172, 0.14), transparent 52%),
+    radial-gradient(ellipse at 50% 100%, rgba(201, 162, 85, 0.12), transparent 46%),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 24px rgba(10, 53, 45, 0.18),
+    inset 0 0 0 1px rgba(201, 162, 85, 0.42),
+    0 0 0 1px rgba(234, 208, 147, 0.55),
+    0 4px 16px rgba(4, 20, 17, 0.45);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-screen::after {
+  /* 拿掉生硬电子扫描线，改为极淡宣玉光泽 */
+  background: radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.32), transparent 42%);
+  opacity: 0.65;
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-screen-header {
+  border-bottom: 1.5px solid rgba(14, 90, 77, 0.5);
+  background: linear-gradient(90deg, rgba(14, 90, 77, 0.1), rgba(201, 162, 85, 0.08) 55%, transparent);
+  box-shadow: 0 1px 0 rgba(201, 162, 85, 0.45);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* 卡片、栏位、按钮：白玉温润牌面＋细翠金框 */
+#bs-biotracker-settings.theme-cultivation .bs-bt-menu-card,
+#bs-biotracker-settings.theme-cultivation .bs-bt-size-option,
+#bs-biotracker-settings.theme-cultivation .bs-bt-theme-option,
+#bs-biotracker-settings.theme-cultivation .bs-bt-status-box,
+#bs-biotracker-settings.theme-cultivation .text_pole,
+#bs-biotracker-settings.theme-cultivation select,
+#bs-biotracker-settings.theme-cultivation textarea,
+#bs-biotracker-settings.theme-cultivation input[type='text'],
+#bs-biotracker-settings.theme-cultivation input[type='password'],
+#bs-biotracker-settings.theme-cultivation input[type='number'],
+#bs-biotracker-settings.theme-cultivation .menu_button {
+  border-radius: 10px 4px 10px 4px;
+  border: 1px solid rgba(14, 90, 77, 0.34);
+  background-color: var(--bsbt-cult-paper);
+  color: var(--bsbt-lcd-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 3px rgba(10, 53, 45, 0.08);
+}
+
+#bs-biotracker-settings.theme-cultivation .menu_button,
+#bs-biotracker-settings.theme-cultivation .bs-bt-size-option,
+#bs-biotracker-settings.theme-cultivation .bs-bt-theme-option {
+  background-image: linear-gradient(180deg, #ffffff 0%, #e7f6f2 100%);
+  border-color: rgba(14, 90, 77, 0.42);
+  font-weight: 700;
+}
+
+#bs-biotracker-settings.theme-cultivation .menu_button:hover,
+#bs-biotracker-settings.theme-cultivation .menu_button:focus-visible,
+#bs-biotracker-settings.theme-cultivation .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-cultivation .bs-bt-theme-option:hover {
+  background-image: linear-gradient(180deg, #1b6b5c 0%, #0e4a3f 100%);
+  border-color: var(--bsbt-cult-gold);
+  color: #f3fffb;
+  box-shadow: 0 2px 8px rgba(10, 53, 45, 0.24), inset 0 0 0 1px rgba(234, 208, 147, 0.35);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-cultivation .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-cultivation .bs-bt-option-chip.is-active {
+  background-image: linear-gradient(135deg, #0f5c4e 0%, #197363 100%);
+  border-color: var(--bsbt-cult-gold);
+  color: #f6fffd;
+  box-shadow: 0 2px 10px rgba(14, 90, 77, 0.28), inset 0 0 0 1px rgba(234, 208, 147, 0.55);
+}
+
+#bs-biotracker-settings.theme-cultivation .text_pole:focus,
+#bs-biotracker-settings.theme-cultivation textarea:focus,
+#bs-biotracker-settings.theme-cultivation input[type='text']:focus,
+#bs-biotracker-settings.theme-cultivation input[type='number']:focus,
+#bs-biotracker-settings.theme-cultivation select:focus {
+  border-color: var(--bsbt-cult-gold);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(201, 162, 85, 0.28), inset 0 1px 2px rgba(10, 53, 45, 0.08);
+}
+
+/* 首页玉符格：上缘一点鎏金线，hover 泛青玉微光 */
+#bs-biotracker-settings.theme-cultivation .bs-bt-home-tile {
+  border-radius: 12px 4px 12px 4px;
+  border: 1px solid rgba(14, 90, 77, 0.28);
+  background:
+    linear-gradient(90deg, transparent 15%, var(--bsbt-cult-gold) 50%, transparent 85%) top 0 center / 64% 1.5px no-repeat,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(226, 244, 239, 0.65));
+  box-shadow: 0 2px 6px rgba(10, 53, 45, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-cultivation .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-cult-gold);
+  color: #06382f;
+  background:
+    linear-gradient(90deg, transparent 8%, var(--bsbt-cult-gold) 50%, transparent 92%) top 0 center / 84% 2px no-repeat,
+    linear-gradient(180deg, #ffffff, #d9f3ec);
+  box-shadow: 0 4px 12px rgba(14, 90, 77, 0.18), 0 0 0 1px rgba(201, 162, 85, 0.35);
+}
+
+/* 段落卡、分页、角色钮、徽章、进度条：玉简编绳左标＋灵流进度 */
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-section,
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-cultivation .bs-bt-skill-card,
+#bs-biotracker-settings.theme-cultivation .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-cultivation .bs-bt-catalog-group {
+  border-radius: 10px 4px 10px 4px;
+  border: 1px solid rgba(14, 90, 77, 0.24);
+  border-left: 3px solid var(--bsbt-cult-jade-light);
+  background:
+    linear-gradient(var(--bsbt-cult-gold), var(--bsbt-cult-gold)) top 0 left 0 / 2px 18px no-repeat,
+    rgba(255, 255, 255, 0.62);
+  box-shadow: 0 1px 4px rgba(10, 53, 45, 0.07);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-tabs {
+  border-radius: 10px 4px 10px 4px;
+  background: rgba(14, 90, 77, 0.08);
+  border: 1px solid rgba(14, 90, 77, 0.24);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-tab.is-active {
+  background: linear-gradient(180deg, #166658, #0e4c41);
+  color: #f2fffb;
+  border-color: var(--bsbt-cult-gold);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-character-button {
+  border-radius: 10px 4px 10px 4px;
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-title-badge {
+  border-radius: 999px;
+  border: 1px solid rgba(201, 162, 85, 0.65);
+  background: rgba(14, 90, 77, 0.1);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-progress-bar {
+  border-radius: 999px;
+  background: rgba(14, 90, 77, 0.14);
+  border: 1px solid rgba(14, 90, 77, 0.24);
+}
+
+#bs-biotracker-settings.theme-cultivation .bs-bt-track-progress-fill {
+  border-radius: 999px;
+  opacity: 1;
+  background: linear-gradient(90deg, #0b5246 0%, #208c7a 76%, #d4ac58 100%);
+}
+
+.bs-bt-floating-sphere.theme-cultivation {
+  border: 2px solid #ead093;
+  background: radial-gradient(circle at 36% 30%, #9cecd8 0%, #2a7c6c 48%, #0d322b 100%);
+  color: #f3fffb;
+  box-shadow:
+    0 6px 16px rgba(4, 24, 20, 0.55),
+    0 0 12px rgba(77, 182, 172, 0.35),
+    inset 0 0 0 3px rgba(10, 42, 36, 0.45),
+    inset 0 0 0 4px rgba(234, 208, 147, 0.45);
+}
+
+.bs-bt-lineage.theme-cultivation .bs-bt-lineage__card,
+.bs-bt-lineage.theme-cultivation .bs-bt-lineage__close {
+  border-radius: 10px 4px 10px 4px;
+  border-color: rgba(14, 90, 77, 0.42);
+}
+
+.bs-bt-lineage.theme-cultivation .bs-bt-lineage__badge {
+  border-radius: 999px;
+  border: 1px solid rgba(201, 162, 85, 0.6);
+}
+
+/* ===== 奇幻（1.8.0 重做）：精装魔导典籍，压纹皮革封皮、古铜角包、羊皮纸页与封蜡红高亮 ===== */
+#bs-biotracker-settings.theme-fantasy.bs-bt-device {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 224, 178, 0.028) 0 2px, transparent 2px 6px),
+    linear-gradient(90deg, rgba(16, 7, 3, 0.55) 0, rgba(95, 58, 42, 0.25) 14px, transparent 26px),
+    var(--bsbt-pager-bg);
+}
+
+#bs-biotracker-settings.theme-fantasy.bs-bt-device::before,
+#bs-biotracker-settings.theme-fantasy.bs-bt-device::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#bs-biotracker-settings.theme-fantasy.bs-bt-device::before {
+  /* 书封双层烫金压线框 */
+  inset: 8px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(212, 175, 55, 0.52);
+  box-shadow:
+    inset 0 0 0 3px rgba(34, 17, 11, 0.65),
+    inset 0 0 0 4px rgba(212, 175, 55, 0.26);
+}
+
+#bs-biotracker-settings.theme-fantasy.bs-bt-device::after {
+  /* 左侧书脊装订凸棱线 */
+  top: 12px;
+  bottom: 12px;
+  left: 14px;
+  width: 3px;
+  background: linear-gradient(180deg, transparent, rgba(212, 175, 55, 0.42) 15%, rgba(212, 175, 55, 0.42) 85%, transparent);
+}
+
+#bs-biotracker-settings.theme-fantasy > :not(.bs-bt-hardware-detail):not(.bs-bt-side-key) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 升级原有四角金属角包：拉丝古铜金＋圆头铆钉感 */
+#bs-biotracker-settings.theme-fantasy .bs-bt-metal-corner,
+#bs-biotracker-settings.theme-fantasy .bs-bt-screw-bl,
+#bs-biotracker-settings.theme-fantasy .bs-bt-screw-br {
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border: 2px solid #e6c367;
+  background:
+    radial-gradient(circle at 50% 50%, #fff1c2 0 12%, #8c6419 14% 24%, transparent 26%),
+    linear-gradient(135deg, #f0d28c 0%, #b88622 48%, #6e4a0d 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(62, 39, 35, 0.45);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-brand {
+  color: var(--bsbt-fant-gold-bright);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  text-shadow: 0 1px 2px #140804, 0 0 10px rgba(212, 175, 55, 0.32);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-brand::before,
+#bs-biotracker-settings.theme-fantasy .bs-bt-brand::after {
+  content: ' ✦ ';
+  color: var(--bsbt-fant-gold);
+  letter-spacing: 0;
+}
+
+/* 羊皮纸页：四角古金典籍框角＋极淡手稿横线与卷边暖影 */
+#bs-biotracker-settings.theme-fantasy .bs-bt-screen {
+  border-radius: 6px;
+  border: 6px solid #4a2d20;
+  background:
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) top 5px left 5px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) top 5px left 5px / 2px 14px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) top 5px right 5px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) top 5px right 5px / 2px 14px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) bottom 5px left 5px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) bottom 5px left 5px / 2px 14px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) bottom 5px right 5px / 14px 2px no-repeat,
+    linear-gradient(var(--bsbt-fant-gold), var(--bsbt-fant-gold)) bottom 5px right 5px / 2px 14px no-repeat,
+    linear-gradient(rgba(91, 58, 41, 0.045) 1px, transparent 1px) 0 0 / 100% 24px,
+    radial-gradient(ellipse at 50% 50%, rgba(255, 250, 236, 0.45), rgba(164, 121, 74, 0.16) 100%),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 30px rgba(74, 42, 22, 0.3),
+    inset 0 0 0 1px rgba(121, 85, 72, 0.45),
+    0 0 0 1.5px rgba(212, 175, 55, 0.62),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-screen::after {
+  /* 羊皮纸纤维颗粒＋四周暖暗角（零外部请求、不挡点击） */
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 58%, rgba(78, 46, 26, 0.16) 100%),
+    var(--bsbt-tex-paper);
+  background-size: 100% 100%, 180px 180px;
+  mix-blend-mode: multiply;
+  opacity: 0.24;
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-screen-header {
+  border-bottom: 2px double rgba(91, 58, 41, 0.72);
+  background: linear-gradient(90deg, rgba(184, 134, 11, 0.12), rgba(142, 27, 27, 0.06) 55%, transparent);
+  letter-spacing: 0.05em;
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-menu-card,
+#bs-biotracker-settings.theme-fantasy .bs-bt-size-option,
+#bs-biotracker-settings.theme-fantasy .bs-bt-theme-option,
+#bs-biotracker-settings.theme-fantasy .bs-bt-status-box,
+#bs-biotracker-settings.theme-fantasy .text_pole,
+#bs-biotracker-settings.theme-fantasy select,
+#bs-biotracker-settings.theme-fantasy textarea,
+#bs-biotracker-settings.theme-fantasy input[type='text'],
+#bs-biotracker-settings.theme-fantasy input[type='password'],
+#bs-biotracker-settings.theme-fantasy input[type='number'],
+#bs-biotracker-settings.theme-fantasy .menu_button {
+  border-radius: 4px;
+  border: 1px solid rgba(91, 58, 41, 0.48);
+  background-color: var(--bsbt-fant-paper);
+  color: var(--bsbt-fant-ink);
+  box-shadow: inset 0 0 0 1px rgba(212, 175, 55, 0.2), 0 1px 3px rgba(44, 26, 18, 0.14);
+}
+
+#bs-biotracker-settings.theme-fantasy .menu_button,
+#bs-biotracker-settings.theme-fantasy .bs-bt-size-option,
+#bs-biotracker-settings.theme-fantasy .bs-bt-theme-option {
+  background-image: linear-gradient(180deg, #fdf6e7 0%, #eddcb9 100%);
+  border-color: #7c543c;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 238, 0.9), 0 2px 0 rgba(62, 39, 35, 0.35);
+}
+
+#bs-biotracker-settings.theme-fantasy .menu_button:hover,
+#bs-biotracker-settings.theme-fantasy .menu_button:focus-visible,
+#bs-biotracker-settings.theme-fantasy .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-fantasy .bs-bt-theme-option:hover {
+  background-image: linear-gradient(180deg, #5d3226 0%, #3a1d15 100%);
+  border-color: var(--bsbt-fant-gold);
+  color: #fdf3dc;
+  box-shadow: 0 2px 8px rgba(44, 26, 18, 0.36), inset 0 0 0 1px rgba(240, 210, 140, 0.4);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-fantasy .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-fantasy .bs-bt-option-chip.is-active {
+  background-image: linear-gradient(135deg, #9d2020 0%, #6d1010 100%);
+  border-color: var(--bsbt-fant-gold-bright);
+  color: #fff6e2;
+  box-shadow: 0 2px 8px rgba(109, 16, 16, 0.38), inset 0 0 0 1px rgba(240, 210, 140, 0.55);
+}
+
+#bs-biotracker-settings.theme-fantasy .text_pole:focus,
+#bs-biotracker-settings.theme-fantasy textarea:focus,
+#bs-biotracker-settings.theme-fantasy input[type='text']:focus,
+#bs-biotracker-settings.theme-fantasy input[type='number']:focus,
+#bs-biotracker-settings.theme-fantasy select:focus {
+  border-color: var(--bsbt-fant-crimson);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(201, 154, 50, 0.35), inset 0 1px 2px rgba(44, 26, 18, 0.12);
+}
+
+/* 首页索引卡：典籍章纹顶线＋烫金角点 */
+#bs-biotracker-settings.theme-fantasy .bs-bt-home-tile {
+  border-radius: 5px;
+  border: 1px solid rgba(91, 58, 41, 0.42);
+  background:
+    linear-gradient(90deg, var(--bsbt-fant-gold), var(--bsbt-fant-gold)) top 0 left 0 / 100% 2px no-repeat,
+    linear-gradient(180deg, rgba(253, 247, 232, 0.85), rgba(242, 224, 189, 0.72));
+  box-shadow: 0 2px 6px rgba(44, 26, 18, 0.16), inset 0 0 0 1px rgba(212, 175, 55, 0.18);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-fantasy .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-fant-crimson);
+  color: #5a1212;
+  background:
+    linear-gradient(90deg, var(--bsbt-fant-crimson), var(--bsbt-fant-gold)) top 0 left 0 / 100% 2.5px no-repeat,
+    linear-gradient(180deg, #fffaf0, #f5e2bc);
+  box-shadow: 0 4px 12px rgba(62, 39, 35, 0.24), inset 0 0 0 1px rgba(212, 175, 55, 0.42);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-section,
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-fantasy .bs-bt-skill-card,
+#bs-biotracker-settings.theme-fantasy .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-fantasy .bs-bt-catalog-group {
+  border-radius: 4px;
+  border: 1px solid rgba(91, 58, 41, 0.38);
+  border-left: 3px solid var(--bsbt-fant-gold);
+  background:
+    linear-gradient(var(--bsbt-fant-crimson), var(--bsbt-fant-crimson)) top 0 left 0 / 16px 2px no-repeat,
+    rgba(253, 247, 234, 0.72);
+  box-shadow: 0 1px 4px rgba(44, 26, 18, 0.12);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-tabs {
+  border-radius: 4px;
+  background: rgba(91, 58, 41, 0.1);
+  border: 1px solid rgba(91, 58, 41, 0.34);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-tab.is-active {
+  background: linear-gradient(180deg, #8e1b1b, #611010);
+  color: #fff4dc;
+  border-color: var(--bsbt-fant-gold);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-character-button {
+  border-radius: 4px;
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-title-badge {
+  border-radius: 3px;
+  border: 1px solid rgba(201, 154, 50, 0.72);
+  background: rgba(142, 27, 27, 0.1);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-progress-bar {
+  border-radius: 3px;
+  background: rgba(91, 58, 41, 0.16);
+  border: 1px solid rgba(91, 58, 41, 0.38);
+}
+
+#bs-biotracker-settings.theme-fantasy .bs-bt-track-progress-fill {
+  border-radius: 2px;
+  opacity: 1;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 240, 200, 0.22) 0 4px, transparent 4px 8px),
+    linear-gradient(90deg, #8e1b1b 0%, #c99a32 100%);
+}
+
+.bs-bt-floating-sphere.theme-fantasy {
+  border: 2px solid #e6c367;
+  background: radial-gradient(circle at 38% 32%, #ff9a9a 0%, #a51c24 46%, #4a0a10 100%);
+  color: #fff4dc;
+  box-shadow:
+    0 6px 16px rgba(18, 6, 4, 0.65),
+    0 0 12px rgba(212, 175, 55, 0.32),
+    inset 0 0 0 3px rgba(62, 39, 35, 0.55),
+    inset 0 0 0 4px rgba(240, 210, 140, 0.52);
+}
+
+.bs-bt-lineage.theme-fantasy .bs-bt-lineage__card,
+.bs-bt-lineage.theme-fantasy .bs-bt-lineage__portrait,
+.bs-bt-lineage.theme-fantasy .bs-bt-lineage__close,
+.bs-bt-lineage.theme-fantasy .bs-bt-lineage__badge {
+  border-radius: 4px;
+  border-color: rgba(124, 84, 60, 0.62);
+}
+
+/* ===== 废土（1.8.0 重做）：军用抗辐射 CRT 终端，点阵体简繁全覆盖、100% 跟随磷光背光 ===== */
+#bs-biotracker-settings.theme-wasteland,
+#bs-biotracker-settings.theme-wasteland *,
+.bs-bt-lineage.theme-wasteland,
+.bs-bt-lineage.theme-wasteland * {
+  /* 像素点阵字禁止浏览器伪粗体糊边，保持每个像素点锐利 */
+  font-synthesis: none;
+}
+
+#bs-biotracker-settings.theme-wasteland.bs-bt-device {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.08) 0 2px, transparent 2px 5px),
+    radial-gradient(circle at 12% 14%, rgba(168, 134, 68, 0.16), transparent 28%),
+    radial-gradient(circle at 88% 82%, rgba(122, 68, 34, 0.24), transparent 30%),
+    var(--bsbt-pager-bg);
+}
+
+#bs-biotracker-settings.theme-wasteland.bs-bt-device::before,
+#bs-biotracker-settings.theme-wasteland.bs-bt-device::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#bs-biotracker-settings.theme-wasteland.bs-bt-device::before {
+  /* 钢板焊缝内框＋右上散热百叶格栅＋底部陈旧斜纹警戒条 */
+  inset: 5px;
+  border: 1px solid rgba(196, 208, 138, 0.18);
+  background:
+    repeating-linear-gradient(90deg, rgba(20, 25, 10, 0.72) 0 4px, transparent 4px 8px) top 8px right 26px / 52px 5px no-repeat,
+    repeating-linear-gradient(-45deg, rgba(164, 132, 42, 0.34) 0 7px, rgba(20, 24, 10, 0.52) 7px 14px) bottom 0 left 0 / 100% 8px no-repeat;
+}
+
+#bs-biotracker-settings.theme-wasteland.bs-bt-device::after {
+  /* 左下角军规编号铭牌条 */
+  left: 16px;
+  bottom: 14px;
+  width: 34px;
+  height: 5px;
+  background: linear-gradient(90deg, rgba(196, 154, 66, 0.75) 0 55%, transparent 55% 68%, rgba(196, 154, 66, 0.75) 68%);
+}
+
+#bs-biotracker-settings.theme-wasteland > :not(.bs-bt-hardware-detail):not(.bs-bt-side-key) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 升级四颗军规十字沉头螺丝 */
+#bs-biotracker-settings.theme-wasteland .bs-bt-screw {
+  z-index: 2;
+  width: 16px;
+  height: 16px;
+  background:
+    linear-gradient(0deg, transparent 42%, #111508 42% 58%, transparent 58%),
+    linear-gradient(90deg, transparent 42%, #111508 42% 58%, transparent 58%),
+    radial-gradient(circle at 34% 30%, #8a9464 0 22%, #4a532c 48%, #212612 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(196, 208, 138, 0.25);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-brand {
+  color: #cdd8a0;
+  font-size: 9px;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  text-shadow: 0 1px 0 #181d0b, 0 -1px 0 rgba(255, 255, 255, 0.14);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-brand::before {
+  content: '[ ';
+  color: color-mix(in srgb, var(--bsbt-lcd-text) 78%, #cdd8a0);
+  letter-spacing: 0;
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-brand::after {
+  content: ' ]';
+  color: color-mix(in srgb, var(--bsbt-lcd-text) 78%, #cdd8a0);
+  letter-spacing: 0;
+}
+
+/* 阴极射线管 CRT 萤幕：厚凹框、四边刻度标线、随背光变色的磷光辉晕 */
+#bs-biotracker-settings.theme-wasteland .bs-bt-screen {
+  border-radius: 22px;
+  border: 10px solid #222713;
+  background:
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) top 8px left 14px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) top 8px right 14px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) bottom 8px left 14px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) bottom 8px right 14px / 14px 1.5px no-repeat,
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--bsbt-lcd-text) 7%, transparent), transparent 68%),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 36px rgba(0, 0, 0, 0.88),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--bsbt-lcd-text) 32%, transparent),
+    0 0 0 2px #14180b,
+    0 0 14px color-mix(in srgb, var(--bsbt-lcd-text) 16%, transparent);
+  text-shadow: 0 0 3px color-mix(in srgb, var(--bsbt-lcd-text) 28%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-screen::after {
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 62%, rgba(0, 0, 0, 0.44) 100%),
+    linear-gradient(rgba(0, 0, 0, 0) 50%, color-mix(in srgb, var(--bsbt-lcd-text) 7%, transparent) 50%),
+    var(--bsbt-tex-crt);
+  background-size: 100% 100%, 100% 3px, 128px 128px;
+  opacity: 0.56;
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-screen-header {
+  border-bottom: 2px dashed color-mix(in srgb, var(--bsbt-lcd-text) 62%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bsbt-lcd-text) 12%, transparent), transparent 72%);
+  letter-spacing: 0.05em;
+}
+
+/* 终端卡片、输入框、按钮：硬朗直角磷光线框，hover / active 经典 CRT 反相高亮 */
+#bs-biotracker-settings.theme-wasteland .bs-bt-menu-card,
+#bs-biotracker-settings.theme-wasteland .bs-bt-size-option,
+#bs-biotracker-settings.theme-wasteland .bs-bt-theme-option,
+#bs-biotracker-settings.theme-wasteland .bs-bt-status-box,
+#bs-biotracker-settings.theme-wasteland .text_pole,
+#bs-biotracker-settings.theme-wasteland select,
+#bs-biotracker-settings.theme-wasteland textarea,
+#bs-biotracker-settings.theme-wasteland input[type='text'],
+#bs-biotracker-settings.theme-wasteland input[type='password'],
+#bs-biotracker-settings.theme-wasteland input[type='number'],
+#bs-biotracker-settings.theme-wasteland .menu_button {
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 46%, transparent);
+  background-color: color-mix(in srgb, var(--bsbt-lcd-text) 5%, var(--bsbt-lcd-bg));
+  color: var(--bsbt-lcd-text);
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45);
+}
+
+#bs-biotracker-settings.theme-wasteland .menu_button:hover,
+#bs-biotracker-settings.theme-wasteland .menu_button:focus-visible,
+#bs-biotracker-settings.theme-wasteland .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-wasteland .bs-bt-theme-option:hover {
+  background-color: var(--bsbt-lcd-text);
+  border-color: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  text-shadow: none;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--bsbt-lcd-text) 45%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-wasteland .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-wasteland .bs-bt-option-chip.is-active {
+  background-color: var(--bsbt-lcd-text);
+  border-color: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  text-shadow: none;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--bsbt-lcd-text) 48%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .text_pole:focus,
+#bs-biotracker-settings.theme-wasteland textarea:focus,
+#bs-biotracker-settings.theme-wasteland input[type='text']:focus,
+#bs-biotracker-settings.theme-wasteland input[type='number']:focus,
+#bs-biotracker-settings.theme-wasteland select:focus {
+  border-color: var(--bsbt-lcd-text);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--bsbt-lcd-text), 0 0 10px color-mix(in srgb, var(--bsbt-lcd-text) 32%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-home-tile {
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 34%, transparent);
+  background:
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) top 0 left 0 / 10px 2px no-repeat,
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) bottom 0 right 0 / 10px 2px no-repeat,
+    color-mix(in srgb, var(--bsbt-lcd-text) 5%, transparent);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.42);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-wasteland .bs-bt-home-tile:focus-visible {
+  background-color: var(--bsbt-lcd-text);
+  border-color: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  text-shadow: none;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--bsbt-lcd-text) 42%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-section,
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-wasteland .bs-bt-skill-card,
+#bs-biotracker-settings.theme-wasteland .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-wasteland .bs-bt-catalog-group {
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 32%, transparent);
+  border-top: 2px solid color-mix(in srgb, var(--bsbt-lcd-text) 65%, transparent);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 4%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-tabs {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 36%, transparent);
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-tab.is-active {
+  background: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  text-shadow: none;
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-character-button,
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-title-badge,
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-progress-bar,
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-progress-fill {
+  border-radius: 0;
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-progress-bar {
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 55%, transparent);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 8%, var(--bsbt-lcd-bg));
+  padding: 1px;
+}
+
+#bs-biotracker-settings.theme-wasteland .bs-bt-track-progress-fill {
+  opacity: 1;
+  background: repeating-linear-gradient(90deg, var(--bsbt-lcd-text) 0 6px, transparent 6px 8px);
+}
+
+.bs-bt-floating-sphere.theme-wasteland {
+  border: 2px solid var(--bsbt-lcd-text);
+  background:
+    linear-gradient(90deg, transparent 48%, color-mix(in srgb, var(--bsbt-lcd-text) 22%, transparent) 48% 52%, transparent 52%),
+    linear-gradient(0deg, transparent 48%, color-mix(in srgb, var(--bsbt-lcd-text) 22%, transparent) 48% 52%, transparent 52%),
+    var(--bsbt-lcd-bg);
+  color: var(--bsbt-lcd-text);
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.72),
+    0 0 12px color-mix(in srgb, var(--bsbt-lcd-text) 34%, transparent),
+    inset 0 0 0 2px #3d4421;
+}
+
+.bs-bt-lineage.theme-wasteland .bs-bt-lineage__card,
+.bs-bt-lineage.theme-wasteland .bs-bt-lineage__portrait,
+.bs-bt-lineage.theme-wasteland .bs-bt-lineage__close,
+.bs-bt-lineage.theme-wasteland .bs-bt-lineage__badge {
+  border-radius: 2px;
+  border-color: color-mix(in srgb, var(--bsbt-lcd-text) 48%, transparent);
+}
+
+/* ===== 仿真（1.8.0 重做）：90s 专业液晶传呼仪，磨砂炭灰外壳、等宽中文液晶格、100% 跟随背光 ===== */
+#bs-biotracker-settings.theme-retro.bs-bt-device {
+  background:
+    linear-gradient(180deg, #373f42 0%, #2a3032 22%, #23282a 82%, #1c2123 100%);
+}
+
+#bs-biotracker-settings.theme-retro.bs-bt-device::before,
+#bs-biotracker-settings.theme-retro.bs-bt-device::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#bs-biotracker-settings.theme-retro.bs-bt-device::before {
+  /* 顶部蜂鸣器开孔槽＋外壳内凹分模线 */
+  inset: 7px;
+  border-radius: 23px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  background:
+    repeating-linear-gradient(90deg, #121516 0 3px, transparent 3px 6px) top 5px right 24px / 30px 3px no-repeat,
+    linear-gradient(90deg, #161a1b 0 6px, #4e595c 6px 12px, #161a1b 12px 18px) top 5px left 24px / 18px 3px no-repeat;
+}
+
+#bs-biotracker-settings.theme-retro.bs-bt-device::after {
+  /* 底部实体按键区上方一道轻微压模凹槽线 */
+  left: 26px;
+  right: 26px;
+  bottom: 74px;
+  height: 2px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0 50%, rgba(255, 255, 255, 0.09) 50% 100%);
+}
+
+#bs-biotracker-settings.theme-retro > :not(.bs-bt-hardware-detail):not(.bs-bt-side-key) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 修正原先深灰底黑字几乎隐形的品牌字：改为清晰的雾银丝印 */
+#bs-biotracker-settings.theme-retro .bs-bt-brand {
+  color: #b7c2c4;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.72);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-brand::before {
+  content: '■ ';
+  color: var(--bsbt-lcd-bg);
+  letter-spacing: 0;
+}
+
+/* 液晶窗：黑胶厚压框＋极淡像素网格＋左上玻璃斜光 */
+#bs-biotracker-settings.theme-retro .bs-bt-screen {
+  border-radius: 6px;
+  border: 10px solid #161a1c;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 16%, transparent 16.5%),
+    linear-gradient(color-mix(in srgb, var(--bsbt-lcd-text) 4.5%, transparent) 1px, transparent 1px) 0 0 / 100% 4px,
+    linear-gradient(90deg, color-mix(in srgb, var(--bsbt-lcd-text) 4.5%, transparent) 1px, transparent 1px) 0 0 / 4px 100%,
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.34),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--bsbt-lcd-text) 45%, transparent),
+    0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px #0d1011;
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-screen::after {
+  opacity: 0.14;
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-screen-header {
+  border-bottom: 2px solid var(--bsbt-lcd-text);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 9%, transparent);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 20%, transparent);
+  font-weight: 700;
+}
+
+/* 液晶按钮与栏位：2px 锐利方框＋像素硬投影；hover / active 纯正液晶反相 */
+#bs-biotracker-settings.theme-retro .bs-bt-menu-card,
+#bs-biotracker-settings.theme-retro .bs-bt-size-option,
+#bs-biotracker-settings.theme-retro .bs-bt-theme-option,
+#bs-biotracker-settings.theme-retro .bs-bt-status-box,
+#bs-biotracker-settings.theme-retro .text_pole,
+#bs-biotracker-settings.theme-retro select,
+#bs-biotracker-settings.theme-retro textarea,
+#bs-biotracker-settings.theme-retro input[type='text'],
+#bs-biotracker-settings.theme-retro input[type='password'],
+#bs-biotracker-settings.theme-retro input[type='number'],
+#bs-biotracker-settings.theme-retro .menu_button {
+  border-radius: 2px;
+  border: 1.5px solid color-mix(in srgb, var(--bsbt-lcd-text) 78%, transparent);
+  background-color: color-mix(in srgb, var(--bsbt-lcd-bg) 88%, #ffffff);
+  color: var(--bsbt-lcd-text);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 24%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .menu_button:hover,
+#bs-biotracker-settings.theme-retro .menu_button:focus-visible,
+#bs-biotracker-settings.theme-retro .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-retro .bs-bt-theme-option:hover {
+  background-color: var(--bsbt-lcd-text);
+  border-color: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  box-shadow: 1px 1px 0 color-mix(in srgb, var(--bsbt-lcd-text) 40%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-retro .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-retro .bs-bt-option-chip.is-active {
+  background-color: var(--bsbt-lcd-text);
+  border-color: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  box-shadow: inset 0 0 0 1px var(--bsbt-lcd-bg), 2px 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 32%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .text_pole:focus,
+#bs-biotracker-settings.theme-retro textarea:focus,
+#bs-biotracker-settings.theme-retro input[type='text']:focus,
+#bs-biotracker-settings.theme-retro input[type='number']:focus,
+#bs-biotracker-settings.theme-retro select:focus {
+  border-color: var(--bsbt-lcd-text);
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--bsbt-lcd-text);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-home-tile {
+  border-radius: 2px;
+  border: 1.5px solid color-mix(in srgb, var(--bsbt-lcd-text) 68%, transparent);
+  background:
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) top 3px right 3px / 4px 4px no-repeat,
+    color-mix(in srgb, var(--bsbt-lcd-text) 5%, transparent);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 24%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-retro .bs-bt-home-tile:focus-visible {
+  background: var(--bsbt-lcd-text);
+  border-color: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 35%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-track-section,
+#bs-biotracker-settings.theme-retro .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-retro .bs-bt-skill-card,
+#bs-biotracker-settings.theme-retro .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-retro .bs-bt-catalog-group {
+  border-radius: 2px;
+  border: 1.5px solid color-mix(in srgb, var(--bsbt-lcd-text) 58%, transparent);
+  background:
+    linear-gradient(var(--bsbt-lcd-text), var(--bsbt-lcd-text)) top 0 left 0 / 24px 3px no-repeat,
+    color-mix(in srgb, var(--bsbt-lcd-text) 4%, transparent);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 18%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-track-tabs {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 8%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--bsbt-lcd-text) 60%, transparent);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-track-tab.is-active {
+  background: var(--bsbt-lcd-text);
+  color: var(--bsbt-lcd-bg);
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-track-character-button,
+#bs-biotracker-settings.theme-retro .bs-bt-track-title-badge,
+#bs-biotracker-settings.theme-retro .bs-bt-track-progress-bar,
+#bs-biotracker-settings.theme-retro .bs-bt-track-progress-fill {
+  border-radius: 0;
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-track-progress-bar {
+  border: 1.5px solid var(--bsbt-lcd-text);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 7%, var(--bsbt-lcd-bg));
+  padding: 1px;
+}
+
+#bs-biotracker-settings.theme-retro .bs-bt-track-progress-fill {
+  opacity: 1;
+  background: repeating-linear-gradient(90deg, var(--bsbt-lcd-text) 0 4px, transparent 4px 6px);
+}
+
+.bs-bt-floating-sphere.theme-retro {
+  border: 3px solid #242a2c;
+  background: var(--bsbt-lcd-bg);
+  color: var(--bsbt-lcd-text);
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 2px 5px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--bsbt-lcd-text) 55%, transparent);
+}
+
+.bs-bt-lineage.theme-retro .bs-bt-lineage__card,
+.bs-bt-lineage.theme-retro .bs-bt-lineage__portrait,
+.bs-bt-lineage.theme-retro .bs-bt-lineage__close,
+.bs-bt-lineage.theme-retro .bs-bt-lineage__badge {
+  border-radius: 2px;
+  border-color: color-mix(in srgb, var(--bsbt-lcd-text) 68%, transparent);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--bsbt-lcd-text) 22%, transparent);
+}
+
+/* ===== 樱花（1.8.0 重做）：平成水钻贝壳翻盖机，保留水钻框与铰链下壳，全面翻新甜美手帐内页 ===== */
+#bs-biotracker-settings.theme-sakura.bs-bt-device {
+  background:
+    radial-gradient(ellipse at 28% 4%, rgba(255, 255, 255, 0.92), transparent 44%),
+    radial-gradient(circle at 82% 18%, rgba(255, 224, 238, 0.65), transparent 36%),
+    var(--bsbt-pager-bg);
+}
+
+#bs-biotracker-settings.theme-sakura.bs-bt-device::before {
+  /* 上壳顶部珠光听筒细孔与柔和光弧 */
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    linear-gradient(90deg, transparent, rgba(214, 80, 145, 0.35), transparent) top 9px center / 34px 3px no-repeat,
+    linear-gradient(155deg, rgba(255, 255, 255, 0.55) 0 16%, transparent 32%);
+}
+
+#bs-biotracker-settings.theme-sakura > :not(.bs-bt-hardware-detail):not(.bs-bt-side-key) {
+  position: relative;
+  z-index: 1;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-brand {
+  color: var(--bsbt-sakura-rose);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  text-shadow: 0 1px 0 #ffffff, 0 0 8px rgba(244, 143, 177, 0.45);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-brand::before,
+#bs-biotracker-settings.theme-sakura .bs-bt-brand::after {
+  content: ' ✿ ';
+  color: #ec407a;
+  letter-spacing: 0;
+}
+
+/* 乳白粉晕手帐屏：极淡糖霜波点底纹，保留外围水钻框的 border-box 对齐 */
+#bs-biotracker-settings.theme-sakura .bs-bt-screen {
+  border-radius: 16px;
+  border: 12px solid #f6b2cb;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(244, 143, 177, 0.16) 1px, transparent 1.2px) 0 0 / 16px 16px,
+    radial-gradient(ellipse at 50% 0%, rgba(252, 228, 236, 0.65), transparent 45%),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 18px rgba(236, 64, 122, 0.1),
+    inset 0 0 0 1.5px rgba(244, 143, 177, 0.55);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-screen::after {
+  /* 柔和珠光取代暗灰扫描线 */
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.28) 0 18%, transparent 38%);
+  opacity: 0.7;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-screen-header {
+  border-bottom: 2px dashed #f48fb1;
+  background: linear-gradient(90deg, rgba(252, 228, 236, 0.85), rgba(255, 245, 249, 0.5) 60%, transparent);
+  color: var(--bsbt-sakura-berry);
+  letter-spacing: 0.04em;
+}
+
+/* 甜美手帐卡片与果冻胶囊按钮 */
+#bs-biotracker-settings.theme-sakura .bs-bt-menu-card,
+#bs-biotracker-settings.theme-sakura .bs-bt-size-option,
+#bs-biotracker-settings.theme-sakura .bs-bt-theme-option,
+#bs-biotracker-settings.theme-sakura .bs-bt-status-box,
+#bs-biotracker-settings.theme-sakura .text_pole,
+#bs-biotracker-settings.theme-sakura select,
+#bs-biotracker-settings.theme-sakura textarea,
+#bs-biotracker-settings.theme-sakura input[type='text'],
+#bs-biotracker-settings.theme-sakura input[type='password'],
+#bs-biotracker-settings.theme-sakura input[type='number'],
+#bs-biotracker-settings.theme-sakura .menu_button {
+  border-radius: 14px;
+  border: 1.5px solid #f4a3c0;
+  background-color: #ffffff;
+  color: var(--bsbt-lcd-text);
+  box-shadow: 0 2px 6px rgba(214, 80, 145, 0.09), inset 0 1px 0 #ffffff;
+}
+
+#bs-biotracker-settings.theme-sakura .menu_button,
+#bs-biotracker-settings.theme-sakura .bs-bt-size-option,
+#bs-biotracker-settings.theme-sakura .bs-bt-theme-option {
+  border-radius: 999px;
+  background-image: linear-gradient(180deg, #ffffff 0%, #fde7f0 100%);
+  box-shadow: 0 2px 0 #f29ab9, 0 3px 6px rgba(214, 80, 145, 0.14);
+}
+
+#bs-biotracker-settings.theme-sakura .menu_button:hover,
+#bs-biotracker-settings.theme-sakura .menu_button:focus-visible,
+#bs-biotracker-settings.theme-sakura .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-sakura .bs-bt-theme-option:hover {
+  background-image: linear-gradient(180deg, #ec407a 0%, #c2185b 100%);
+  border-color: #c2185b;
+  color: #ffffff;
+  box-shadow: 0 2px 0 #880e4f, 0 4px 10px rgba(194, 24, 91, 0.28);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-sakura .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-sakura .bs-bt-option-chip.is-active {
+  background-image: linear-gradient(135deg, #d81b60 0%, #ad1457 100%);
+  border-color: #ad1457;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(173, 20, 87, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+#bs-biotracker-settings.theme-sakura .text_pole:focus,
+#bs-biotracker-settings.theme-sakura textarea:focus,
+#bs-biotracker-settings.theme-sakura input[type='text']:focus,
+#bs-biotracker-settings.theme-sakura input[type='number']:focus,
+#bs-biotracker-settings.theme-sakura select:focus {
+  border-color: #ec407a;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(244, 143, 177, 0.34);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-home-tile {
+  border-radius: 16px;
+  border: 1.5px solid #f7b3cc;
+  background:
+    radial-gradient(circle at 18% 16%, rgba(255, 255, 255, 0.95), transparent 44%),
+    linear-gradient(180deg, #ffffff 0%, #fff0f6 100%);
+  box-shadow: 0 3px 8px rgba(214, 80, 145, 0.12), inset 0 1px 0 #ffffff;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-sakura .bs-bt-home-tile:focus-visible {
+  border-color: #ec407a;
+  color: #880e4f;
+  background: linear-gradient(180deg, #ffffff 0%, #fce0ec 100%);
+  box-shadow: 0 4px 12px rgba(214, 80, 145, 0.22), 0 0 0 2px rgba(244, 143, 177, 0.32);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-section,
+#bs-biotracker-settings.theme-sakura .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-sakura .bs-bt-skill-card,
+#bs-biotracker-settings.theme-sakura .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-sakura .bs-bt-catalog-group {
+  border-radius: 14px;
+  border: 1.5px solid #f7bdd3;
+  background:
+    linear-gradient(90deg, #f8bbd0 0 45%, #fce4ec 45% 100%) top 0 left 0 / 100% 3px no-repeat,
+    rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(214, 80, 145, 0.08);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-tabs {
+  border-radius: 999px;
+  background: var(--bsbt-sakura-blush);
+  border: 1px solid #f5aac6;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-tab {
+  border-radius: 999px;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-tab.is-active {
+  background: linear-gradient(180deg, #ec407a, #c2185b);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(194, 24, 91, 0.24);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-character-button {
+  border-radius: 14px;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-title-badge {
+  border-radius: 999px;
+  border: 1px solid #f48fb1;
+  background: #fde8f1;
+  color: var(--bsbt-sakura-berry);
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-progress-bar {
+  border-radius: 999px;
+  background: #fde4ee;
+  border: 1px solid #f4a3c0;
+}
+
+#bs-biotracker-settings.theme-sakura .bs-bt-track-progress-fill {
+  border-radius: 999px;
+  opacity: 1;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.34) 0 5px, transparent 5px 10px),
+    linear-gradient(90deg, #f06292 0%, #c2185b 100%);
+}
+
+.bs-bt-floating-sphere.theme-sakura {
+  border: 2px solid #ffffff;
+  background:
+    radial-gradient(circle at 34% 28%, #ffffff 0 18%, #fce4ec 42%, #f48fb1 100%);
+  color: #9e154c;
+  box-shadow:
+    0 6px 16px rgba(214, 80, 145, 0.36),
+    0 0 0 2px #f48fb1,
+    inset 0 2px 4px rgba(255, 255, 255, 0.9);
+}
+
+.bs-bt-lineage.theme-sakura .bs-bt-lineage__card,
+.bs-bt-lineage.theme-sakura .bs-bt-lineage__close {
+  border-radius: 14px;
+  border-color: #f4a3c0;
+}
+
+.bs-bt-lineage.theme-sakura .bs-bt-lineage__badge {
+  border-radius: 999px;
+  border: 1px solid #f48fb1;
+}
+
+/* ===== 哥特（1.8.0 重做）：黑曜石绯红切面圣匣，汇文明朝体、银玫细框与彩窗暗金内页 ===== */
+#bs-biotracker-settings.theme-gothic .bs-bt-brand {
+  color: var(--bsbt-goth-silver);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-shadow: 0 1px 2px #050204, 0 0 12px rgba(181, 106, 114, 0.45);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-brand::before,
+#bs-biotracker-settings.theme-gothic .bs-bt-brand::after {
+  content: ' ✠ ';
+  color: var(--bsbt-goth-crimson);
+  letter-spacing: 0;
+  text-shadow: 0 0 8px rgba(196, 58, 82, 0.55);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-screen {
+  border-radius: 4px;
+  border: 4px solid #6e2a38;
+  background:
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) top 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) top 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) top 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) top 5px right 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) bottom 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) bottom 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) bottom 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-goth-rose), var(--bsbt-goth-rose)) bottom 5px right 5px / 1.5px 14px no-repeat,
+    radial-gradient(ellipse at 50% 6%, rgba(168, 59, 78, 0.22), transparent 44%),
+    repeating-linear-gradient(135deg, rgba(232, 216, 207, 0.025) 0 1px, transparent 1px 16px),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 34px rgba(0, 0, 0, 0.8),
+    inset 0 0 0 1px rgba(229, 210, 197, 0.2),
+    0 0 0 1px rgba(229, 210, 197, 0.35),
+    0 0 22px rgba(143, 63, 75, 0.34);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-screen-header {
+  border-bottom: 1.5px solid rgba(217, 167, 168, 0.48);
+  background: linear-gradient(90deg, rgba(168, 59, 78, 0.22), rgba(229, 210, 197, 0.06) 60%, transparent);
+  box-shadow: 0 1px 0 rgba(168, 59, 78, 0.45);
+  letter-spacing: 0.06em;
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-menu-card,
+#bs-biotracker-settings.theme-gothic .bs-bt-size-option,
+#bs-biotracker-settings.theme-gothic .bs-bt-theme-option,
+#bs-biotracker-settings.theme-gothic .bs-bt-status-box,
+#bs-biotracker-settings.theme-gothic .text_pole,
+#bs-biotracker-settings.theme-gothic select,
+#bs-biotracker-settings.theme-gothic textarea,
+#bs-biotracker-settings.theme-gothic input[type='text'],
+#bs-biotracker-settings.theme-gothic input[type='password'],
+#bs-biotracker-settings.theme-gothic input[type='number'],
+#bs-biotracker-settings.theme-gothic .menu_button {
+  border-radius: 3px;
+  border: 1px solid rgba(196, 108, 118, 0.48);
+  background-color: rgba(24, 10, 18, 0.82);
+  color: var(--bsbt-lcd-text);
+  box-shadow: inset 0 0 0 1px rgba(232, 216, 207, 0.06), inset 0 0 14px rgba(0, 0, 0, 0.36);
+}
+
+#bs-biotracker-settings.theme-gothic .menu_button,
+#bs-biotracker-settings.theme-gothic .bs-bt-size-option,
+#bs-biotracker-settings.theme-gothic .bs-bt-theme-option {
+  background-image: linear-gradient(180deg, rgba(64, 24, 36, 0.72), rgba(24, 9, 16, 0.92));
+}
+
+#bs-biotracker-settings.theme-gothic .menu_button:hover,
+#bs-biotracker-settings.theme-gothic .menu_button:focus-visible,
+#bs-biotracker-settings.theme-gothic .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-gothic .bs-bt-theme-option:hover {
+  background-image: linear-gradient(180deg, #983244 0%, #5e1b28 100%);
+  border-color: var(--bsbt-goth-silver);
+  color: #fff5ee;
+  box-shadow: 0 0 12px rgba(168, 59, 78, 0.45), inset 0 0 0 1px rgba(240, 224, 214, 0.35);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-gothic .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-gothic .bs-bt-option-chip.is-active {
+  background-image: linear-gradient(135deg, #a83b4e 0%, #641d2b 100%);
+  border-color: var(--bsbt-goth-silver);
+  color: #fff6ef;
+  box-shadow: 0 0 14px rgba(168, 59, 78, 0.42), inset 0 0 0 1px rgba(240, 224, 214, 0.45);
+}
+
+#bs-biotracker-settings.theme-gothic .text_pole:focus,
+#bs-biotracker-settings.theme-gothic textarea:focus,
+#bs-biotracker-settings.theme-gothic input[type='text']:focus,
+#bs-biotracker-settings.theme-gothic input[type='number']:focus,
+#bs-biotracker-settings.theme-gothic select:focus {
+  border-color: var(--bsbt-goth-silver);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--bsbt-goth-rose), 0 0 12px rgba(168, 59, 78, 0.36);
+}
+
+/* 补回被旧规则清零的哥特首页砖：暗红天鹅绒底＋顶部银玫细菱纹 */
+#bs-biotracker-settings.theme-gothic .bs-bt-home-tile {
+  border-radius: 5px;
+  border: 1px solid rgba(196, 108, 118, 0.42);
+  background:
+    linear-gradient(90deg, transparent 14%, var(--bsbt-goth-rose) 50%, transparent 86%) top 0 center / 68% 1.5px no-repeat,
+    linear-gradient(165deg, rgba(96, 36, 52, 0.34), rgba(20, 9, 15, 0.72));
+  box-shadow: 0 3px 10px rgba(4, 0, 4, 0.56), inset 0 0 0 1px rgba(232, 216, 207, 0.06);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-gothic .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-goth-silver);
+  color: #fff4ec;
+  background:
+    linear-gradient(90deg, transparent 6%, var(--bsbt-goth-silver) 50%, transparent 94%) top 0 center / 86% 2px no-repeat,
+    linear-gradient(165deg, rgba(168, 59, 78, 0.45), rgba(40, 14, 24, 0.85));
+  box-shadow: 0 0 16px rgba(168, 59, 78, 0.4), inset 0 0 0 1px rgba(232, 216, 207, 0.25);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-track-section,
+#bs-biotracker-settings.theme-gothic .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-gothic .bs-bt-skill-card,
+#bs-biotracker-settings.theme-gothic .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-gothic .bs-bt-catalog-group {
+  border-radius: 4px;
+  border: 1px solid rgba(196, 108, 118, 0.36);
+  border-left: 3px solid var(--bsbt-goth-crimson);
+  background:
+    linear-gradient(var(--bsbt-goth-silver), var(--bsbt-goth-silver)) top 0 left 0 / 16px 1.5px no-repeat,
+    rgba(28, 12, 20, 0.74);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.32);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-track-tabs {
+  border-radius: 4px;
+  background: rgba(14, 6, 11, 0.75);
+  border: 1px solid rgba(196, 108, 118, 0.38);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-track-tab.is-active {
+  background: linear-gradient(180deg, #983244, #5e1b28);
+  color: #fff6ef;
+  border-color: var(--bsbt-goth-silver);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-track-title-badge {
+  border-radius: 3px;
+  border: 1px solid rgba(217, 167, 168, 0.55);
+  background: rgba(168, 59, 78, 0.26);
+  color: #f7eae2;
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-track-progress-bar {
+  border-radius: 2px;
+  background: rgba(10, 4, 8, 0.8);
+  border: 1px solid rgba(196, 108, 118, 0.45);
+}
+
+#bs-biotracker-settings.theme-gothic .bs-bt-track-progress-fill {
+  border-radius: 1px;
+  opacity: 1;
+  background: linear-gradient(90deg, #6e1c2c 0%, #c43a52 72%, #e5d2c5 100%);
+}
+
+.bs-bt-lineage.theme-gothic .bs-bt-lineage__card,
+.bs-bt-lineage.theme-gothic .bs-bt-lineage__close,
+.bs-bt-lineage.theme-gothic .bs-bt-lineage__badge {
+  border-radius: 4px;
+  border-color: rgba(196, 108, 118, 0.52);
+}
+
+/* ===== 蒸汽（1.8.0 重做）：维多利亚黄铜铆钉压力仪表，思源屏显臻宋、刻度铜框与气压条 ===== */
+#bs-biotracker-settings.theme-steampunk .bs-bt-brand {
+  font-family: 'Special Elite', 'Source Han Serif CN for Display', serif;
+  color: var(--bsbt-steam-brass-bright);
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  text-shadow: 0 1px 2px #140c07, 0 0 8px rgba(209, 168, 90, 0.28);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-brand::before,
+#bs-biotracker-settings.theme-steampunk .bs-bt-brand::after {
+  content: ' ⚙ ';
+  color: var(--bsbt-steam-brass);
+  letter-spacing: 0;
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-screen {
+  border-radius: 8px;
+  border: 8px solid #6e3c22;
+  background:
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) top 5px left 5px / 12px 2px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) top 5px left 5px / 2px 12px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) top 5px right 5px / 12px 2px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) top 5px right 5px / 2px 12px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) bottom 5px left 5px / 12px 2px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) bottom 5px left 5px / 2px 12px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) bottom 5px right 5px / 12px 2px no-repeat,
+    linear-gradient(var(--bsbt-steam-copper), var(--bsbt-steam-copper)) bottom 5px right 5px / 2px 12px no-repeat,
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.28), transparent 28%),
+    linear-gradient(rgba(138, 75, 45, 0.05) 1px, transparent 1px) 0 0 / 100% 20px,
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 28px rgba(42, 27, 18, 0.32),
+    inset 0 0 0 1.5px rgba(143, 76, 41, 0.42),
+    0 0 0 2px #c99a42,
+    0 0 0 3px #1d1a16;
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-screen::after {
+  /* 老报刊铜版纸细微颗粒＋暗角 */
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 62%, rgba(42, 27, 18, 0.14) 100%),
+    var(--bsbt-tex-paper);
+  background-size: 100% 100%, 160px 160px;
+  mix-blend-mode: multiply;
+  opacity: 0.22;
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-screen-header {
+  border-bottom: 2px solid #7c4526;
+  background: linear-gradient(90deg, rgba(201, 154, 66, 0.2), rgba(143, 76, 41, 0.08) 60%, transparent);
+  box-shadow: 0 1px 0 rgba(201, 154, 66, 0.65);
+  font-weight: 700;
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-menu-card,
+#bs-biotracker-settings.theme-steampunk .bs-bt-size-option,
+#bs-biotracker-settings.theme-steampunk .bs-bt-theme-option,
+#bs-biotracker-settings.theme-steampunk .bs-bt-status-box,
+#bs-biotracker-settings.theme-steampunk .text_pole,
+#bs-biotracker-settings.theme-steampunk select,
+#bs-biotracker-settings.theme-steampunk textarea,
+#bs-biotracker-settings.theme-steampunk input[type='text'],
+#bs-biotracker-settings.theme-steampunk input[type='password'],
+#bs-biotracker-settings.theme-steampunk input[type='number'],
+#bs-biotracker-settings.theme-steampunk .menu_button {
+  border-radius: 5px;
+  border: 1.5px solid rgba(138, 75, 45, 0.62);
+  background-color: var(--bsbt-steam-paper);
+  color: var(--bsbt-lcd-text);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 236, 0.85), 0 1px 3px rgba(42, 27, 18, 0.16);
+}
+
+#bs-biotracker-settings.theme-steampunk .menu_button,
+#bs-biotracker-settings.theme-steampunk .bs-bt-size-option,
+#bs-biotracker-settings.theme-steampunk .bs-bt-theme-option {
+  background-image: linear-gradient(180deg, #faf1dc 0%, #e4cfa2 100%);
+  border-color: #8a4b2d;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.9), 0 2px 0 rgba(42, 27, 18, 0.35);
+}
+
+#bs-biotracker-settings.theme-steampunk .menu_button:hover,
+#bs-biotracker-settings.theme-steampunk .menu_button:focus-visible,
+#bs-biotracker-settings.theme-steampunk .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-steampunk .bs-bt-theme-option:hover {
+  background-image: linear-gradient(180deg, #a65c32 0%, #63341b 100%);
+  border-color: var(--bsbt-steam-brass-bright);
+  color: #fff6e2;
+  box-shadow: 0 2px 8px rgba(42, 27, 18, 0.34), inset 0 0 0 1px rgba(240, 208, 136, 0.45);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-steampunk .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-steampunk .bs-bt-option-chip.is-active {
+  background-image: linear-gradient(135deg, #9a522a 0%, #5c2e16 100%);
+  border-color: var(--bsbt-steam-brass-bright);
+  color: #fff6e2;
+  box-shadow: 0 2px 8px rgba(42, 27, 18, 0.35), inset 0 0 0 1px rgba(240, 208, 136, 0.55);
+}
+
+#bs-biotracker-settings.theme-steampunk .text_pole:focus,
+#bs-biotracker-settings.theme-steampunk textarea:focus,
+#bs-biotracker-settings.theme-steampunk input[type='text']:focus,
+#bs-biotracker-settings.theme-steampunk input[type='number']:focus,
+#bs-biotracker-settings.theme-steampunk select:focus {
+  border-color: var(--bsbt-steam-copper);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(201, 154, 66, 0.42);
+}
+
+/* 补回蒸汽首页砖：黄铜铆钉角点＋米色仪表铭牌 */
+#bs-biotracker-settings.theme-steampunk .bs-bt-home-tile {
+  border-radius: 6px;
+  border: 1.5px solid rgba(138, 75, 45, 0.55);
+  background:
+    radial-gradient(circle at 6px 6px, #c99a42 0 1.8px, transparent 2px),
+    radial-gradient(circle at calc(100% - 6px) 6px, #c99a42 0 1.8px, transparent 2px),
+    radial-gradient(circle at 6px calc(100% - 6px), #c99a42 0 1.8px, transparent 2px),
+    radial-gradient(circle at calc(100% - 6px) calc(100% - 6px), #c99a42 0 1.8px, transparent 2px),
+    linear-gradient(180deg, rgba(252, 246, 232, 0.88), rgba(235, 215, 178, 0.78));
+  box-shadow: 0 2px 5px rgba(42, 27, 18, 0.18), inset 0 1px 0 rgba(255, 250, 236, 0.9);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-steampunk .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-steam-copper);
+  color: #5c2b12;
+  background:
+    radial-gradient(circle at 6px 6px, #8f4c29 0 2px, transparent 2.2px),
+    radial-gradient(circle at calc(100% - 6px) 6px, #8f4c29 0 2px, transparent 2.2px),
+    radial-gradient(circle at 6px calc(100% - 6px), #8f4c29 0 2px, transparent 2.2px),
+    radial-gradient(circle at calc(100% - 6px) calc(100% - 6px), #8f4c29 0 2px, transparent 2.2px),
+    linear-gradient(180deg, #fffaf0, #ecd4a2);
+  box-shadow: 0 3px 10px rgba(42, 27, 18, 0.25), 0 0 0 1px rgba(201, 154, 66, 0.55);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-section,
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-steampunk .bs-bt-skill-card,
+#bs-biotracker-settings.theme-steampunk .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-steampunk .bs-bt-catalog-group {
+  border-radius: 6px;
+  border: 1.5px solid rgba(138, 75, 45, 0.48);
+  border-left: 4px solid var(--bsbt-steam-brass);
+  background: rgba(248, 239, 218, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 238, 0.8), 0 1px 4px rgba(42, 27, 18, 0.14);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-tabs {
+  border-radius: 6px;
+  background: rgba(138, 75, 45, 0.14);
+  border: 1.5px solid rgba(138, 75, 45, 0.44);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-tab.is-active {
+  background: linear-gradient(180deg, #9a522a, #5c2e16);
+  color: #fff6e2;
+  border-color: var(--bsbt-steam-brass);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-title-badge {
+  border-radius: 4px;
+  border: 1px solid #b88a3d;
+  background: rgba(201, 154, 66, 0.22);
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-progress-bar {
+  border-radius: 4px;
+  background: rgba(42, 27, 18, 0.16);
+  border: 1.5px solid #7c4526;
+}
+
+#bs-biotracker-settings.theme-steampunk .bs-bt-track-progress-fill {
+  border-radius: 2px;
+  opacity: 1;
+  background:
+    repeating-linear-gradient(90deg, rgba(42, 27, 18, 0.28) 0 1px, transparent 1px 8px),
+    linear-gradient(90deg, #8f4c29 0%, #d4a64a 100%);
+}
+
+.bs-bt-lineage.theme-steampunk .bs-bt-lineage__card,
+.bs-bt-lineage.theme-steampunk .bs-bt-lineage__close,
+.bs-bt-lineage.theme-steampunk .bs-bt-lineage__badge {
+  border-radius: 5px;
+  border-color: rgba(138, 75, 45, 0.62);
+}
+
+/* ===== 克系（1.8.0 重做）：深渊异质契碑，翠笔体清晰正文＋铁蒺藜骨刺标题、幽青紫晕内页 ===== */
+#bs-biotracker-settings.theme-eldritch .bs-bt-brand,
+#bs-biotracker-settings.theme-eldritch .bs-bt-screen-header,
+#bs-biotracker-settings.theme-eldritch .bs-bt-section-title,
+#bs-biotracker-settings.theme-eldritch .bs-bt-home-tile__label,
+#bs-biotracker-settings.theme-eldritch .bs-bt-status-title,
+.bs-bt-lineage.theme-eldritch .bs-bt-lineage__title {
+  /* 铁蒺藜体本身笔划已具骨刺重量，禁止浏览器伪粗体糊成一团 */
+  font-synthesis: none;
+  font-weight: 400;
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-title-badge {
+  font-family: var(--bsbt-font-main);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-brand {
+  color: var(--bsbt-eld-bone);
+  font-size: 10px;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-shadow:
+    -1.2px 0 0 rgba(168, 92, 214, 0.78),
+    1.2px 0 0 rgba(111, 224, 203, 0.78),
+    0 1px 2px #050908;
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-brand::before,
+#bs-biotracker-settings.theme-eldritch .bs-bt-brand::after {
+  content: ' ◉ ';
+  color: var(--bsbt-eld-teal);
+  letter-spacing: 0;
+  text-shadow: 0 0 8px rgba(111, 224, 203, 0.72);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-screen {
+  border-radius: 16px 6px 18px 8px;
+  border: 4px solid #4d8a7e;
+  background:
+    linear-gradient(var(--bsbt-eld-teal), var(--bsbt-eld-teal)) top 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-eld-teal), var(--bsbt-eld-teal)) top 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-eld-bone), var(--bsbt-eld-bone)) top 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-eld-bone), var(--bsbt-eld-bone)) top 5px right 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-eld-bone), var(--bsbt-eld-bone)) bottom 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-eld-bone), var(--bsbt-eld-bone)) bottom 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-eld-teal), var(--bsbt-eld-teal)) bottom 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-eld-teal), var(--bsbt-eld-teal)) bottom 5px right 5px / 1.5px 14px no-repeat,
+    radial-gradient(ellipse at 50% 6%, rgba(111, 224, 203, 0.18), transparent 40%),
+    radial-gradient(ellipse at 82% 86%, rgba(140, 91, 168, 0.22), transparent 44%),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 32px rgba(4, 10, 9, 0.84),
+    inset 0 0 0 1px rgba(207, 192, 162, 0.2),
+    0 0 22px rgba(111, 224, 203, 0.24);
+  text-shadow: 0 0 4px rgba(111, 224, 203, 0.22);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-screen-header {
+  border-bottom: 1.5px solid rgba(111, 224, 203, 0.54);
+  background: linear-gradient(90deg, rgba(111, 224, 203, 0.14), rgba(140, 91, 168, 0.16) 58%, transparent);
+  box-shadow: 0 1px 0 rgba(207, 192, 162, 0.34);
+  letter-spacing: 0.06em;
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-menu-card,
+#bs-biotracker-settings.theme-eldritch .bs-bt-size-option,
+#bs-biotracker-settings.theme-eldritch .bs-bt-theme-option,
+#bs-biotracker-settings.theme-eldritch .bs-bt-status-box,
+#bs-biotracker-settings.theme-eldritch .text_pole,
+#bs-biotracker-settings.theme-eldritch select,
+#bs-biotracker-settings.theme-eldritch textarea,
+#bs-biotracker-settings.theme-eldritch input[type='text'],
+#bs-biotracker-settings.theme-eldritch input[type='password'],
+#bs-biotracker-settings.theme-eldritch input[type='number'],
+#bs-biotracker-settings.theme-eldritch .menu_button {
+  border-radius: 10px 3px 10px 3px;
+  border: 1px solid rgba(111, 224, 203, 0.42);
+  background-color: rgba(8, 22, 21, 0.72);
+  color: var(--bsbt-lcd-text);
+  box-shadow: inset 0 0 14px rgba(91, 59, 115, 0.22);
+}
+
+#bs-biotracker-settings.theme-eldritch .menu_button,
+#bs-biotracker-settings.theme-eldritch .bs-bt-size-option,
+#bs-biotracker-settings.theme-eldritch .bs-bt-theme-option {
+  background-image: linear-gradient(160deg, rgba(36, 66, 62, 0.52), rgba(26, 16, 30, 0.78));
+}
+
+#bs-biotracker-settings.theme-eldritch .menu_button:hover,
+#bs-biotracker-settings.theme-eldritch .menu_button:focus-visible,
+#bs-biotracker-settings.theme-eldritch .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-eldritch .bs-bt-theme-option:hover {
+  background-image: linear-gradient(135deg, #2b6e65 0%, #4b2a5c 100%);
+  border-color: var(--bsbt-eld-teal);
+  color: #f0fffb;
+  box-shadow: 0 0 14px rgba(111, 224, 203, 0.34);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-eldritch .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-eldritch .bs-bt-option-chip.is-active {
+  background-image: linear-gradient(135deg, rgba(111, 224, 203, 0.34), rgba(140, 91, 168, 0.44));
+  border-color: var(--bsbt-eld-teal);
+  color: #f3fffc;
+  box-shadow: 0 0 14px rgba(111, 224, 203, 0.32), inset 0 0 0 1px rgba(207, 192, 162, 0.45);
+}
+
+#bs-biotracker-settings.theme-eldritch .text_pole:focus,
+#bs-biotracker-settings.theme-eldritch textarea:focus,
+#bs-biotracker-settings.theme-eldritch input[type='text']:focus,
+#bs-biotracker-settings.theme-eldritch input[type='number']:focus,
+#bs-biotracker-settings.theme-eldritch select:focus {
+  border-color: var(--bsbt-eld-teal);
+  outline: none;
+  box-shadow: 0 0 0 1.5px rgba(111, 224, 203, 0.55), 0 0 12px rgba(140, 91, 168, 0.35);
+}
+
+/* 补回克系首页砖：有机不对称弧角＋幽青微光骨纹 */
+#bs-biotracker-settings.theme-eldritch .bs-bt-home-tile {
+  border-radius: 12px 4px 12px 4px;
+  border: 1px solid rgba(111, 224, 203, 0.36);
+  background:
+    radial-gradient(ellipse at 50% 25%, rgba(111, 224, 203, 0.12), transparent 55%),
+    linear-gradient(160deg, rgba(16, 48, 46, 0.65), rgba(38, 22, 46, 0.45));
+  box-shadow: 0 3px 10px rgba(3, 7, 6, 0.58), inset 0 0 0 1px rgba(207, 192, 162, 0.1);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-eldritch .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-eld-teal);
+  color: #f3fffc;
+  background:
+    radial-gradient(ellipse at 50% 25%, rgba(111, 224, 203, 0.24), transparent 60%),
+    linear-gradient(160deg, rgba(30, 82, 76, 0.72), rgba(75, 42, 92, 0.56));
+  box-shadow: 0 0 16px rgba(111, 224, 203, 0.34), inset 0 0 0 1px rgba(207, 192, 162, 0.32);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-section,
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-eldritch .bs-bt-skill-card,
+#bs-biotracker-settings.theme-eldritch .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-eldritch .bs-bt-catalog-group {
+  border-radius: 10px 3px 10px 3px;
+  border: 1px solid rgba(111, 224, 203, 0.34);
+  border-left: 3px solid var(--bsbt-eld-teal);
+  background:
+    linear-gradient(var(--bsbt-eld-violet), var(--bsbt-eld-violet)) top 0 right 0 / 22px 2px no-repeat,
+    rgba(10, 26, 25, 0.7);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-tabs {
+  border-radius: 10px 3px 10px 3px;
+  background: rgba(7, 16, 15, 0.78);
+  border: 1px solid rgba(111, 224, 203, 0.36);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-tab.is-active {
+  background: linear-gradient(135deg, #277368, #58316d);
+  color: #f3fffc;
+  border-color: var(--bsbt-eld-teal);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-title-badge {
+  border-radius: 8px 2px 8px 2px;
+  border: 1px solid rgba(207, 192, 162, 0.58);
+  background: rgba(140, 91, 168, 0.3);
+  color: #eefcf7;
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-progress-bar {
+  border-radius: 8px 2px 8px 2px;
+  background: rgba(5, 12, 11, 0.8);
+  border: 1px solid rgba(111, 224, 203, 0.45);
+}
+
+#bs-biotracker-settings.theme-eldritch .bs-bt-track-progress-fill {
+  border-radius: 6px 1px 6px 1px;
+  opacity: 1;
+  background: linear-gradient(90deg, #6b3f8c 0%, #3aa897 65%, #8ef5e2 100%);
+}
+
+.bs-bt-lineage.theme-eldritch .bs-bt-lineage__card,
+.bs-bt-lineage.theme-eldritch .bs-bt-lineage__close,
+.bs-bt-lineage.theme-eldritch .bs-bt-lineage__badge {
+  border-radius: 10px 3px 10px 3px;
+  border-color: rgba(111, 224, 203, 0.48);
+}
+
+/* ===== 水墨（1.8.0 重做）：绫裱木轴宣纸画卷，霞鹜文楷全字集、淡墨格框与朱砂印章 ===== */
+#bs-biotracker-settings.theme-ink .bs-bt-brand {
+  color: rgba(28, 34, 31, 0.78);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.38em;
+  text-indent: 0.38em;
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-brand::after {
+  content: ' 印';
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 3px;
+  font-size: 8px;
+  letter-spacing: 0;
+  text-indent: 0;
+  color: #faf4e6;
+  background: var(--bsbt-ink-vermilion);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-screen {
+  border: 2px solid rgba(44, 36, 24, 0.5);
+  border-radius: 2px;
+  background:
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) top 5px left 5px / 12px 1px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) top 5px left 5px / 1px 12px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) top 5px right 5px / 12px 1px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) top 5px right 5px / 1px 12px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) bottom 5px left 5px / 12px 1px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) bottom 5px left 5px / 1px 12px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) bottom 5px right 5px / 12px 1px no-repeat,
+    linear-gradient(var(--bsbt-ink-charcoal), var(--bsbt-ink-charcoal)) bottom 5px right 5px / 1px 12px no-repeat,
+    /* 古画陈年泛黄茶渍与边缘氧化微斑 */
+    radial-gradient(ellipse at 12% 8%, rgba(140, 102, 48, 0.22), transparent 36%),
+    radial-gradient(ellipse at 88% 92%, rgba(132, 92, 42, 0.24), transparent 38%),
+    radial-gradient(circle at 78% 22%, rgba(146, 108, 52, 0.14), transparent 22%),
+    radial-gradient(circle at 22% 76%, rgba(124, 88, 42, 0.12), transparent 26%),
+    radial-gradient(ellipse at 50% 50%, rgba(252, 246, 232, 0.42), rgba(142, 106, 56, 0.18) 100%),
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    inset 0 0 34px rgba(104, 76, 38, 0.24),
+    inset 0 0 0 4px rgba(235, 222, 192, 0.65),
+    0 0 0 1px rgba(44, 36, 24, 0.24);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-screen::after {
+  /* 古旧宣纸纤维颗粒＋极淡竹帘横纹（不挡点击、保持墨字锐利） */
+  background:
+    repeating-linear-gradient(0deg, rgba(96, 72, 38, 0.04) 0 1px, transparent 1px 7px),
+    var(--bsbt-tex-paper);
+  background-size: 100% 7px, 180px 180px;
+  mix-blend-mode: multiply;
+  opacity: 0.34;
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-screen-header {
+  border-bottom: 1.5px solid rgba(28, 34, 31, 0.48);
+  background: linear-gradient(90deg, rgba(28, 34, 31, 0.06), transparent 70%);
+  box-shadow: 0 1px 0 rgba(168, 50, 42, 0.25);
+  letter-spacing: 0.08em;
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-menu-card,
+#bs-biotracker-settings.theme-ink .bs-bt-size-option,
+#bs-biotracker-settings.theme-ink .bs-bt-theme-option,
+#bs-biotracker-settings.theme-ink .bs-bt-status-box,
+#bs-biotracker-settings.theme-ink .text_pole,
+#bs-biotracker-settings.theme-ink select,
+#bs-biotracker-settings.theme-ink textarea,
+#bs-biotracker-settings.theme-ink input[type='text'],
+#bs-biotracker-settings.theme-ink input[type='password'],
+#bs-biotracker-settings.theme-ink input[type='number'],
+#bs-biotracker-settings.theme-ink .menu_button {
+  border-radius: 2px;
+  border: 1px solid rgba(28, 34, 31, 0.36);
+  background-color: var(--bsbt-ink-paper);
+  color: var(--bsbt-ink-charcoal);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+#bs-biotracker-settings.theme-ink .menu_button:hover,
+#bs-biotracker-settings.theme-ink .menu_button:focus-visible,
+#bs-biotracker-settings.theme-ink .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-ink .bs-bt-theme-option:hover {
+  background-color: var(--bsbt-ink-charcoal);
+  border-color: var(--bsbt-ink-charcoal);
+  color: var(--bsbt-ink-paper);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-ink .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-ink .bs-bt-option-chip.is-active {
+  background-color: var(--bsbt-ink-vermilion);
+  border-color: #7d211b;
+  color: #fcf7ec;
+  box-shadow: inset 0 0 0 1px rgba(252, 247, 236, 0.32);
+}
+
+#bs-biotracker-settings.theme-ink .text_pole:focus,
+#bs-biotracker-settings.theme-ink textarea:focus,
+#bs-biotracker-settings.theme-ink input[type='text']:focus,
+#bs-biotracker-settings.theme-ink input[type='number']:focus,
+#bs-biotracker-settings.theme-ink select:focus {
+  border-color: var(--bsbt-ink-vermilion);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(168, 50, 42, 0.22);
+}
+
+/* 补回水墨首页砖：宣纸素格＋右上朱砂细点，hover 淡墨晕开 */
+#bs-biotracker-settings.theme-ink .bs-bt-home-tile {
+  border-radius: 2px;
+  border: 1px solid rgba(28, 34, 31, 0.24);
+  background:
+    linear-gradient(var(--bsbt-ink-vermilion), var(--bsbt-ink-vermilion)) top 4px right 4px / 4px 4px no-repeat,
+    rgba(250, 245, 234, 0.72);
+  box-shadow: 0 1px 4px rgba(28, 34, 31, 0.08);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-ink .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-ink-vermilion);
+  color: var(--bsbt-ink-vermilion);
+  background:
+    linear-gradient(var(--bsbt-ink-vermilion), var(--bsbt-ink-vermilion)) top 4px right 4px / 5px 5px no-repeat,
+    rgba(255, 250, 240, 0.94);
+  box-shadow: 0 2px 8px rgba(168, 50, 42, 0.14);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-track-section,
+#bs-biotracker-settings.theme-ink .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-ink .bs-bt-skill-card,
+#bs-biotracker-settings.theme-ink .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-ink .bs-bt-catalog-group {
+  border-radius: 2px;
+  border: 1px solid rgba(28, 34, 31, 0.28);
+  border-left: 3px solid var(--bsbt-ink-charcoal);
+  background:
+    linear-gradient(var(--bsbt-ink-vermilion), var(--bsbt-ink-vermilion)) top 0 left 0 / 3px 16px no-repeat,
+    rgba(252, 247, 237, 0.78);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-track-tabs {
+  border-radius: 2px;
+  background: rgba(28, 34, 31, 0.06);
+  border: 1px solid rgba(28, 34, 31, 0.3);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-track-tab.is-active {
+  background: var(--bsbt-ink-vermilion);
+  color: #fcf7ec;
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-track-title-badge {
+  border-radius: 2px;
+  border: 1px solid var(--bsbt-ink-vermilion);
+  background: rgba(168, 50, 42, 0.1);
+  color: var(--bsbt-ink-vermilion);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-track-progress-bar {
+  border-radius: 2px;
+  background: rgba(28, 34, 31, 0.1);
+  border: 1px solid rgba(28, 34, 31, 0.36);
+}
+
+#bs-biotracker-settings.theme-ink .bs-bt-track-progress-fill {
+  border-radius: 1px;
+  opacity: 1;
+  background: linear-gradient(90deg, #1c221f 0%, #4d5952 72%, #a8322a 100%);
+}
+
+.bs-bt-lineage.theme-ink .bs-bt-lineage__card,
+.bs-bt-lineage.theme-ink .bs-bt-lineage__close,
+.bs-bt-lineage.theme-ink .bs-bt-lineage__badge {
+  border-radius: 2px;
+  border-color: rgba(28, 34, 31, 0.4);
+}
+
+/* ===== 全息（1.8.0 重做）：深空蓝青透明全息 HUD，Chiron GoRound TC、瞄准角标与荧光切角砖 ===== */
+#bs-biotracker-settings.theme-holo .bs-bt-brand {
+  color: var(--bsbt-holo-ice);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-shadow:
+    -1.2px 0 0 rgba(255, 76, 175, 0.62),
+    1.2px 0 0 rgba(0, 240, 255, 0.78),
+    0 0 12px rgba(114, 242, 255, 0.65);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-brand::before,
+#bs-biotracker-settings.theme-holo .bs-bt-brand::after {
+  content: ' ◇ ';
+  color: var(--bsbt-holo-cyan);
+  letter-spacing: 0;
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-screen {
+  border-radius: 12px;
+  border: 1.5px solid rgba(114, 242, 255, 0.78);
+  background:
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) top 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) top 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) top 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) top 5px right 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) bottom 5px left 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) bottom 5px left 5px / 1.5px 14px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) bottom 5px right 5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--bsbt-holo-cyan), var(--bsbt-holo-cyan)) bottom 5px right 5px / 1.5px 14px no-repeat,
+    linear-gradient(rgba(114, 242, 255, 0.05) 1px, transparent 1px) 0 0 / 100% 20px,
+    linear-gradient(90deg, rgba(114, 242, 255, 0.05) 1px, transparent 1px) 0 0 / 20px 100%,
+    linear-gradient(180deg, rgba(5, 36, 68, 0.64) 0%, rgba(3, 22, 44, 0.74) 100%);
+  box-shadow:
+    inset 0 0 28px rgba(42, 206, 255, 0.16),
+    0 0 22px rgba(42, 206, 255, 0.24);
+  text-shadow: 0 0 6px rgba(114, 242, 255, 0.32);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-screen-header {
+  border-bottom: 1px solid rgba(114, 242, 255, 0.65);
+  background: linear-gradient(90deg, rgba(114, 242, 255, 0.16), transparent 72%);
+  box-shadow: 0 1px 10px rgba(42, 206, 255, 0.24);
+  letter-spacing: 0.06em;
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-menu-card,
+#bs-biotracker-settings.theme-holo .bs-bt-size-option,
+#bs-biotracker-settings.theme-holo .bs-bt-theme-option,
+#bs-biotracker-settings.theme-holo .bs-bt-status-box,
+#bs-biotracker-settings.theme-holo .text_pole,
+#bs-biotracker-settings.theme-holo select,
+#bs-biotracker-settings.theme-holo textarea,
+#bs-biotracker-settings.theme-holo input[type='text'],
+#bs-biotracker-settings.theme-holo input[type='password'],
+#bs-biotracker-settings.theme-holo input[type='number'],
+#bs-biotracker-settings.theme-holo .menu_button {
+  border-radius: 8px;
+  border: 1px solid rgba(114, 242, 255, 0.48);
+  background-color: rgba(4, 30, 58, 0.56);
+  color: var(--bsbt-holo-ice);
+  box-shadow: inset 0 0 14px rgba(42, 206, 255, 0.12);
+}
+
+#bs-biotracker-settings.theme-holo .menu_button:hover,
+#bs-biotracker-settings.theme-holo .menu_button:focus-visible,
+#bs-biotracker-settings.theme-holo .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-holo .bs-bt-theme-option:hover {
+  background-color: rgba(114, 242, 255, 0.88);
+  border-color: var(--bsbt-holo-ice);
+  color: var(--bsbt-holo-deep);
+  text-shadow: none;
+  box-shadow: 0 0 16px rgba(114, 242, 255, 0.52);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-holo .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-holo .bs-bt-option-chip.is-active {
+  background-color: rgba(114, 242, 255, 0.86);
+  border-color: var(--bsbt-holo-ice);
+  color: var(--bsbt-holo-deep);
+  text-shadow: none;
+  box-shadow: 0 0 14px rgba(114, 242, 255, 0.48);
+}
+
+#bs-biotracker-settings.theme-holo .text_pole:focus,
+#bs-biotracker-settings.theme-holo textarea:focus,
+#bs-biotracker-settings.theme-holo input[type='text']:focus,
+#bs-biotracker-settings.theme-holo input[type='number']:focus,
+#bs-biotracker-settings.theme-holo select:focus {
+  border-color: var(--bsbt-holo-ice);
+  outline: none;
+  box-shadow: 0 0 0 1.5px rgba(114, 242, 255, 0.65), 0 0 14px rgba(42, 206, 255, 0.36);
+}
+
+/* 补回全息首页砖：透光蓝青 HUD 玻璃格＋顶缘冰光条 */
+#bs-biotracker-settings.theme-holo .bs-bt-home-tile {
+  border-radius: 10px;
+  border: 1px solid rgba(114, 242, 255, 0.42);
+  background:
+    linear-gradient(90deg, transparent 15%, var(--bsbt-holo-cyan) 50%, transparent 85%) top 0 center / 64% 1.5px no-repeat,
+    linear-gradient(180deg, rgba(42, 206, 255, 0.16), rgba(4, 30, 58, 0.48));
+  box-shadow: 0 2px 12px rgba(17, 197, 255, 0.16), inset 0 0 14px rgba(114, 242, 255, 0.08);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-holo .bs-bt-home-tile:focus-visible {
+  border-color: var(--bsbt-holo-ice);
+  color: #ffffff;
+  background:
+    linear-gradient(90deg, transparent 6%, var(--bsbt-holo-ice) 50%, transparent 94%) top 0 center / 86% 2px no-repeat,
+    linear-gradient(180deg, rgba(114, 242, 255, 0.28), rgba(10, 62, 110, 0.62));
+  box-shadow: 0 0 18px rgba(114, 242, 255, 0.42), inset 0 0 16px rgba(114, 242, 255, 0.22);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-section,
+#bs-biotracker-settings.theme-holo .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-holo .bs-bt-skill-card,
+#bs-biotracker-settings.theme-holo .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-holo .bs-bt-catalog-group {
+  border-radius: 10px;
+  border: 1px solid rgba(114, 242, 255, 0.36);
+  background:
+    linear-gradient(90deg, var(--bsbt-holo-cyan), transparent 45%) top 0 left 0 / 100% 1.5px no-repeat,
+    rgba(4, 28, 54, 0.56);
+  box-shadow: inset 0 0 16px rgba(42, 206, 255, 0.1);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-tabs {
+  border-radius: 10px;
+  background: rgba(3, 22, 44, 0.62);
+  border: 1px solid rgba(114, 242, 255, 0.42);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-tab {
+  border-radius: 7px;
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-tab.is-active {
+  background: rgba(114, 242, 255, 0.88);
+  color: var(--bsbt-holo-deep);
+  text-shadow: none;
+  box-shadow: 0 0 12px rgba(114, 242, 255, 0.46);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-title-badge {
+  border-radius: 999px;
+  border: 1px solid rgba(114, 242, 255, 0.62);
+  background: rgba(42, 206, 255, 0.18);
+  color: var(--bsbt-holo-ice);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-progress-bar {
+  border-radius: 999px;
+  background: rgba(2, 16, 32, 0.72);
+  border: 1px solid rgba(114, 242, 255, 0.52);
+}
+
+#bs-biotracker-settings.theme-holo .bs-bt-track-progress-fill {
+  border-radius: 999px;
+  opacity: 1;
+  background: linear-gradient(90deg, #1ea7ff 0%, #72f2ff 78%, #ffffff 100%);
+  box-shadow: 0 0 10px rgba(114, 242, 255, 0.6);
+}
+
+.bs-bt-lineage.theme-holo .bs-bt-lineage__card,
+.bs-bt-lineage.theme-holo .bs-bt-lineage__close,
+.bs-bt-lineage.theme-holo .bs-bt-lineage__badge {
+  border-radius: 10px;
+  border-color: rgba(114, 242, 255, 0.55);
+}
+
+/* ===== 建构（1.8.0 重做）：先锋海报构成主义，上图东观体、粗黑直角版式与朱红斜切块 ===== */
+#bs-biotracker-settings.theme-constructivism .bs-bt-brand {
+  align-self: center;
+  padding: 3px 12px;
+  background: var(--bsbt-const-ink);
+  color: var(--bsbt-const-cream);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  text-shadow: none;
+  box-shadow: 3px 3px 0 var(--bsbt-const-red);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-brand::before {
+  content: '◢ ';
+  color: var(--bsbt-const-red);
+  letter-spacing: 0;
+  text-shadow: none;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-brand::after {
+  content: ' ◣';
+  color: var(--bsbt-const-red);
+  letter-spacing: 0;
+  text-shadow: none;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-screen {
+  border: 4px solid var(--bsbt-const-ink);
+  border-radius: 0;
+  background:
+    linear-gradient(135deg, var(--bsbt-const-red) 0 14px, transparent 14.5px) top 0 left 0 / 22px 22px no-repeat,
+    linear-gradient(315deg, var(--bsbt-const-ink) 0 12px, transparent 12.5px) bottom 0 right 0 / 20px 20px no-repeat,
+    linear-gradient(rgba(20, 20, 20, 0.04) 1px, transparent 1px) 0 0 / 100% 18px,
+    var(--bsbt-lcd-bg);
+  box-shadow:
+    6px 6px 0 rgba(20, 20, 20, 0.65),
+    inset 0 0 0 1px rgba(239, 232, 216, 0.4);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-screen::after {
+  /* 胶印海报颗粒＋极淡版画网线 */
+  background:
+    repeating-linear-gradient(90deg, transparent 0 10px, rgba(20, 20, 20, 0.035) 10px 11px),
+    var(--bsbt-tex-paper);
+  background-size: 100% 100%, 160px 160px;
+  mix-blend-mode: multiply;
+  opacity: 0.24;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-screen-header {
+  border-bottom: 3px solid var(--bsbt-const-ink);
+  background: linear-gradient(90deg, rgba(190, 34, 34, 0.16) 0 36%, transparent 36%);
+  letter-spacing: 0.08em;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-menu-card,
+#bs-biotracker-settings.theme-constructivism .bs-bt-size-option,
+#bs-biotracker-settings.theme-constructivism .bs-bt-theme-option,
+#bs-biotracker-settings.theme-constructivism .bs-bt-status-box,
+#bs-biotracker-settings.theme-constructivism .text_pole,
+#bs-biotracker-settings.theme-constructivism select,
+#bs-biotracker-settings.theme-constructivism textarea,
+#bs-biotracker-settings.theme-constructivism input[type='text'],
+#bs-biotracker-settings.theme-constructivism input[type='password'],
+#bs-biotracker-settings.theme-constructivism input[type='number'],
+#bs-biotracker-settings.theme-constructivism .menu_button {
+  border-radius: 0;
+  border: 2px solid var(--bsbt-const-ink);
+  background: var(--bsbt-const-cream);
+  color: var(--bsbt-const-ink);
+  box-shadow: 3px 3px 0 rgba(20, 20, 20, 0.34);
+}
+
+#bs-biotracker-settings.theme-constructivism .menu_button:hover,
+#bs-biotracker-settings.theme-constructivism .menu_button:focus-visible,
+#bs-biotracker-settings.theme-constructivism .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-constructivism .bs-bt-theme-option:hover {
+  background: var(--bsbt-const-ink);
+  border-color: var(--bsbt-const-ink);
+  color: var(--bsbt-const-cream);
+  box-shadow: 3px 3px 0 var(--bsbt-const-red);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-constructivism .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-constructivism .bs-bt-option-chip.is-active {
+  background: linear-gradient(135deg, var(--bsbt-const-red) 0 68%, var(--bsbt-const-ink) 68% 100%);
+  border-color: var(--bsbt-const-ink);
+  color: var(--bsbt-const-cream);
+  box-shadow: 3px 3px 0 var(--bsbt-const-ink);
+}
+
+#bs-biotracker-settings.theme-constructivism .text_pole:focus,
+#bs-biotracker-settings.theme-constructivism textarea:focus,
+#bs-biotracker-settings.theme-constructivism input[type='text']:focus,
+#bs-biotracker-settings.theme-constructivism input[type='number']:focus,
+#bs-biotracker-settings.theme-constructivism select:focus {
+  border-color: var(--bsbt-const-red);
+  outline: none;
+  box-shadow: 3px 3px 0 var(--bsbt-const-red);
+}
+
+/* 补回建构首页砖：海报几何方格＋左上红三角＋黑色硬版投影 */
+#bs-biotracker-settings.theme-constructivism .bs-bt-home-tile {
+  border-radius: 0;
+  border: 2px solid var(--bsbt-const-ink);
+  background:
+    linear-gradient(135deg, var(--bsbt-const-red) 0 9px, transparent 9.5px) top 0 left 0 / 16px 16px no-repeat,
+    var(--bsbt-const-cream);
+  box-shadow: 3px 3px 0 rgba(20, 20, 20, 0.42);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-constructivism .bs-bt-home-tile:focus-visible {
+  background: var(--bsbt-const-red);
+  border-color: var(--bsbt-const-ink);
+  color: var(--bsbt-const-cream);
+  box-shadow: 4px 4px 0 var(--bsbt-const-ink);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-section,
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-constructivism .bs-bt-skill-card,
+#bs-biotracker-settings.theme-constructivism .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-constructivism .bs-bt-catalog-group {
+  border-radius: 0;
+  border: 2px solid var(--bsbt-const-ink);
+  border-left: 6px solid var(--bsbt-const-red);
+  background: var(--bsbt-const-cream);
+  box-shadow: 3px 3px 0 rgba(20, 20, 20, 0.28);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-tabs {
+  border-radius: 0;
+  background: var(--bsbt-const-ink);
+  border: 2px solid var(--bsbt-const-ink);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-tab {
+  border-radius: 0;
+  color: var(--bsbt-const-cream);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-tab.is-active {
+  background: var(--bsbt-const-red);
+  color: #fffaf0;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-character-button,
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-title-badge,
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-progress-bar,
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-progress-fill {
+  border-radius: 0;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-title-badge {
+  border: 1.5px solid var(--bsbt-const-ink);
+  background: var(--bsbt-const-ink);
+  color: var(--bsbt-const-cream);
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-progress-bar {
+  border: 2px solid var(--bsbt-const-ink);
+  background: #d2cab8;
+}
+
+#bs-biotracker-settings.theme-constructivism .bs-bt-track-progress-fill {
+  opacity: 1;
+  background: repeating-linear-gradient(-45deg, var(--bsbt-const-red) 0 8px, var(--bsbt-const-ink) 8px 13px);
+}
+
+.bs-bt-floating-sphere.theme-constructivism {
+  border: 3px solid var(--bsbt-const-ink);
+  background: linear-gradient(135deg, var(--bsbt-const-red) 0 54%, var(--bsbt-const-ink) 54% 100%);
+  color: var(--bsbt-const-cream);
+  box-shadow: 4px 4px 0 rgba(20, 20, 20, 0.62);
+}
+
+.bs-bt-lineage.theme-constructivism .bs-bt-lineage__card,
+.bs-bt-lineage.theme-constructivism .bs-bt-lineage__portrait,
+.bs-bt-lineage.theme-constructivism .bs-bt-lineage__close,
+.bs-bt-lineage.theme-constructivism .bs-bt-lineage__badge {
+  border-radius: 0;
+  border: 2px solid var(--bsbt-const-ink);
+  box-shadow: 3px 3px 0 rgba(20, 20, 20, 0.35);
+}
+
+/* ===== 果机（1.8.0 重做）：原生 iOS 分组卡片、分段控件与动态强调色（100% 兼容浅／深色与自订色） ===== */
+#bs-biotracker-settings.theme-iphone {
+  --bsbt-ios-surface: color-mix(in srgb, var(--bsbt-lcd-text) 4.5%, var(--bsbt-lcd-bg));
+  --bsbt-ios-elevated: color-mix(in srgb, var(--bsbt-lcd-bg) 92%, #ffffff);
+  --bsbt-ios-hairline: color-mix(in srgb, var(--bsbt-lcd-text) 14%, transparent);
+  --bsbt-ios-accent-ink: var(--bsbt-accent);
+}
+
+:root[data-bsbt-iphone-base="dark"] #bs-biotracker-settings.theme-iphone {
+  --bsbt-ios-surface: #2c2c2e;
+  --bsbt-ios-elevated: #262629;
+  --bsbt-ios-hairline: rgba(255, 255, 255, 0.14);
+  /* 深色底自动提亮强调字色一档，确保任意自订强调色在小字按钮与徽章上都清晰 */
+  --bsbt-ios-accent-ink: color-mix(in srgb, var(--bsbt-accent) 76%, #ffffff);
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-screen-header {
+  border-bottom: 1px solid var(--bsbt-ios-hairline);
+  background: color-mix(in srgb, var(--bsbt-lcd-bg) 88%, var(--bsbt-accent) 4%);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-menu-card,
+#bs-biotracker-settings.theme-iphone .bs-bt-size-option,
+#bs-biotracker-settings.theme-iphone .bs-bt-theme-option,
+#bs-biotracker-settings.theme-iphone .bs-bt-status-box,
+#bs-biotracker-settings.theme-iphone .text_pole,
+#bs-biotracker-settings.theme-iphone select,
+#bs-biotracker-settings.theme-iphone textarea,
+#bs-biotracker-settings.theme-iphone input[type='text'],
+#bs-biotracker-settings.theme-iphone input[type='password'],
+#bs-biotracker-settings.theme-iphone input[type='number'],
+#bs-biotracker-settings.theme-iphone .menu_button {
+  border-radius: 12px;
+  border: 1px solid var(--bsbt-ios-hairline);
+  background-color: var(--bsbt-ios-surface);
+  color: var(--bsbt-lcd-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+#bs-biotracker-settings.theme-iphone .menu_button,
+#bs-biotracker-settings.theme-iphone .bs-bt-size-option,
+#bs-biotracker-settings.theme-iphone .bs-bt-theme-option {
+  background-color: var(--bsbt-ios-elevated);
+  color: var(--bsbt-ios-accent-ink);
+  font-weight: 600;
+}
+
+#bs-biotracker-settings.theme-iphone .menu_button:hover,
+#bs-biotracker-settings.theme-iphone .menu_button:focus-visible,
+#bs-biotracker-settings.theme-iphone .bs-bt-size-option:hover,
+#bs-biotracker-settings.theme-iphone .bs-bt-theme-option:hover {
+  background-color: color-mix(in srgb, var(--bsbt-accent) 14%, var(--bsbt-lcd-bg));
+  border-color: color-mix(in srgb, var(--bsbt-accent) 45%, transparent);
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-size-option.is-active,
+#bs-biotracker-settings.theme-iphone .bs-bt-theme-option.is-active,
+#bs-biotracker-settings.theme-iphone .bs-bt-option-chip.is-active {
+  background-color: var(--bsbt-accent);
+  border-color: var(--bsbt-accent);
+  color: #ffffff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--bsbt-accent) 34%, transparent);
+}
+
+#bs-biotracker-settings.theme-iphone .text_pole:focus,
+#bs-biotracker-settings.theme-iphone textarea:focus,
+#bs-biotracker-settings.theme-iphone input[type='text']:focus,
+#bs-biotracker-settings.theme-iphone input[type='number']:focus,
+#bs-biotracker-settings.theme-iphone select:focus {
+  border-color: var(--bsbt-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bsbt-accent) 24%, transparent);
+}
+
+/* 果机首页砖：iOS 小组件圆角卡片，柔和景深＋悬停强调色光边 */
+#bs-biotracker-settings.theme-iphone .bs-bt-home-tile {
+  border-radius: 18px;
+  border: 1px solid var(--bsbt-ios-hairline);
+  background: var(--bsbt-ios-surface);
+  box-shadow: 0 2px 8px var(--bsbt-home-tile-shadow);
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-home-tile:hover,
+#bs-biotracker-settings.theme-iphone .bs-bt-home-tile:focus-visible {
+  border-color: color-mix(in srgb, var(--bsbt-accent) 55%, transparent);
+  color: var(--bsbt-accent);
+  background: color-mix(in srgb, var(--bsbt-accent) 8%, var(--bsbt-ios-surface));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--bsbt-accent) 20%, transparent);
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-section,
+#bs-biotracker-settings.theme-iphone .bs-bt-track-card-empty,
+#bs-biotracker-settings.theme-iphone .bs-bt-skill-card,
+#bs-biotracker-settings.theme-iphone .bs-bt-wardrobe-character-card,
+#bs-biotracker-settings.theme-iphone .bs-bt-catalog-group {
+  border-radius: 14px;
+  border: 1px solid var(--bsbt-ios-hairline);
+  background: var(--bsbt-ios-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+/* 原生 iOS Segmented Control 分段分页条 */
+#bs-biotracker-settings.theme-iphone .bs-bt-track-tabs {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 8%, transparent);
+  border: 0;
+  padding: 2px;
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-tab {
+  border-radius: 8px;
+  border: 0;
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-tab.is-active {
+  background: var(--bsbt-accent);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-character-button {
+  border-radius: 12px;
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-title-badge {
+  border-radius: 999px;
+  border: 0;
+  background: color-mix(in srgb, var(--bsbt-accent) 20%, transparent);
+  color: var(--bsbt-ios-accent-ink);
+  font-weight: 600;
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-progress-bar {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 10%, transparent);
+  border: 0;
+}
+
+#bs-biotracker-settings.theme-iphone .bs-bt-track-progress-fill {
+  border-radius: 999px;
+  opacity: 1;
+  background: var(--bsbt-accent);
+}
+
+.bs-bt-floating-sphere.theme-iphone {
+  border: 2px solid color-mix(in srgb, var(--bsbt-accent) 65%, #ffffff);
+  background: var(--bsbt-lcd-bg);
+  color: var(--bsbt-accent);
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.24),
+    0 0 0 1px color-mix(in srgb, var(--bsbt-lcd-text) 10%, transparent);
+}
+
+.bs-bt-lineage.theme-iphone .bs-bt-lineage__card,
+.bs-bt-lineage.theme-iphone .bs-bt-lineage__close {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--bsbt-lcd-text) 16%, transparent);
+}
+
+.bs-bt-lineage.theme-iphone .bs-bt-lineage__badge {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bsbt-accent) 15%, transparent);
+  color: var(--bsbt-accent);
+}
+
+/* ===== 主题专属色偏微特效（全息光学色散／克系空间相位抖动）：静态模式与减少动态自动关闭 ===== */
+@keyframes bsbt-holo-chroma {
+  0% { text-shadow: -2px 0 0 rgba(255, 76, 175, 0.8), 2px 0 0 rgba(0, 240, 255, 0.85); }
+  50% { text-shadow: 1.5px 0 0 rgba(255, 76, 175, 0.65), -1.5px 0 0 rgba(0, 240, 255, 0.75); }
+  100% { text-shadow: 0 0 6px rgba(114, 242, 255, 0.35); }
+}
+
+@keyframes bsbt-eldritch-rift {
+  0% { text-shadow: -2px 0 0 rgba(168, 92, 214, 0.88), 2px 0 0 rgba(111, 224, 203, 0.88); transform: translateX(-0.6px); }
+  45% { text-shadow: 1.8px 0 0 rgba(168, 92, 214, 0.72), -1.8px 0 0 rgba(111, 224, 203, 0.78); transform: translateX(0.6px); }
+  100% { text-shadow: 0 0 5px rgba(111, 224, 203, 0.28); transform: none; }
+}
+
+#bs-biotracker-settings.theme-holo .menu_button:hover,
+#bs-biotracker-settings.theme-holo .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+#bs-biotracker-settings.theme-holo #bs-bt-home-button:hover {
+  animation: bsbt-holo-chroma 0.34s ease-out 1;
+}
+
+#bs-biotracker-settings.theme-eldritch .menu_button:hover,
+#bs-biotracker-settings.theme-eldritch .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+#bs-biotracker-settings.theme-eldritch #bs-bt-home-button:hover {
+  animation: bsbt-eldritch-rift 0.42s steps(3, end) 1;
+}
+
+#bs-biotracker-settings.bs-bt-static-motion.theme-holo .menu_button:hover,
+#bs-biotracker-settings.bs-bt-static-motion.theme-holo .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+#bs-biotracker-settings.bs-bt-static-motion.theme-holo #bs-bt-home-button:hover,
+#bs-biotracker-settings.bs-bt-static-motion.theme-eldritch .menu_button:hover,
+#bs-biotracker-settings.bs-bt-static-motion.theme-eldritch .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+#bs-biotracker-settings.bs-bt-static-motion.theme-eldritch #bs-bt-home-button:hover {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bs-biotracker-settings.theme-holo .menu_button:hover,
+  #bs-biotracker-settings.theme-holo .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+  #bs-biotracker-settings.theme-holo #bs-bt-home-button:hover,
+  #bs-biotracker-settings.theme-eldritch .menu_button:hover,
+  #bs-biotracker-settings.theme-eldritch .bs-bt-home-tile:hover .bs-bt-home-tile__label,
+  #bs-biotracker-settings.theme-eldritch #bs-bt-home-button:hover {
+    animation: none;
+  }
 }
 
 /* ===== 捲动条主题化（1.6.7）：PDA 与族谱窗口里所有会出现的捲动条 =====
