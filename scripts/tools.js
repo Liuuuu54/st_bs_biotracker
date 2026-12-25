@@ -35,6 +35,7 @@ import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AU
 import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
+import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
@@ -174,7 +175,7 @@ import {
 import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
 import { getOrganStorageModifiers, getStorageModifiers } from './placenta_conversion.js';
 import { getMaternalActivity, getCoreConversionFactor, calculateAmorphousLaborSignal,
-  calculateCoreDamage, getCoreState, resolveCervixSqueezeOff, getCoreWindowUsage, resolveCoreFusion, resolveCoreSplit, resolveCoreForcedDetach, resolveProdromalCoreYield, classifyCoreKnockAction, resolveCoreAssist, resolveCoreSummon, resolveCoreDrawResonance } from './symbiotic_core.js';
+  applyCoreDamageBatch, calculateCoreDamage, getCoreState, resolveCervixSqueezeOff, getCoreWindowUsage, resolveCoreFusion, resolveCoreSplit, resolveCoreForcedDetach, resolveProdromalCoreYield, classifyCoreKnockAction, resolveCoreAssist, resolveCoreSummon, resolveCoreDrawResonance } from './symbiotic_core.js';
 import { allocateNourishment } from './nourishment_budget.js';
 import {
   describeHardBlock, AFTERBIRTH_LABELS, AFTERBIRTH_MAX_SEVERITY, AFTERBIRTH_TYPES, advanceAfterbirth, getAfterbirthThreshold, getFluidMotionFactors, applyBellyFluid,
@@ -8259,7 +8260,7 @@ export function getEggDetails(profile, unit, day = profile.pregnant.effectivePre
   const ownDays = getOwnDays(profile.pregnant, unit[0], day);
   const shellStart = getUnitShellStart(profile.pregnant, unit, f => getFetusGrowthShape(profile, f));
   const avgReserve = organs.reduce((sum, o) => sum + (Number(o?.reserve) || 0), 0) / unit.length;
-  const integrity = Math.min(...organs.map(o => clampNumber(o?.integrity, 0, 1, 1)));
+  const integrity = Math.min(...organs.map(o => clampNumber(o?.integrity, shellFloor(ownDays), 1, 1)));
   const amnionDurability = Math.min(...unit.map(f => clampNumber(f.amnionDurability, 0, 100, 100)));
   const shell = { ownDays, shellStart, avgReserve, integrity, amnionDurability };
   return { ...shell, ...describeShell(shell), started: isShellStarted(ownDays, shellStart) };
@@ -8316,7 +8317,7 @@ function wearLaborMembranes(profile) {
     if (!native) {
       const shell = getEggDetails(profile, unit);
       if (getEggPassageForm(shell) === 'shell') {
-        const wear = applyShellNodeWear({ node, totalWeight: total, pressureRatio, integrity: shell.integrity });
+        const wear = applyShellNodeWear({ ownDays: shell.ownDays, node, totalWeight: total, pressureRatio, integrity: shell.integrity });
         for (const organ of organs) organ.integrity = wear.integrity;
         continue;
       }
@@ -8600,6 +8601,7 @@ function enterProdromalStage(profile, female, stage, message, { cue = true } = {
   pregnant.prodromalRemainingHours = getProdromalInitialHours(profile);
   pregnant.prodromalDelayProgressHours = 0;
   pregnant.prodromalLeadEmbryoId = null;
+  pregnant.prodromalSealLoss = 0;
   pregnant.laborPain = 0; base.uterinePressure = Math.max(clampNumber(base.uterinePressure, 0, 9999, 0), Math.ceil(getUterinePressureCap(profile) * 0.66)); // 宫压至少补到自然发动门槛：延产把宫压归零、离场在 50% 就发动、调试直接跳入，否则真实产程模式几乎每次都判宫缩微弱
   profile.pregnant = pregnant;
   updateLaborPain(profile, '产兆前驱', null, 0);
@@ -8744,6 +8746,8 @@ function applyExtendPregnancy(chatState, args) {
     if (getDescentStage(fetus) >= DESCENT_INLET) fetus.descentStage = DESCENT_LOW;
   }
   for (const sac of getAmnionSacs(pregnant)) setSacDurability(sac, AMNION_INTACT);
+  // 延产成功：宫颈重新闭紧，之后延产期内冻结
+  pregnant.cervicalSeal = 100;
   pregnant.extensionCount = count;
   pregnant.extensionUntilDays = untilDays;
   base.stage = '延产期';
@@ -8785,6 +8789,8 @@ function maybeStartLabor(profile, tick, female) {
 
 /** 离场角色的发动期限：满 44 周一定发动，剧情压低宫压或旧存档卡在逾期都不会一路拖下去 */
 const OFFSCREEN_ONSET_DEADLINE_DAYS = 308;
+/** 产兆前驱里孕日照走，但最快仍是 30 倍：时长由分娩倍率决定，照 280 倍走的话半天就多出上百个孕日 */
+const PRODROMAL_GESTATION_SPEED_MAX = 30;
 
 /**
  * 离场角色的足月发动：宫压照同一条时间表累积，过上限一半就直接发动，
@@ -10245,6 +10251,10 @@ function shiftProdromalTime(profile, female, deltaHours) {
     pregnant.effectiveLaborHours = 0;
     pregnant.laborPain = 0;
     pregnant.assistPainBoost = 0;
+    // 只补回这次前驱自然流失的封闭度；原本就有的损耗、用药造成的松动照留
+    if (pregnant.prodromalSealLoss > 0) {
+      pregnant.cervicalSeal = Math.min(100, (getCervicalSeal(profile) ?? 100) + pregnant.prodromalSealLoss);
+    }
     clearProdromalState(pregnant);
     profile.notify = { ...notify, firstly: `${female}进入了${target.stage}`, secondly: `${female}的分娩前兆缓解，回到${target.stage}` };
     return { outcome: 'regressed', deltaHours: delta, remainingHours };
@@ -11191,7 +11201,7 @@ function endRejectionCrisis(profile, female, minutesPassed = 0) {
 
 /** 外力打到这几胎的供养器官：只扣 integrity，同一块只扣一次，孕中孕内胎算宿主的；1.7.1 只管胎盘与不定型（卵黄系的殼与膜留给 1.7.2／1.7.3） */
 const STRAIN_ORGAN_KINDS = new Set(['placenta', 'amorphous']);
-function damageOrgansByStrain(profile, fetuses, struck, kind, magnitude, stage, strain, routine = false) {
+function damageOrgansByStrain(profile, fetuses, struck, kind, magnitude, stage, strain, routine = false, settled = new Set()) {
   const pregnant = profile.pregnant;
   const damage = {};
   const cost = (ORGAN_STRAIN_DAMAGE[kind]?.[magnitude] || 0) * getFetalEventSensitivity(kind, stage) * strain;
@@ -11200,13 +11210,13 @@ function damageOrgansByStrain(profile, fetuses, struck, kind, magnitude, stage, 
   const injuredCores = [];
   for (const fetus of struck) {
     const organ = getOrganOfFetus(pregnant, getEnclosingHost(fetus, fetuses) || fetus);
-    if (!organ || seen.has(organ) || organ.state !== 'active') continue;
+    if (!organ || seen.has(organ) || organ.state !== 'active' || settled.has(String(organ.id))) continue;
     if (organ.kind === 'yolk' && !isOvoviviFetus(fetus)) {
       const shell = getEggDetails(profile, getDeliveryUnit(fetuses, fetus, pregnant));
       for (const item of getShellOrgans(pregnant, fetus)) {
         seen.add(item);
-        const baseDamage = routine ? getOffscreenEggDamage({ base: cost, preScaled: true, care: getPrenatalCareKey(pregnant) }) : cost;
-        const hit = applyEggImpact({ damage: baseDamage, reserve: item.reserve, integrity: shell.integrity, started: shell.started });
+        const baseDamage = routine ? getOffscreenEggDamage({ base: cost, preScaled: true, care: getPrenatalCareKey(pregnant, profile.belief) }) : cost;
+        const hit = applyEggImpact({ ownDays: shell.ownDays, damage: baseDamage, reserve: item.reserve, integrity: shell.integrity, started: shell.started });
         item.reserve = hit.reserve;
         item.integrity = hit.integrity;
         if (hit.integrityLost > 0) damage[item.id] = -hit.integrityLost;
@@ -11216,7 +11226,7 @@ function damageOrgansByStrain(profile, fetuses, struck, kind, magnitude, stage, 
     if (!STRAIN_ORGAN_KINDS.has(organ.kind) || (routine && organ.kind === 'placenta')) continue;
     seen.add(organ);
     const before = clampNumber(organ.integrity, 0, 1, 1);
-    const loss = organ.kind === 'amorphous' ? calculateCoreDamage({ organ, baseDamage: cost, eventKind: kind, isRoutine: routine, careKey: getPrenatalCareKey(pregnant) }).damage
+    const loss = organ.kind === 'amorphous' ? calculateCoreDamage({ organ, baseDamage: cost, eventKind: kind, isRoutine: routine, careKey: getPrenatalCareKey(pregnant, profile.belief) }).damage
       : cost * getOrganStorageModifiers(fetuses.filter(f => organ.embryoIds.includes(f.embryoId)).map(f => f.shellReserve ?? 0)).trauma;
     organ.integrity = Math.round(Math.max(0, before - loss) * 1000) / 1000;
     const applied = Math.round((organ.integrity - before) * 1000) / 1000;
@@ -11237,8 +11247,9 @@ function applyFetalEvent(chatState, args, source = '') {
   if (args?.routineId !== undefined && args?.routineId !== null && String(args.routineId).trim()) {
     return fillRoutineFetalEvent(chatState, female, String(args.routineId).trim(), args?.content);
   }
-  const kind = String(args?.kind || '').trim();
+  const kind = resolveFetalEventKind(String(args?.kind || '').trim());
   const meta = FETAL_EVENT_KINDS[kind];
+  if (['organ', 'system'].includes(meta?.group)) return skip(`${kind} 由系统或 bsReproductiveCare 写入。`);
   if (!meta) return skip(`unknown kind ${kind || '(empty)'}.`);
   const time = typeof args?.time === 'string' ? args.time.trim() : '';
   const content = typeof args?.content === 'string' ? args.content.trim() : '';
@@ -11265,6 +11276,10 @@ function applyFetalEvent(chatState, args, source = '') {
   const stage = String(base.stage || '');
   const minutesPassed = Math.max(0, Number(chatState.minutesPassed) || 0);
   const today = getStoryDayIndex(minutesPassed);
+  // 同一次治疗已由器官处置结算、或那天服下的药已在生效：不再另算一份健康
+  if (meta.group === 'care' && events.some((event) => FETAL_EVENT_KINDS[event.kind]?.group === 'organ' && String(event.kind).endsWith('_repair') && event.counted !== false
+    && Number(event.storyDayIndex) === today && event.content === content)) return skip('这次治疗已由 bsReproductiveCare 结算，不重复计算。');
+  if (['medicine', 'checkup'].includes(kind) && hasSettledDrugFor(profile, content, today)) return skip('这份药的药效已由 bsReproductiveIntervention 结算，不重复计算。');
   const hasIndex = args?.fetusIndex !== undefined && args?.fetusIndex !== null;
   let targets;
   if (hasIndex) {
@@ -11358,9 +11373,11 @@ function applyFetalEvent(chatState, args, source = '') {
     base.uterinePressure = clampNumber(before + FETAL_EVENT_PRESSURE[magnitude] * strain, 0, cap, before);
     pressure = Math.round((base.uterinePressure - before) * 100) / 100;
   }
-  // 外力剩下的打到供养器官（只扣 integrity）；同一天同类已结算的胎不再算
+  // 外力剩下的打到供养器官（只扣 integrity）；同一天同类已结算的胎不再算，同一件事已由 bsReproductiveCare 扣过的器官也不再扣
+  const settled = new Set(events.filter((event) => FETAL_EVENT_KINDS[event.kind]?.group === 'organ' && Number(event.storyDayIndex) === today && event.content === content)
+    .flatMap((event) => Object.keys(event.organs || {}).filter((id) => event.organs[id] < 0)));
   const organs = meta.group === 'harm' && !allOrNone && Object.keys(effects).length > 0
-    ? damageOrgansByStrain(profile, fetuses, targets.filter((fetus) => !blocked.includes(fetus)), kind, magnitude, stage, strain)
+    ? damageOrgansByStrain(profile, fetuses, targets.filter((fetus) => !blocked.includes(fetus)), kind, magnitude, stage, strain, false, settled)
     : {};
   const organHit = Object.keys(organs).length > 0;
 
@@ -11413,11 +11430,11 @@ function applyFetalEvent(chatState, args, source = '') {
   next.profile = profile;
   chatState.characters[female] = next;
   if (!counted) {
-    return { applied: true, message: `bsFetalEvent recorded for ${female}: ${kind} already counted today (or capped), so it has no further effect.` };
+    return { applied: true, message: `bsFetalEvent recorded for ${female}: ${getFetalEventToolKind(kind)} already counted today (or capped), so it has no further effect.` };
   }
   const partial = blocked.length > 0 ? ` ${blocked.length} fetus(es) already had ${kind} counted today.` : '';
   const verdict = allOrNone ? ` 胚前期全有或全无：${lost.length} 胎停止发育，${spared.length} 胎未受影响。` : '';
-  return { applied: true, message: `bsFetalEvent applied to ${female}: ${kind}${change ? ` ${change}` : ''}.${partial}${verdict}` };
+  return { applied: true, message: `bsFetalEvent applied to ${female}: ${getFetalEventToolKind(kind)}${change ? ` ${change}` : ''}.${partial}${verdict}` };
 }
 
 /**
@@ -14633,7 +14650,317 @@ function applyProlapseExperience(chatState, args) {
   return { applied: true, message: `bsRecordExperience prolapse ${action} applied to ${female}: ${result.message}${content ? `（${content}）` : ''}。` };
 }
 
-export function applyToolCall(chatState, call, { diaryEnabled = true } = {}) {
+/** 羊膜处置的对象：普通胎囊（蛋的内膜不收），共囊算一个 */
+function getCareSacs(profile, fetuses, wanted) {
+  return getAmnionSacs(profile.pregnant)
+    .filter((sac) => !sac.members.some((fetus) => getOrganOfFetus(profile.pregnant, fetus)?.kind === 'yolk'))
+    .filter((sac) => !wanted || sac.members.includes(wanted));
+}
+
+/**
+ * 一次处置涉及的实体（同一块胎盘、同一颗核、同一颗蛋、同一个羊膜囊、宫颈各算一个）。
+ * 每个实体 { ids 器官编号, members 胎儿编号, before, plan(degree) → { after, note }, commit(after) }
+ */
+function listCareUnits(profile, target, operation, wanted) {
+  const pregnant = profile.pregnant;
+  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+  const repairing = operation === 'repair';
+  const round = (value) => Math.round(value * 1000) / 1000;
+  if (target === 'cervix') {
+    const limit = getCervixRepairLimit(String(profile.base?.stage || ''));
+    if (limit === null) return [];
+    const before = getCervicalSeal(profile);
+    return [{ ids: [], members: [], before, plan: (degree) => (before >= limit ? { after: before, note: `封闭度已达这个阶段能修到的上限 ${limit}` }
+      : { after: Math.min(limit, before + CARE_MEMBRANE[degree]) }), commit: (after) => { pregnant.cervicalSeal = after; } }];
+  }
+  if (target === 'amnion') {
+    return getCareSacs(profile, fetuses, wanted).map((sac) => {
+      const before = getSacDurability(sac);
+      return { ids: [], members: sac.members.map((fetus) => fetus.embryoId), before,
+        plan: (degree) => (before <= 0 ? { after: before, note: '羊膜已破，不能修复' } : { after: Math.min(AMNION_INTACT, before + CARE_MEMBRANE[degree]) }),
+        commit: (after) => setSacDurability(sac, after) };
+    });
+  }
+  const units = [];
+  const seen = new Set();
+  // 孕中孕内胎跟着宿主的供养器官
+  const hosts = (wanted ? [wanted] : fetuses.filter(isImplantedFetus)).map((fetus) => getEnclosingHost(fetus, fetuses) || fetus);
+  for (const fetus of hosts) {
+    const organ = getOrganOfFetus(pregnant, fetus);
+    if (!organ || organ.state !== 'active' || seen.has(organ)) continue;
+    if (target === 'shell') {
+      if (organ.kind !== 'yolk' || isOvoviviFetus(fetus)) continue;
+      const shell = getShellOrgans(pregnant, fetus);
+      shell.forEach((item) => seen.add(item));
+      const unit = getDeliveryUnit(fetuses, fetus, pregnant);
+      const egg = getEggDetails(profile, unit);
+      const floor = shellFloor(egg.ownDays);
+      const before = egg.integrity;
+      units.push({ ids: shell.map((item) => item.id), members: unit.map((member) => member.embryoId), before,
+        plan: (degree) => (!egg.started ? { after: before, note: '蛋壳还没形成' }
+          : repairing && before <= 0 ? { after: before, note: '已经失壳，不能靠修复长回来' }
+            : { after: round(repairing ? Math.min(1, before + CARE_INTEGRITY[degree]) : Math.max(floor, before - CARE_INTEGRITY[degree])) }),
+        commit: (after) => shell.forEach((item) => { item.integrity = after; }) });
+      continue;
+    }
+    if (organ.kind !== (target === 'core' ? 'amorphous' : 'placenta')) continue;
+    seen.add(organ);
+    const before = clampNumber(organ.integrity, 0, 1, 1);
+    let struck = null;
+    units.push({ ids: [organ.id], members: [...organ.embryoIds], before,
+      plan: (degree) => {
+        if (repairing) return { after: round(Math.min(1, before + CARE_INTEGRITY[degree])) };
+        if (target === 'placenta') return { after: round(Math.max(0, before - CARE_INTEGRITY[degree])) };
+        // 共核越多胎越稳：沿用外力伤核的稳定倍率
+        [struck] = applyCoreDamageBatch({ organs: [organ], baseDamage: CARE_INTEGRITY[degree], explicitCoreDamage: true });
+        return { after: struck.integrityAfter };
+      },
+      commit: (after) => {
+        organ.integrity = after;
+        if (!struck) return;
+        organ.position = struck.nextPosition;
+        if (struck.clearCompressed) releaseCompression(organ);
+      } });
+  }
+  return units;
+}
+
+const CARE_TARGET_LABELS = Object.freeze({ placenta: '胎盘', core: '共生核', shell: '蛋壳', amnion: '羊膜', cervix: '宫颈' });
+const CARE_MISSING = Object.freeze({
+  placenta: '没有可处置的胎盘。', core: '没有可处置的共生核。', shell: '没有可处置的蛋壳。', amnion: '没有可修复的羊膜囊（蛋的内膜不适用）。',
+  cervix: '产兆前驱与产程中不能修复宫颈封闭度。',
+});
+
+/**
+ * 主动处置（1.7.6）：明写的法术、手术、药剂、外力直接损伤或修复孕期的器官。
+ * 同一实体每个故事日每个方向一次（先伤后修可以）；被动损伤、自然再生与持续药效不占次数。
+ * 只动完整度／耐久／封闭度本身，不另扣健康、不加宫压；纪录与胎儿事件同一堆。
+ */
+function applyOrganCare(chatState, args, skip) {
+  const female = String(args.female).trim();
+  const target = String(args.target);
+  const operation = String(args.operation);
+  const degree = String(args?.degree || '');
+  if (!CARE_DEGREES.includes(degree)) return skip(`degree 必须是 ${CARE_DEGREES.join('、')}。`);
+  const next = cloneValue(chatState.characters[female]);
+  const profile = next.profile;
+  const pregnant = profile.pregnant || {};
+  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
+  const stage = String(profile.base?.stage || '');
+  if (getCervicalSeal(profile) === null || !fetuses.some(isImplantedFetus)) return skip('没有怀孕。');
+  if (target === 'shell' && !PREGNANCY_STAGES.includes(stage)) return skip('蛋壳只能在妊娠期间处置。');
+  const hasIndex = args.fetusIndex !== undefined && args.fetusIndex !== null;
+  if (hasIndex && target === 'cervix') return skip('cervix 不分胎儿，不给 fetusIndex。');
+  const wanted = hasIndex ? resolveVisibleFetus(fetuses, args.fetusIndex) : null;
+  if (hasIndex && (!wanted || !isImplantedFetus(wanted))) return skip('invalid fetusIndex.');
+  const units = listCareUnits(profile, target, operation, wanted);
+  if (!units.length) return skip(CARE_MISSING[target]);
+
+  const kind = `${target}_${operation}`;
+  const events = normalizeFetalEventList(pregnant.fetalEvents);
+  const minutesPassed = Math.max(0, Number(chatState.minutesPassed) || 0);
+  const today = getStoryDayIndex(minutesPassed);
+  const todays = events.filter((event) => event.counted !== false && Number(event.storyDayIndex) === today);
+  const touches = (event, unit) => (unit.ids.length ? unit.ids.some((id) => Object.hasOwn(event.organs || {}, String(id)))
+    : target === 'cervix' || Object.values(event.effects || {}).some((effect) => (effect?.members || []).some((id) => unit.members.includes(id))));
+  const nameOf = (unit) => (target === 'cervix' ? '宫颈' : getFluidPoolLabel(profile, unit.members));
+  const organs = {};
+  const effects = {};
+  const changed = [];
+  const notes = [];
+  const note = (unit, text) => { if (nameOf(unit)) notes.push(`${nameOf(unit)}：${text}`); };
+  for (const unit of units) {
+    if (todays.some((event) => event.kind === kind && touches(event, unit))) { note(unit, '今天已经做过同一种处置'); continue; }
+    // 同一次治疗已经以胎儿事件记过照料
+    if (operation === 'repair' && todays.some((event) => FETAL_EVENT_KINDS[event.kind]?.group === 'care' && event.content === args.content && event.origin !== 'routine')) {
+      note(unit, '这次治疗已随胎儿事件结算');
+      continue;
+    }
+    // 同一件外伤、过劳已由胎儿事件扣过器官，不再扣一次
+    if (operation === 'damage' && todays.some((event) => FETAL_EVENT_KINDS[event.kind]?.group === 'harm' && event.content === args.content && touches(event, unit))) {
+      note(unit, '这件事的损伤已随胎儿事件结算');
+      continue;
+    }
+    const plan = unit.plan(degree);
+    const delta = Math.round((plan.after - unit.before) * 1000) / 1000;
+    if (plan.note || !delta) { note(unit, plan.note || (operation === 'repair' ? '已经完好' : '已到最低')); continue; }
+    unit.commit(plan.after);
+    if (unit.ids.length) for (const id of unit.ids) organs[String(id)] = delta;
+    else if (target === 'amnion') effects[String(unit.members[0])] = { amnion: delta, members: unit.members };
+    changed.push({ unit, delta, after: plan.after });
+  }
+  if (!changed.length) return skip(notes.join('；') || '没有变化。');
+
+  const sequence = (events.at(-1)?.sequence || 0) + 1;
+  events.push({
+    id: `${sequence}`, sequence, time: args.time, minutesPassed, storyDayIndex: today, kind, change: `${degree}_${operation === 'repair' ? 'increase' : 'decrease'}`,
+    scope: hasIndex ? 'one' : 'all', embryoIds: changed.flatMap(({ unit }) => unit.members), content: args.content,
+    ...(args.pin === true ? { pin: true } : {}), effects,
+    ...(Object.keys(organs).length ? { organs } : {}), ...(target === 'cervix' ? { cervix: changed[0].delta } : {}), counted: true,
+  });
+  pregnant.fetalEvents = events;
+  compactFetalEvents(pregnant, chatState.reproductiveSettings, minutesPassed);
+  const label = CARE_TARGET_LABELS[target];
+  const shown = changed.filter(({ unit }) => nameOf(unit));
+  if (shown.length) {
+    const who = target !== 'cervix' && units.filter(nameOf).length > 1 ? `${shown.map(({ unit }) => nameOf(unit)).join('、')}的` : '';
+    const what = operation === 'repair' ? `${label}得到修复` : target === 'placenta' ? '胎盘机能受损' : `${label}受损`;
+    profile.notify = { ...(profile.notify || {}), secondly: `${who}${what}（${describeFetalEventMagnitude(`${degree}_increase`)}）` };
+  }
+  profile.pregnant = pregnant;
+  next.profile = profile;
+  chatState.characters[female] = next;
+  const scale = ['amnion', 'cervix'].includes(target) ? 1 : 100;
+  const detail = shown.map(({ unit, delta, after }) => `${nameOf(unit)} ${delta > 0 ? '+' : ''}${Math.round(delta * scale * 10) / 10} → ${Math.round(after * scale * 10) / 10}`).join('，');
+  return { applied: true, message: `bsReproductiveCare applied to ${female}: ${target} ${operation} ${degree}${detail ? `（${detail}）` : ''}.${notes.length ? ` Not changed: ${notes.join('；')}.` : ''}` };
+}
+
+/** 护理方针（1.7.6）：跟着这次妊娠或假孕；只影响之后的镜头外日常，不产生胎儿事件，也不改她的认知 */
+function applyCarePolicy(chatState, female, operation, skip) {
+  const profile = chatState.characters[female].profile;
+  const pseudo = profile?.base?.stage === '假孕期';
+  if (!pseudo && !getImplantedFetuses(profile).length) return skip('目前没有妊娠或假孕可以设定护理方针。');
+  const next = cloneValue(chatState.characters[female]);
+  if (operation === 'reset') delete next.profile.pregnant.prenatalCare;
+  else next.profile.pregnant.prenatalCare = operation;
+  chatState.characters[female] = next;
+  const label = PRENATAL_CARE_LEVELS[getPrenatalCareKey(next.profile.pregnant, next.profile.belief)].label;
+  return { applied: true, message: `bsReproductiveCare applied to ${female}: policy ${operation}（目前：${label}${pseudo ? '；假孕没有胎儿，不产生胎儿事件' : ''}）；不代表她知不知道自己怀孕。` };
+}
+
+/** bsReproductiveCare 的入口：宫脱与羊水转给原本的结算，其余走 applyOrganCare */
+function applyReproductiveCare(chatState, args) {
+  const female = String(args?.female || '').trim();
+  const skip = (reason) => ({ applied: false, message: `bsReproductiveCare skipped for ${female || '(empty)'}: ${reason}` });
+  if (!chatState.characters?.[female]) return skip('unknown character.');
+  const target = String(args?.target || '').trim();
+  const operation = String(args?.operation || '').trim();
+  if (!CARE_TARGETS.includes(target)) return skip(`target 必须是 ${CARE_TARGETS.join('、')}。`);
+  if (!CARE_OPERATIONS[target].includes(operation)) return skip(`${target} 的 operation 必须是 ${CARE_OPERATIONS[target].join('、')}。`);
+  const time = typeof args.time === 'string' ? args.time.trim() : '';
+  const content = typeof args.content === 'string' ? args.content.trim() : '';
+  if (!time || !content) return skip('time and content are required.');
+  if (args.pin !== undefined && typeof args.pin !== 'boolean') return skip('pin must be a boolean.');
+  const only = (key, allowed) => args[key] === undefined || args[key] === null || allowed;
+  if (!only('degree', !['prolapse', 'policy'].includes(target))) return skip(`${target} 的轻重写在 operation，不给 degree。`);
+  if (!only('fetusIndex', target !== 'prolapse')) return skip('prolapse 不分胎儿，不给 fetusIndex。');
+  if (!only('hours', target === 'prolapse' && operation === 'support')) return skip('hours 只给 prolapse 的 support。');
+  if (!only('independentCause', target === 'fluid')) return skip('independentCause 只给 fluid。');
+  if (target === 'policy') {
+    const extra = ['fetusIndex', 'hours', 'independentCause', 'pin'].filter((key) => args[key] !== undefined && args[key] !== null);
+    if (extra.length) return skip(`policy 不给 ${extra.join('、')}。`);
+    return applyCarePolicy(chatState, female, operation, skip);
+  }
+  const relabel = (result, from, to) => ({ ...result, message: String(result.message).replace(from, to) });
+  if (target === 'prolapse') {
+    return relabel(applyProlapseExperience(chatState, { female, action: 'prolapse', time, content, prolapse: operation, ...(args.hours === undefined ? {} : { hours: args.hours }) }),
+      'bsRecordExperience prolapse', 'bsReproductiveCare prolapse');
+  }
+  if (target === 'fluid') {
+    if (!CARE_DEGREES.includes(args.degree)) return skip(`degree 必须是 ${CARE_DEGREES.join('、')}。`);
+    const { fetusIndex, independentCause, pin } = args;
+    return relabel(applyFetalEvent(chatState, { female, time, content, kind: `fluid_${operation}`, change: `${args.degree}_${operation}`,
+      ...(fetusIndex === undefined ? {} : { fetusIndex }), ...(independentCause === undefined ? {} : { independentCause }), ...(pin === undefined ? {} : { pin }) }),
+    'bsFetalEvent', 'bsReproductiveCare');
+  }
+  return applyOrganCare(chatState, { ...args, female, time, content }, skip);
+}
+
+const COMPANION_ARG_KEYS = new Set(['female', 'action', 'time', 'partner', 'content', 'bond']);
+const COMPANION_BOND_KEYS = Object.freeze(['knows', 'livingTogether', 'activeCare', 'empathyPact']);
+/** 伴侣与怀孕的她（1.7.6，bsRecordExperience action=companion）：伴侣知不知情、同住、照护、共感契约；只记剧情写明的事实 */
+function applyCompanionBond(chatState, args) {
+  const female = String(args?.female || '').trim();
+  const partner = String(args?.partner || '').trim();
+  const skip = (reason) => ({ applied: false, message: `bsRecordExperience companion skipped for ${female || '(empty)'}: ${reason}` });
+  if (!isCouvadeOn(chatState)) return skip('伴孕反应已在系统页关闭。');
+  const profile = chatState.characters?.[female]?.profile;
+  if (!profile) return skip('unknown character.');
+  if (!partner || partner === female) return skip('partner 必须是另一个人。');
+  if (!isCouvadePartnerRegistered(chatState, partner)) return skip(`${partner} 没有注册。`);
+  if (!String(args.time || '').trim()) return skip('time is required.');
+  if (!String(args.content || '').trim()) return skip('content is required（一句话写剧情依据）.');
+  const extra = Object.keys(args).filter((key) => !COMPANION_ARG_KEYS.has(key));
+  if (extra.length) return skip(`含不属于该 action 的参数：${extra.join('、')}。`);
+  const bond = args.bond;
+  const keys = bond && typeof bond === 'object' && !Array.isArray(bond) ? Object.keys(bond) : [];
+  if (!keys.length || keys.some((key) => !COMPANION_BOND_KEYS.includes(key) || typeof bond[key] !== 'boolean')) return skip(`bond 至少给一项布尔值：${COMPANION_BOND_KEYS.join('、')}。`);
+  ensurePregnancyKey(profile.pregnant);
+  if (profile.base?.stage === '假孕期' && profile.pregnant && !profile.pregnant.pseudoKey) profile.pregnant.pseudoKey = `pseudo:${female}:${Math.max(0, Number(chatState.minutesPassed) || 0)}`;
+  const { skipped } = setCouvadeBond(chatState, partner, female, bond);
+  if (!skipped) syncViewWithKnows(chatState, partner, female, bond.knows);
+  if (skipped && keys.every((key) => ['knows', 'activeCare'].includes(key))) return skip('目前没有妊娠或假孕，knows 与 activeCare 没有记下。');
+  return { applied: true, message: `bsRecordExperience companion applied: ${partner} 对 ${female} 的陪伴状态已记录。${skipped ? '目前没有妊娠或假孕，knows 与 activeCare 没有记下。' : ''}` };
+}
+
+const PHYSIOLOGY_TOOL_KEYS = Object.freeze({
+  state: ['state'], derived: ['derivedType', 'hours', 'partner'], body: ['body', 'outletLayout', 'hours', 'partner'], fetus: ['fetusIndex', 'gender'],
+});
+/** bsPhysiology（1.7.6）：身体步调、衍生转化、身体转化、胎儿性转的入口；结算与旧的 bsRecordExperience transform／physiology 同一处 */
+function applyPhysiologyTool(chatState, args) {
+  const female = String(args?.female || '').trim();
+  const action = String(args?.action || '').trim();
+  const skip = (reason) => ({ applied: false, message: `bsPhysiology skipped for ${female || '(empty)'}: ${reason}` });
+  if (!Object.hasOwn(PHYSIOLOGY_TOOL_KEYS, action)) return skip(`action 必须是 ${Object.keys(PHYSIOLOGY_TOOL_KEYS).join('、')}。`);
+  const allowed = ['female', 'action', 'time', 'content', ...PHYSIOLOGY_TOOL_KEYS[action]];
+  const extra = Object.keys(args).filter((key) => !allowed.includes(key) && args[key] !== undefined && args[key] !== null);
+  if (extra.length) return skip(`含不属于 ${action} 的参数：${extra.join('、')}。`);
+  const main = PHYSIOLOGY_TOOL_KEYS[action][0];
+  if (args[main] === undefined || args[main] === null || (action === 'body' && args[main] === '')) return skip(`${main} is required.`);
+  const result = action === 'state' ? applyPhysiologyState(chatState, args) : applyDerivedTransform(chatState, args);
+  return { ...result, message: String(result.message).replace(/^bsRecordExperience (?:physiology|transform)/, `bsPhysiology ${action}`) };
+}
+
+/** 旧的 bsRecordExperience action=transform／physiology 与 bsPhysiology 对应到同一种内容；不是就回空字串 */
+function getPhysiologyAction(name, args) {
+  const action = String(args?.action || '');
+  if (name === 'bsPhysiology') return action;
+  if (name !== 'bsRecordExperience') return '';
+  if (action === 'physiology') return 'state';
+  if (action !== 'transform') return '';
+  const given = (key) => args?.[key] !== undefined && args[key] !== null && args[key] !== '';
+  return given('fetusIndex') ? 'fetus' : given('body') ? 'body' : 'derived';
+}
+
+const PHYSIOLOGY_STATE_KEYS = new Set(['name', 'clear', 'gestation', 'gestationDays', 'labor', 'need', 'duration', 'hours', 'condition']);
+/** 具名的身体步调状态（1.7.6，bsRecordExperience action=physiology）：建立、修改（同名）或解除；玩家设的动不了 */
+function applyPhysiologyState(chatState, args) {
+  const female = String(args?.female || '').trim();
+  const skip = (reason) => ({ applied: false, message: `bsRecordExperience physiology skipped for ${female || '(empty)'}: ${reason}` });
+  const character = chatState.characters?.[female];
+  if (!character) return skip('unknown character.');
+  if (getWombReturnHost(character)) return skip('她正在别人体内作为胎儿，生理状态已冻结。');
+  const time = typeof args.time === 'string' ? args.time.trim() : '';
+  const content = typeof args.content === 'string' ? args.content.trim() : '';
+  if (!time) return skip('time is required.');
+  if (!content) return skip('content is required（一句话写剧情或设定的依据）.');
+  const input = args.state;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return skip('state is required.');
+  const extra = Object.keys(input).filter((key) => !PHYSIOLOGY_STATE_KEYS.has(key));
+  if (extra.length) return skip(`state 含不认得的参数：${extra.join('、')}。`);
+  if (input.clear !== undefined && typeof input.clear !== 'boolean') return skip('clear must be a boolean.');
+  const next = cloneValue(character);
+  const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+  const result = input.clear === true ? clearSpeedState(next.profile, input.name)
+    : setSpeedState(next.profile, { ...input, reason: content }, { source: 'model', now });
+  if (!result.ok) return skip(result.message);
+  next.profile.bio = { ...(next.profile.bio || {}), gestationEffectiveSpeed: getGestationEffectiveSpeed(next.profile) };
+  next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}的身体步调${result.message}` };
+  chatState.characters[female] = next;
+  return { applied: true, message: `bsRecordExperience physiology applied to ${female}: ${result.message}。` };
+}
+
+export function applyToolCall(chatState, call, options = {}) {
+  const result = runToolCall(chatState, call, options);
+  // 伴孕反应：阶段、关系、知情可能刚变
+  if (result?.applied) {
+    settlePregnancyViews(chatState);
+    settleCouvade(chatState, { listOwn: listActiveSymptomEntries });
+  }
+  return result;
+}
+
+function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
   if (!diaryEnabled && String(call?.name || '').trim() === 'bsWriteDiary') {
     return { applied: false, message: 'bsWriteDiary skipped: 日记系统已在系统页关闭。' };
   }

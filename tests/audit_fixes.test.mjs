@@ -65,7 +65,7 @@ test('bsAbortion 假孕期无胎儿被拒绝，不记流产经验', () => {
   const cs = makeChatState(makeCharacter({ base: { stage: '假孕期', days: 2, race: '人类' } }));
   const result = applyToolCall(cs, { name: 'bsAbortion', arguments: { female: 'F' } });
   assert.equal(result.applied, false);
-  assert.match(result.message, /bsSetMenstrualPhases/);
+  assert.match(result.message, /bsReproductiveIntervention effect=phase、stage=月经期/);
   assert.notEqual(cs.characters.F.profile.base.stage, '产后恢复');
   assert.notEqual(cs.characters.F.profile.experience.miscarriageExperience, 1);
 });

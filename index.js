@@ -6911,12 +6911,16 @@ function buildFetalEventTimelineView(pregnant) {
     const health = effects.map((effect) => Number(effect?.health) || 0).filter((value) => value !== 0);
     const affinity = effects.map((effect) => Number(effect?.affinity) || 0).filter((value) => value !== 0);
     const signed = (value) => `${value > 0 ? '+' : ''}${formatFixedDisplay(value, 1)}`;
+    // 生殖处置：同一颗蛋的多个卵黄数值相同，只写一次
+    const care = FETAL_EVENT_KINDS[event.kind]?.group === 'organ'
+      ? [...new Set([...Object.values(event.organs || {}).map((value) => value * 100), ...effects.map((effect) => effect?.amnion), event.cervix].map(Number).filter(Boolean))] : [];
     // 胚前期全有或全无：不是扣血，是逐胎判死活
     const lostCount = effects.filter((effect) => effect?.lost === true).length;
     const effectText = event.allOrNone ? `全有或全无：${lostCount} 胎停止发育，${Math.max(0, ids.length - lostCount)} 胎未受影响` : [
       health.length ? `健康 ${health.map(signed).join('／')}` : '',
       affinity.length ? `亲和 ${affinity.map(signed).join('／')}` : '',
       fluid && fluidMl ? (fluidMl > 0 ? '羊水增多' : '羊水减少') : '',
+      care.length ? care.map(signed).join('／') : '',
       Number(event.pressure) > 0 ? `宫压 +${formatFixedDisplay(event.pressure, 0)}` : '',
     ].filter(Boolean).join('，');
     return {
@@ -6949,7 +6953,7 @@ const COGNITION_LEGEND = Object.freeze([['is-method-perception', '感知'], ['is
 function renderFetalEventTimeline(view) {
   const events = Array.isArray(view?.events) ? view.events : [];
   if (events.length === 0 && !view?.earlier) return '';
-  const groupLabels = { harm: '伤害', care: '照料', affinity: '亲和', fluid: '羊水' };
+  const groupLabels = { harm: '伤害', care: '照料', affinity: '亲和', fluid: '羊水', organ: '器官', system: '纪录' };
   return `<div class="bs-bt-track-section"><div class="bs-bt-track-section-title">胎儿事件</div>
     ${view.earlier ? `<div class="bs-bt-track-description-empty">${escapeHtml(view.earlier)}</div>` : ''}
     ${renderTimelineLegend(events.some(item => item.group === 'fluid') ? [...FETAL_EVENT_LEGEND, ['is-fluid', '羊水']] : FETAL_EVENT_LEGEND)}
@@ -6959,7 +6963,7 @@ function renderFetalEventTimeline(view) {
           <details class="bs-bt-track-card bs-bt-cognition-entry" data-timeline-entry="${escapeHtml(item.key)}">
             <summary class="bs-bt-track-card-title"><span>${item.pin ? PIN_BADGE_HTML : ''}${escapeHtml(item.time)} · ${escapeHtml(item.label)} · ${escapeHtml(item.target)}</span></summary>
             <div class="bs-bt-track-card-note">${escapeHtml(item.content)}</div>
-            <div class="bs-bt-track-card-note bs-bt-fetal-event-effect">${item.counted ? escapeHtml(item.effectText || groupLabels[item.group] || '') : item.group === 'fluid' ? '羊水量未变，只留纪录' : `${escapeHtml(groupLabels[item.group] || '')}：当天同类已计，只留纪录`}</div>
+            <div class="bs-bt-track-card-note bs-bt-fetal-event-effect">${item.counted ? escapeHtml(item.effectText || groupLabels[item.group] || '') : item.group === 'fluid' ? '羊水量未变，只留纪录' : item.group === 'system' ? '只改性别，健康与孕程不变' : `${escapeHtml(groupLabels[item.group] || '')}：当天同类已计，只留纪录`}</div>
           </details>
         </li>`).join('')}
       </ol>
