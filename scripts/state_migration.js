@@ -11,8 +11,10 @@ import {
   computePostpartumRecoveryDays,
   getRaceComponents,
   getBloodlineInfo,
+  getRacePhysiologyOverride,
   getRecoveryCoefficientByRace,
   getWeightedRaceParts,
+  pickDominantRaceName,
 } from './race_config.js';
 import { MENSTRUAL_STAGE_DAYS } from './stage_config.js';
 import { eggQualityFromVitalityLevel, normalizeEggQuality } from './egg_quality.js';
@@ -24,7 +26,7 @@ import { migrateGestationFluid } from './gestation_pools.js';
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 25;
+export const CHAT_STATE_SCHEMA_VERSION = 26;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -338,6 +340,8 @@ function migrateCharacterV14ToV15(character) {
   const fetuses = Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : [];
   if (pregnant && typeof pregnant === 'object' && !pregnant.prenatalCare && fetuses.some((fetus) => fetus && !fetus.pendingImplantation)) {
     pregnant.prenatalCare = 'normal';
+    // 只是补预设，不是她知道怀孕的证据（v26 推认知时跳过）
+    pregnant.prenatalCareAssumed = true;
   }
 }
 
@@ -427,6 +431,78 @@ function migrateCharacterV24ToV25(character) {
   if (character?.profile) migrateGestationFluid(character.profile);
 }
 
+/** 1.7.6 以前「扩容」的症状编号换到哪里：意思没变的沿用旧风味，其余（储奶、极性容量）作废 */
+const EXPANSION_SYMPTOM_IDS = Object.freeze({
+  'expansion:food': 'somatic:cravingFood', 'expansion:thirst': 'somatic:cravingDrink', 'expansion:stool': 'somatic:gasBloat',
+  'expansion:sleep': 'boon:sleep', 'expansion:odor': 'boon:odor', 'expansion:companionship': 'boon:companionship',
+});
+const NEED_VALUE_KEYS = Object.freeze(['excretion', 'hunger', 'urine', 'stool', 'food', 'thirst', 'sleep', 'milk', 'odor', 'companionship',
+  'excretionCap', 'hungerCap', 'excretionSynced', 'hungerSynced']);
+
+/**
+ * 1.7.6 怪鱼类由卵胎生改为卵生：已经怀上的（含未着床、滞育的胚胎）照旧怀完——胚型、生长型（even）与
+ * 母体的子宫乳适应都照受孕当时；孕速本来就没变。使用者自订过怪鱼类胚型或生长型的，照自订的走。
+ */
+function keepOvoviviFish(profile) {
+  const race = '怪鱼类';
+  const override = getRacePhysiologyOverride(race);
+  if (override?.embryoType) return;
+  const base = profile.base || {};
+  const motherIsFish = pickDominantRaceName(base.race || '人类', base.bloodline || null) === race;
+  const fetuses = [...(Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : []),
+    ...(Array.isArray(base.dormantEmbryos) ? base.dormantEmbryos : []).map((item) => item?.fetus)];
+  for (const fetus of fetuses) {
+    if (!fetus || typeof fetus !== 'object') continue;
+    if (motherIsFish) fetus.keptMotherOvovivi = true;
+    if (pickDominantRaceName(fetus.race, fetus.bloodline, base.race || null, base.bloodline || null, fetus) !== race) continue;
+    if (!fetus.embryoType) fetus.embryoType = '卵胎生';
+    if (!override?.fetalGrowthShape) fetus.keptGrowthShape = 'even';
+  }
+}
+
+/**
+ * 1.7.6 知孕与护理分开：旧档有明确护理档位（只有她知道怀孕才会给）推成 convinced，档位留作方针；
+ * 未察觉、没设定或系统补的预设都没有证据，认知保持未知，不补问模型。
+ */
+function migratePregnancyBelief(profile) {
+  const pregnant = profile.pregnant;
+  if (!pregnant || typeof pregnant !== 'object') return;
+  const care = pregnant.prenatalCare;
+  const assumed = pregnant.prenatalCareAssumed === true;
+  delete pregnant.prenatalCareAssumed;
+  if (care === 'unaware') delete pregnant.prenatalCare;
+  else if (care && !assumed && !profile.belief) profile.belief = { pregnancyBelief: 'convinced' };
+}
+
+/** v25 → v26（1.7.6 妊娠增益取代扩容、保留怀孕中的怪鱼类）：清掉 pregnant.expansion，超过 150 的需求夹回 150，症状风味与导演记号换编号 */
+function migrateCharacterV25ToV26(character) {
+  const profile = character?.profile;
+  if (!profile || typeof profile !== 'object') return;
+  keepOvoviviFish(profile);
+  const { pregnant, metabolism, base } = profile;
+  migratePregnancyBelief(profile);
+  if (pregnant && typeof pregnant === 'object') {
+    delete pregnant.expansion;
+    if (pregnant.boons === undefined) pregnant.boons = null;
+  }
+  if (metabolism && typeof metabolism === 'object') {
+    for (const key of NEED_VALUE_KEYS) if (Number(metabolism[key]) > 150) metabolism[key] = 150;
+    if (Math.abs(Number(metabolism.flux)) > 150) metabolism.flux = Math.sign(Number(metabolism.flux)) * 150;
+  }
+  for (const flavors of [profile.symptomFlavors, profile.symptomFlavorCarryover]) {
+    if (!flavors || typeof flavors !== 'object') continue;
+    for (const id of Object.keys(flavors).filter((item) => item.startsWith('expansion:'))) {
+      const next = EXPANSION_SYMPTOM_IDS[id];
+      if (next && !flavors[next]) flavors[next] = flavors[id];
+      delete flavors[id];
+    }
+  }
+  const renameIds = (list) => [...new Set(list.map((id) => (String(id).startsWith('expansion:') ? EXPANSION_SYMPTOM_IDS[id] : id)).filter(Boolean))];
+  for (const [holder, key] of [[base?.bodyCueSnapshot, 'symptoms'], [base?.bodyCueSnapshot, 'symptomsSeen'], [base?.bodyCueHeld, 'ids']]) {
+    if (Array.isArray(holder?.[key])) holder[key] = renameIds(holder[key]);
+  }
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -459,6 +535,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   22: migrateCharacterV22ToV23,
   23: migrateCharacterV23ToV24,
   24: migrateCharacterV24ToV25,
+  25: migrateCharacterV25ToV26,
 });
 
 export function getChatStateSchemaVersion(chatState) {

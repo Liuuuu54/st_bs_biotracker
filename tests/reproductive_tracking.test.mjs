@@ -77,36 +77,36 @@ test('child identity differs from genetic fathers; omitted and null fields stay 
   assert.equal(call(s, 'bsRecordExperience', { ...args, childIndex: '0', name: '坏' }).applied, false);
 });
 
-test('actual menstrual entry clears once; new menstrual records survive later ticks', () => {
+test('1.7.6 认知纪录跨周期保留：进月经只加轮次，不清纪录', () => {
   const s = setup();
   record(s);
   call(s, 'bsSetMenstrualPhases', { female: 'A', stage: '月经期' });
-  assert.equal(s.characters.A.profile.cognitionRecords.length, 0);
+  assert.equal(s.characters.A.profile.cognitionRecords.length, 1);
+  assert.equal(s.characters.A.profile.cognitionCycle, 1);
   record(s, { method: 'perception', content: '认为出血是月经。' });
   call(s, 'bsPassedTime', { minute: 1 });
-  assert.equal(s.characters.A.profile.cognitionRecords.length, 1);
+  assert.equal(s.characters.A.profile.cognitionRecords.length, 2);
 });
 
-test('large advances crossing menstrual boundaries still clear records', () => {
+test('large advances crossing menstrual boundaries keep records', () => {
   const s = setup('卵泡期');
   record(s);
   call(s, 'bsPassedTime', { day: 70 });
-  assert.equal(s.characters.A.profile.cognitionRecords.length, 0);
+  assert.equal(s.characters.A.profile.cognitionRecords.length, 1);
+  assert.ok(s.characters.A.profile.cognitionCycle >= 2);
 });
 
-test('pseudo interception retains records; forced exit always refreshes', () => {
+test('pseudo interception keeps the cycle; forced exit always refreshes', () => {
   const s = setup('黄体期');
   record(s);
-  s.characters.A.profile.base.psyStress = 150;
-  s.characters.A.profile.base.libido = 90;
-  s.characters.A.profile.experience.latestSexPartner = 'B';
-  s.characters.A.profile.base.latestSexDays = 0;
-  call(s, 'bsPassedTime', { day: 15 });
+  call(s, 'bsReproductiveIntervention', { female: 'A', effect: 'phase', stage: '假孕期' });
   assert.equal(s.characters.A.profile.base.stage, '假孕期');
+  assert.equal(s.characters.A.profile.cognitionCycle || 0, 0);
   assert.equal(s.characters.A.profile.cognitionRecords.length, 1);
   call(s, 'bsSetMenstrualPhases', { female: 'A', stage: '卵泡期' });
   assert.equal(s.characters.A.profile.base.stage, '月经期');
-  assert.equal(s.characters.A.profile.cognitionRecords.length, 0);
+  assert.equal(s.characters.A.profile.cognitionRecords.length, 1);
+  assert.equal(s.characters.A.profile.cognitionCycle, 1);
 });
 
 test('recovery cannot conceive; zero-day and manual exits pass through menstruation', () => {
@@ -117,7 +117,7 @@ test('recovery cannot conceive; zero-day and manual exits pass through menstruat
   s.characters.A.profile.bio.recoveryDays = 0;
   call(s, 'bsPassedTime', { minute: 1 });
   assert.equal(s.characters.A.profile.base.stage, '月经期');
-  assert.equal(s.characters.A.profile.cognitionRecords.length, 0);
+  assert.equal(s.characters.A.profile.cognitionCycle, 1);
   assert.equal(s.characters.A.profile.pregnant.fetuses.length, 0);
 });
 
@@ -423,25 +423,24 @@ test('notice and labor samples keep their pregnancy history after removing the f
 });
 
 
-test('pseudo expiry carries overflow through menstruation and refreshes even if it reenters pseudo', () => {
+test('pseudo expiry carries overflow through menstruation; it never reenters without a belief formed in the new cycle', () => {
   const s = setup('假孕期');
   const p = s.characters.A.profile;
   p.pregnant.pregnantDays = 84;
   record(s);
   call(s, 'bsPassedTime', { day: 8 });
   assert.equal(s.characters.A.profile.base.stage, '卵泡期');
-  assert.equal(s.characters.A.profile.cognitionRecords.length, 0);
+  assert.equal(s.characters.A.profile.cognitionCycle, 1);
   const repeat = setup('假孕期'); const q = repeat.characters.A.profile;
-  q.pregnant.pregnantDays = 84; q.base.psyStress = 150; q.base.libido = 90;
-  q.experience.latestSexPartner = 'B';
+  q.pregnant.pregnantDays = 84; q.base.psyStress = 150;
+  q.belief = { pregnancyBelief: 'convinced', cycle_: 0 };
   q.psychology = { enabled: true, activeSide: 'preg', generation: 1, preg: { confidence_value: 75 }, stageProfiles: stageProfiles('preg') };
   record(repeat);
   call(repeat, 'bsPassedTime', { day: 40 });
-  assert.equal(repeat.characters.A.profile.base.stage, '假孕期');
-  assert.equal(repeat.characters.A.profile.cognitionRecords.length, 0);
-  assert.equal(repeat.characters.A.profile.psychology.pendingSide, 'preg');
-  // 生殖时间线在每个真实边界同步心理：假孕结束回到周期一次、再次进入假孕又一次
-  assert.equal(repeat.characters.A.profile.psychology.generation, 3);
+  assert.notEqual(repeat.characters.A.profile.base.stage, '假孕期', '旧的一轮信念不算新的资格');
+  assert.equal(repeat.characters.A.profile.belief.stale, true);
+  assert.equal(repeat.characters.A.profile.psychology.pendingSide, 'mens');
+  assert.equal(repeat.characters.A.profile.psychology.generation, 2);
 });
 
 

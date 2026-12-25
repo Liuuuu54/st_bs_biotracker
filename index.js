@@ -129,11 +129,15 @@ import {
   isFetusKnownToCharacter,
   getFetusGrowthShape,
   describeBirthRecord,
+  getAvailableNeedBoonKeys,
   listActiveSymptomBadges,
+  listCouvadeBadges,
+  setPregnancyBoon,
 } from './scripts/tools.js';
+import { getBoonConflictKeys } from './scripts/pregnancy_boons.js';
 import { renderGestationPanel, renderFluidDebug, renderAfterbirthDebug, readAfterbirthEdit, renderFetusGestationRows, renderOrganTab, buildOrganEntries, pickWombCardsTab, renderWombCardsTabs, isMilkFed } from './scripts/gestation_panel.js';
 import { getFluidRoundSummary } from './scripts/tools.js';
-import { applyToolCall, describeBroodCrisis, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncNeedTotals, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
+import { applyToolCall, describeBroodCrisis, describeFetusSupply, removeReproEffects, resolvePersonNameField, syncSymptomFlavorIdentity, writeDiaryEntry } from './scripts/tools.js';
 import { getStageLimit, HOLDABLE_NEEDS, SELF_CARE_LEVELS, getSelfCareLevel, isNeedHeld, isSpermStoreOpen, setNeedHolding } from './scripts/tools.js';
 import { describeOrganForTracker, getOrganOfFetus, getSacId, reconcileNourishment } from './scripts/nourishment.js';
 import { getFetusRow, hasWombSlot, reconcileWombSlots } from './scripts/womb_space.js';
@@ -251,7 +255,6 @@ import {
   listChatStateSnapshots,
   getSnapshotCharacter,
   getSnapshotSire,
-  getGestationModifierMultiplier,
   diffStateValues,
   resolveRegisteredCharacterName,
   sanitizeWorldbookEntryDisplayName,
@@ -1982,6 +1985,9 @@ function deleteSelectedSire(ctx) {
     setSireStatus(result.message, true);
     return;
   }
+  if (!Object.prototype.hasOwnProperty.call(chatState.characters || {}, selectedSireName)) {
+    purgeUnregisteredCrossState(chatState, selectedSireName);
+  }
   recordChatStateSnapshot(ctx, chatState, { reason: 'registry_sire_delete' });
   saveSettings(ctx);
   resetPoller(ctx, trackerDeps);
@@ -2101,7 +2107,7 @@ const REPRODUCTIVE_EDITOR_FIELDS = Object.freeze([
 const RECORD_LIMIT_SYSTEM_FIELDS = Object.freeze([
   ['fetalEventCap', '胎儿事件：每次妊娠最多保存（10～200，超过时最旧、没钉选的并进摘要）', 10, 200],
   ['fetalEventWindow', '胎儿事件：每轮送出最近几条（0～30，0 只送钉选与摘要）', 0, 30],
-  ['cognitionCap', '认知纪录：每个周期最多保存（10～200）', 10, 200],
+  ['cognitionCap', '认知纪录：跨周期永久滚动最多保存（10～200）', 10, 200],
   ['cognitionWindow', '认知纪录：每轮送出最近几条（0～30）', 0, 30],
   ['recordPinCap', '钉选上限（两堆各自，0～10，超过时保留最新的）', 0, 10],
 ]);
@@ -5852,7 +5858,7 @@ function buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking = []) 
     fatherDerivedType,
     fetusRace: fetus?.race,
     fetusBloodline: fetus?.bloodline,
-    gestationModifierMultiplier: getGestationModifierMultiplier(profile),
+    gestationModifierMultiplier: getGestationEffectiveSpeed(profile) / getGestationSpeciesSpeed(profile),
     passedDays: 0,
   });
   return { ...preview, motherDerivedType, fatherDerivedType, father, paternalFit, affinity: Number(fetus?.affinity) || 0 };
@@ -5989,8 +5995,8 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       reproEffects: describeReproEffects(profile, minutesPassed ?? runtimeChatState?.minutesPassed ?? 0),
       // 状态值标题旁的药效小圆饼（1.5.4）：每种生效中的药一个，照剩余时间递减
       drugPies: buildDrugPies(profile, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0),
-      // 独立症状区块的图标（1.6.7）：汇总 somatic、经前与阻塞／快积／扩容；不受代谢免疫区块折叠影响
-      symptomBadges: listActiveSymptomBadges(profile),
+      // 独立症状区块的图标（1.6.7）：汇总 somatic、经前与阻塞／快积／增益；不受代谢免疫区块折叠影响
+      symptomBadges: [...listActiveSymptomBadges(profile), ...(chatState ? listCouvadeBadges(chatState, character.name) : [])],
       bodySizeLabel: formatCharacterBodySizeLabel(base),
       altFormBodySizeLabel: formatAltFormBodySizeLabel(base),
       sheathLabel: formatSheathLabel(base, profile.experience || {}),
@@ -6012,13 +6018,17 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         },
         { label: '宫压', value: Number(base.uterinePressure) || 0, cap: getUterinePressureCap(stage, profile) },
       ],
-      metabolismSummary: getMetabolismSummary(profile.metabolism, immune, base.derivedType, pregnant.blockage, pregnant.acceleration, pregnant.expansion),
+      metabolismSummary: getMetabolismSummary(profile.metabolism, immune, base.derivedType, pregnant.blockage, pregnant.acceleration, pregnant.boons),
       holding: immune.metabolism ? null : buildHoldingView(profile),
+      pace: buildPaceView(profile, { now: Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0, gestationSpeed: gestationEffectiveSpeed, speciesSpeed: gestationSpeciesSpeed }),
     },
     description: {
       normalBlocks: parseDescriptionBlocks(descriptions.normalDescription, minutesPassed),
+      belief: profile.belief || null,
+      lastExam: profile.lastExam || null,
       cognitionRecords: profile.cognitionRecords || [],
       cognitionEarlier: describeCognitionSummary(profile.cognitionSummary),
+      crossViews: collectCrossPersonViews(chatState || runtimeChatState, character?.name || ''),
       psychology: hasBreedingPsychologyProfile(profile) ? getPsychologyView(profile) : null,
     },
     pregnancy: {
@@ -6094,9 +6104,9 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
             derivedInheritance: buildFetusDerivedInheritanceView(profile, fetus, intimacyRanking),
             harmBreakdown: getFetalHarmBreakdown(profile, fetus),
             guardedBy: chatState ? getGuardingSire(chatState, fetus) : '',
-            prenatalCare: getPrenatalCareKey(pregnant),
+            prenatalCare: getPrenatalCareKey(pregnant, profile.belief),
             prenatalCareSet: Boolean(pregnant.prenatalCare),
-            careTarget: shiftCareTarget(PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].target, getAllocationAlpha(profile)),
+            careTarget: shiftCareTarget(PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant, profile.belief)].target, getAllocationAlpha(profile)),
             // 标签在这里解析：推导需要承载者名字，渲染层拿不到
             tagLabels: getFetusTagLabels(deriveFetusTags(fetus, { carrierName: character?.name || '' })),
             positionText: describeFetalPosition(pregnant, fetus),
@@ -6192,6 +6202,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       gestationModifier: {
         name: String(bio.gestationModifierName || '').trim(),
         multiplier: gestationModifierMultiplier,
+        targetDays: Number(bio.gestationTargetDays) || 0,
         description: String(bio.gestationModifierDescription || '').trim(),
         effectiveSpeed: gestationEffectiveSpeed,
         speciesSpeed: gestationSpeciesSpeed,
@@ -6288,6 +6299,11 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         isPresenting: fetus?.embryoId === pregnant.presentingEmbryoId,
       })) : [],
       derivedType: String(base.derivedType || '').trim(),
+      outletLayout: {
+        current: getCharacterOutletLayout(base),
+        explicit: normalizeOutletLayout(base.outletLayout),
+        preset: getRaceOutletLayout(base.race || '人类', base.bloodline || null, null, null, base),
+      },
       blockage: pregnant.blockage && typeof pregnant.blockage === 'object' ? {
         key: String(pregnant.blockage.key || ''),
         severity: Number(pregnant.blockage.severity) || 0,
@@ -6296,9 +6312,13 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         key: String(pregnant.acceleration.key || ''),
         severity: Number(pregnant.acceleration.severity) || 0,
       } : null,
-      expansion: pregnant.expansion && typeof pregnant.expansion === 'object' ? {
-        key: String(pregnant.expansion.key || ''),
-      } : null,
+      boons: {
+        need: String(pregnant.boons?.need?.key || ''),
+        halo: Boolean(pregnant.boons?.halo),
+        needKeys: getAvailableNeedBoonKeys(profile),
+        ...Object.fromEntries(['need', 'halo'].map((slot) => [`${slot}Left`, Math.max(0, (Number(pregnant.boons?.[slot]?.until) || 0)
+          - (Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0)) / 1440])),
+      },
       hasConceptionState: (Array.isArray(pregnant.fetuses) && pregnant.fetuses.length > 0)
         || (Number(base.fertilizationDays) || 0) > 0
         || isPregnantStage(stage),
@@ -6487,6 +6507,7 @@ function renderTrackOverview(viewModel) {
       <div class="bs-bt-track-section-title">代谢需求</div>
       ${renderMetabolismSummary(viewModel.overview.metabolismSummary)}
     </div>
+    ${renderPacePanel(viewModel.name, viewModel.overview.pace)}
     ${viewModel.futaSireHtml || ''}
     <div class="bs-bt-action-row">
       <button type="button" class="menu_button" data-character-full-state="${escapeHtml(viewModel.name)}">变量</button>
@@ -7216,7 +7237,7 @@ function getBellyNeeds(profile = {}) {
   if (profile?.immune?.metabolism) return { hunger: null, sleep: null, excretion: null, milk: null, odor: null };
   const exempt = new Set(profile?.base?.derivedType ? getDerivedTypeMetabolismExemptions(profile.base.derivedType) : []);
   const pregnant = profile?.pregnant || {};
-  const read = (key) => (exempt.has(key) ? null : (({ value, cap }) => ({ value, cap }))(normalizeMetabolismNeed(key, profile.metabolism, pregnant.blockage, pregnant.acceleration, pregnant.expansion)));
+  const read = (key) => (exempt.has(key) ? null : (({ value, cap }) => ({ value, cap }))(normalizeMetabolismNeed(key, profile.metabolism, pregnant.blockage, pregnant.acceleration, pregnant.boons)));
   return { hunger: read('hunger'), sleep: read('sleep'), excretion: read('excretion'), milk: read('milk'), odor: read('odor') };
 }
 
@@ -10768,12 +10789,13 @@ function renderStatusPanel(ctx) {
       setSelectedTrackAcceleration(ctx, key);
     }),
   );
-  content.querySelectorAll('[data-debug-action="set-expansion"]').forEach((node) =>
-    node.addEventListener('click', () => {
-      const key = content.querySelector('#bs-bt-debug-expansion-select')?.value || '';
-      setSelectedTrackExpansion(ctx, key);
-    }),
-  );
+  for (const slot of ['need', 'halo']) {
+    content.querySelectorAll(`[data-debug-action="set-${slot}-boon"]`).forEach((node) =>
+      node.addEventListener('click', () => {
+        setSelectedTrackBoon(ctx, slot, content.querySelector(`#bs-bt-debug-${slot}-boon-select`)?.value || '');
+      }),
+    );
+  }
   content.querySelectorAll('[data-debug-action="set-prodromal"]').forEach((node) =>
     node.addEventListener('click', () => {
       const progressPercent = content.querySelector('#bs-bt-debug-prodromal-progress')?.value || '0';
@@ -12559,11 +12581,14 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-luker-multi-agent-manual-only', settings.lukerMultiAgentManualOnly);
   setValue('bs-bt-womb-animation', settings.wombAnimation !== false);
   setValue('bs-bt-genital-detail', settings.genitalDetail === true);
+  setValue('bs-bt-narrative-perspective', normalizeNarrativePerspective(settings.narrativePerspective));
   setValue('bs-bt-narrative-density', normalizeNarrativeDensity(settings.narrativeDensity));
   setValue('bs-bt-narrative-style', normalizeNarrativeStyle(settings.narrativeStyle));
   setValue('bs-bt-belly-closeup', settings.bellyCloseup !== false);
+  setValue('bs-bt-couvade-enabled', settings.couvadeEnabled !== false);
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   setValue('bs-bt-wardrobe-system-enabled', isWardrobeSystemEnabled(settings));
+  setValue('bs-bt-pseudo-pregnancy-enabled', settings.pseudoPregnancyEnabled !== false);
   setValue('bs-bt-skill-system-enabled', isSkillSystemEnabled(settings));
   applyExtensionSystemVisibility(settings);
   setValue('bs-bt-diary-recent-limit', settings.diaryRecentLimit);
@@ -13158,6 +13183,7 @@ function readSettingsFromForm(ctx) {
   settings.wombAnimation = Boolean(document.getElementById('bs-bt-womb-animation')?.checked);
   syncStaticMotionClass(settings.wombAnimation);
   settings.genitalDetail = Boolean(document.getElementById('bs-bt-genital-detail')?.checked);
+  settings.narrativePerspective = normalizeNarrativePerspective(document.getElementById('bs-bt-narrative-perspective')?.value);
   settings.narrativeDensity = normalizeNarrativeDensity(document.getElementById('bs-bt-narrative-density')?.value);
   settings.narrativeStyle = normalizeNarrativeStyle(document.getElementById('bs-bt-narrative-style')?.value);
   settings.bellyCloseup = document.getElementById('bs-bt-belly-closeup') ? Boolean(document.getElementById('bs-bt-belly-closeup').checked) : settings.bellyCloseup !== false;

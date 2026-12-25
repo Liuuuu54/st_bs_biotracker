@@ -3,6 +3,7 @@
 // 纯计算：复制档案再推，不改任何状态，不掷骰（受孕、假孕、生产时机这类机率事件一律不推算）。
 import { DORMANCY_STAGE, DUE_DATE_DAYS, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGE_DAYS, PREGNANCY_STAGES } from './stage_config.js';
 import { getGestationEffectiveSpeed } from './state.js';
+import { getLaborSpeed } from './speed_states.js';
 import { applySeasonAnchor, getNextMenstrualStage, getPseudoPregnancyLimit, getStageLimit } from './tools.js';
 import { cycleLengthSpread } from './egg_quality.js';
 
@@ -93,7 +94,10 @@ export function projectStageTimeline(profile, fromMinutes, toMinutes) {
       const limit = stage === '产后恢复' ? getStageLimit(p, stage) : getPseudoPregnancyLimit(p);
       const used = stage === '产后恢复' ? days : Math.max(0, num(p.pregnant.pregnantDays));
       const left = Math.max(0, num(limit) - used);
-      if (left > 0) push(stage, left);
+      // 产后恢复跟着分娩倍率走；×0 是停住，画到底
+      const speed = stage === '产后恢复' ? getLaborSpeed(p) : 1;
+      if (left > 0 && speed <= 0) { push(stage, 0, true); break; }
+      if (left > 0) push(stage, left / speed);
       if (t >= toMinutes) break;
       p.base.stage = '月经期';
       p.base.days = 0;

@@ -2,6 +2,7 @@ import { normalizeExperience, normalizeCognitionRecords, normalizePaternityClaim
 import { stripVariableUpdateBlocks } from './variable_isolation.js';
 import { syncCardSettings, importCardSkillSeed } from './card_settings.js';
 import { DEFAULT_DIARY_WRITING_PROMPT, LEGACY_DIARY_WRITING_PROMPT, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT, LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS, LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_PREGNANT_DESCRIPTION_GUIDE_V12, LEGACY_SIRE_DESCRIPTION_GUIDE } from './prompts/rules.js';
+import { isLegacySystemPrompt } from './prompts/legacy_system_prompts.js';
 import {
   buildEmptyPsychologyGroup,
   normalizePsychologyGroup,
@@ -13,8 +14,14 @@ import {
 } from './registry_psy_config.js';
 import { DORMANCY_STAGE, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES, MENSTRUAL_STAGES, MENSTRUAL_STAGE_DAYS, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS, PREGNANCY_STAGES } from './stage_config.js';
 import { normalizeNextSkillId, normalizeSkillCatalog, normalizeSkillHistory, normalizeSkillList, normalizeTalentList } from './skill_config.js';
+import { dropExpiredBoons, getBoonConflictKeys, normalizePregnancyBoons } from './pregnancy_boons.js';
+import { GESTATION_MODIFIER_MAX, LABOR_SPEED_MAX, NEED_SPEED_MAX, normalizeSpeedStates, normalizeTargetDays, resolveGestationSpeed } from './speed_states.js';
 import { CHAT_STATE_SCHEMA_VERSION, assignPresetSkillBodies, getChatStateSchemaVersion, migrateCharacters, normalizeCharacterBloodlines, renameStoredRaces } from './state_migration.js';
 import { createEmptySires, normalizeSires, pruneFutaSireRecord } from './sires.js';
+import { normalizePregnancyViews } from './pregnancy_views.js';
+import { normalizeCouvade, syncCouvadeSwitch } from './couvade.js';
+import { normalizeBelief, normalizeLastExam } from './cognition.js';
+import { normalizeNarrativePerspective } from './perspective.js';
 import { assignMissingSireSeasonOrigins, startMissingSireReserveClocks } from './season_phase.js';
 import { normalizeFetalEventList, normalizeFetalHealthFields } from './fetal_health.js';
 import { createBodyBaseFields } from './maternal_body.js';
@@ -338,12 +345,17 @@ export const DEFAULT_SETTINGS = Object.freeze({
   genitalDetail: false,
   // 描写密度（1.6.2 叙事导演）：story 剧情优先、balanced 平衡（预设）、immersive 沉浸（不在镜头外自理，需求全送）
   narrativeDensity: 'balanced',
+  // 叙事视角（1.7.6）：gm 全知旁白、character 角色视角
+  narrativePerspective: 'gm',
   // 导演文风（1.6.7，系统页）：接在本楼生理提示后面的写法要求，只管怎么写
   narrativeStyle: '',
   // 孕体特写（身体侧面像素画）
   bellyCloseup: true,
   wardrobeSystemEnabled: true,
   skillSystemEnabled: true,
+  pseudoPregnancyEnabled: true,
+  // 伴孕反应（1.7.6）：关掉就不抽、不呈现，含「比本人还严重」彩蛋
+  couvadeEnabled: true,
   lukerMultiAgentManualOnly: true,
   diaryRecentLimit: 5,
   diaryWritingPrompt: DEFAULT_DIARY_WRITING_PROMPT,
@@ -576,6 +588,12 @@ export function normalizeCharacterPsychologyState(characterState) {
   characterState.profile.psychology = normalizePsychologyState(characterState.profile.psychology);
   characterState.profile.experience = normalizeExperience(characterState.profile.experience);
   characterState.profile.cognitionRecords = normalizeCognitionRecords(characterState.profile.cognitionRecords);
+  for (const [key, normalize] of [['belief', normalizeBelief], ['lastExam', normalizeLastExam]]) {
+    if (characterState.profile[key] === undefined) continue;
+    const value = normalize(characterState.profile[key]);
+    if (value) characterState.profile[key] = value;
+    else delete characterState.profile[key];
+  }
   for (const child of (characterState.profile.children || [])) {
     if (child.selectedFather === undefined) child.selectedFather = null;
     if (child.paternityClaims !== undefined) child.paternityClaims = normalizePaternityClaims(child.paternityClaims);
@@ -687,28 +705,27 @@ export function normalizeCharacterPsychologyState(characterState) {
   ) {
     pregnant.acceleration = null;
   }
-  if (
-    pregnant?.expansion?.key
-    && (pregnant.expansion.key === pregnant.blockage?.key || pregnant.expansion.key === pregnant.acceleration?.key)
-  ) {
-    pregnant.expansion = null;
+  normalizeSpeedFields(characterState.profile);
+  if (pregnant && typeof pregnant === 'object') {
+    // 1.7.6：扩容换成妊娠增益；增益与阻塞、快积不能落在同一项需求
+    delete pregnant.expansion;
+    if (pregnant.boons) {
+      const boons = normalizePregnancyBoons(pregnant.boons);
+      const taken = [pregnant.blockage?.key, pregnant.acceleration?.key];
+      if (boons?.need && getBoonConflictKeys(boons.need.key).some((key) => taken.includes(key))) delete boons.need;
+      pregnant.boons = boons && (boons.need || boons.halo) ? boons : null;
+    }
   }
   if (metabolism && typeof metabolism === 'object' && !Array.isArray(metabolism)) {
-    const expansionKey = String(pregnant?.expansion?.key || '');
-    for (const key of ['sleep', 'milk', 'odor', 'companionship']) {
+    for (const key of ['sleep', 'milk', 'odor', 'companionship', 'excretion', 'hunger', 'urine', 'stool', 'food', 'thirst']) {
       if (metabolism[key] === undefined) continue;
-      metabolism[key] = sanitizeNumber(metabolism[key], { min: 0, max: expansionKey === key ? 200 : 150 }) ?? 0;
+      metabolism[key] = sanitizeNumber(metabolism[key], { min: 0, max: 150 }) ?? 0;
     }
-    // 泄意、食意与底下的两池（1.5.4）：这里只挡坏值，真正的容量（扩容）由引擎按各池算
-    for (const key of ['excretion', 'hunger', 'urine', 'stool', 'food', 'thirst']) {
-      if (metabolism[key] === undefined) continue;
-      metabolism[key] = sanitizeNumber(metabolism[key], { min: 0, max: 200 }) ?? 0;
+    // 合计的容量与同步记号（引擎写的）跟着夹回，否则会被当成有人改过合计值
+    for (const key of ['excretionCap', 'hungerCap', 'excretionSynced', 'hungerSynced']) {
+      if (Number(metabolism[key]) > 150) metabolism[key] = 150;
     }
-    if (metabolism.flux !== undefined) {
-      const flux = Number(metabolism.flux) || 0;
-      const expandedFlux = (flux > 0 && expansionKey === 'fluxPositive') || (flux < 0 && expansionKey === 'fluxNegative');
-      metabolism.flux = sanitizeNumber(flux, { min: expandedFlux ? -200 : -150, max: expandedFlux ? 200 : 150 }) ?? 0;
-    }
+    if (metabolism.flux !== undefined) metabolism.flux = sanitizeNumber(metabolism.flux, { min: -150, max: 150 }) ?? 0;
   }
   return characterState;
 }
@@ -808,7 +825,7 @@ export function getGestationSpeciesSpeed(profile) {
 
 export function getGestationModifierMultiplier(profile) {
   const multiplier = Number(profile?.bio?.gestationModifierMultiplier);
-  if (Number.isFinite(multiplier) && multiplier >= 0) return Math.max(0, Math.min(GESTATION_SPEED_MAX, multiplier));
+  if (Number.isFinite(multiplier) && multiplier >= 0) return Math.max(0, Math.min(GESTATION_MODIFIER_MAX, multiplier));
   return 1;
 }
 
@@ -816,11 +833,36 @@ export function getGestationEffectiveSpeed(profile) {
   const hasSpeciesSpeed = Number.isFinite(Number(profile?.bio?.gestationSpeciesSpeed));
   const hasModifierMultiplier = Number.isFinite(Number(profile?.bio?.gestationModifierMultiplier));
   if (hasSpeciesSpeed || hasModifierMultiplier) {
-    return Math.max(0, Math.min(GESTATION_SPEED_MAX, getGestationSpeciesSpeed(profile) * getGestationModifierMultiplier(profile)));
+    return resolveGestationSpeed(profile, getGestationSpeciesSpeed(profile) * getGestationModifierMultiplier(profile));
   }
   const effectiveSpeed = Number(profile?.bio?.gestationEffectiveSpeed);
-  if (Number.isFinite(effectiveSpeed) && effectiveSpeed >= 0) return Math.max(0, Math.min(GESTATION_SPEED_MAX, effectiveSpeed));
-  return 1;
+  return resolveGestationSpeed(profile, Number.isFinite(effectiveSpeed) && effectiveSpeed >= 0 ? effectiveSpeed : 1);
+}
+
+/** 个体倍率与具名状态（1.7.6）：缺值＝1 不补，只整理写坏的 */
+function normalizeSpeedFields(profile) {
+  if (profile.speedStates !== undefined) {
+    profile.speedStates = normalizeSpeedStates(profile.speedStates);
+    if (!profile.speedStates.length) delete profile.speedStates;
+  }
+  const bio = profile.bio;
+  if (!bio || typeof bio !== 'object') return;
+  for (const [key, max] of [['laborSpeedMultiplier', LABOR_SPEED_MAX], ['needSpeedMultiplier', NEED_SPEED_MAX]]) {
+    if (bio[key] === undefined) continue;
+    const value = bio[key] === null || bio[key] === '' ? NaN : Number(bio[key]);
+    if (!Number.isFinite(value) || value < 0 || value === 1) delete bio[key];
+    else bio[key] = Math.min(max, value);
+  }
+  if (bio.gestationTargetDays !== undefined) {
+    const days = normalizeTargetDays(bio.gestationTargetDays);
+    if (days === null) delete bio.gestationTargetDays;
+    else bio.gestationTargetDays = days;
+  }
+}
+
+/** 载入、回溯时把已经过期的增益拿掉；now 是这组角色自己所在的系统时钟（聊天本体或那一层快照） */
+function dropExpiredEffects(characters, now) {
+  for (const character of Object.values(characters || {})) dropExpiredBoons(character?.profile, Number(now) || 0);
 }
 
 export function syncCharacterStageFromProfile(characterState, { seasonPhase = null } = {}) {
@@ -1056,7 +1098,7 @@ export function createDefaultFemaleState(name = '') {
         fetalEnergyDrain: 0,
         blockage: null,
         acceleration: null,
-        expansion: null,
+        boons: null,
         fetuses: [],
       },
       experience: {
@@ -1369,6 +1411,11 @@ export function getSettings(ctx) {
     settings.modelOptions = [];
     shouldSave = true;
   }
+  // 1.7.6：存着的是某一版旧原厂追踪提示就换新（旧句会把纯产检当照料、羊水导向 bsFetalEvent）；使用者改写过的不动
+  if (settings.systemPrompt !== DEFAULT_SYSTEM_PROMPT && isLegacySystemPrompt(settings.systemPrompt)) {
+    settings.systemPrompt = DEFAULT_SYSTEM_PROMPT;
+    shouldSave = true;
+  }
   // 1.5.1：还是旧预设（「至少三段」）的换成新预设；使用者改写过的不动
   if (!String(settings.diaryWritingPrompt || '').trim() || String(settings.diaryWritingPrompt).trim() === LEGACY_DIARY_WRITING_PROMPT) {
     settings.diaryWritingPrompt = DEFAULT_DIARY_WRITING_PROMPT;
@@ -1408,12 +1455,17 @@ export function getSettings(ctx) {
     settings.narrativeDensity = narrativeDensity;
     shouldSave = true;
   }
+  const narrativePerspective = normalizeNarrativePerspective(settings.narrativePerspective);
+  if (settings.narrativePerspective !== narrativePerspective) {
+    settings.narrativePerspective = narrativePerspective;
+    shouldSave = true;
+  }
   const apiProfiles = normalizeApiProfiles(settings.apiProfiles);
   if (JSON.stringify(apiProfiles) !== JSON.stringify(settings.apiProfiles)) {
     settings.apiProfiles = apiProfiles;
     shouldSave = true;
   }
-  for (const key of ['wardrobeSystemEnabled', 'skillSystemEnabled']) {
+  for (const key of ['wardrobeSystemEnabled', 'skillSystemEnabled', 'pseudoPregnancyEnabled', 'couvadeEnabled']) {
     const enabled = settings[key] !== false;
     if (settings[key] !== enabled) {
       settings[key] = enabled;
@@ -1734,7 +1786,7 @@ function adoptChatStateFromFileKey(ctx, settings, fileKey, stableKey) {
 }
 
 /**
- * 1.8.0 前 SillyTavern 的聊天键只有档名，两张卡的同名聊天共用一格。打开聊天时把旧格搬到带归属的新键：
+ * 1.7.6 前 SillyTavern 的聊天键只有档名，两张卡的同名聊天共用一格。打开聊天时把旧格搬到带归属的新键：
  * 旧格有快照就要有一个对得上这个聊天的讯息，否则它属于另一张卡的同名聊天，原样留给对方。
  */
 function adoptUnscopedChatState(ctx, settings, chatKey) {
@@ -1876,6 +1928,10 @@ export function getChatState(ctx, settings) {
   }
   const chatState = settings.chatStates[chatKey];
   let shouldSave = false;
+  // 系统开关跟随当前设置，不随聊天快照回滚。
+  Object.defineProperty(chatState, 'pseudoPregnancyEnabled', {
+    configurable: true, writable: true, enumerable: false, value: settings.pseudoPregnancyEnabled !== false,
+  });
   // 存档是 JSON，每次读回来 characters 都是普通物件，要重建为 null-proto（见 createEmptyChatState）
   const rawCharacters = chatState.characters;
   if (!rawCharacters || typeof rawCharacters !== 'object') {
@@ -1946,7 +2002,14 @@ export function getChatState(ctx, settings) {
       normalizeCharacterPsychologyState(item);
       if (item?.profile && !Array.isArray(item.profile.diary)) item.profile.diary = [];
     }
+    dropExpiredEffects(characters, chatState.minutesPassed);
   }
+  if (chatState.pregnancyViews !== undefined) {
+    const views = normalizePregnancyViews(chatState.pregnancyViews);
+    if (views) chatState.pregnancyViews = views;
+    else delete chatState.pregnancyViews;
+  }
+  syncCouvadeSwitch(chatState, settings?.couvadeEnabled);
   // A pending sidecar may contain old data: never seed or save its blank placeholder.
   if (isHostChatStateConfirmed(ctx) && getHostChatId(ctx)) {
     const seed = importCardSkillSeed(ctx, settings, chatState);
@@ -1989,6 +2052,8 @@ function migrateChatStateSchema(chatState) {
     assignMissingSireSeasonOrigins(chatState);
   }
   migrateCharacters(chatState.characters, fromVersion, { minutesPassed: Number(chatState.minutesPassed) || 0 });
+  // 停用的身体档以前没有逐版迁移；从 v25 → v26 起一起迁
+  migrateCharacters(chatState.dormant?.characters, Math.max(25, fromVersion), { minutesPassed: Number(chatState.minutesPassed) || 0 });
   if (Array.isArray(chatState.snapshots) && chatState.snapshots.length > 0) {
     const source = chatState.snapshots;
     const cache = new Map();
@@ -2009,6 +2074,7 @@ function migrateChatStateSchema(chatState) {
         assignMissingSireSeasonOrigins({ characters, sires: payload.sires, minutesPassed: payload.minutesPassed });
       }
       migrateCharacters(characters, fromVersion, { minutesPassed: Number(payload.minutesPassed) || 0 });
+      migrateCharacters(payload.dormant?.characters, Math.max(25, fromVersion), { minutesPassed: Number(payload.minutesPassed) || 0 });
       rebuilt.push(createStoredSnapshotState(rebuilt, { ...payload, characters: packSnapshotCharacters(characters) }, source[index], rebuiltCache));
     }
     chatState.snapshots = rebuilt;
@@ -2598,7 +2664,7 @@ function createSnapshotCharacterBaseline(name = '') {
         fetalEnergyDrain: 0,
         blockage: null,
         acceleration: null,
-        expansion: null,
+        boons: null,
         fetuses: [],
       },
       experience: {
@@ -2787,6 +2853,10 @@ function exportChatStateSnapshotPayload(chatState) {
     // 叙事导演（1.6.2）：这一楼的生理提示与冷却跟着楼层走，删楼、重骰才不会拿到被删那一楼的提示
     narrativeCues: Array.isArray(chatState.narrativeCues) ? [...chatState.narrativeCues] : [],
     narrativeDirector: cloneValue(chatState.narrativeDirector && typeof chatState.narrativeDirector === 'object' ? chatState.narrativeDirector : {}),
+    // 伴孕反应（1.7.6）：固定抽值与还在的反应跟着楼层走
+    ...(chatState.couvade ? { couvade: cloneValue(chatState.couvade) } : {}),
+    // 跨角色的妊娠认知（1.7.6）
+    ...(chatState.pregnancyViews ? { pregnancyViews: cloneValue(chatState.pregnancyViews) } : {}),
   };
 }
 
@@ -3083,6 +3153,7 @@ export function getSnapshotCharacter(chatState, index, name) {
   if (!Number.isInteger(index) || index < 0 || index >= snapshots.length) return null;
   const payload = materializeSnapshotPayloadAt(snapshots, index);
   const characters = unpackSnapshotCharacters(payload.characters);
+  dropExpiredEffects(characters, payload.minutesPassed);
   const character = characters?.[name];
   return character ? cloneValue(character) : null;
 }
@@ -3095,6 +3166,7 @@ export function listSnapshotCharacterTimeline(chatState, name) {
   for (let index = 0; index < snapshots.length; index += 1) {
     const payload = materializeSnapshotPayloadAt(snapshots, index, cache);
     const character = unpackSnapshotCharacters(payload.characters)?.[name];
+    dropExpiredBoons(character?.profile, Number(payload.minutesPassed) || 0);
     if (character?.profile) result.push({ minutes: Number(payload.minutesPassed) || 0, profile: cloneValue(character.profile) });
   }
   return result;
@@ -3140,6 +3212,7 @@ export function restoreChatStateFromSnapshot(chatState, snapshot) {
   if (payload.nextSkillId !== undefined) chatState.nextSkillId = normalizeNextSkillId(chatState.skillCatalog, payload.nextSkillId);
   if (payload.cardSkillSeedApplied !== undefined) chatState.cardSkillSeedApplied = payload.cardSkillSeedApplied === true;
   chatState.characters = unpackSnapshotCharacters(payload.characters);
+  dropExpiredEffects(chatState.characters, chatState.minutesPassed);
   // 1.2.0 以前的快照没有精方，还原成空表
   chatState.sires = normalizeSires(payload.sires, payload.minutesPassed || 0);
   // 1.5.1 以前的快照没有停用档，还原成空的
@@ -3149,6 +3222,14 @@ export function restoreChatStateFromSnapshot(chatState, snapshot) {
   // 1.6.2 以前的快照没有生理提示：还原成空的
   chatState.narrativeCues = Array.isArray(payload.narrativeCues) ? [...payload.narrativeCues] : [];
   chatState.narrativeDirector = payload.narrativeDirector && typeof payload.narrativeDirector === 'object' ? cloneValue(payload.narrativeDirector) : {};
+  const views = normalizePregnancyViews(payload.pregnancyViews);
+  if (views) chatState.pregnancyViews = views;
+  else delete chatState.pregnancyViews;
+  const couvade = normalizeCouvade(payload.couvade);
+  if (couvade) chatState.couvade = couvade;
+  else delete chatState.couvade;
+  // 快照可能是开着的时候记的：现在关着就照关的处理
+  syncCouvadeSwitch(chatState, chatState.couvadeEnabled);
 }
 
 export function recordChatStateSnapshot(ctx, chatState, options = {}) {

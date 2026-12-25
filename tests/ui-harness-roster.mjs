@@ -101,7 +101,7 @@ export const ROSTER_NOTES = {
   赫拉: '产兆前驱｜半人马（兽躯孕肚）、变异、臀位、超巨胎、胎动激烈；后壁右缘胎盘边缘前置；特制托带',
   薇拉丝: '第一产程｜卓尔 魔导，双胎互锁、同型遗传；第 2 胎的胎盘被第 1 胎压住（带 compressedUntil 时限与手足记忆）；产袍撩起',
   布丽姬: '第二产程｜矮人 机械，肩难产；臭烟；工作服撕开',
-  雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；胎盘老化（钙化／部分剥离、供养很差）＋胎儿很小且明显迟缓；打瞌睡；衣着不足',
+  雪见: '延产期｜雪族 修炼-金丹，延产＋子宫乏力、横位危急；胎盘老化（胎盘机能受损、供养很差）＋胎儿很小且明显迟缓；打瞌睡；衣着不足',
   玛格丽特: '产后恢复｜七种经历工具样本、产后妊娠纹、漏奶、产后宫缩；孕妇裙余裕；减重药生效中',
   噗露: '回归期｜史莱姆 器灵，胎内回归、撑满之痛；只有饰品',
   萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵（1.7.2 前排 5＋后排 3），其中三颗同卵挤在同一颗巨蛋里共吃一颗卵黄（生的时候整颗一起出来）；衣着未记录',
@@ -240,14 +240,14 @@ export function buildRoster() {
         { title: '林息微晕', desc: '一离开草木气息就头晕发飘，眼底微光跟着暗下去', icon: 'dizzy' },
       ],
     })),
-    // 纪录堆（原诺拉）；四类孕期症状全齐样本（阻塞／快积／扩容／躯体）
+    // 纪录堆（原诺拉）；四类孕期症状全齐样本（阻塞／快积／增益／躯体）
     诺艾尔: female('诺艾尔', merge(pregnancy('孕中期', 30), {
       base: { age: 24, derivedType: '兽化', vitalityLevel: 5, build: 55, bust: 55, hip: 60 },
       metabolism: { excretion: 128 },
       symptomFlavors: {
         'blockage:food': '肚里一翻腾就不想碰熟食，只想啃点生冷浆果压胃',
         'acceleration:urine': '下腹发沉压着膀胱，才刚歇下来没多久又想找地方解决',
-        'expansion:stool': '肠胃慢得像冬眠前夕，平日不觉得，攒久了才一阵阵发胀',
+        'boon:sleep': '像换了一身夏毛，天没亮就精神抖擞，想出去跑一圈',
       },
       somaticBandPool: [
         { title: '筑巢躁动', desc: '兽性本能阵阵上涌，总忍不住把毛毯与暖物往床边堆成一圈', icon: 'instinct' },
@@ -269,7 +269,7 @@ export function buildRoster() {
         prenatalCare: 'attentive',
         blockage: { key: 'food', severity: 0.28 },
         acceleration: { key: 'urine', severity: 0.32 },
-        expansion: { key: 'stool', severity: 1 },
+        boons: { need: { key: 'sleep', since: 0, until: 5 * 1440 }, halo: { since: 0, until: 4 * 1440, target: '凯' } },
         somatic: { slot: 0, key: 'backache' },
         fetuses: [
           fetus({ gender: '女', weight: 1.04, affinity: 6, health: 30, spermQuality: 1.2, talents: [{ skillId: 2, level: 1, exp: 20 }] }),
@@ -444,7 +444,7 @@ export function buildRoster() {
         blockage: { key: 'sleep', severity: 0.4 },
         somatic: { slot: 0, key: 'pelvicOverload' },
         fetuses: [fetus({ embryoId: 901, race: '雪族', fatherRace: '雪族', fathers: '冬之狩人', weight: 0.65, weightAtConception: 1.1, tendencyAngle: 90, affinity: 12, descentStage: -1, health: 8 })],
-        // 过期老化的胎盘：钙化、部分剥离、供养很差（1.7.1 真扣供给并拖慢成长）
+        // 过期老化的胎盘：机能受损、供养很差（1.7.1 真扣供给并拖慢成长）
         nutrients: [organ(1, 'placenta', [901], { position: at('posterior', 0, -3), efficiency: 0.6, integrity: 0.35 })],
       },
       symptomFlavors: {

@@ -163,7 +163,7 @@ import {
   remapInheritanceProgress, resolveDerivedTypeInput,
   BODY_TRANSFORMS,
 } from './derived_transform.js';
-import { normalizeSpecialTools } from './world_mode.js';
+import { SPECIAL_TOOLS, getDisabledSpecialToolNames, normalizeSpecialTools } from './world_mode.js';
 import { getFetalSizeTier } from './fetal_size.js';
 import { ANTERIOR_CUSHION_FEEL_FACTOR, MAX_IDENTICAL_SPLIT, applyShareFloor, getSupplyShare, getSupplyShareFloor, clearNourishment, getNutrients, getOrganKindForEmbryoType, getOrganQuality, getOrganSupply, getCervixBlockingOrgan, getOrganOfFetus, getShellOrgans, getUnitShellStart, isHatchedInUtero, isAnteriorCushion, gatherSacMembers, getDeliveryUnit, getSacId, normalizeIdenticalSplit, getThirdStageOrgans, reconcileNourishment, releaseDeliveredFetuses, hatchYolkShell, getOrganPosition, getPreviaGrade, createSeededRandom } from './nourishment.js';
 import { WOMB_CELLS, ROW_CAPACITY, areFetusesAdjacent, assignLaneAtLevel, canReachWallOrgan, countRows, getCavityRowCount, getDeepestRow, getFetusCell, getFetusRow, getInletDepthFactor, getInletStrength, getPelvicZ, getPlaneDistanceToOrgan, getWombNeighbors, hasFreeCell, hasWombSlot, promoteAfterDelivery, reconcileWombSlots, resolveInletRound, trySwapFetuses } from './womb_space.js';
@@ -393,7 +393,7 @@ const POSTPARTUM_START_BELLY_SIZE = 4;
  * 风险大于收益。
  */
 const ST_USER_NAME_ALIASES = new Set(['user', '{user}', '{{user}}', '<user>']);
-const PERSON_NAME_ARG_KEYS = ['female', 'male', 'provider', 'fathers', 'returner', 'partner', 'selectedFather', 'to'];
+const PERSON_NAME_ARG_KEYS = ['female', 'male', 'provider', 'fathers', 'returner', 'partner', 'selectedFather', 'to', 'subject'];
 
 function resolveUserAliasName(value) {
   const raw = String(value ?? '').trim();
@@ -468,6 +468,9 @@ const WOMB_FROZEN_BLOCKED_TOOLS = new Set([
   'bsChildbirth',
   'bsExtendPregnancy',
   'bsFetalEvent',
+  'bsReproductiveCare',
+  'bsReproductiveExam',
+  'bsPhysiology',
   'bsExcreteMetabolism',
   'bsAdjustMetabolism',
 ]);
@@ -2520,7 +2523,12 @@ function processPooledConception(profile, tick, notify, name) {
         p.experience = { ...(p.experience || {}), latestSexPartner: null };
       }
     }
-    if (from === '黄体期' && to === '月经期' && shouldEnterPseudoPregnancy(p, from, to)) {
+    const pseudoDays = from === '黄体期' && to === '月经期' && tick.pseudoPregnancyEnabled !== false
+      ? drawNaturalPseudoPregnancy(p, { startingSexDays, passedDays: ((Number(runtime.dayCarryMinutes) || 0) + atMinute - startMinute) / 1440 }) : 0;
+    if (pseudoDays) {
+      p.pregnant.pseudoDurationDays = pseudoDays;
+      p.pregnant.pseudoNatural = true;
+      p.pregnant.pseudoKey = `pseudo:${p.base.spermPool?.seed ?? name}:${Number(p.cognitionCycle) || 0}`;
       p.base.stage = '假孕期'; p.base.days = 0;
       p.pregnant.pregnantDays = 0; p.pregnant.effectivePregnantDays = 0;
     } else {
@@ -2532,7 +2540,7 @@ function processPooledConception(profile, tick, notify, name) {
         p.pregnant.fetuses = [];
         p.pregnant.fetusesCount = 0; p.pregnant.fetalEnergyDrain = 0;
         p.base.fertilizationDays = 0;
-        if (from === '假孕期') { p.pregnant.pregnantDays = 0; p.pregnant.effectivePregnantDays = 0; }
+        if (from === '假孕期') { clearPseudoPregnancy(p.pregnant); delete p.pregnant.prenatalCare; p.pregnant.pregnantDays = 0; p.pregnant.effectivePregnantDays = 0; }
         if (from === '产后恢复') {
           p.base.uterineAtony = 0;
           delete p.base.postpartumMilkScale;
@@ -2614,7 +2622,7 @@ function processPooledConception(profile, tick, notify, name) {
       if (next === '卵泡期') startNewCycle(p, atMinute);
       return next;
     },
-    implantationDays: getImplantationDays, gestationSpeed: getGestationEffectiveSpeed,
+    implantationDays: getImplantationDays, gestationSpeed: getGestationEffectiveSpeed, recoverySpeed: getLaborSpeed,
     superfetationWindowDays: getSuperfetationWindowDays, volumeFactor: (p) => getUterusVolumeFactor(p.base),
     sourceRate: (p, source) => source?.ovumSpent ? 0 : getFertilizationSourceRates({ eggRace: p.base.race,
       impregnationDifficulty: getEffectiveImpregnationDifficulty(p), spermSources: [source],
@@ -2843,6 +2851,11 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
       pregnant.fetusesCount = 1;
       notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎在假孕中醒了，开始着床（假孕可能成真，系统结算，不代表角色知情）`);
       implant(profile, { atMinute: nowMinute, superfetation: false });
+      if (isTruePregnancyStage(base.stage)) {
+        // 护理方针、认知与伴孕的识别码都接着用
+        if (pregnant.pseudoKey) pregnant.pregnancyKey = pregnant.pseudoKey;
+        clearPseudoPregnancy(pregnant);
+      }
       if (psychology && isTruePregnancyStage(base.stage)) profile.psychology = psychology;
       continue;
     }
@@ -2964,7 +2977,6 @@ function applyDerivedMetabolismExemptions(profile) {
 }
 
 const BASE_METABOLISM_CAP = 150;
-const EXPANDED_METABOLISM_CAP = 200;
 /**
  * 妊娠降低忍耐（1.6.2，叙事导演）：不再压缩任何一池的容量（1.5.4 起尿池随宫压缩小，已拿掉），
  * 改成「撑到爆以后还撑得了多久」统一乘这个系数：宫压满时剩六成，产兆前驱与产程再减半。
@@ -5545,7 +5557,9 @@ function collectRestrictionCue(name, profile) {
     if (rupture) parts.push(rupture);
   }
   if (['临产期', '逾期', '产兆前驱', '第一产程'].includes(stage)) parts.push('还没到第二产程：不要写孩子经产道生下来（剖腹等手术产照剧情写）');
-  return parts.length ? `限制：${name}${parts.join('；')}` : '';
+  if (!parts.length) return '';
+  const countNote = parts.some((part) => /第\d+胎|老[大二三四五六七八九十]/.test(part)) ? describeCountNote(profile, countKnownFetuses(profile)) : '';
+  return `限制：${name}${parts.join('；')}${countNote ? `（${countNote}）` : ''}`;
 }
 
 /** 追踪提醒逐囊版（混合胚型、分囊多胎）：没破的逐囊禁写并指向 fetusIndex，已破的照写 */
@@ -5626,6 +5640,10 @@ export function updateNarrativeCues(chatState, floor = 0) {
       if (bodyCue && density !== 'story') cues.push(bodyCue);
       const pmsCue = collectPmsCue(name, profile, density);
       if (pmsCue) cues.push(pmsCue);
+      if (here) {
+        const paceCue = collectPaceCue(name, profile, pace, Number(chatState.minutesPassed) || 0);
+        if (paceCue) cues.push(paceCue);
+      }
       const restriction = collectRestrictionCue(name, profile);
       if (restriction) cues.push(restriction);
     }
@@ -6201,12 +6219,16 @@ function applyNutritionReliefGain(profile, levelsBefore) {
   const levelsAfter = getNutritionNeedLevels(profile);
   // 1.6.2：「爆」之前处理掉都算照料——处理前在「高」一份、在「中」半份（勤快的人不该比一般人养得差）
   let count = 0;
+  let handled = 0;
   for (const [key, before] of Object.entries(levelsBefore)) {
     if (levelsAfter[key] !== '无') continue;
-    if (before === '高') count += 1;
-    else if (before === '中') count += 0.5;
+    const point = before === '高' ? 1 : before === '中' ? 0.5 : 0;
+    handled += point;
+    // 慢积中的那一项处理机会变少，加分除回来（1.7.6）
+    count += point * getBoonCareFactor(profile, key);
   }
   if (count === 0) return 0;
+  addBoonCare(profile, 'good', handled);
   // 1.5.4：除以胎儿的胃口而不是耗能——孕期需求涨多快看胃口（不含承载耐受），除数跟着它
   return addNutrition(profile, count * getNutritionPointScale(levelsAfter) / (1 + getPregnancyAppetite(profile)));
 }
@@ -6689,6 +6711,8 @@ function clearPregnancyState(profile) {
   delete pregnant.inletPelvicZ;
   delete pregnant.membraneWear;
   delete pregnant.pregnancyKey;
+  clearPseudoPregnancy(pregnant);
+  markBeliefStale(profile);
   // 1.7.5：宫颈封闭度与产后组织清单整次妊娠共用，结束时一并清掉
   delete pregnant.cervicalSeal;
   delete pregnant.afterbirth;
@@ -8195,6 +8219,7 @@ function clearProdromalState(pregnant) {
   pregnant.prodromalRemainingHours = 0;
   pregnant.prodromalDelayProgressHours = 0;
   pregnant.prodromalLeadEmbryoId = null;
+  delete pregnant.prodromalSealLoss;
 }
 
 function beginLaborPhase(pregnant, phase, birthNumber = 0) {
@@ -8475,7 +8500,7 @@ function deliverPresentingFetus(profile, female, notify, { lead = '', cueBirth =
       firstly: `${female}进入了第二产程·第${pregnant.laborBirthNumber}胎后间歇期`,
       secondly: `${lead}${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : father + '的孩子，性别为' + gender}${enclosedNote}，仍有${remaining.length}胎待产`,
     };
-    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}，肚子里还有${remaining.length}胎`);
+    if (cueBirth) noteNarrativeEvent(profile, `${female}生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}${describeStillInside(profile, remaining.length)}`);
   }
   noteProlapseWorsened(profile, female, prolapseBefore);
   return true;
@@ -9551,7 +9576,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
           ...notify,
           secondly: `${female}产程突然加速，生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : father + '的孩子，性别为' + gender}${enclosedNote}，仍有${remaining.length}胎待产`,
         };
-        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}，肚子里还有${remaining.length}胎`);
+        noteNarrativeEvent(profile, `${female}产程突然加速，一下子生下了${born[0]?.hatchHandoff ? '一枚待孵化的蛋' : '一个孩子（' + gender + '）'}${enclosedNote}${describeStillInside(profile, remaining.length)}`);
       }
       return done(base.stage !== stage);
     }
@@ -11806,7 +11831,10 @@ export function getStageLimit(profile, stage) {
 
 /** Shared read-only limit for the engine and progress UI; pseudo age uses actual days. */
 export function getPseudoPregnancyLimit(profile) {
-  return Math.max(1, 84 * clampNumber(getGestationEffectiveSpeed(profile), GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1));
+  const days = profile?.pregnant?.pseudoDurationDays;
+  if (Number.isInteger(days) && days >= 1 && days <= 84) return days;
+  // 上限仍照 1.7.6 以前的 30 倍：假孕不是真的妊娠，不跟着新的有效孕速上限拉长
+  return Math.max(1, 84 * clampNumber(getGestationEffectiveSpeed(profile), GESTATION_SPEED_MIN, PRODROMAL_GESTATION_SPEED_MAX, 1));
 }
 
 /**
@@ -11851,14 +11879,30 @@ export function startNewCycle(profile, atMinutes = null) {
   base.cycleLengthFactor = getActiveReproEffect(profile, 'regulate', atMinutes) ? 1 : rolled.lengthFactor;
 }
 
-function shouldEnterPseudoPregnancy(profile, previousStage, nextStage) {
-  if (previousStage === '月经期' || nextStage !== '月经期') return false;
-  const base = profile?.base || {};
-  const experience = profile?.experience || {};
-  const psyStress = clampNumber(base.psyStress, 0, 9999, 0);
-  const libido = clampNumber(base.libido, 0, 9999, 0);
-  const latestSexPartner = String(experience.latestSexPartner || '').trim();
-  return psyStress >= 100 && libido >= 50 && latestSexPartner.length > 0;
+/**
+ * 自然假孕（1.7.6）：黄体期要转月经时判一次，只看这一轮新形成或重新确认的「怀疑／相信怀孕」。
+ * 抽值由混合池种子与周期轮次推出，读档、重新追踪、把时间拆开推都一样；抽过就用掉这一轮的资格。
+ * 回传假孕天数，没进就 0。
+ */
+function drawNaturalPseudoPregnancy(profile, { startingSexDays, passedDays }) {
+  const base = profile.base || {};
+  if ((profile.pregnant?.fetuses || []).length) return 0;
+  const chance = getPseudoPregnancyChance(profile, {
+    stressRatio: clampNumber(base.psyStress, 0, 9999, 0) / Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2),
+    recentSex: typeof startingSexDays === 'number' && startingSexDays >= 0 && startingSexDays + passedDays < getActiveMenstrualCycleLength(profile),
+  });
+  if (profile.belief) delete profile.belief.cycle_;
+  if (!(chance > 0)) return 0;
+  const cycle = Number(profile.cognitionCycle) || 0;
+  const draw = (role) => pooledFetusRandom(base.spermPool?.seed, `pseudo:${cycle}:${role}`)();
+  return draw('hit') < chance ? drawPseudoDuration(draw('band'), draw('day')) : 0;
+}
+
+/** 假孕结束或成真：拿掉假孕自己的栏位；识别码由呼叫端决定要不要交给真孕 */
+function clearPseudoPregnancy(pregnant) {
+  delete pregnant.pseudoDurationDays;
+  delete pregnant.pseudoNatural;
+  delete pregnant.pseudoKey;
 }
 
 /** 按原始 carry 计实际阶段跨度，不让着床前的时间重复计入孕期批量副作用。 */
@@ -11887,7 +11931,7 @@ function applyPooledPregnancyBatch(profile, tick, plan, runtime, isHere, name, n
   updateFetalEnergyDrain(profile);
   updateDerivedTypeProgress(profile, active);
   revealSuperfetationFetuses(profile, name, notify);
-  if (isHere) applyHourlyPregnancyMetabolism(profile, active);
+  if (isHere) applyHourlyPregnancyMetabolism(profile, { ...active, pregnantFromStart: pregnancy(plan.spans[0]?.stage) });
   const inFrame = (predicate, consume, endClock = false) => {
     const spans = plan.spans.filter((span) => predicate(span.stage));
     if (!spans.length) return;
@@ -12090,7 +12134,7 @@ function applyTimeToCharacter(character, tick) {
   // 人不在场：不累积，但离开够久就当作照常生活（需求最多停在「中」）；
   // 在幕外还忍着（例如被关着，1.6.2）就照常累积、照样会撑不住
   if (isHere || hasHeldNeeds(profile)) applyPassiveMetabolism(profile, tick);
-  else if (tick.passedHours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, tick.passedHours);
+  else if (tick.passedHours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, tick.passedHours, tick);
   applyNaturalMetabolismRecovery(profile, tick);
   applyWeeklyMetabolismRoutine(profile, tick, { enteredFollicular, stage });
   applyProlapseTimeTick(profile, tick, next.name);
@@ -12399,6 +12443,7 @@ function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
 function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, routineMinutes) {
   const dueBodyTransforms = [];
   const pooledEvents = [];
+  const stageSpans = Object.create(null);
 
   for (const name of Object.keys(chatState.characters || {})) {
     const current = chatState.characters[name];
@@ -12428,6 +12473,7 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, r
     // 每角色只完整推进一次；受精内部自行按真实生殖事件积分，不牵动其他系统微步。
     tick.nowMinutes = Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes;
     tick.reproductiveSettings = chatState.reproductiveSettings;
+    tick.pseudoPregnancyEnabled = chatState.pseudoPregnancyEnabled !== false;
     tick.diaryEnabled = diaryEnabled;
     tick.finishRoutine = finishRoutine;
     tick.routineMinutes = routineMinutes;
@@ -13195,7 +13241,8 @@ function applyAddSperm(chatState, args) {
       next.profile.experience = { ...(next.profile?.experience || {}), latestSexPartner: male };
       recordIntimacyInsert(next.profile, male, {
         minutesPassed: Number(chatState.minutesPassed) || 0,
-        compat: getCompatMultiplier(fit.fit) * aphrodisiacCompatMultiplier(next.profile, Number(chatState.minutesPassed) || 0),
+        compat: getCompatMultiplier(fit.fit) * aphrodisiacCompatMultiplier(next.profile, Number(chatState.minutesPassed) || 0)
+          * getHaloIntimacyFactor(next.profile, male, Number(chatState.minutesPassed) || 0),
         compatLabel: fit.fit?.label ?? null,
         reproductiveSettings: chatState.reproductiveSettings,
       });
@@ -13255,7 +13302,8 @@ function applyAddSperm(chatState, args) {
     const newSession = recordIntimacyInsert(next.profile, male, {
       minutesPassed: Number(chatState.minutesPassed) || 0,
       // 催情（1.5.4）：独立的契合倍率，乘在体型契合之外
-      compat: getCompatMultiplier(fit.fit) * aphrodisiacCompatMultiplier(next.profile, Number(chatState.minutesPassed) || 0),
+      compat: getCompatMultiplier(fit.fit) * aphrodisiacCompatMultiplier(next.profile, Number(chatState.minutesPassed) || 0)
+          * getHaloIntimacyFactor(next.profile, male, Number(chatState.minutesPassed) || 0),
       compatLabel: fit.fit?.label ?? null,
       reproductiveSettings: chatState.reproductiveSettings,
     });
@@ -13439,7 +13487,7 @@ function applyAddSperm(chatState, args) {
   next.profile.experience = experience;
   if (enteredAmount > 0) {
     // 精液加成：内射才算，品质高的加、低的扣（不低于这一场插入加上去的量）
-    recordIntimacySemen(next.profile, male, { minutesPassed: Number(chatState.minutesPassed) || 0, quality, reproductiveSettings: chatState.reproductiveSettings });
+    recordIntimacySemen(next.profile, male, { minutesPassed: Number(chatState.minutesPassed) || 0, quality, gainFactor: getHaloIntimacyFactor(next.profile, male, Number(chatState.minutesPassed) || 0), reproductiveSettings: chatState.reproductiveSettings });
     applyOdorGain(next.profile, Math.min(18, 4 + Math.log10(Math.max(1, enteredAmount)) * 4));
     if (!anal) setVisualCue(next.profile, condomFailed ? (condomOverflow ? 'condomOverflow' : 'condomBreak') : 'ejaculate');
   } else if (hasCondom && !anal) setVisualCue(next.profile, 'ejaculateCondom');
@@ -13505,7 +13553,7 @@ function applyOvumBondSquirt(chatState, female, male, args, action, amount, fact
     delete base.penetrationLocked;
     next.profile.experience = { ...(next.profile.experience || {}), latestSexPartner: male };
     recordIntimacyInsert(next.profile, male, { minutesPassed: now,
-      compat: aphrodisiacCompatMultiplier(next.profile, now), compatLabel: '贴合', reproductiveSettings: chatState.reproductiveSettings });
+      compat: aphrodisiacCompatMultiplier(next.profile, now) * getHaloIntimacyFactor(next.profile, male, now), compatLabel: '贴合', reproductiveSettings: chatState.reproductiveSettings });
     chatState.characters[female] = next;
     return { applied: true, message: `bsAddSperm insert applied to ${female}: ${handoff ? `${currentSource} → ${male} handoff, ` : ''}penetrationState=inserted（${male} 在融卵药效中，两人贴合：没有剑，不算破处、不看体型契合）.` };
   }
@@ -13764,6 +13812,13 @@ function applyReproductiveIntervention(chatState, args) {
   }
   // 名录里的药：天数照名录，模型不能自己改（与效果、强度同一个规矩）；名录空着才看模型给的天数
   const fromCatalog = Boolean(drugName && findDrug(catalog, drugName));
+  const forcesPseudo = entries.some(entry => entry.effect === 'phase' && entry.stage === '假孕期');
+  if (forcesPseudo && !character) return skip('假孕需要已注册的卵方。');
+  // 复方先验证假孕，避免拒绝时前面的药效已经写入。
+  if (forcesPseudo && entries.length > 1) {
+    const check = applySetMenstrualPhases(chatState, { female, stage: '假孕期', days: drugDays }, true);
+    if (!check.applied) return skip(check.message.replace(/^bsSetMenstrualPhases skipped[^:]*: /, ''));
+  }
   const explicitMinutes = fromCatalog ? 0 : (Number(args?.days) || 0) * 1440 + (Number(args?.hours) || 0) * 60;
   const done = skipAmnion ? ['已进入产程，保胎效果无效'] : [];
   const minutesOf = (meta) => (explicitMinutes > 0 ? explicitMinutes : (Number(drugDays) || meta.days || 1) * 1440);
@@ -13796,11 +13851,13 @@ function applyReproductiveIntervention(chatState, args) {
     }
     if (entry.effect === 'phase') {
       const stage = String(entry.stage || args?.stage || '').trim();
-      const result = applySetMenstrualPhases(chatState, { female, stage });
+      const result = applySetMenstrualPhases(chatState, {
+        female, stage, days: fromCatalog ? drugDays : args?.days, hours: fromCatalog ? undefined : args?.hours,
+      });
       if (!result.applied) return skip(result.message.replace(/^bsSetMenstrualPhases skipped[^:]*: /, ''));
       // 被强行切进新的一轮：重掷这一轮的卵（吃当下的折扣），当作一次被外力诱发的周期
       if (['卵泡期', '排卵期'].includes(stage)) startNewCycle(chatState.characters[female].profile, now);
-      done.push(`切换到${stage}`);
+      done.push(stage === '假孕期' ? `进入假孕期（${getPseudoPregnancyLimit(chatState.characters[female].profile)} 天）` : `切换到${stage}`);
       continue;
     }
     if (entry.effect === 'emergency') {
@@ -13918,8 +13975,8 @@ function applyAbortifacient(chatState, female, strength, label) {
   const next = cloneValue(character);
   const profile = next.profile;
   const pregnant = profile.pregnant;
-  const gone = (fetus) => expelled.has(Number(fetus?.embryoId)) || expelled.has(Number(fetus?.nestedInEmbryoId));
-  pregnant.fetuses = (pregnant.fetuses || []).filter((fetus) => !gone(fetus));
+  const before = pregnant.fetuses || [];
+  pregnant.fetuses = dropFetusesWithEnclosed(before, before.filter((fetus) => expelled.has(Number(fetus?.embryoId))));
   pregnant.fetusesCount = pregnant.fetuses.length;
   const purged = purgeDormantEmbryos(profile, dormantChance);
   // 胚前期全有或全无：没流掉的完全不受影响
@@ -14018,7 +14075,7 @@ function applyInduceDrug(chatState, female, strength, label) {
   return { applied: true, summary: '催产（没发动）' };
 }
 
-function applySetMenstrualPhases(chatState, args) {
+function applySetMenstrualPhases(chatState, args, validateOnly = false) {
   const female = String(args?.female || '').trim();
   let stage = String(args?.stage || '').trim();
   const character = chatState.characters?.[female];
@@ -14037,6 +14094,19 @@ function applySetMenstrualPhases(chatState, args) {
   const cooldown = profile.cooldown || {};
   const notify = profile.notify || {};
   const currentStage = String(base.stage || '');
+  if (stage === '假孕期') {
+    if (chatState.pseudoPregnancyEnabled === false) return { applied: false, message: '假孕反应已在系统页关闭。' };
+    if (currentStage === '产后恢复') return { applied: false, message: '产后恢复期间不能强制假孕。' };
+    const days = args.days ?? 84;
+    if (!Number.isInteger(days) || days < 1 || days > 84 || args.hours != null) {
+      return { applied: false, message: '强制假孕请用 days 指定 1～84 整天，不填 hours。' };
+    }
+    pregnant.pseudoDurationDays = days;
+    delete pregnant.pseudoNatural;
+    if (currentStage !== '假孕期' || !pregnant.pseudoKey) pregnant.pseudoKey = `pseudo:${female}:${Math.max(0, Number(chatState.minutesPassed) || 0)}`;
+  } else {
+    clearPseudoPregnancy(pregnant);
+  }
   if (['产后恢复', '假孕期'].includes(currentStage) && stage !== currentStage) stage = '月经期';
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   const hasConceptionState = fetuses.length > 0
@@ -14054,6 +14124,7 @@ function applySetMenstrualPhases(chatState, args) {
     };
   }
 
+  if (validateOnly) return { applied: true };
   const requestedDormancy = stage === DORMANCY_STAGE;
   if (requestedDormancy && getStageLimit(profile, stage) === 0) stage = getNextMenstrualStage(profile, stage);
   base.stage = stage;
@@ -15014,7 +15085,7 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
       enablePooledConception(character.profile.base, Math.max(0, Number(chatState.minutesPassed) || 0));
     }
     if (call?.name === 'bsPassedTime') ensureNaturalNoticeSample(character.profile, chatState.reproductiveSettings);
-    if (call?.name !== 'bsRecordExperience' && character?.profile?.pregnant && typeof character.profile.pregnant === 'object') {
+    if (!['bsRecordExperience', 'bsReproductiveExam'].includes(call?.name) && character?.profile?.pregnant && typeof character.profile.pregnant === 'object') {
       syncEmbryoCounter(character.profile.pregnant);
       // 供养器官与 sacId 先对齐（注册、手动编辑带进来的胎儿），胎囊分组才读得到
       reconcileNourishment(character.profile);
@@ -15024,7 +15095,7 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
   }
   const args = resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments));
   const target = chatState.characters?.[String(args?.female || '').trim()];
-  const guarded = call?.sourceId && target && (['bsRecordExperience', 'bsAddSperm', 'bsAbortion'].includes(call?.name)
+  const guarded = call?.sourceId && target && (['bsRecordExperience', 'bsPhysiology', 'bsReproductiveExam', 'bsReproductiveCare', 'bsAddSperm', 'bsAbortion'].includes(call?.name)
     || (call?.name === 'bsAssistFetalPosition' && args.action === 'core'));
   const previous = guarded && (target.profile.reproductiveOperations || []).find((x) => x.source === call.sourceId);
   if (previous) return { ...previous.result, applied: false, unchanged: true, message: `重复来源：${previous.result.message}` };
@@ -15040,12 +15111,17 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
     if (result.applied && call.name !== 'bsPassedTime') syncPsychologyLifecycle(character.profile, oldStage); if (result.applied && !['bsPassedTime', 'bsExcreteMetabolism', 'bsAdjustMetabolism'].includes(call.name) && (oldStage !== stage || oldIntact[name] !== hasIntactPresentingSac(character.profile))) refreshAdvisoryNotify(character.profile, name);
     if (result.applied && call.name !== 'bsPassedTime') clearResolvedObstructionNotice(character.profile);
     if (result.applied) clearStaleRejectionCrisis(character.profile);
+    if (result.applied) syncBeliefFathers(character.profile);
+    if (result.applied && call.name !== 'bsPassedTime') {
+      revokePoorCareBoon(character.profile);
+      noteExpiredSpeedStates(character.profile, name, wombClockMinutes);
+    }
   }
   if (guarded && result.applied) {
     const profile = chatState.characters[args.female].profile;
-    profile.reproductiveOperations = [...(profile.reproductiveOperations || []), { source: call.sourceId, action: args.action || call.name, result }].slice(-512);
+    profile.reproductiveOperations = [...(profile.reproductiveOperations || []), { source: call.sourceId, action: args.action || args.operation || call.name, result }].slice(-512);
   }
-  if (call?.name === 'bsRecordExperience' && String(args?.action || '') !== 'transform') return result;
+  if (call?.name === 'bsReproductiveExam' || (call?.name === 'bsRecordExperience' && String(args?.action || '') !== 'transform')) return result;
   syncAllNutritionBurst(chatState);
   for (const character of Object.values(chatState?.characters || {})) {
     const pregnant = character?.profile?.pregnant;
@@ -15090,10 +15166,19 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
   if (name === 'bsChangeOutfit') return applyChangeOutfit(chatState, args);
   if (name === 'bsSetDescription') return applyDescription(chatState, args);
   if (name === 'bsSetCharacterPresence') return applySetCharacterPresence(chatState, args);
+  if (name === 'bsPhysiology') return applyPhysiologyTool(chatState, args);
+  if (name === 'bsReproductiveExam') return recordReproductiveExam(chatState, args);
   if (name === 'bsGrowBody') return applyGrowBody(chatState, args, call.sourceId || '');
   // 衍生转化（1.5.0）走 bsRecordExperience 的 action=transform，套用在这里（会动到孕期与时间推进）
   if (name === 'bsRecordExperience' && String(args?.action || '') === 'transform') return applyDerivedTransform(chatState, args);
   if (name === 'bsRecordExperience' && String(args?.action || '') === 'prolapse') return applyProlapseExperience(chatState, args);
+  if (name === 'bsRecordExperience' && String(args?.action || '') === 'physiology') return applyPhysiologyState(chatState, args);
+  if (name === 'bsRecordExperience' && String(args?.action || '') === 'companion') return applyCompanionBond(chatState, args);
+  if (name === 'bsRecordExperience' && Object.hasOwn(args || {}, 'subject') && args.subject !== null) {
+    if (String(args.action || '') !== 'cognition') return { applied: false, message: 'bsRecordExperience skipped: subject 只给 cognition。' };
+    if (String(args.subject).trim() !== String(args.female || '').trim()) return recordPregnancyView(chatState, args, call.sourceId || '', { resolveFetus: resolveVisibleFetus });
+    return recordExperience(chatState, Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'subject')), call.sourceId || '', { resolveFetus: resolveVisibleFetus, shiftPsychology: shiftCognitionPsychology });
+  }
   if (name === 'bsRecordExperience') return recordExperience(chatState, args, call.sourceId || '', { resolveFetus: resolveVisibleFetus, shiftPsychology: shiftCognitionPsychology });
   if (name === 'bsRegisterSkillDefinition') return applyRegisterSkillDefinition(chatState, args);
   if (name === 'bsTrainSkill') return applyTrainSkill(chatState, args);
@@ -15110,6 +15195,7 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
   if (name === 'bsWombReturn') return applyWombReturn(chatState, args);
   if (name === 'bsChildbirth') return applyChildbirth(chatState, args);
   if (name === 'bsFetalEvent') return applyFetalEvent(chatState, args, call.sourceId || '');
+  if (name === 'bsReproductiveCare') return applyReproductiveCare(chatState, args);
   if (name === 'bsAssistFetalPosition') return applyAssistFetalPosition(chatState, args);
   if (name === 'bsDebugInjectPregnancy') return applyDebugInjectPregnancy(chatState, args);
   if (name === 'bsDebugClearContainers') return applyDebugClearContainers(chatState, args);
@@ -15124,15 +15210,21 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
 
 const WARDROBE_SYSTEM_TOOLS = new Set(['bsAddWardrobeItem', 'bsRemoveWardrobeItem', 'bsChangeOutfit']);
 const SKILL_SYSTEM_TOOLS = new Set(['bsRegisterSkillDefinition', 'bsTrainSkill']);
+/** 整支由特殊妊娠工具开关管的（其余开关只管 bsPhysiology、bsReproductiveIntervention 的一部分） */
+const SPECIAL_SWITCH_TOOLS = new Set([SPECIAL_TOOLS.implantEmbryo, SPECIAL_TOOLS.wombReturn, SPECIAL_TOOLS.extendPregnancy]);
 
 /** 系统页关掉的扩充系统：工具本来就不会送给模型，模型若凭空呼叫也不执行 */
 function getDisabledSystemToolMessage(settings, name, args = null) {
-  if (name === 'bsRecordExperience' && String(args?.action || '') === 'transform') {
-    const isBody = args?.body !== undefined && args?.body !== null && args?.body !== '';
+  // 只看开关，不看这一轮的工具清单：同一轮跨期后才用得到的工具照常执行。已在延产、胎归中的由系统照常到期
+  if (SPECIAL_SWITCH_TOOLS.has(name) && getDisabledSpecialToolNames(settings).includes(name)) return `${name} skipped: 已在特殊妊娠工具里关闭。`;
+  const physiology = getPhysiologyAction(name, args);
+  if (['derived', 'body', 'fetus'].includes(physiology)) {
+    const isBody = physiology !== 'derived';
     const tools = normalizeSpecialTools(settings?.specialTools);
-    if (isBody && tools.transformBody === false) return 'bsRecordExperience transform skipped: 身体转化已在特殊妊娠工具里关闭。';
-    if (!isBody && tools.transformDerivedType === false) return 'bsRecordExperience transform skipped: 衍生转化已在特殊妊娠工具里关闭。';
+    if (isBody && tools.transformBody === false) return `${name} skipped: 身体转化已在特殊妊娠工具里关闭。`;
+    if (!isBody && tools.transformDerivedType === false) return `${name} skipped: 衍生转化已在特殊妊娠工具里关闭。`;
   }
+  if (name === 'bsRecordExperience' && String(args?.action || '') === 'companion' && settings?.couvadeEnabled === false) return 'bsRecordExperience companion skipped: 伴孕反应已在系统页关闭。';
   // 停药不算吃药：开关、写实世界都不挡
   if (name === 'bsReproductiveIntervention' && args?.stop !== true) {
     const tools = normalizeSpecialTools(settings?.specialTools);
@@ -15145,6 +15237,15 @@ function getDisabledSystemToolMessage(settings, name, args = null) {
   if (SKILL_SYSTEM_TOOLS.has(name) && !isSkillSystemEnabled(settings)) return `${name} skipped: 技能系统已在系统页关闭。`;
   if (name === 'bsPassedTime' && settings?.timeFlowEnabled === false) return 'bsPassedTime skipped: 时间推进已在追踪页冻结。';
   return '';
+}
+
+/**
+ * 1.7.5 的 checkup 分不出是检查还是治疗：模型的新回复一律不收，免得纯检查也加健康，也不从内容去猜。
+ * 存档里的 checkup 照读（fetal_health.js 仍用它存 treatment）；补写镜头外事件（routineId）不看 kind，不受影响。
+ */
+function getRetiredCallMessage(name, args) {
+  if (name !== 'bsFetalEvent' || String(args?.kind || '').trim() !== 'checkup' || String(args?.routineId ?? '').trim()) return '';
+  return 'bsFetalEvent skipped: kind checkup 已停用。纯检查用 bsReproductiveExam，实际治疗用 kind=treatment。';
 }
 
 /**
@@ -15778,7 +15879,7 @@ function settleSiblingRivalry(profile, fetuses, actor, target, interaction, now,
     const strong = getBroodActivityLevel(profile, actor) === 3;
     const damage = strong ? EGG_SIBLING_PUSH_DAMAGE.strong : EGG_SIBLING_PUSH_DAMAGE.push;
     for (const item of getShellOrgans(pregnant, target)) {
-      const hit = applyEggImpact({ damage, reserve: item.reserve, integrity: shell.integrity, started: shell.started });
+      const hit = applyEggImpact({ ownDays: shell.ownDays, damage, reserve: item.reserve, integrity: shell.integrity, started: shell.started });
       item.reserve = hit.reserve;
       item.integrity = hit.integrity;
     }
@@ -16503,7 +16604,7 @@ function getMaternalMilkCapacity(profile) {
  */
 export function getFetusMilkAdaptation(profile, fetus) {
   const base = profile?.base || {};
-  const motherOvovivi = getEmbryoTypeByRace(base.race, base.bloodline) === OVOVIVI_TYPE;
+  const motherOvovivi = fetus?.keptMotherOvovivi === true || getEmbryoTypeByRace(base.race, base.bloodline) === OVOVIVI_TYPE;
   const motherParts = getWeightedRaceParts(base.race, base.bloodline);
   const fetusParts = getWeightedRaceParts(fetus?.race, fetus?.bloodline);
   const pure = motherParts.length === 1 && fetusParts.length === 1 && motherParts[0].name === fetusParts[0].name;
@@ -16577,7 +16678,7 @@ function planEggDeposits(profile, from, limit, budget) {
       shape: getFetusGrowthShape(profile, f), quality: getOrganQuality(f), shareFactor: budget.shareFactors.get(f.embryoId),
     }));
     if (!members.length) continue;
-    const result = settleEggDeposition({ reserve: organ.reserve, members, care: getPrenatalCareKey(pregnant) });
+    const result = settleEggDeposition({ reserve: organ.reserve, members, care: getPrenatalCareKey(pregnant, profile.belief) });
     if (result.fullAt > 1e-9) end = Math.min(end, from + result.fullAt);
     deposits.push({ organ, reserve: result.reserve, members });
   }
@@ -16594,7 +16695,7 @@ function repairEggs(profile, from, days) {
     unit.forEach(f => seen.add(f));
     const shell = getEggDetails(profile, unit, from);
     if (!shell.started || shell.integrity >= 1) continue;
-    const result = getNaturalShellRepair({ ...shell, days, care: getPrenatalCareKey(pregnant),
+    const result = getNaturalShellRepair({ ...shell, days, care: getPrenatalCareKey(pregnant, profile.belief),
       inLabor: LABOR_STAGES.includes(profile.base.stage) || profile.base.stage === '产兆前驱' });
     for (const member of unit) getOrganOfFetus(pregnant, member).integrity = result.integrity;
   }
@@ -16917,7 +17018,9 @@ export function getReferenceFetalDrain(profile) {
     bio: { breedTolerance: clampNumber(getMergedRacePhysiologyProfile(race, bloodline)?.breedTolerance, 0.1, 100, 1) },
     pregnant: { effectivePregnantDays: clampNumber(profile?.pregnant?.effectivePregnantDays, 0, 9999, 0), fetuses: [] },
   };
-  const fetus = { race, bloodline, fatherRace: race, embryoType: getEmbryoTypeByRace(race, bloodline, bloodline), weight: 1, conceivedAtDays: 0 };
+  // 物种改了胚型、但这一胎还照旧型怀着（keptMotherOvovivi）：同族常态也照旧型算
+  const kept = (Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : []).some((item) => item?.keptMotherOvovivi === true);
+  const fetus = { race, bloodline, fatherRace: race, embryoType: kept ? OVOVIVI_TYPE : getEmbryoTypeByRace(race, bloodline, bloodline), ...(kept ? { keptGrowthShape: 'even' } : {}), weight: 1, conceivedAtDays: 0 };
   return count * getFetusEnergyDrain(reference, fetus);
 }
 
@@ -17072,6 +17175,9 @@ export function settleGestationFluid(profile, spans) {
   const drain = clampNumber(pregnant.fetalEnergyDrain, 0, 9999, 1);
   const descent = getPresentingDescentFactor(profile);
   const laborPhase = pregnant.laborPhase;
+  // 产兆前驱起封闭度跟着分娩倍率走
+  const laborSpeed = getLaborSpeed(profile);
+  let prodromalLoss = 0;
   let seal = clampNumber(pregnant.cervicalSeal, 0, 100, getDefaultCervicalSeal(profile.base?.stage));
   const startSeal = seal;
   const volumes = skeleton.map((pool) => pool.members.reduce((sum, member) => sum + (member.stored ?? estimateFluidShare(pool, member)), 0));
@@ -17112,7 +17218,7 @@ export function settleGestationFluid(profile, spans) {
       const extraPerHour = strained ? combineSealStrain(mechanical, clipUnit(excess / 800)) / 24 : 0;
       // 保胎：孕期封闭度流失（阶段率＋额外损耗）只剩几成，按这一小时中点有没有药效；不回升
       const guard = PREGNANCY_STAGES.includes(span.stage) ? (amnionProtection(profile, (cursor + next) / 2)?.sealFactor ?? 1) : 1;
-      const sealPerHour = sealRule.zero ? 0 : (lossRate + extraPerHour) * (sealRule.real ? 1 : speed) * guard;
+      const sealPerHour = sealRule.zero ? 0 : (lossRate + extraPerHour) * (sealRule.real ? laborSpeed : speed) * guard;
       // 取样点是所在故事整点小时的中点：一次推 6 小时、分 6 次、或不规则分钟切，参数都一样
       const sealAtHour = sealRule.zero ? 0 : Math.min(100, seal + sealPerHour * (cursor - hourStart) / 60);
       const midSeal = Math.max(0, sealAtHour - sealPerHour * 0.5);
@@ -17120,6 +17226,7 @@ export function settleGestationFluid(profile, spans) {
       const nextSeal = sealRule.zero ? 0 : Math.max(0, seal - sealPerHour * hours);
       result.crossed.push(...getCrossedSealThresholds(seal, nextSeal));
       const early = isEarlySealSpan(profile, span.stage, effMid);
+      if (span.stage === '产兆前驱') prodromalLoss += Math.max(0, seal - nextSeal);
       if (early) result.earlyCrossed.push(...SEAL_EARLY_WARNINGS.filter((mark) => seal >= mark && nextSeal < mark));
       seal = nextSeal;
       // 孕中期、孕晚期发动时钟未开：按有效孕日累积独立危险量（跨过开钟那一刻就停）；孕中期另记，松开是流产
@@ -17151,6 +17258,8 @@ export function settleGestationFluid(profile, spans) {
     });
   });
   pregnant.cervicalSeal = Math.round(seal * 1e6) / 1e6;
+  // 本次前驱自然流失多少，憋回妊娠时照这个数补回；没有纪录的旧档不猜
+  if (prodromalLoss > 0 && Number.isFinite(pregnant.prodromalSealLoss)) pregnant.prodromalSealLoss += prodromalLoss;
   result.startSeal = startSeal;
   result.pools = skeleton.map((pool) => ({ key: pool.key, medium: pool.medium, embryoIds: pool.members.map((m) => m.embryoId) }));
   return result;
