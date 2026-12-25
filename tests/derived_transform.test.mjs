@@ -146,23 +146,23 @@ test('转化要时间：转化中、期间不能再转，时间到才改衍生',
   assert.ok(P(bodyDelay).base.narrativeEvents?.some((text) => text.startsWith('转化完成了：A')), JSON.stringify(P(bodyDelay).base.narrativeEvents));
 });
 
-test('衍生转化关掉时，追踪工具里拿掉 transform', () => {
-  const on = getTrackerToolDefinitions({}).find((tool) => tool.name === 'bsRecordExperience');
-  const off = getTrackerToolDefinitions({ specialTools: { transformDerivedType: false } }).find((tool) => tool.name === 'bsRecordExperience');
-  const both = getTrackerToolDefinitions({ specialTools: { transformDerivedType: false, transformBody: false } }).find((tool) => tool.name === 'bsRecordExperience');
-  const realistic = getTrackerToolDefinitions({ realisticWorld: true }).find((tool) => tool.name === 'bsRecordExperience');
-  assert.ok(on.input_schema.properties.action.enum.includes('transform'));
+test('衍生转化关掉时，bsPhysiology 拿掉 derived', () => {
+  const on = getTrackerToolDefinitions({}).find((tool) => tool.name === 'bsPhysiology');
+  const off = getTrackerToolDefinitions({ specialTools: { transformDerivedType: false } }).find((tool) => tool.name === 'bsPhysiology');
+  const both = getTrackerToolDefinitions({ specialTools: { transformDerivedType: false, transformBody: false } }).find((tool) => tool.name === 'bsPhysiology');
+  const realistic = getTrackerToolDefinitions({ realisticWorld: true }).find((tool) => tool.name === 'bsPhysiology');
+  assert.ok(on.input_schema.properties.action.enum.includes('derived'));
   assert.ok(on.input_schema.properties.body);
-  // 只关衍生转化：身体转化还在，transform 留着、拿掉 derivedType 与那段说明
-  assert.ok(off.input_schema.properties.action.enum.includes('transform'));
+  // 只关衍生转化：身体转化还在，只拿掉 derivedType 与那段说明
+  assert.deepEqual(off.input_schema.properties.action.enum, ['state', 'body', 'fetus']);
   assert.equal(off.input_schema.properties.derivedType, undefined);
   assert.ok(off.input_schema.properties.body);
-  assert.ok(!off.description.includes('transform 记血脉'));
-  assert.ok(off.description.includes('transform 的 body 记身体转化'));
+  assert.ok(!off.description.includes('derived 记血脉'));
+  assert.ok(off.description.includes('body 记身体转化'));
   // 写实世界同样只拿掉衍生转化
   assert.ok(realistic.input_schema.properties.body && !realistic.input_schema.properties.derivedType);
-  // 两个都关：整个 transform 拿掉
-  assert.ok(!both.input_schema.properties.action.enum.includes('transform'));
+  // 两个都关：只剩身体步调
+  assert.deepEqual(both.input_schema.properties.action.enum, ['state']);
   assert.equal(both.input_schema.properties.body, undefined);
   assert.equal(both.input_schema.properties.hours, undefined);
 });

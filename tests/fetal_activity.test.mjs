@@ -90,7 +90,7 @@ test('balanced density pushes a lively day once through the narrative director',
   chatState.minutesPassed = day * DAY + 600;
   const [cue] = movementCues(chatState);
   assert.ok(cue.startsWith(`胎动：甲${buildMovementCue(profile, chatState.minutesPassed).text}（`), cue);
-  assert.match(cue, /她还不知道自己怀孕/);
+  assert.match(cue, /没有记录，别写成她已经知道/);
   assert.ok(buildMainFlowCuePrompt(ctx, settings).includes(cue));
   assert.ok(Number.isFinite(profile.base.movementCueAt));
   assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /movementCueAt/, '冷却时间不送主模型');
@@ -102,7 +102,7 @@ test('balanced density pushes a lively day once through the narrative director',
   chatState.minutesPassed = quiet * DAY + 600;
   assert.deepEqual(movementCues(chatState), [], '没有好动的胎儿时不推');
 
-  profile.pregnant.prenatalCare = 'normal';
+  profile.belief = { pregnancyBelief: 'convinced' };
   let next = day + 1;
   while (!buildMovementCue(profile, next * DAY).push) next += 1;
   chatState.minutesPassed = next * DAY + 60;

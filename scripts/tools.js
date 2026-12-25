@@ -5799,12 +5799,11 @@ function applyFetalHealthCrisis(profile, runtime, female) {
   }
 
   if (isFirstTrimesterStage(stage) || stage === '孕中期') {
-    const implanted = getImplantedFetuses(profile);
-    if (collapsed.length < implanted.length) {
-      const gone = new Set(collapsed.map((fetus) => Number(fetus.embryoId)).filter(Number.isFinite));
+    // 宿主没了，还套在它体内的那一胎也活不下来；没有着床的胎儿留下就是整个流产
+    const survivors = dropFetusesWithEnclosed(fetuses, collapsed);
+    if (survivors.some(isImplantedFetus)) {
       const known = collapsed.filter((fetus) => visible.includes(fetus)).map((fetus) => `第${visible.indexOf(fetus) + 1}胎`);
-      // 宿主没了，套在它体内的那一胎也活不下来
-      pregnant.fetuses = fetuses.filter((fetus) => !collapsed.includes(fetus) && !gone.has(Number(fetus.nestedInEmbryoId)));
+      pregnant.fetuses = survivors;
       pregnant.fetusesCount = pregnant.fetuses.length;
       updateFetalEnergyDrain(profile);
       applyPregnancyPhysiology(profile, runtime || {});
@@ -7013,6 +7012,17 @@ function getEnclosingHost(fetus, fetuses) {
   const hostId = fetus?.nestedInEmbryoId;
   if (hostId === undefined || hostId === null || fetus?.nestedReleased) return null;
   return fetuses.find((candidate) => candidate?.embryoId === hostId) || null;
+}
+
+/** 拿掉 lost 里的胎儿后留下的名单：还包在宿主体内的跟着宿主走（一层层往内算），已脱离的独立内胎留下、血缘不动 */
+function dropFetusesWithEnclosed(fetuses, lost) {
+  const gone = new Set(lost);
+  let size;
+  do {
+    size = gone.size;
+    for (const fetus of fetuses) if (gone.has(getEnclosingHost(fetus, fetuses))) gone.add(fetus);
+  } while (gone.size > size);
+  return fetuses.filter((fetus) => !gone.has(fetus));
 }
 
 // ── 三维子宫空间（1.7.2）───────────────────────────────
@@ -9774,7 +9784,7 @@ function applyAbortion(chatState, args) {
   const experience = profile.experience || {};
   const immune = profile.immune || {};
   const stage = String(base.stage || '');
-  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses.map((item) => ({ ...item })) : [];
+  let fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses.map((item) => ({ ...item })) : [];
   const hasConceptionState = fetuses.length > 0 || clampNumber(base.fertilizationDays, 0, 9999, 0) > 0 || isPregnancyStage(stage);
 
   if (!hasConceptionState) {
@@ -9787,7 +9797,7 @@ function applyAbortion(chatState, args) {
 
   // 假孕期没有胎儿：结束假孕请走 bsSetMenstrualPhases，不该记进流产经验
   if (stage === '假孕期' && fetuses.length === 0) {
-    return { applied: false, message: `bsAbortion skipped for ${female}: 假孕期无胎儿，请用 bsSetMenstrualPhases 结束假孕。` };
+    return { applied: false, message: `bsAbortion skipped for ${female}: 假孕期无胎儿，请用 bsReproductiveIntervention effect=phase、stage=月经期 结束假孕。` };
   }
 
   if (immune.miscarriage && !force) {
@@ -9808,14 +9818,9 @@ function applyAbortion(chatState, args) {
   }
 
   if (targetFetus) {
-    const removedFetus = fetuses.splice(fetuses.indexOf(targetFetus), 1)[0];
-    // 宿主没了，套在它体内的那一胎也活不下来
-    const removedEmbryoId = Number(removedFetus?.embryoId);
-    if (Number.isFinite(removedEmbryoId)) {
-      for (let index = fetuses.length - 1; index >= 0; index -= 1) {
-        if (Number(fetuses[index]?.nestedInEmbryoId) === removedEmbryoId) fetuses.splice(index, 1);
-      }
-    }
+    const removedFetus = targetFetus;
+    // 宿主没了，还套在它体内的那一胎也活不下来
+    fetuses = dropFetusesWithEnclosed(fetuses, [targetFetus]);
     pregnant.fetuses = fetuses;
     pregnant.fetusesCount = fetuses.length;
     profile.pregnant = pregnant;
@@ -9919,6 +9924,10 @@ function applyImplantEmbryo(chatState, args) {
   }
   // 植入胎儿体内时可以是承载者自己的胚胎（炉蚜把自己的受精卵嵌进代孕胎儿）
   const nestsInFetus = args?.hostFetusIndex !== undefined && args?.hostFetusIndex !== null;
+  // 省略才是一般代孕；给了却不是有效序号（空字串、文字、同一批里已消失的那一胎）就拒绝，不猜成第一胎、也不降级
+  if (nestsInFetus && !(Number.isInteger(args.hostFetusIndex) && args.hostFetusIndex >= 0)) {
+    return { applied: false, message: `bsImplantEmbryo skipped for ${female}: invalid hostFetusIndex.` };
+  }
   // 契约型（1.6.5）也可以是她自己的卵：契约主的种让她的卵受精，睡到她转化完成
   if (provider === female && !nestsInFetus && args?.wakeOnTransform !== true) {
     return { applied: false, message: `bsImplantEmbryo skipped for ${female}: provider must differ from the carrier; use natural conception instead.` };
@@ -9940,7 +9949,7 @@ function applyImplantEmbryo(chatState, args) {
     if (nestsInFetus) return { applied: false, message: `bsImplantEmbryo skipped for ${female}: wakeOnTransform cannot be combined with hostFetusIndex.` };
     const transforming = character.profile?.base?.transforming;
     if (!transforming || transforming.kind === 'body' || !Number.isFinite(Number(transforming.untilMinutes))) {
-      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: wakeOnTransform 要她正在衍生转化；同一轮先用 bsRecordExperience action=transform（给 hours）让她开始转化，再植入。` };
+      return { applied: false, message: `bsImplantEmbryo skipped for ${female}: wakeOnTransform 要她正在衍生转化；同一轮先用 bsPhysiology action=derived（给 hours）让她开始转化，再植入。` };
     }
     if (!(normalizeReproductiveSettings(chatState.reproductiveSettings).diapauseRate > 0)) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: 这个世界关掉了滞育，不能让胚体等到转化完成。` };
@@ -9974,7 +9983,7 @@ function applyImplantEmbryo(chatState, args) {
     if (!isAdditionalSurrogacy) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: hostFetusIndex needs an existing early pregnancy.` };
     }
-    nestedHost = resolveVisibleFetus(existingFetuses, Number(args.hostFetusIndex));
+    nestedHost = resolveVisibleFetus(existingFetuses, args.hostFetusIndex);
     if (!nestedHost || !isImplantedFetus(nestedHost)) {
       return { applied: false, message: `bsImplantEmbryo skipped for ${female}: invalid hostFetusIndex.` };
     }
@@ -10079,7 +10088,7 @@ function applyImplantEmbryo(chatState, args) {
   profile.notify = {
     ...notify,
     secondly: nestedHost
-      ? `${female}腹中第${Number(args.hostFetusIndex) + 1}胎体内被植入了${count}个胚胎，正等待共同著床窗口`
+      ? `${female}腹中第${args.hostFetusIndex + 1}胎体内被植入了${count}个胚胎，正等待共同著床窗口`
       : isAdditionalSurrogacy
       ? `${female}在${currentStage}追加了${count}个来自${provider}的代孕异期胚胎，正等待共同著床窗口`
       : `${female}加入了${count}个来自${provider}的受精卵，正等待共同著床窗口`,
@@ -10089,7 +10098,7 @@ function applyImplantEmbryo(chatState, args) {
   next.profile = profile;
   chatState.characters[female] = syncCharacterStageFromProfile(next);
   return { applied: true, message: nestedHost
-    ? `bsImplantEmbryo applied to ${female}: ${count} pre-implantation embryo(s) from ${provider} nested inside fetus ${Number(args.hostFetusIndex)}.`
+    ? `bsImplantEmbryo applied to ${female}: ${count} pre-implantation embryo(s) from ${provider} nested inside fetus ${args.hostFetusIndex}.`
     : `bsImplantEmbryo applied to ${female}: ${count} pre-implantation embryo(s) from ${provider}.` };
 }
 /** 破水只允许在已进入产兆前驱后作为转入正式产程的受控事件。 */
@@ -10764,12 +10773,12 @@ function syncSireDerivedType(chatState, name, type) {
 }
 
 /** 系统记的胎儿事件（钉选）：转化、血脉排斥开始、熬过排斥。没有健康效果，只进孕期 log */
-function pushSystemFetalEvent(pregnant, { time = '', minutesPassed = 0, kind = 'other_harm', content = '', embryoIds = [] } = {}) {
+function pushSystemFetalEvent(pregnant, { time = '', minutesPassed = 0, kind = 'other_harm', content = '', embryoIds = [], scope = 'all', system = 'derivedTransform' } = {}) {
   const events = normalizeFetalEventList(pregnant.fetalEvents);
   const sequence = (events.at(-1)?.sequence || 0) + 1;
   events.push({
     id: `${sequence}`, sequence, time: time || SYSTEM_FETAL_EVENT_TIME, minutesPassed, storyDayIndex: getStoryDayIndex(minutesPassed),
-    kind, scope: 'all', embryoIds, content, pin: true, effects: {}, counted: false, system: 'derivedTransform',
+    kind, scope, embryoIds, content, pin: true, effects: {}, counted: false, system,
   });
   pregnant.fetalEvents = events;
 }
@@ -10778,6 +10787,7 @@ function applyDerivedTransform(chatState, args) {
   const female = String(args?.female || '').trim();
   const character = chatState.characters?.[female];
   const skip = (reason) => ({ applied: false, message: `bsRecordExperience transform skipped for ${female || '(empty)'}: ${reason}` });
+  if (args?.fetusIndex !== undefined && args?.fetusIndex !== null) return applyFetusSexTransform(chatState, female, args, skip);
   // 身体转化（1.5.1 性转）：与衍生转化共用 transform，一次只做一件
   if (args?.body !== undefined && args?.body !== null && args?.body !== '') {
     if (args?.derivedType !== undefined) return skip('一次只做一件：derivedType 与 body 不能同时给，分两次调用。');
@@ -10821,6 +10831,36 @@ function applyDerivedTransform(chatState, args) {
   syncSireDerivedType(chatState, female, to);
   chatState.characters[female] = next;
   return { applied: true, message: `${done}${tail}。` };
+}
+
+const FETUS_SEXES = Object.freeze(['男', '女', '双', '无']);
+/**
+ * 胎儿性转（1.7.6）：剧情明写改变某一胎的性别。四种结果任意互转，盖过种族固定性别，同卵多胎也只动这一胎；
+ * 血统、孕程、胎重、巢状关系与母体都不动。
+ */
+function applyFetusSexTransform(chatState, female, args, skip) {
+  const given = (key) => args[key] !== undefined && args[key] !== null && args[key] !== '';
+  const mixed = ['derivedType', 'body', 'outletLayout', 'hours'].filter((key) => (key === 'derivedType' ? args[key] !== undefined : given(key)));
+  if (mixed.length) return skip(`fetusIndex 是改胎儿的性别，不能同时给 ${mixed.join('、')}。`);
+  const character = chatState.characters?.[female];
+  if (!character) return skip('unknown character.');
+  const time = typeof args.time === 'string' ? args.time.trim() : '';
+  const content = typeof args.content === 'string' ? args.content.trim() : '';
+  if (!time) return skip('time is required.');
+  if (!content) return skip('content is required（一句话写怎么改变的）.');
+  const gender = String(args.gender || '');
+  if (!FETUS_SEXES.includes(gender)) return skip(`gender 必须是 ${FETUS_SEXES.join('、')}。`);
+  const next = cloneValue(character);
+  const pregnant = next.profile.pregnant || {};
+  const fetus = resolveVisibleFetus(pregnant.fetuses, args.fetusIndex);
+  if (!fetus || !isImplantedFetus(fetus)) return skip('invalid fetusIndex.');
+  const before = String(fetus.gender || '未知');
+  if (before === gender) return skip(`第${args.fetusIndex + 1}胎的性别已经是${gender}。`);
+  fetus.gender = gender;
+  pushSystemFetalEvent(pregnant, { time, minutesPassed: Math.max(0, Number(chatState.minutesPassed) || 0), kind: 'sex_change', content, embryoIds: [fetus.embryoId], scope: 'one', system: 'fetusSex' });
+  next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}腹中第${args.fetusIndex + 1}胎的性别由${before}变为${gender}（系统结果，不代表她知道）` };
+  chatState.characters[female] = next;
+  return { applied: true, message: `bsRecordExperience transform applied to ${female}: 第${args.fetusIndex + 1}胎性别 ${before} → ${gender}。` };
 }
 
 /** 纯精方的衍生转化：瞬间就改档案；有 hours 就进转化中，时间推进到点才改（advanceSireTransforming） */
@@ -15127,12 +15167,21 @@ function remapBatchFetusIndex(chatState, batchOrder, call) {
   const female = String(args.female || '').trim();
   const fetuses = chatState?.characters?.[female]?.profile?.pregnant?.fetuses;
   const visible = (Array.isArray(fetuses) ? fetuses : []).filter(isFetusKnownToCharacter);
-  for (const key of ['fetusIndex', 'otherFetusIndex']) {
+  for (const key of ['fetusIndex', 'otherFetusIndex', 'hostFetusIndex']) {
     if (!Number.isInteger(args[key])) continue;
     const embryoId = batchOrder[female]?.[args[key]];
     if (embryoId === undefined || embryoId === null) continue;
     args[key] = visible.findIndex((fetus) => fetus?.embryoId === embryoId);
   }
+  // 主观胎儿关联到的序号也是模型看到的那份；对别人的看法照对象的胎儿对
+  const beliefFetuses = args.belief?.fetuses;
+  if (!Array.isArray(beliefFetuses)) return;
+  const owner = String(args.subject || '').trim() || female;
+  const ownerVisible = (chatState?.characters?.[owner]?.profile?.pregnant?.fetuses || []).filter(isFetusKnownToCharacter);
+  args.belief = { ...args.belief, fetuses: beliefFetuses.map((item) => {
+    const embryoId = Number.isInteger(item?.fetusIndex) ? batchOrder[owner]?.[item.fetusIndex] : null;
+    return embryoId === undefined || embryoId === null ? item : { ...item, fetusIndex: ownerVisible.findIndex((fetus) => fetus?.embryoId === embryoId) };
+  }) };
 }
 
 /**
@@ -15209,11 +15258,13 @@ export function applyToolCallsResult(ctx, result, sourceId = '') {
   for (const [callIndex, call] of toolCalls.entries()) {
     const normalizedCall = {
       name: String(call?.name || '').trim(),
-      arguments: resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments)),
+      // 复制一份再换序号：回包物件可能被重用，不能改写
+      arguments: cloneValue(resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments))),
       sourceId: sourceId ? `${sourceId}:${callIndex}` : String(call?.id || ''),
     };
     remapBatchFetusIndex(chatState, batchFetusOrder, normalizedCall);
-    const disabledMessage = getDisabledSystemToolMessage(settings, normalizedCall.name, normalizedCall.arguments);
+    const disabledMessage = getDisabledSystemToolMessage(settings, normalizedCall.name, normalizedCall.arguments)
+      || getRetiredCallMessage(normalizedCall.name, normalizedCall.arguments);
     const appliedResult = disabledMessage
       ? { applied: false, message: disabledMessage }
       : applyToolCall(chatState, normalizedCall, { diaryEnabled });
