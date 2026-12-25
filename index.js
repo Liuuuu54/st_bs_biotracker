@@ -164,6 +164,7 @@ import { loadBellyData } from './scripts/belly_data.js';
 import { createBellyLayout } from './scripts/belly_layout.js';
 import { getPouchDefault, getPouchView, hasPouch } from './scripts/belly_pouch.js';
 import { BELLY_THEME_MODES, applyBellyInkBrush, compactBellyWaistRows, createBellyPainter, createBellyThemePalette, halfTint } from './scripts/belly_render.js';
+import { buildBellySurfaceConfig } from './scripts/belly_surface.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './scripts/derived_transform.js';
 import { DISPLAY_NAVELS, DISPLAY_NAVEL_SIZES, DISPLAY_NIPPLE_PRESETS, DISPLAY_ANUS_SHAPES, DISPLAY_NIPPLE_SIZES, DISPLAY_SKIN_PRESETS, DISPLAY_VULVA_SCALES, DISPLAY_STRETCH_MARKS, normalizeDisplay, normalizeDisplayColor } from './scripts/display_colors.js';
 import { SEASON_HEATS, averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthday, formatCalendarDate, getActiveCalendar, legalAge, minutesAtDate, nextBirthdayMinutes, monthCount, monthDays, monthName, normalizeCalendar, randomBirthday, setCalendarProvider, toLocalYears } from './scripts/calendar.js';
@@ -6158,6 +6159,11 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       // 孕体特写的输入：身体量一律用既有函式的结果，换算在 belly_state.js
       closeup: {
         drawable: hasHumanFigure(base),
+        race: base.race || '人类',
+        bloodline: base.bloodline || null,
+        derivedType: base.derivedType || null,
+        flux: Number(profile.metabolism?.flux) || 0,
+        tie: base,
         // 外观（乳晕大小、肚脐、妊娠纹；颜色另走色表）
         display: normalizeDisplay(profile.display),
         // 上一次生下的胎量（妊娠纹的旧纹照它）
@@ -7399,9 +7405,24 @@ function mountBellyView(ctx, content, viewModel) {
   if (!host) return;
   const settings = getSettings(ctx);
   bellyAnimated = settings.wombAnimation !== false;
-  // 特写的胎位与前壁胎盘照子宫图的位置（同一份 computeUterusLayout）
+  // 特写的胎位与前壁胎盘照子宫图的位置（同一份 computeUterusLayout）；180 族表面材质与 13 衍生极性光晕依主题模式换算
   const closeup = viewModel.pregnancy?.closeup;
-  bellyState = buildBellyCloseupState(closeup ? { ...closeup, womb: viewModel.pregnancy?.womb || null } : null);
+  const themeColors = readWombThemeColors(settings.theme);
+  const wombPalette = getUterusPalette(themeColors);
+  const colors = viewModel.pregnancy?.displayColors || {};
+  const surface = closeup
+    ? buildBellySurfaceConfig({
+      race: closeup.race,
+      bloodline: closeup.bloodline,
+      tie: closeup.tie,
+      derivedType: closeup.derivedType,
+      flux: closeup.flux,
+      customSkin: colors.skinColor || null,
+      theme: themeColors.name,
+      wombWall: wombPalette.wall,
+    })
+    : null;
+  bellyState = buildBellyCloseupState(closeup ? { ...closeup, surface, womb: viewModel.pregnancy?.womb || null } : null);
   bellyFit = viewModel.pregnancy?.womb?.penetrationFit || null;
   if (!bellyState) return;
   if (!bellyCanvas) {
@@ -7422,10 +7443,9 @@ function mountBellyView(ctx, content, viewModel) {
   if (slot) slot.replaceWith(bellyCanvas);
   else host.prepend(bellyCanvas);
   // 色表跟着主题：单色、半彩（照子宫图的专属配色）或全彩（写实肤色），分类见 belly_render.js 的 BELLY_THEME_MODES
-  const themeColors = readWombThemeColors(settings.theme);
-  const colors = viewModel.pregnancy?.displayColors || {};
-  const paletteKey = JSON.stringify([themeColors, colors.skinColor || null, colors.nippleColor || null]);
-  if (paletteKey !== bellyPaletteKey) { bellyPaletteKey = paletteKey; const womb = getUterusPalette(themeColors); bellyPalette = createBellyThemePalette(womb, { theme: themeColors.name, skin: colors.skinColor || null, nipple: colors.nippleColor || null }); document.getElementById('bs-biotracker-settings')?.style.setProperty('--bsbt-gauge-color', getGaugeLabelColor(womb.tick, womb.bg)); bellyTick = hexToPixel(womb.tick); bellyBackground = hexToPixel(bellyPalette.bg); }
+  const effectiveSkin = surface?.skin || colors.skinColor || null;
+  const paletteKey = JSON.stringify([themeColors, effectiveSkin, colors.nippleColor || null]);
+  if (paletteKey !== bellyPaletteKey) { bellyPaletteKey = paletteKey; bellyPalette = createBellyThemePalette(wombPalette, { theme: themeColors.name, skin: effectiveSkin, nipple: colors.nippleColor || null }); document.getElementById('bs-biotracker-settings')?.style.setProperty('--bsbt-gauge-color', getGaugeLabelColor(wombPalette.tick, wombPalette.bg)); bellyTick = hexToPixel(wombPalette.tick); bellyBackground = hexToPixel(bellyPalette.bg); }
   const state = bellyState;
   loadBellyEngine().then((engine) => {
     if (state !== bellyState) return;   // 等资料的时候页面又重绘过
@@ -10990,7 +11010,19 @@ function renderFullStateAppearance(ctx, name, character) {
   const colors = normalizeDisplay(character?.profile?.display);
   const settings = getSettings(ctx);
   const themeColors = readWombThemeColors(settings.theme);
-  const palette = createBellyThemePalette(getUterusPalette(themeColors), { theme: themeColors.name, skin: colors.skinColor, nipple: colors.nippleColor });
+  const wombPalette = getUterusPalette(themeColors);
+  const base = character?.profile?.base || {};
+  const surfacePreview = buildBellySurfaceConfig({
+    race: base.race || '人类',
+    bloodline: base.bloodline || null,
+    tie: base,
+    derivedType: base.derivedType || null,
+    flux: Number(character?.profile?.metabolism?.flux) || 0,
+    customSkin: colors.skinColor || null,
+    theme: themeColors.name,
+    wombWall: wombPalette.wall,
+  });
+  const palette = createBellyThemePalette(wombPalette, { theme: themeColors.name, skin: surfacePreview.skin || colors.skinColor, nipple: colors.nippleColor });
   const mono = BELLY_THEME_MODES[themeColors.name] === 'mono';
   const group = (key, title, presets) => {
     const current = colors[key];

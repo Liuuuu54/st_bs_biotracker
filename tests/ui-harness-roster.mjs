@@ -106,6 +106,13 @@ export const ROSTER_NOTES = {
   噗露: '回归期｜史莱姆 器灵，胎内回归、撑满之痛；只有饰品',
   萝丝: '孕晚期｜触手怪（非人形，没有特写）咒缚，一窝八颗卵（1.7.2 前排 5＋后排 3），其中三颗同卵挤在同一颗巨蛋里共吃一颗卵黄（生的时候整颗一起出来）；衣着未记录',
   珊妮: '孕晚期｜1.7.2 卵胎生六胎综合（前排 5 胎＋后排 1 胎、跨排同壳双黄待破、已孵出幼体子宫乳不足、剩余伴生卵与相残危机警示条）',
+  桃豚: '孕中期｜1.7.6 豕族（尿生殖共道 urogenital＋多乳列粉肤孕肚）、三胎、妊娠耐痛与孕期光环增益',
+  霓羽: '假孕期｜1.7.6 蜂鸟、需求变速状态（振翅代谢）、假孕＋跨人妊娠认知（凯信以为真）＋伴孕反应（凯同住触发）',
+  星角: '孕晚期｜1.7.6 摩羯（育儿袋预设＋神祇正极星辉光晕）、跨人认知对照（索菲亚知双胎保密 vs 凯不知情）',
+  烬羽: '产后恢复｜1.8.0 冢雉族（横斑羽＋喉胸斑）、体外孵蛋两枚（热堆温控孵育＋裂壳受损预警）与早孵体弱雏鸟',
+  潮甲: '产后恢复｜1.8.0 足具虫族（叠片甲壳＋魔导正极电弧光晕）、育儿袋自动袋孵（袋内 1 枚待孵蛋鼓袋特写）',
+  林溪: '孕中期｜1.8.0 河狸族（尿生殖共道 urogenital＋厚短毛多乳列＋修炼正极炁流光晕）、妊娠目标天数变速',
+  玄曜: '孕晚期｜1.8.0 八咫乌（胎转卵生双胎、月轮胸斑＋黑羽腹背、妖怪正极妖焰光晕＋火焰卵巢子宫）',
 };
 
 export function buildRoster() {
@@ -512,6 +519,112 @@ export function buildRoster() {
         ],
       },
     })),
+    // 1.7.6：豕族（urogenital 共道＋多乳列孕肚＋妊娠耐痛／光环增益）
+    桃豚: female('桃豚', merge(pregnancy('孕中期', 22), {
+      bio: getRacePhysiologyProfile('豕族'),
+      base: { age: 25, race: '豕族', outletLayout: 'urogenital', build: 58, bust: 66, hip: 68 },
+      descriptions: { normalDescription: desc([['外貌', '圆润粉嫩的豕族姑娘，一对微卷垂耳与柔软粉腹'], ['神态', '哼着小调，双手托着圆滚的孕肚']]) },
+      intimacy: { 凯: { count: 6, effective: 5, lastMinutes: 0, compatLabel: '恰好契合' } },
+      pregnant: {
+        prenatalCare: 'attentive',
+        boons: { need: { key: 'pain', since: 0, until: 4 * 1440 }, halo: { since: 0, until: 4 * 1440, target: '凯' } },
+        fetuses: [
+          fetus({ embryoId: 1101, fathers: '凯', fatherRace: '人类', race: '豕族x人类', gender: '女', weight: 1.0, affinity: 16, health: 82 }),
+          fetus({ embryoId: 1102, fathers: '凯', fatherRace: '人类', race: '豕族x人类', gender: '男', weight: 0.96, affinity: 14, health: 78 }),
+          fetus({ embryoId: 1103, fathers: '凯', fatherRace: '人类', race: '豕族x人类', gender: '女', weight: 0.92, affinity: 18, health: 80 }),
+        ],
+      },
+    })),
+    // 1.7.6：蜂鸟假孕期＋需求变速＋跨人认知＋伴孕反应
+    霓羽: female('霓羽', {
+      bio: getRacePhysiologyProfile('蜂鸟'),
+      base: { stage: '假孕期', days: 18, eggs: 0, age: 21, race: '蜂鸟', bodySize: 2.6, build: 34, bust: 36, hip: 42 },
+      descriptions: { normalDescription: desc([['外貌', '翠金虹羽在肩背闪光，身形纤巧轻盈'], ['神态', '捧着微微发胀的小腹，满眼期待']]) },
+      belief: { pregnancyBelief: 'convinced', gestationDays: 24, fetusCount: 1 },
+      pregnant: { pseudoKey: 'pseudo:霓羽:0', pseudoDurationDays: 42, pseudoNatural: true, pregnantDays: 18, effectivePregnantDays: 18 },
+    }),
+    // 1.7.6：摩羯育儿袋预设＋神祇正极星辉光晕＋跨人认知对照
+    星角: female('星角', merge(pregnancy('孕晚期', 10), {
+      bio: getRacePhysiologyProfile('摩羯'),
+      base: { age: 160, race: '摩羯', derivedType: '神祇', pouch: true, build: 46, bust: 52, hip: 58 },
+      metabolism: { flux: 120 },
+      descriptions: { normalDescription: desc([['外貌', '星纹弯角、深海青鳞覆过下胯，腹下有护幼星袋'], ['神态', '神色沉静，习惯用披肩掩住隆起的双卵']]) },
+      pregnant: {
+        fetuses: [
+          fetus({ embryoId: 1201, fathers: '凯', fatherRace: '人类', race: '摩羯', embryoType: '胎转卵生', gender: '女', weight: 1.05, affinity: 20, health: 86 }),
+          fetus({ embryoId: 1202, fathers: '凯', fatherRace: '人类', race: '摩羯', embryoType: '胎转卵生', gender: '男', weight: 0.98, affinity: 15, health: 84 }),
+        ],
+      },
+    })),
+    // 1.8.0：冢雉族体外单颗孵蛋（温控热堆＋壳伤预警）与早孵体弱雏鸟
+    烬羽: female('烬羽', {
+      bio: getRacePhysiologyProfile('冢雉族'),
+      base: { stage: '产后恢复', days: 6, eggs: 0, age: 26, race: '冢雉族', build: 48, bust: 50, hip: 56 },
+      descriptions: { normalDescription: desc([['外貌', '褐灰横斑羽配赭橙喉胸斑，眼尾带着暖红'], ['神态', '细心拨弄着温热腐叶土堆，留神每颗蛋的温度']]) },
+      experience: { pregnantExperience: 1, naturalBirthExperience: 1 },
+      hatchingEggs: [
+        {
+          id: 'egg-megapode-1', birthPregnancy: 'preg-megapode-1', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 34, hatchDays: 84,
+          shellIntegrity: 0.96, membrane: 0.96,
+          care: { site: 'environment', holder: null, heat: null },
+          members: [{ embryoId: 1301, race: '冢雉族', gender: '女', sexRoll: 48, health: 84, reserve: 0.85, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+        },
+        {
+          id: 'egg-megapode-2', birthPregnancy: 'preg-megapode-1', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 52, hatchDays: 84,
+          shellIntegrity: 0.65, membrane: 0.72,
+          care: { site: 'environment', holder: null, heat: null },
+          members: [{ embryoId: 1302, race: '冢雉族', gender: '男', sexRoll: 62, health: 68, reserve: 0.7, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+        },
+      ],
+      children: [
+        kid({ id: 'mp-1', name: '早雏', gender: '女', race: '冢雉族', fathers: '凯', fatherRace: '人类', age: 0.01, birth: { frailDays: 18 } }),
+      ],
+    }),
+    // 1.8.0：足具虫族育儿袋自动袋孵＋叠片甲壳＋魔导正极电弧光晕
+    潮甲: female('潮甲', {
+      bio: getRacePhysiologyProfile('足具虫族'),
+      base: { stage: '产后恢复', days: 4, eggs: 0, age: 30, race: '足具虫族', derivedType: '魔导', pouch: true, build: 52, bust: 48, hip: 60 },
+      metabolism: { flux: 115 },
+      descriptions: { normalDescription: desc([['外貌', '深海灰青叠片甲壳与浅白软腹，下腹覆卵板微微鼓起'], ['神态', '指尖跃动淡青魔纹，稳稳护着腹袋里的卵']]) },
+      experience: { pregnantExperience: 1, naturalBirthExperience: 1 },
+      hatchingEggs: [
+        {
+          id: 'egg-isopod-1', birthPregnancy: 'preg-isopod-1', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 18, hatchDays: 56,
+          shellIntegrity: 0.94, membrane: 0.95,
+          care: { site: 'pouch', holder: null, heat: null },
+          members: [{ embryoId: 1401, race: '足具虫族', gender: '女', health: 88, reserve: 0.9, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+        },
+      ],
+    }),
+    // 1.8.0：河狸族（urogenital 共道＋厚短毛多乳列＋修炼正极炁流＋妊娠目标天数变速）
+    林溪: female('林溪', merge(pregnancy('孕中期', 35), {
+      bio: getRacePhysiologyProfile('河狸族'),
+      base: { age: 24, race: '河狸族', derivedType: '修炼', outletLayout: 'urogenital', build: 56, bust: 58, hip: 64 },
+      metabolism: { flux: 110 },
+      descriptions: { normalDescription: desc([['外貌', '厚实栗褐防水绒毛配奶油软腹，身后一条宽扁鳞尾'], ['神态', '盘膝吐纳温养腹中灵胎，周身浮着淡淡青金炁流']]) },
+      pregnant: {
+        fetuses: [
+          fetus({ embryoId: 1501, fathers: '凯', fatherRace: '人类', race: '河狸族', gender: '女', weight: 1.0, affinity: 22, health: 88 }),
+          fetus({ embryoId: 1502, fathers: '凯', fatherRace: '人类', race: '河狸族', gender: '男', weight: 0.95, affinity: 18, health: 85 }),
+        ],
+      },
+    })),
+    // 1.8.0：八咫乌（胎转卵生＋月轮胸斑＋黑羽腹背＋妖怪正极妖焰光晕）
+    玄曜: female('玄曜', merge(pregnancy('孕晚期', 18), {
+      bio: getRacePhysiologyProfile('八咫乌'),
+      base: { age: 340, race: '八咫乌', derivedType: '妖怪', build: 44, bust: 52, hip: 54 },
+      metabolism: { flux: 125 },
+      descriptions: { normalDescription: desc([['外貌', '墨黑羽肤映着胸口一轮赤金月纹，眼瞳如日蚀般灼亮'], ['神态', '轻拂腹中两枚灼热日卵，周身妖焰微扬']]) },
+      pregnant: {
+        fetuses: [
+          fetus({ embryoId: 1601, fathers: '凯', fatherRace: '人类', race: '八咫乌', embryoType: '胎转卵生', gender: '女', weight: 1.12, affinity: 28, health: 92 }),
+          fetus({ embryoId: 1602, fathers: '凯', fatherRace: '人类', race: '八咫乌', embryoType: '胎转卵生', gender: '男', weight: 1.04, affinity: 20, health: 88 }),
+        ],
+      },
+    })),
   };
 
   const sires = {
@@ -618,6 +731,19 @@ export function applyRosterTools(chatState) {
   // 索菲亚的关系
   call('bsRecordExperience', { female: '索菲亚', action: 'date', time: '旅途第2日', partner: '凯' }, 'harness:sophia:0');
   call('bsRecordExperience', { female: '索菲亚', action: 'marry', time: '十年前', partner: '泽塔' }, 'harness:sophia:1');
+
+  // 1.7.6 & 1.8.0 公开工具样本：三轴变速、跨人妊娠认知、伴孕、体外孵蛋照护与外伤
+  call('bsRecordExperience', { female: '桃豚', action: 'date', time: '霜月一日', partner: '凯' }, 'harness:v176:taotun:date');
+  call('bsRecordExperience', { female: '桃豚', action: 'cognition', time: '霜月六日', method: 'prenatal', content: '产婆诊出三胎皆安稳，嘱她保持好心情。', belief: { pregnancyBelief: 'convinced', fetusCount: 3 } }, 'harness:v176:taotun:cog');
+  call('bsRecordExperience', { female: '霓羽', action: 'marry', time: '去年春', partner: '凯' }, 'harness:v176:niyu:marry');
+  call('bsPhysiology', { female: '霓羽', action: 'state', time: '霜月八日', content: '高频振翅耗能剧增，各项代谢需求加快。', state: { name: '振翅代谢', duration: 'condition', condition: '停栖静养后消退', need: 1.8 } }, 'harness:v176:niyu:pace');
+  call('bsRecordExperience', { female: '凯', subject: '霓羽', action: 'cognition', time: '霜月九日', method: 'informed', content: '霓羽兴冲冲告诉凯自己有孕，凯深信不疑。', belief: { pregnancyBelief: 'convinced', fetusCount: 1 } }, 'harness:v176:niyu:view');
+  call('bsRecordExperience', { female: '霓羽', action: 'companion', time: '霜月九日', partner: '凯', content: '凯同住细心照料霓羽，受契约共感触发伴孕反应。', bond: { livingTogether: true, activeCare: true, empathyPact: true, knows: true } }, 'harness:v176:niyu:couvade');
+  call('bsRecordExperience', { female: '索菲亚', subject: '星角', action: 'cognition', time: '霜月十日', method: 'prenatal', content: '索菲亚把脉摸出一对星海灵卵，先替她隐瞒。', belief: { pregnancyBelief: 'convinced', fetusCount: 2 } }, 'harness:v176:xingjiao:view1');
+  call('bsRecordExperience', { female: '凯', subject: '星角', action: 'cognition', time: '霜月十日', method: 'guess', content: '凯见星角拢紧宽袍，只当她畏寒，完全不知有孕。', belief: { pregnancyBelief: 'unaware' } }, 'harness:v176:xingjiao:view2');
+  call('bsIncubateEgg', { eggIds: ['egg-megapode-1'], site: 'environment', heat: 'hot' }, 'harness:v180:jinyu:heat');
+  call('bsIncubateEgg', { eggIds: ['egg-megapode-2'], damage: 'significant' }, 'harness:v180:jinyu:dmg');
+  call('bsPhysiology', { female: '林溪', action: 'state', time: '霜月十一日', content: '闭关吐纳以灵气温养双胎，将足月期稳住为一百二十天。', state: { name: '温养灵胎', duration: 'pregnancy', gestationDays: 120 } }, 'harness:v180:linxi:pace');
   return samples;
 }
 

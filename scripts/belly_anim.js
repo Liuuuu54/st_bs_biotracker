@@ -16,6 +16,7 @@
 
 import { getFetalGrowth, getFetalKickStrength } from './fetal_growth.js';
 import { buildPouchScene, paintPouchPeek } from './belly_pouch.js';
+import { paintDerivedAuraOnFrame, prepareBellySurfaceFrame, recolorBellySurfaceLayers, resolveBellyPouchPalette } from './belly_surface.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const NEED_FULL = 100 / 150;
@@ -56,7 +57,7 @@ const nodCurve = (t) => (t < 0.9 ? (t / 0.9) ** 2 : 1 - (t - 0.9) / 0.1);
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // 决定静止画面的状态栏位：这些变了才重算成图
 const SHAPE_KEYS = ['sigma', 'cup', 'build', 'hip', 'days', 'count', 'weight', 'pressure', 'showBra', 'showShorts', 'strapless', 'release', 'nippleScale', 'navel', 'navelLarge', 'stretchMarks', 'pastBulk',
-  'hormStage', 'stageProgress', 'births', 'milk', 'libido', 'noMilk', 'laborPhase', 'ghost', 'pouch'];
+  'hormStage', 'stageProgress', 'births', 'milk', 'libido', 'noMilk', 'laborPhase', 'ghost', 'pouch', 'surface'];
 const STILL = Object.freeze({ lift: 0, nippleLift: 0, steady: 0, wob: 0, nippleWob: 0, jiggle: 0, nod: 0, squirm: 0, contraction: 0, push: 0, bumps: [], ripples: [] });
 
 /**
@@ -113,11 +114,20 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     return col;
   }
 
+  function paintSurfaceLayers(frame) {
+    const surface = state.surface || null;
+    if (!surface) return painter.paintLayers(frame, palette);
+    const prep = prepareBellySurfaceFrame(layout, frame, surface);
+    const layers = painter.paintLayers(prep.frame, palette);
+    return recolorBellySurfaceLayers(layout, frame, layers, prep, palette, surface);
+  }
+
   function buildScene() {
-    // 育儿袋（1.6.0）：袋口画进静止画面，袋里有幼体时下腹换成鼓起的那张
-    const pouched = state.pouch ? buildPouchScene(layout, painter, state, palette) : null;
+    // 育儿袋（1.6.0）：袋口画进静止画面，袋里有幼体时下腹换成鼓起的那张；surface 材质／花纹／乳头一起套用
+    const pouchPalette = resolveBellyPouchPalette(palette, state.surface);
+    const pouched = state.pouch ? buildPouchScene(layout, painter, state, pouchPalette, { paintFrame: paintSurfaceLayers }) : null;
     const rest = pouched ? pouched.rest : layout.layout(state);
-    const layers = pouched ? pouched.layers : painter.paintLayers(rest, palette);
+    const layers = pouched ? pouched.layers : paintSurfaceLayers(rest);
     let top = -1;
     let bottom = -1;
     for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (rest.visibleBelly[y * W + x]) { if (top < 0) top = y; bottom = y; break; }
@@ -168,7 +178,7 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
   function firmBelly() {
     if (!scene.firm) {
       const hard = layout.compose({ ...scene.rest.fig, firm: 1 });
-      scene.firm = painter.paintLayers(hard, palette).belly;
+      scene.firm = paintSurfaceLayers(hard).belly;
       stats.firmBuilds += 1;
     }
     return scene.firm;
@@ -598,14 +608,20 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     const inView = (fx, fy) => fx >= view.x + offsetX && fx < view.x + view.w + offsetX && fy >= Math.max(0, view.y + offsetY) && fy < FRAME.height;
     const put = (fx, fy, color) => { if (inView(fx, fy)) out[fy * FRAME.width + fx] = color; };
     const material = (at) => (source[at] < 0 ? 0 : rest.label[source[at]]);
-    /** 把这一格皮肤的明暗改一阶（轮廓、线条、肚脐不改） */
+    /** 把这一格皮肤的明暗改一阶（轮廓、线条、肚脐不改；支持底盘／花纹色带） */
     const shade = (at, by) => {
       const from = source[at];
       if (from < 0 || rest.label[from] !== SKIN) return false;
-      const tone = Math.min(rest.tone[from], layers.skin.length - 1);
-      if (out[at] !== layers.skin[tone]) return false;
-      out[at] = layers.skin[clamp(tone + by, 1, layers.skin.length - 1)];
-      return true;
+      const ramps = layers.surfaceRamps || [layers.skin];
+      const current = out[at];
+      for (const ramp of ramps) {
+        const idx = ramp.indexOf(current);
+        if (idx >= 0) {
+          out[at] = ramp[clamp(idx + by, 1, ramp.length - 1)];
+          return true;
+        }
+      }
+      return false;
     };
 
     // 胎动鼓包：孕肚表面上的一点，朝光的一侧（左上）亮一阶、背光的一侧暗一阶；落在前缘的还把轮廓推出去；
@@ -721,6 +737,11 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
 
     // 尿意爆表不在孕肚特写画湿痕：不分物种都会漏，外阴图已经表现了
     const groin = rest.fig.restGroin;
+
+    // 13 衍生轮廓光晕＋粒子 × 需求极性（1.8.0）：严格只画在背景格上，不碰身体与臭烟起点（source 不变）
+    if (effects && state.surface?.derived && state.surface.derived !== 'none') {
+      paintDerivedAuraOnFrame(out, source, FRAME.width, FRAME.height, palette, state.surface, state.odor, m === STILL ? 0 : now);
+    }
 
     // 臭烟（臭意过「满」）：从腋下、胯下前方、臀部、肚子下缘冒出，往身体外侧飘、往上升；过「爆」再加波浪状的臭味线
     if (effects && (motion.smokes.length || state.odor / 100 >= NEED_BURST)) {

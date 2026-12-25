@@ -7,13 +7,23 @@
 <link rel="stylesheet" href="/style.css">
 <style>
   body { margin: 0; min-height: 100vh; background: #2b2b33; font-family: sans-serif; color: #ddd; }
-  #harness-info { padding: 12px 16px; font-size: 13px; line-height: 1.6; opacity: .8; }
+  #harness-info { padding: 12px 16px; font-size: 13px; line-height: 1.6; opacity: .88; }
+  #harness-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+  #harness-links a { color: #f0b49d; text-decoration: none; border-bottom: 1px dashed rgba(240,180,157,.5); }
+  #harness-links a:hover { color: #fff; border-bottom-color: #fff; }
 </style>
 </head>
 <body>
 <div id="harness-info">
-  <b>BioTracker UI Harness</b>（mock 宿主，非真实 SillyTavern）。点击右下角悬浮球打开手机面板。使用者：旅人。
-  <details id="harness-roster"><summary>种子角色（一人一个主题，展开查看）</summary><ul id="harness-roster-list"></ul></details>
+  <b>BioTracker UI Harness</b>（mock 宿主，非真实 SillyTavern；含 1.7.6／1.8.0 新增功能与物种样本）。点击右下角悬浮球打开手机面板。使用者：旅人。
+  <div id="harness-links">
+    <a href="/previews/belly-race-surface-preview.html">180 族孕肚／外阴／子宫三图预览</a>
+    <a href="/previews/races-180/index.html">180 族图标总览</a>
+    <a href="/tests/ui-harness.html?lineage=1">族谱多血统模式</a>
+    <a href="/tests/ui-harness.html?realistic=1">写实世界模式</a>
+    <a href="/tests/ui-harness.html?progress=1">阶段进度矩阵</a>
+  </div>
+  <details id="harness-roster"><summary>种子角色（一人一个主题，含 1.7.6／1.8.0 样本，展开查看）</summary><ul id="harness-roster-list"></ul></details>
   <div id="harness-anim" style="margin-top:6px">动画台：
     <select id="harness-anim-who"></select>
     <select id="harness-anim-cue"></select>
@@ -107,6 +117,7 @@
   const ANIM_CUES = [
     ['insert', '插入'], ['insertCondom', '戴套插入'], ['ejaculate', '射精'], ['ejaculateCondom', '射在套里'], ['condomBreak', '套子破裂'], ['condomOverflow', '套子撑爆'], ['orgasm', '高潮'],
     ['ovulation', '排卵'], ['fertilization', '受精'], ['implantation', '着床'], ['implantationFailed', '着床失败'], ['surrogacy', '代孕植入'], ['chimera', '嵌合融合'], ['rebirth', '胎内回归'], ['rupture', '破水'],
+    ['gestationLeak', '宫口流液'], ['bloodyShow', '见红'], ['afterbirthExit', '产后组织排出'],
     ['siblingKick', '两胎互踢'], ['siblingShove', '两胎推挤'], ['siblingCuddle', '两胎依偎'], ['falseContraction', '假宫缩'],
   ];
   const whoSelect = document.getElementById('harness-anim-who');
@@ -206,13 +217,29 @@
     document.getElementById('harness-info').appendChild(note);
   }
 
+  const harnessQs = new URLSearchParams(location.search);
+  if (harnessQs.get('theme')) ctx.extensionSettings.bs_biotracker.theme = harnessQs.get('theme');
   await import('/index.js');
 
   // 启动后自动打开手机面板：悬浮球初始隐藏且只认 pointer 事件，这里合成一次点击。
+  const qs = harnessQs;
+  const openTargetChar = async () => {
+    const targetChar = qs.get('char');
+    const targetTab = qs.get('tab');
+    if (!targetChar) return;
+    document.querySelector('#bs-biotracker-settings [data-nav-view="track-list"]')?.click();
+    await sleep(120);
+    [...document.querySelectorAll('.bs-bt-track-character-button')]
+      .find((node) => node.querySelector('.bs-bt-track-character-name')?.textContent === targetChar)?.click();
+    if (targetTab) {
+      await sleep(120);
+      document.querySelector(`#bs-bt-track-tabs .bs-bt-track-tab[data-track-tab="${targetTab}"]`)?.click();
+    }
+  };
   const autoOpen = (retries = 40) => {
     const sphere = document.getElementById('bs-bt-floating-sphere');
     const modal = document.getElementById('bs-biotracker-modal');
-    if (modal && getComputedStyle(modal).display !== 'none') return;
+    if (modal && getComputedStyle(modal).display !== 'none') { openTargetChar(); return; }
     if (!sphere) {
       if (retries > 0) setTimeout(() => autoOpen(retries - 1), 250);
       return;
@@ -225,7 +252,11 @@
     window.dispatchEvent(new PointerEvent('pointerup', { clientX: cx, clientY: cy, bubbles: true, pointerId: 1 }));
     setTimeout(() => {
       const opened = document.getElementById('bs-biotracker-modal');
-      if ((!opened || getComputedStyle(opened).display === 'none') && retries > 0) autoOpen(retries - 1);
+      if (!opened || getComputedStyle(opened).display === 'none') {
+        if (retries > 0) autoOpen(retries - 1);
+      } else {
+        openTargetChar();
+      }
     }, 500);
   };
   setTimeout(() => autoOpen(), 600);

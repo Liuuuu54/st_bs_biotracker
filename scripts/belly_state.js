@@ -170,6 +170,8 @@ export function buildBellyCloseupState(input) {
     pastBulk: Math.max(0, Number(input.pastBulk) || 0),
     // 育儿袋（1.6.0）：有袋才给；袋里有幼体时随产后恢复长大（belly_pouch.js）
     ...(input.pouch ? { pouch: { brood: input.pouch.brood || null, recovery: input.pouch.brood ? clamp(Number(input.stageProgress) || 0, 0, 1) : 0 } } : {}),
+    // 180 族孕肚纯表面材质＋乳头类型＋13 衍生极性光晕（1.8.0，由呼叫端或 belly_surface.js 解析后填入）
+    ...(input.surface ? { surface: input.surface } : {}),
     vitality: percent(stats.vitality),
     libido: percent(stats.libido),
     stress: percent(stats.stress),

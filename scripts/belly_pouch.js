@@ -55,15 +55,16 @@ const broodCount = (brood) => (brood.kind === 'blob' ? 2 : clamp(brood.count, 1,
  * 换掉动画器的静止画面：回传 { rest, layers, pouch }。
  * state.pouch = { brood: { count, kind } | null, recovery: 0–1 }。
  */
-export function buildPouchScene(layout, painter, state, palette) {
+export function buildPouchScene(layout, painter, state, palette, { paintFrame } = {}) {
   const { width: W, height: H } = layout.grid;
   const FRAME = painter.frame;
+  const renderLayers = typeof paintFrame === 'function' ? paintFrame : (frame) => painter.paintLayers(frame, palette);
   const pouch = state.pouch || {};
   const recovery = clamp(Number(pouch.recovery) || 0, 0, 1);
   const brood = pouch.brood || null;
   const base = { ...state, navel: 'none' };
   const flatRest = layout.layout(base);
-  const flatLayers = painter.paintLayers(flatRest, palette);
+  const flatLayers = renderLayers(flatRest);
   const bodyAt = (rest, x, y) => x >= 0 && y >= 0 && x < W && y < H && rest.label[y * W + x] !== 0;
   const frontOf = (rest, y) => { let x = 0; while (x < W && !bodyAt(rest, x, y)) x += 1; return x; };
   const backOf = (rest, y) => { let x = W - 1; while (x > 0 && !bodyAt(rest, x, y)) x -= 1; return x; };
@@ -112,7 +113,7 @@ export function buildPouchScene(layout, painter, state, palette) {
     }
     // 产后刚开始时肚子还没缩回去，比袋子鼓：照当下的身体，只画张开的袋口
     if (frontOf(fullRest, cut) >= flatFront) fullRest = null;
-    else fullLayers = painter.paintLayers(fullRest, palette);
+    else fullLayers = renderLayers(fullRest);
   }
 
   const N = W * H;
