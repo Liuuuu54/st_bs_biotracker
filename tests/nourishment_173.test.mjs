@@ -30,6 +30,7 @@ function setup(types, day = 150) {
     // 1.7.5：固定妊娠识别码（孕液倾向与产后组织乱数靠它重播），两条独立建出的时间线才可逐项比对
     pregnant: { pregnantDays: day, effectivePregnantDays: day, fetusesCount: types.length, fetuses, prenatalCare: 'normal', pregnancyKey: 'n173' },
     bio: { gestationSpeciesSpeed: 1, breedTolerance: 1, birthDifficulty: 1 },
+    belief: { pregnancyBelief: 'convinced' },
     experience: {}, immune: { metabolism: true }, metabolism: {}, cooldown: {}, skills: [], talents: [], children: [], notify: {},
   } };
   reconcileNourishment(profile(chat));
@@ -73,18 +74,17 @@ test('五型同宫：跨孵出、储满和转型重新分配，快照不改存�
   assert.ok(Math.abs(read().total - Math.sqrt(2)) < 1e-9);
 });
 
-test('失壳先消耗存量，内膜保持；真正孵出才开始乳养', () => {
+test('旧档晚期零完整度保留危壳，不因壳伤转为乳养', () => {
   const chat = setup(['卵生', '胎生'], 230);
   Object.assign(organ(chat, 1), { reserve: 0.002, integrity: 0 });
   pass(chat, 1);
   assert.equal(organ(chat, 1).state, 'active');
-  assert.ok(organ(chat, 1).reserve < 0.002);
+  assert.equal(organ(chat, 1).integrity, 0.01);
   assert.equal(fetus(chat, 1).amnionDurability, 100);
   assert.equal(getNourishmentSnapshot(profile(chat)).milkCount, 0);
   pass(chat, 24);
-  assert.equal(organ(chat, 1).state, 'depleted');
-  assert.equal(getNourishmentSnapshot(profile(chat)).milkCount, 1);
-  assert.ok(profile(chat).pregnant.uterineMilk.ratios[1] > 0);
+  assert.equal(organ(chat, 1).state, 'active');
+  assert.equal(getNourishmentSnapshot(profile(chat)).milkCount, 0);
 });
 
 test('蓄养跨 98 日不重抽，140 日后才移交一次，破膜锁定生胎', () => {
@@ -121,16 +121,16 @@ test('六档安胎：日内分段、整日与存读档的沉积一致', () => {
   assert.ok(gains.every((v, i) => v > (gains[i - 1] ?? 0)), JSON.stringify(gains));
 });
 
-test('手术产交接只生成一个待孵化蛋，失壳和未成熟者各自带膜出生', () => {
+test('手术产晚期危壳进入待孵，异期幼胎仍按自身孕日带膜出生', () => {
   const chat = setup(['卵生', '卵生', '卵生'], 265);
   for (const f of profile(chat).pregnant.fetuses) delete f.sacId;
   organ(chat, 1).reserve = 0.78;
   organ(chat, 2).integrity = 0;
   fetus(chat, 3).conceivedAtDays = 120;
   birth(chat);
-  assert.equal(profile(chat).hatchingEggs.length, 1);
-  assert.equal(profile(chat).children.length, 2);
-  assert.deepEqual(profile(chat).children.map(c => c.birth.eggReason).sort(), ['shellLost', 'unshelled']);
+  assert.equal(profile(chat).hatchingEggs.length, 2);
+  assert.ok(profile(chat).hatchingEggs.some(egg => egg.shellIntegrity === 0.01));
+  assert.deepEqual(profile(chat).children.map(c => c.birth.eggReason), ['unshelled']);
   assert.ok(profile(chat).children.every(c => c.birth.membrane));
 });
 
@@ -1396,11 +1396,11 @@ test('产程边界：助产按实际壳膜交接，未转卵与胎生仍破水',
     if (form === 'ruptured') fetus(chat,1).amnionDurability = 0;
     extract(chat);
     const p = profile(chat);
-    const egg = ['egg','converted'].includes(form);
+    const egg = ['egg','converted','lost'].includes(form);
     assert.equal(p.hatchingEggs?.length ?? 0, egg ? 1 : 0, form);
     assert.equal(p.children.length, egg ? 0 : 1, form);
     assert.equal(p.visualCue?.type === 'rupture',['live','placenta'].includes(form),form);
-    if (['immature','lost','ovovivi'].includes(form)) assert.equal(p.children[0].birth.membrane,true,form);
+    if (['immature','ovovivi'].includes(form)) assert.equal(p.children[0].birth.membrane,true,form);
     if (form === 'ruptured') assert.equal(p.children[0].birth.form,'hatchling');
   }
 });
@@ -1499,6 +1499,7 @@ test('叙事体验：未知孕的让路只传体感，已判定的共生核再�
   const chat=setup(['不定型'],270);
   Object.assign(profile(chat).base,{stage:'临产期',uterinePressure:100});
   delete profile(chat).pregnant.prenatalCare;
+  delete profile(chat).belief;
   Object.assign(organ(chat,1),{integrity:1,position:{side:0,height:0,face:'posterior'}});
   Math.random=()=>0;
   pass(chat,1);

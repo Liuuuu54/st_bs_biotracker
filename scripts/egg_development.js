@@ -5,6 +5,7 @@
 //
 // 时间基准：全部依每胎自身有效孕日 d（ownDays）；days 为本段有效孕日增量，不再乘孕速。
 
+import { TERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 import { getFetalGrowth } from './fetal_growth.js';
 import { consumeYolk, getGrowthDemand, getMembranePassageLoad, YOLK_EPSILON } from './ovovivi.js';
 
@@ -207,9 +208,14 @@ export function getYolkFullness(avgReserve) {
   return clamp(num(avgReserve) / EGG_YOLK_TARGET, 0, 1, 0);
 }
 
+// 孕晚期起至少有一层薄壳，保留可显示的 1%，不移动卵黄沉积窗口。
+export function shellFloor(ownDays) {
+  return num(ownDays) >= TERM_START_DAYS - PREGNANCY_STAGE_DAYS.孕晚期 ? 0.01 : 0;
+}
+
 /** 壳自然成熟度 M = progress × (0.7 + 0.3 × Y)；不乘 integrity */
 export function getShellMaturity({ ownDays, shellStart, avgReserve = 0 } = {}) {
-  return getShellProgress(ownDays, shellStart) * (0.7 + 0.3 * getYolkFullness(avgReserve));
+  return Math.max(shellFloor(ownDays), getShellProgress(ownDays, shellStart) * (0.7 + 0.3 * getYolkFullness(avgReserve)));
 }
 
 /** 壳强度 = M × integrity */
@@ -217,9 +223,9 @@ export function getShellStrength(maturity, integrity) {
   return clamp(maturity, 0, 1, 0) * clamp(integrity, 0, 1, 1);
 }
 
-/** 壳已开始形成（progress > 0）。失壳（integrity ≤ 0）另判，不因重算成熟度复活 */
+/** 壳已开始形成（孕晚期或 progress > 0）。失壳（integrity ≤ 0）另判，不因重算成熟度复活 */
 export function isShellStarted(ownDays, shellStart) {
-  return getShellProgress(ownDays, shellStart) > 0;
+  return shellFloor(ownDays) > 0 || getShellProgress(ownDays, shellStart) > 0;
 }
 
 export function isShellLost(integrity) {
@@ -233,17 +239,18 @@ export function getAmnionRatio(amnionDurability) {
 
 /**
  * 整颗蛋通过产道的等效负担：同殼胎重总和 × (0.8 + 0.2 × shellStrength)。只给通过阻力用，不回写个体。
- * 实际形式不是硬壳（M < 0.25、已失壳）时改用 1.7.2 薄膜卵阻力，二者择一、不叠乘。
+ * 孕晚期以前未达硬壳条件（M < 0.25、已失壳）时改用 1.7.2 薄膜卵阻力，二者择一、不叠乘。
  */
-export function getEggPassageLoad({ weights = [], maturity = 0, integrity = 1, amnionDurability = EGG_AMNION_INTACT } = {}) {
+export function getEggPassageLoad({ ownDays, weights = [], maturity = 0, integrity = 1, amnionDurability = EGG_AMNION_INTACT } = {}) {
   const total = (Array.isArray(weights) ? weights : [weights]).reduce((sum, w) => sum + Math.max(0, num(w)), 0);
-  if (getEggPassageForm({ maturity, integrity }) === 'shell') return total * (0.8 + 0.2 * getShellStrength(maturity, integrity));
+  if (getEggPassageForm({ ownDays, maturity, integrity }) === 'shell') return total * (0.8 + 0.2 * getShellStrength(maturity, integrity));
   return getMembranePassageLoad(total, getAmnionRatio(amnionDurability));
 }
 
 /** 产程通过形式：成熟度 ≥ 0.25 且壳在 → 'shell'；否则 'membrane'（薄膜卵） */
-export function getEggPassageForm({ maturity = 0, integrity = 1 } = {}) {
-  return num(maturity) >= EGG_HATCHABLE_MATURITY && !isShellLost(integrity) ? 'shell' : 'membrane';
+export function getEggPassageForm({ ownDays, maturity = 0, integrity = 1 } = {}) {
+  if (shellFloor(ownDays) > 0) return 'shell';
+  return (num(maturity) >= EGG_HATCHABLE_MATURITY && !isShellLost(integrity)) ? 'shell' : 'membrane';
 }
 
 /** 发育阶段（成熟度栏） */
@@ -278,6 +285,7 @@ export const SHELL_DAMAGE_LABELS = Object.freeze({
 /** 显示用：两栏独立查表 */
 export function describeShell({ ownDays, shellStart, avgReserve = 0, integrity = 1 } = {}) {
   const started = isShellStarted(ownDays, shellStart);
+  integrity = clamp(integrity, shellFloor(ownDays), 1, 1);
   const lost = isShellLost(integrity);
   const maturity = lost ? 0 : getShellMaturity({ ownDays, shellStart, avgReserve });
   const stage = lost ? 'lost' : getShellStage(maturity);
@@ -356,19 +364,19 @@ export function getOffscreenEggDamage({ base = 0, sensitivity = 1, tolerance = 1
  * 一次外力作用在一颗蛋上（每事件每蛋一次；同殼共用存量只扣一次，由整合端以实体蛋呼叫）：
  * - 已失壳：不处理，回 { path: 'membrane' }，交 1.7.2 薄膜规则；
  * - 未结壳（started=false）：只漏卵黃 reserve × clamp(0.3 × D, 0, 1)，不扣 integrity、不出裂痕；
- * - 已结壳：I新 = max(0, I − D)，不分摊到内膜、不额外扣卵黄；从 > 0 降到 0 时 lostNow = true。
+ * - 已结壳：I新 = max(孕晚期保底值, I − D)，不分摊到内膜、不额外扣卵黄；从 > 0 降到 0 时 lostNow = true。
  * 回传 { path, reserve, integrity, reserveLost, integrityLost, lostNow }。
  */
-export function applyEggImpact({ damage = 0, reserve = 0, integrity = 1, started = true } = {}) {
+export function applyEggImpact({ ownDays, damage = 0, reserve = 0, integrity = 1, started = true } = {}) {
   const D = Math.max(0, num(damage));
   const R = clamp(reserve, 0, EGG_YOLK_MAX, 0);
-  const I = clamp(integrity, 0, 1, 1);
+  const I = clamp(integrity, shellFloor(ownDays), 1, 1);
   if (I <= 0) return { path: 'membrane', reserve: R, integrity: 0, reserveLost: 0, integrityLost: 0, lostNow: false };
   if (!started) {
     const lost = R * clamp(EGG_UNSHELLED_LEAK * D, 0, 1);
     return { path: 'yolk', reserve: R - lost, integrity: I, reserveLost: lost, integrityLost: 0, lostNow: false };
   }
-  const next = Math.max(0, I - D);
+  const next = Math.max(shellFloor(ownDays), I - D);
   return { path: 'shell', reserve: R, integrity: next, reserveLost: 0, integrityLost: I - next, lostNow: next <= 0 };
 }
 
@@ -387,11 +395,11 @@ export function getShellNodeWear(node, totalWeight, pressureRatio = 0) {
  * 首次跨越一个产程节点：壳在时只扣壳，当次磨破外壳也不再扣同一事件的内膜（membraneWear = 0）；
  * 已失壳时回 path='membrane'，由整合端套 1.7.2 薄膜损耗（getMembraneNodeWear）于未经历的节点。
  */
-export function applyShellNodeWear({ node, totalWeight = 1, pressureRatio = 0, integrity = 1 } = {}) {
-  const I = clamp(integrity, 0, 1, 1);
+export function applyShellNodeWear({ ownDays, node, totalWeight = 1, pressureRatio = 0, integrity = 1 } = {}) {
+  const I = clamp(integrity, shellFloor(ownDays), 1, 1);
   if (I <= 0) return { path: 'membrane', integrity: 0, wear: 0, lostNow: false, membraneWear: 0 };
   const wear = getShellNodeWear(node, totalWeight, pressureRatio);
-  const next = Math.max(0, I - wear);
+  const next = Math.max(shellFloor(ownDays), I - wear);
   return { path: 'shell', integrity: next, wear: I - next, lostNow: next <= 0, membraneWear: 0 };
 }
 
@@ -412,9 +420,11 @@ export function settleLostShellYolk({ reserve = 0, ownDays, days, amnionDurabili
 
 // ── 出生形式与 1.8 交接 ──────────────────────────────
 
-/** 可体外孵化 = 已具备蛋体 && M ≥ 0.25 && I > 0 && A > 0 */
-export function canHatchExUtero({ started = true, maturity = 0, integrity = 1, amnionDurability = EGG_AMNION_INTACT } = {}) {
-  return Boolean(started) && num(maturity) >= EGG_HATCHABLE_MATURITY && !isShellLost(integrity) && getAmnionRatio(amnionDurability) > 0;
+/** 孕晚期薄壳也交接；此前仍需具备完整蛋体。内膜破裂另判 */
+export function canHatchExUtero({ ownDays, started = true, maturity = 0, integrity = 1, amnionDurability = EGG_AMNION_INTACT } = {}) {
+  if (getAmnionRatio(amnionDurability) <= 0) return false;
+  if (shellFloor(ownDays) > 0) return true;
+  return Boolean(started) && getEggPassageForm({ maturity, integrity }) === 'shell';
 }
 
 /**
@@ -424,10 +434,10 @@ export function canHatchExUtero({ started = true, maturity = 0, integrity = 1, a
  * - 'hatchling'：已宫内孵出或产程中破膜 → 幼体出生，不补带膜收益、不进 1.8。
  * reason：'hatched'、'membraneRuptured'、'unshelled'、'immature'、'shellLost'、null。
  */
-export function resolveEggBirthForm({ hatchedInUtero = false, started = true, maturity = 0, integrity = 1, amnionDurability = EGG_AMNION_INTACT } = {}) {
+export function resolveEggBirthForm({ ownDays, hatchedInUtero = false, started = true, maturity = 0, integrity = 1, amnionDurability = EGG_AMNION_INTACT } = {}) {
   if (hatchedInUtero) return { form: 'hatchling', reason: 'hatched' };
   if (getAmnionRatio(amnionDurability) <= 0) return { form: 'hatchling', reason: 'membraneRuptured' };
-  if (canHatchExUtero({ started, maturity, integrity, amnionDurability })) return { form: 'egg', reason: null };
+  if (canHatchExUtero({ ownDays, started, maturity, integrity, amnionDurability })) return { form: 'egg', reason: null };
   const reason = isShellLost(integrity) ? 'shellLost' : (!started || num(maturity) <= 0 ? 'unshelled' : 'immature');
   return { form: 'membrane', reason };
 }

@@ -52,14 +52,28 @@ test('结壳起日与第 238／280 日试算表（K = 1、品质 1、无外伤�
   }
 });
 
-test('早熟型第 196 日：存量 0.624、成熟度 0、完整度 1，不报裂壳', () => {
+test('早熟型第 196 日：存量 0.624、成熟度 1%、完整度 1，不报裂壳', () => {
   const { reserve, S } = grow('early', 196);
   near(reserve, 0.624, 1e-9);
   const view = describeShell({ ownDays: 196, shellStart: S, avgReserve: reserve, integrity: 1 });
-  assert.equal(view.maturity, 0);
-  assert.equal(view.stage, 'unshelled');
+  assert.equal(view.maturity, 0.01);
+  assert.equal(view.stage, 'forming');
   assert.equal(view.grade, 'intact');
-  assert.equal(view.knockable, false);
+  assert.equal(view.knockable, true);
+});
+
+test('晚期薄壳保底，重击与产道磨损不清零，破膜和宫内孵出优先', () => {
+  const late = { ownDays: 196, shellStart: 224, integrity: 0.02 };
+  assert.equal(getShellMaturity({ ...late, ownDays: 195.99 }), 0);
+  assert.equal(getShellMaturity(late), 0.01);
+  const hit = applyEggImpact({ ...late, damage: 1 });
+  assert.equal(hit.integrity, 0.01);
+  assert.equal(hit.lostNow, false);
+  assert.equal(applyShellNodeWear({ ...late, node: 'canal', integrity: hit.integrity }).wear, 0);
+  assert.equal(resolveEggBirthForm(late).form, 'egg');
+  assert.equal(resolveEggBirthForm({ ...late, ownDays: 195 }).form, 'membrane');
+  assert.equal(resolveEggBirthForm({ ...late, amnionDurability: 0 }).form, 'hatchling');
+  assert.equal(resolveEggBirthForm({ ...late, hatchedInUtero: true }).form, 'hatchling');
 });
 
 test('逐时、逐日、跨周快进与一次结算结果一致；孕速只影响到达时间', () => {

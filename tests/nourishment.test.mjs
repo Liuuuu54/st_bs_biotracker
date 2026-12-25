@@ -268,10 +268,13 @@ test('提示文字：多胎一律送位置与共用；单胎只送例外；主�
   assert.equal(describeFetusPlacenta(single, single.fetuses[0], order), '', '胚前期还没长出器官');
 });
 
-test('同一颗蛋（卵生同 sacId）是一个分娩单位：整组一起下降、一次产出；异卵的蛋另外生', () => {
+// 卵壳残留由 pregnancyKey 和来源键决定，独立于 Math.random。覆盖直接观察与排出碎片两条路径。
+for (const [seed, retained] of [['unit-1', false], ['probe59864', true]]) {
+test('同一颗蛋（卵生同 sacId）是一个分娩单位：整组一起下降、一次产出；异卵的蛋另外生' + (retained ? '（同壳留碎片）' : ''), () => {
   Math.random = () => 0.99;
   const egg = (id, over = {}) => fetus(id, { embryoType: '卵生', identicalGroup: 1, sacId: 1, ...over });
   const chatState = laboring('卵生', [egg(1, { descentStage: 1 }), egg(2, { descentStage: -2 }), egg(3, { descentStage: -3 }), fetus(4, { embryoType: '卵生', descentStage: -2 })]);
+  profile(chatState).pregnant.pregnancyKey = seed;
   applyToolCall(chatState, { name: 'bsSetCharacterPresence', arguments: { female: 'A', isPresent: true } });
   const shell = profile(chatState).pregnant.fetuses.filter((f) => f.sacId === 1);
   assert.equal(shell.length, 3);
@@ -287,8 +290,14 @@ test('同一颗蛋（卵生同 sacId）是一个分娩单位：整组一起下�
   assert.deepEqual(profile(chatState).hatchingEggs.map(e => e.members.length), [3, 1]);
   assert.equal(profile(chatState).children.length, 0);
   assert.equal(profile(chatState).base.stage, '第三产程');
+  if (retained) {
+    assert.equal(profile(chatState).pregnant.laborPhase, '供养器官娩出');
+    assert.deepEqual(profile(chatState).pregnant.afterbirth.map(item => item.id), ['shellFragment:s1']);
+    return;
+  }
   assert.equal(profile(chatState).pregnant.laborPhase, '产后观察');
 });
+}
 
 test('胎生同羊膜囊不是分娩单位：仍逐胎娩出', () => {
   Math.random = () => 0.99;
@@ -661,11 +670,12 @@ test('DEF-04 卵膜与硬壳按本胎孕龄、转卵时点和实际器官分档'
   assert.deepEqual(tags(), ['卵黄已耗尽']);
   Object.assign(o, {state:'active', shellStart:220, integrity:0.3});
   f.embryoType = '胎转卵生';
+  p.effectivePregnantDays = 235; // 本胎 195 日
   assert.deepEqual(tags(), ['卵膜受损']);
   p.effectivePregnantDays++;
   assert.deepEqual(tags(), ['蛋壳龟裂']);
   o.integrity = 0;
-  assert.deepEqual(tags(), ['外壳已破']);
+  assert.deepEqual(tags(), ['蛋壳龟裂']);
 });
 
 test('DEF-05 隐藏手足与未释放内胎不改变单胎描述，揭晓后按可见编号共用', () => {

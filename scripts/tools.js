@@ -164,7 +164,7 @@ import { WOMB_CELLS, ROW_CAPACITY, areFetusesAdjacent, assignLaneAtLevel, canRea
 import {
   getEggRoute, getShellStartDay, settleEggDeposition,
   describeShell, getEggClockMultiplier, getEggPassageLoad, getNaturalShellRepair,
-  resolveEggBirthForm, buildHatchHandoff, isShellStarted, applyShellNodeWear, getEggPassageForm, resolveEggKnock, capEggKnockPressure, applyEggImpact, EGG_SIBLING_PUSH_DAMAGE, getDrugShellRepair, getOffscreenEggDamage, getEggDemand, getEggDepositionHealthDelta,
+  shellFloor, resolveEggBirthForm, buildHatchHandoff, isShellStarted, applyShellNodeWear, getEggPassageForm, resolveEggKnock, capEggKnockPressure, applyEggImpact, EGG_SIBLING_PUSH_DAMAGE, getDrugShellRepair, getOffscreenEggDamage, getEggDemand, getEggDepositionHealthDelta,
 } from './egg_development.js';
 import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
 import { getOrganStorageModifiers, getStorageModifiers } from './placenta_conversion.js';
@@ -6934,7 +6934,7 @@ function harmLaborFetus(fetus, ratio, pregnant = null) {
   if (isShelledAtBirth(fetus) && !isHatchedInUtero(pregnant, fetus) && getOrganOfFetus(pregnant, fetus)?.kind !== 'placenta') {
     noteLaborComplication(fetus, 'shell_damaged');
     for (const organ of getShellOrgans(pregnant, fetus)) {
-      organ.integrity = Math.round(Math.max(0, clampNumber(organ.integrity, 0, 1, 1) - ratio) * 1000) / 1000;
+      organ.integrity = Math.round(Math.max(shellFloor(getOwnDays(pregnant, fetus)), clampNumber(organ.integrity, 0, 1, 1) - ratio) * 1000) / 1000;
     }
     return 0;
   }

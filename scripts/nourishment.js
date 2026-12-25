@@ -9,7 +9,7 @@
 
 import { FIRST_TRIMESTER_END_DAYS, LABOR_STAGES, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 import { getActiveReproEffect } from './repro_effects.js';
-import { getSharedShellStartDay, getShellStartDay, isShellStarted } from './egg_development.js';
+import { shellFloor, getSharedShellStartDay, getShellStartDay, isShellStarted } from './egg_development.js';
 import { getNormalLitterSize } from './race_config.js';
 import { getFetusCell, getFetusRow, getFetusSide, hasWombSlot } from './womb_space.js';
 
@@ -813,7 +813,7 @@ export function reconcileNourishment(profile, options = {}) {
     });
   }
 
-  syncShellIntegrity(organs, eligible);
+  syncShellIntegrity(organs, eligible, pregnant.effectivePregnantDays);
 
   if (organs.length > 0) pregnant.nutrients = organs;
   else delete pregnant.nutrients;
@@ -824,11 +824,17 @@ export function reconcileNourishment(profile, options = {}) {
  * 卵生系的蛋壳记在卵黄器官的 integrity 上（羊膜 amnionDurability 是蛋外面那层膜，破了蛋壳还在）。
  * 同一颗蛋（同 sacId）里各自一颗卵黄时有好几笔卵黄器官，蛋壳却只有一个：以最破的为准同步。
  */
-function syncShellIntegrity(organs, fetuses) {
+function syncShellIntegrity(organs, fetuses, day) {
   const shells = new Map();
   for (const organ of organs) {
     if (organ.kind !== 'yolk') continue;
-    const sac = getSacId(fetuses.find((fetus) => organ.embryoIds.includes(fetus?.embryoId)));
+    const member = fetuses.find((fetus) => organ.embryoIds.includes(fetus?.embryoId));
+    if (organ.state === 'active' && SHELLED_AT_BIRTH.has(member?.embryoType)) {
+      // 旧档仅对仍在发育的晚期蛋补为危壳，已孵出的不重建。
+      const floor = shellFloor(day - (Number(member.conceivedAtDays) || 0));
+      if (organ.integrity < floor) organ.integrity = floor;
+    }
+    const sac = getSacId(member);
     if (!sac) continue;
     if (!shells.has(sac)) shells.set(sac, []);
     shells.get(sac).push(organ);
@@ -1111,8 +1117,8 @@ export function describeOrganCondition(organ, hasHardShell = true) {
   const tags = [];
   const integrity = clamp(organ.integrity, 0, 1, 1);
   if (organ.kind === 'placenta') {
-    if (integrity < 0.4) tags.push('胎盘钙化／部分剥离');
-    else if (integrity < 0.75) tags.push('胎盘轻度钙化');
+    if (integrity < 0.4) tags.push('胎盘机能受损');
+    else if (integrity < 0.75) tags.push('胎盘机能轻度受损');
     if (clamp(organ.efficiency, 0.2, 1.2, 1) < 0.75) tags.push('供养偏弱');
   } else if (organ.kind === 'yolk') {
     // 卵胎生卵黄耗尽时蛋壳已经破开，不再标蛋壳的裂痕
@@ -1169,7 +1175,8 @@ export function describeOrganForTracker(pregnant, fetus, orderOf = () => 0, shap
     tags: organ.kind === 'amorphous'
       ? [organ.integrity < 0.2 ? '溃散' : position?.face === 'cavity' ? '游离' : '扎根', ...describeOrganCondition(organ)]
       : organ.kind === 'placenta' && fetus.shellFate === 'live' ? ['已定生胎', ...describeOrganCondition(organ)]
-        : describeOrganCondition(organ, hasHardShell),
+        : describeOrganCondition(hasHardShell && organ.integrity < shellFloor(ownAge)
+          ? { ...organ, integrity: shellFloor(ownAge) } : organ, hasHardShell),
   };
 }
 
