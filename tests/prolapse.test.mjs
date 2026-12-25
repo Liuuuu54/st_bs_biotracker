@@ -4,11 +4,13 @@ import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
-import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getPushProlapseStrain, getSwordProlapseStrain, getThrustProlapseStrain } from '../scripts/prolapse.js';
+import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getPushProlapseStrain, getSwordProlapseStrain, getThrustProlapseStrain, setProlapseEnabled } from '../scripts/prolapse.js';
 import { resolveLaborPhaseHours } from '../scripts/tools.js';
+import { buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
+import { getTrackerToolDefinitions } from '../scripts/tracker.js';
 
 const REAL_RANDOM = Math.random;
-afterEach(() => { Math.random = REAL_RANDOM; });
+afterEach(() => { Math.random = REAL_RANDOM; setProlapseEnabled(true); });
 
 function setup(extra = {}, stage = '卵泡期') {
   const chat = state.createEmptyChatState();
@@ -231,4 +233,46 @@ test('第一产程：III 度慢 15%、IV 度慢 20%', () => {
   near(resolveLaborPhaseHours(profile(3.1), '第一产程', '潜伏期', [{}], { fullStage: true }) / plain, 1.15, 1e-9);
   near(resolveLaborPhaseHours(profile(4), '第一产程', '潜伏期', [{}], { fullStage: true }) / plain, 1.2, 1e-9);
   assert.match(describeProlapse(profile(3.1)), /扩张比平常慢/);
+});
+
+test('系统页关掉宫脱：不加重、不回复、没有影响与文字；数值留着，重开接着算', () => {
+  const s = giantSex({ vigor: 'rough' });
+  s.sperm('withdraw', { minutes: 180 });
+  const { profile } = s.chat.characters.A;
+  const kept = profile.base.prolapse;
+  assert.ok(kept >= 1);
+  setProlapseEnabled(false);
+  assert.equal(getProlapseGrade(profile), 0);
+  assert.equal(describeProlapse(profile), '');
+  assert.equal(getProlapseUrineFactor(profile), 1);
+  assert.equal(getProlapseFirstStageFactor({ base: { stage: '第一产程', prolapse: 4 } }), 1);
+  hours(s.chat, 48);
+  applyDeliveryProlapse(profile, [{ weight: 2 }]);
+  const refused = record(s.chat, { prolapse: 'strain_severe' });
+  assert.equal(refused.applied, false);
+  assert.match(refused.message, /系统页关闭/);
+  assert.equal(base(s.chat).prolapse, kept);
+  setProlapseEnabled(true);
+  assert.ok(getProlapseGrade(s.chat.characters.A.profile) >= 1);
+  hours(s.chat, 24);
+  assert.ok(base(s.chat).prolapse < kept);
+});
+
+test('宫脱开关：预设开；getSettings 同步；关着时工具与提示词都不提', () => {
+  const ctx = { chatId: 'prolapse-switch', chat: [], extensionSettings: {}, characters: [], getCurrentChatId() { return this.chatId; }, saveSettings() {}, saveSettingsDebounced() {} };
+  const settings = state.getSettings(ctx);
+  assert.equal(settings.prolapseEnabled, true);
+  const mentions = /宫脱|prolapse/;
+  const text = () => JSON.stringify(getTrackerToolDefinitions(state.getSettings(ctx), {})) + buildTrackerSystemPrompt(settings.systemPrompt);
+  for (const genitalDetail of [true, false]) {
+    Object.assign(settings, { genitalDetail, prolapseEnabled: true });
+    assert.match(text(), mentions);
+    settings.prolapseEnabled = false;
+    assert.doesNotMatch(text(), mentions);
+    const tools = getTrackerToolDefinitions(settings, {});
+    const sperm = tools.find((tool) => tool.name === 'bsAddSperm').input_schema.properties;
+    assert.equal('vigor' in sperm || 'minutes' in sperm, false);
+    const care = tools.find((tool) => tool.name === 'bsReproductiveCare').input_schema.properties;
+    assert.ok(care.operation.enum.includes('repair') && !care.operation.enum.includes('reduce') && !('hours' in care));
+  }
 });

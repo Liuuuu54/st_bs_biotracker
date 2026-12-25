@@ -1,4 +1,5 @@
 import { describeProlapse } from './prolapse.js';
+import { CARE_OPERATIONS } from './reproductive_care.js';
 import { EARTH_YEAR_DAYS, describeCalendarForPrompt, describeCalendarStructure, describeCalendarToday, formatBirthday, getActiveCalendar, legalAge, toLocalYears } from './calendar.js';
 import { describeSheathOffset, normalizeSheathOffset } from './body_size.js';
 import { inferPendingPsychology } from './registry.js';
@@ -980,9 +981,34 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
     }
     if (tool.name === 'bsPhysiology') return withAllowedPhysiology(tool, { derivedOff, bodyOff, outletOff: settings?.genitalDetail !== true });
     if (tool.name === 'bsReproductiveIntervention') return withAllowedEffects(tool, allowedEffects, settings?.pseudoPregnancyEnabled !== false);
-    if (tool.name === 'bsAddSperm' && settings?.genitalDetail !== true) return withoutGenitalDetail(tool);
-    return tool;
+    const shown = tool.name === 'bsAddSperm' && settings?.genitalDetail !== true ? withoutGenitalDetail(tool) : tool;
+    return settings?.prolapseEnabled === false ? withoutProlapse(shown) : shown;
   });
+}
+
+/** 宫脱关着（1.8.0）：处置工具不给 prolapse，bsAddSperm 不给只用来算宫脱的 vigor、minutes */
+function withoutProlapse(tool) {
+  if (!['bsAddSperm', 'bsReproductiveCare'].includes(tool.name)) return tool;
+  const properties = { ...(tool.input_schema?.properties || {}) };
+  let description = String(tool.description || '');
+  if (tool.name === 'bsAddSperm') {
+    delete properties.vigor;
+    delete properties.minutes;
+    if (properties.forced) properties.forced = { ...properties.forced, description: properties.forced.description.replace('（产道加重宫脱、肛门拉伤）', '') };
+    description = description
+      .replace('肛交的剑太大不算宫脱，也不算破处。', '肛交不算破处。')
+      .replace(/；剑明显比鞘大时会加重宫脱[^。]*。/, '。');
+  } else {
+    delete properties.hours;
+    const targets = Object.keys(CARE_OPERATIONS).filter((target) => target !== 'prolapse');
+    properties.target = { ...properties.target, enum: targets };
+    properties.operation = { ...properties.operation, enum: [...new Set(targets.flatMap((target) => CARE_OPERATIONS[target]))] };
+    description = description
+      .replace(/prolapse 宫脱：[^。]*。/, '')
+      .replace('除 policy 与 prolapse 外', '除 policy 外')
+      .replace('policy、cervix 与 prolapse 不给', 'policy 与 cervix 不给');
+  }
+  return { ...tool, description, input_schema: { ...tool.input_schema, properties } };
 }
 
 /** 生殖器细节关着（1.6.0）：bsAddSperm 只记产道，不给肛交、双穴与硬拔 */

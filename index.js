@@ -135,6 +135,7 @@ import {
   listCouvadeBadges,
   setPregnancyBoon,
 } from './scripts/tools.js';
+import { isProlapseEnabled } from './scripts/prolapse.js';
 import { getBoonConflictKeys } from './scripts/pregnancy_boons.js';
 import { renderGestationPanel, renderFluidDebug, renderAfterbirthDebug, readAfterbirthEdit, renderFetusGestationRows, renderOrganTab, buildOrganEntries, pickWombCardsTab, renderWombCardsTabs, isMilkFed } from './scripts/gestation_panel.js';
 import { getFluidRoundSummary } from './scripts/tools.js';
@@ -8683,10 +8684,10 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
           <span class="bs-bt-track-debug-title">产乳体质</span>
           <span class="bs-bt-track-debug-state">${immune.lactating ? 'ON' : 'OFF'}</span>
         </button>
-        <button type="button" class="bs-bt-track-debug-button${immune.prolapse ? ' is-active' : ''}" data-debug-immune="prolapse" title="宫脱免疫：宫压、产程、插入、剧情都不会让子宫脱垂；已经脱的照常回复">
+        ${isProlapseEnabled() ? `<button type="button" class="bs-bt-track-debug-button${immune.prolapse ? ' is-active' : ''}" data-debug-immune="prolapse" title="宫脱免疫：宫压、产程、插入、剧情都不会让子宫脱垂；已经脱的照常回复">
           <span class="bs-bt-track-debug-title">宫脱免疫</span>
           <span class="bs-bt-track-debug-state">${immune.prolapse ? 'ON' : 'OFF'}</span>
-        </button>
+        </button>` : ''}
         <button type="button" class="bs-bt-track-debug-button${isHere ? ' is-active' : ''}" data-debug-action="toggle-presence">
           <span class="bs-bt-track-debug-title">在场</span>
           <span class="bs-bt-track-debug-state">${isHere ? 'ON' : 'OFF'}</span>
@@ -12702,6 +12703,7 @@ function applySettingsToForm(ctx) {
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   setValue('bs-bt-wardrobe-system-enabled', isWardrobeSystemEnabled(settings));
   setValue('bs-bt-pseudo-pregnancy-enabled', settings.pseudoPregnancyEnabled !== false);
+  setValue('bs-bt-prolapse-enabled', settings.prolapseEnabled !== false);
   setValue('bs-bt-skill-system-enabled', isSkillSystemEnabled(settings));
   applyExtensionSystemVisibility(settings);
   setValue('bs-bt-diary-recent-limit', settings.diaryRecentLimit);
@@ -13305,6 +13307,7 @@ function readSettingsFromForm(ctx) {
   settings.couvadeEnabled = document.getElementById('bs-bt-couvade-enabled') ? Boolean(document.getElementById('bs-bt-couvade-enabled').checked) : settings.couvadeEnabled !== false;
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);
   settings.pseudoPregnancyEnabled = document.getElementById('bs-bt-pseudo-pregnancy-enabled')?.checked ?? (settings.pseudoPregnancyEnabled !== false);
+  settings.prolapseEnabled = document.getElementById('bs-bt-prolapse-enabled')?.checked ?? (settings.prolapseEnabled !== false);
   settings.skillSystemEnabled = Boolean(document.getElementById('bs-bt-skill-system-enabled')?.checked);
   settings.diaryRecentLimit = Math.max(0, Math.min(20, Math.floor(Number(getValue('bs-bt-diary-recent-limit')) || 0)));
   readRecordLimitControlsInto(settings);

@@ -18,6 +18,7 @@ import { deriveFetusTags, describeFetusTags } from '../fetus_tags.js';
 import { FETAL_GROWTH_SHAPE_HINTS, FETAL_GROWTH_SHAPE_LABELS, normalizeFetalGrowthShape } from '../fetal_growth.js';
 import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGES } from '../stage_config.js';
 import { parseDescriptionGuideFields, stripDescriptionGuideStars } from '../descriptions.js';
+import { isProlapseEnabled } from '../prolapse.js';
 import { CROSS_RACE_DIFFICULTY_MULTIPLIER, EMBRYO_TYPE_MISMATCH_MULTIPLIER, calculateImplantationDays } from '../calculator.js';
 import { isRealisticWorld } from '../world_mode.js';
 import { normalizeTargetDays } from '../speed_states.js';
@@ -755,6 +756,12 @@ function dropUnavailableToolMentions(prompt, payload) {
   return experience?.input_schema?.properties?.psychology ? text : text.replace('，并在 psychology 给变化程度；没有独立的心理工具。', '；没有独立的心理工具。');
 }
 
+/** 宫脱关着（1.8.0，系统页）：预设文字里提到宫脱的两处拿掉；使用者改写过的对不上就照送 */
+const PROLAPSE_MENTIONS = ['处理宫脱（加重、推回、托住、修复），', '，剑明显比鞘大时做得越久、越激烈越容易宫脱'];
+function dropProlapseMentions(prompt) {
+  return isProlapseEnabled() ? prompt : PROLAPSE_MENTIONS.reduce((text, mention) => text.replaceAll(mention, ''), prompt);
+}
+
 export function buildTrackerSystemPrompt(basePrompt = '', descriptionGuides = null, payload = null) {
   const diaryEnabled = payload?.diary_enabled !== false;
   const metabolismGuide = buildTrackerMetabolismGuide(payload);
@@ -892,7 +899,7 @@ export function buildTrackerSystemPrompt(basePrompt = '', descriptionGuides = nu
     ].join('\n'));
   }
 
-  return parts.filter(Boolean).join('\n\n');
+  return dropProlapseMentions(parts.filter(Boolean).join('\n\n'));
 }
 
 /**

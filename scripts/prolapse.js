@@ -40,7 +40,18 @@ const clamp = (value, min, max, fallback = min) => {
 // 只清掉浮点尾数；舍入太粗的话，逐小时、逐几分钟推进会和一次推进差出一截
 const round = (value) => Math.round(value * 1e6) / 1e6;
 
+// 系统页的开关（1.8.0），state.js 的 getSettings 每次照设定同步。关着时一律当作没有宫脱：
+// 不加重、不回复、没有画面与影响；存着的数值与期限原样留着，重新打开从关掉时的程度接着算
+let prolapseEnabled = true;
+export function setProlapseEnabled(enabled) {
+  prolapseEnabled = enabled !== false;
+}
+export function isProlapseEnabled() {
+  return prolapseEnabled;
+}
+
 export function getProlapseValue(profile) {
+  if (!prolapseEnabled) return 0;
   return clamp(profile?.base?.prolapse, 0, PROLAPSE_MAX, 0);
 }
 
@@ -79,7 +90,7 @@ export function getProlapseSusceptibility(profile, now = 0) {
 export function addProlapse(profile, raw, { now = 0, scaled = true } = {}) {
   const before = getProlapseValue(profile);
   const amount = Math.max(0, Number(raw) || 0) * (scaled ? getProlapseSusceptibility(profile, now) : 1);
-  if (!profile?.base || profile?.immune?.prolapse || amount <= 0) return { added: 0, before, after: before, crossed: null };
+  if (!prolapseEnabled || !profile?.base || profile?.immune?.prolapse || amount <= 0) return { added: 0, before, after: before, crossed: null };
   const after = Math.min(PROLAPSE_MAX, before + amount);
   profile.base.prolapse = round(after);
   const crossed = Math.floor(after) > Math.floor(before) ? Math.floor(after) : null;
@@ -108,7 +119,7 @@ export function getPushProlapseStrain({ hours = 0, fatigueHours = 0, pressureRat
  */
 export function applyProlapseTick(profile, input = {}) {
   const hours = Math.max(0, Number(input.hours) || 0);
-  if (!profile?.base) return { crossed: null, recovered: 0 };
+  if (!prolapseEnabled || !profile?.base) return { crossed: null, recovered: 0 };
   const now = Math.max(0, Number(input.now) || 0);
   const result = addProlapse(profile, input.strain, { now, scaled: false });
   let recovered = 0;
@@ -180,6 +191,7 @@ export function applyThrustProlapse(profile, { passed = 0, total = 0, vigor, now
  */
 export function applyProlapseAction(profile, action, { now = 0, hours } = {}) {
   if (!profile?.base) return { ok: false, message: 'no profile' };
+  if (!prolapseEnabled) return { ok: false, message: '宫脱已在系统页关闭' };
   const before = getProlapseValue(profile);
   const label = (value) => PROLAPSE_LABELS[Math.floor(value)];
   if (PROLAPSE_STRAIN[action] !== undefined) {

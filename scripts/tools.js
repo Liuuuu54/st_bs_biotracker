@@ -36,7 +36,7 @@ import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDat
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
-import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, applyThrustProlapse, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
+import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, applyThrustProlapse, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, isProlapseEnabled, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
 import { clampIndividualBodySize, describeBodySizeFit, getBodySizePaceFactor, normalizeSwordOffset, getAltFormBodySize, getBodySizeSigma, getBodySizeVolumeFactor, getUterusVolumeFactor, resolveBodySize, resolveConceptionWeightRatio } from './body_size.js';
@@ -13774,7 +13774,8 @@ function applyAddSperm(chatState, args) {
       if (!lockedAnal) addProlapse(next.profile, FORCED_UNLOCK_STRAIN, { now: Number(chatState.minutesPassed) || 0 });
       const prolapseNotice = lockedAnal ? '' : noteProlapseWorsened({ base: next.profile.base, notify: {} }, female, prolapseBefore);
       if (prolapseNotice) next.profile.notify = { ...(next.profile.notify || {}), secondly: [thrustNotice, prolapseNotice].filter(Boolean).join('；') };
-      unlockNote = ` 锁还没消退就硬拔：${lockedAnal ? '肛门被拉伤' : lockedBoth ? '产道被往外拖了一把（加重宫脱），肛门也被拉伤' : '产道被往外拖了一把（加重宫脱）'}，很痛${prolapseNotice ? `；${prolapseNotice}` : ''}。`;
+      const strained = isProlapseEnabled() ? '（加重宫脱）' : '';
+      unlockNote = ` 锁还没消退就硬拔：${lockedAnal ? '肛门被拉伤' : lockedBoth ? `产道被往外拖了一把${strained}，肛门也被拉伤` : `产道被往外拖了一把${strained}`}，很痛${prolapseNotice ? `；${prolapseNotice}` : ''}。`;
     } else if (wasLocked) unlockNote = ' 锁已消退，顺利拔出。';
     delete base.penetrationLocked;
     base.penetrationState = 'idle';
