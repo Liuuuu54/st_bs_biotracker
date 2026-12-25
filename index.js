@@ -10419,9 +10419,14 @@ function renderTrackSirePage(chatState) {
     // 转化中（1.5.1）：与卵方同一条独立进度条
     !isFuta && record.transforming ? `<div class="bs-bt-track-section bs-bt-track-stage-progress"><div class="bs-bt-track-section-title">转化</div>${renderProgressList(getTransformProgressItems({ base: { transforming: record.transforming } }, minutesPassed))}</div>` : '',
     renderSireCycleSections(chatState, name),
+    !isFuta && listCouvadeBadges(chatState, name).length ? `<div class="bs-bt-track-section"><div class="bs-bt-symptom-bar"><span class="bs-bt-symptom-bar-label">症状</span>${renderSymptomBadges(listCouvadeBadges(chatState, name))}</div></div>` : '',
     isFuta
       ? section('基本描述', metaRow('描述', '同名卵方已注册（扶她），见卵方的描述页'))
       : renderDescriptionGroup('基本描述', descriptions),
+    // 1.7.6 跨人怀孕认知（纯精方可作为持有人查看对他人怀孕的看法与方向历史；扶她归卵方心情页）
+    isFuta
+      ? section('跨人怀孕认知（只读）', metaRow('查看位置', '同名卵方已注册（扶她），见卵方的心情页'))
+      : `<div class="bs-bt-track-section" data-sire-cognition-section="cross-views"><div class="bs-bt-track-section-title">对他人的怀孕看法（只读）</div>${renderCrossPersonViewsSection(chatState, name, { role: 'sire', pinBadgeHtml: PIN_BADGE_HTML })}</div>`,
     // 与卵方经历页的「血缘」同一个样子：子女只计数，详情点族谱
     `<div class="bs-bt-track-section">
       <div class="bs-bt-track-section-title">血缘</div>
@@ -10441,6 +10446,7 @@ function renderTrackSirePage(chatState) {
       <button type="button" class="menu_button" data-sire-full-state="${escapeHtml(name)}">变量</button>
     </div>`,
   ].join('');
+  bindSymptomBadges(content, isFuta ? [] : listCouvadeBadges(chatState, name));
 }
 
 /** 扶她卵方页的「精方」段：精子品质、剑、胎儿守护与精力周期；不是扶她回传空字串 */
@@ -11482,12 +11488,54 @@ function toggleSireCheat(ctx, name, key) {
   globalThis.toastr?.success?.(`[BS BioTracker] ${name} 的${SIRE_CHEATS.find((cheat) => cheat.key === key).label}已${nextValue ? '开启' : '关闭'}`);
 }
 
+function purgeUnregisteredCrossState(chatState, name) {
+  const target = String(name ?? '').trim();
+  if (!target || !chatState || typeof chatState !== 'object') return;
+  if (Array.isArray(chatState.pregnancyViews)) {
+    chatState.pregnancyViews = chatState.pregnancyViews.filter((item) => {
+      const holder = String(item?.holder ?? '').trim();
+      const subject = String(item?.subject ?? '').trim();
+      return holder !== target && subject !== target;
+    });
+    if (!chatState.pregnancyViews.length) delete chatState.pregnancyViews;
+  }
+  if (chatState.couvade && typeof chatState.couvade === 'object') {
+    if (Array.isArray(chatState.couvade.pairs)) {
+      chatState.couvade.pairs = chatState.couvade.pairs.filter((item) => {
+        const partner = String(item?.partner ?? '').trim();
+        const carrier = String(item?.carrier ?? '').trim();
+        return partner !== target && carrier !== target;
+      });
+    }
+    if (Array.isArray(chatState.couvade.reactions)) {
+      chatState.couvade.reactions = chatState.couvade.reactions.filter((item) => {
+        const partner = String(item?.partner ?? '').trim();
+        const carrier = String(item?.carrier ?? '').trim();
+        return partner !== target && carrier !== target;
+      });
+    }
+    if (Array.isArray(chatState.couvade.flavors)) {
+      chatState.couvade.flavors = chatState.couvade.flavors.filter((item) => String(item?.partner ?? '').trim() !== target);
+      if (!chatState.couvade.flavors.length) delete chatState.couvade.flavors;
+    }
+    if (String(chatState.couvade.held?.partner ?? '').trim() === target) {
+      delete chatState.couvade.held;
+    }
+    if (!chatState.couvade.pairs?.length && !chatState.couvade.reactions?.length && !chatState.couvade.flavors?.length && !chatState.couvade.off) {
+      delete chatState.couvade;
+    }
+  }
+}
+
 function deleteFullStateSire(ctx, name) {
   const chatState = getChatState(ctx, getSettings(ctx));
   const result = deleteSireRecord(chatState, name);
   if (!result.applied) {
     globalThis.toastr?.warning?.(`[BS BioTracker] ${result.message}`);
     return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(chatState.characters || {}, name)) {
+    purgeUnregisteredCrossState(chatState, name);
   }
   recordChatStateSnapshot(ctx, chatState, { reason: 'registry_sire_delete' });
   saveSettings(ctx);
@@ -11557,6 +11605,43 @@ async function unregisterCharacter(ctx, name) {
   for (const character of Object.values(chatState.characters || {})) {
     for (const child of (Array.isArray(character?.profile?.children) ? character.profile.children : [])) {
       if (String(child?.registeredAs || '') === name) delete child.registeredAs;
+    }
+  }
+  // 1.7.6 注销前移除该角色相关的跨人怀孕认知（holder 或 subject）与伴孕配对／反应，防止同名新角色继承旧人秘密；
+  // 历史快照保留不动，若下方保存失败则由 previousChatState 完整回滚。
+  const targetName = String(name ?? '').trim();
+  if (Array.isArray(chatState.pregnancyViews)) {
+    chatState.pregnancyViews = chatState.pregnancyViews.filter((item) => {
+      const holder = String(item?.holder ?? '').trim();
+      const subject = String(item?.subject ?? '').trim();
+      return holder !== targetName && subject !== targetName;
+    });
+    if (!chatState.pregnancyViews.length) delete chatState.pregnancyViews;
+  }
+  if (chatState.couvade && typeof chatState.couvade === 'object') {
+    if (Array.isArray(chatState.couvade.pairs)) {
+      chatState.couvade.pairs = chatState.couvade.pairs.filter((item) => {
+        const partner = String(item?.partner ?? '').trim();
+        const carrier = String(item?.carrier ?? '').trim();
+        return partner !== targetName && carrier !== targetName;
+      });
+    }
+    if (Array.isArray(chatState.couvade.reactions)) {
+      chatState.couvade.reactions = chatState.couvade.reactions.filter((item) => {
+        const partner = String(item?.partner ?? '').trim();
+        const carrier = String(item?.carrier ?? '').trim();
+        return partner !== targetName && carrier !== targetName;
+      });
+    }
+    if (Array.isArray(chatState.couvade.flavors)) {
+      chatState.couvade.flavors = chatState.couvade.flavors.filter((item) => String(item?.partner ?? '').trim() !== targetName);
+      if (!chatState.couvade.flavors.length) delete chatState.couvade.flavors;
+    }
+    if (String(chatState.couvade.held?.partner ?? '').trim() === targetName) {
+      delete chatState.couvade.held;
+    }
+    if (!chatState.couvade.pairs?.length && !chatState.couvade.reactions?.length && !chatState.couvade.flavors?.length && !chatState.couvade.off) {
+      delete chatState.couvade;
     }
   }
   recordChatStateSnapshot(ctx, chatState, { reason: 'unregister' });
@@ -13044,7 +13129,10 @@ function readSettingsFromForm(ctx) {
   settings.narrativeStyle = normalizeNarrativeStyle(document.getElementById('bs-bt-narrative-style')?.value);
   settings.bellyCloseup = document.getElementById('bs-bt-belly-closeup') ? Boolean(document.getElementById('bs-bt-belly-closeup').checked) : settings.bellyCloseup !== false;
   bellyCloseupEnabled = settings.bellyCloseup !== false;
+  const couvadeBefore = settings.couvadeEnabled !== false;
+  settings.couvadeEnabled = document.getElementById('bs-bt-couvade-enabled') ? Boolean(document.getElementById('bs-bt-couvade-enabled').checked) : settings.couvadeEnabled !== false;
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);
+  settings.pseudoPregnancyEnabled = document.getElementById('bs-bt-pseudo-pregnancy-enabled')?.checked ?? (settings.pseudoPregnancyEnabled !== false);
   settings.skillSystemEnabled = Boolean(document.getElementById('bs-bt-skill-system-enabled')?.checked);
   settings.diaryRecentLimit = Math.max(0, Math.min(20, Math.floor(Number(getValue('bs-bt-diary-recent-limit')) || 0)));
   readRecordLimitControlsInto(settings);
@@ -13070,6 +13158,11 @@ function readSettingsFromForm(ctx) {
     sireDescription: String(getValue('bs-bt-registry-sire-description')).trim(),
   };
   syncRacePhysiologyOverrides(settings);
+  if (couvadeBefore !== settings.couvadeEnabled) {
+    // 读一次聊天状态就会套上开关：收掉等着送的伴孕提示，或从现在接着走
+    getChatState(ctx, settings);
+    renderStatusPanel(ctx);
+  }
   saveSettings(ctx);
   updateMainFlowPrompt(ctx);
   resetPoller(ctx, trackerDeps);

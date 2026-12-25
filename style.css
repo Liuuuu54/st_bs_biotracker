@@ -5144,12 +5144,14 @@
 
 #bs-biotracker-settings .bs-bt-gestation-slider {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   width: 100%;
 }
 
 #bs-biotracker-settings .bs-bt-gestation-slider-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -5172,7 +5174,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 #bs-biotracker-settings .bs-bt-gestation-slider input[type="range"] {
@@ -8351,8 +8354,16 @@
   border-radius: 50%;
   border-style: dashed;
 }
+#bs-biotracker-settings .bs-bt-symptom-badge--boon {
+  border-radius: 50%;
+  border-style: double;
+  border-width: 3px;
+}
 #bs-biotracker-settings .bs-bt-symptom-badge--somatic {
   border-radius: 6px;
+}
+#bs-biotracker-settings .bs-bt-symptom-badge--couvade {
+  border-style: dotted;
 }
 #bs-biotracker-settings .bs-bt-symptom-badge:hover,
 #bs-biotracker-settings .bs-bt-symptom-badge:focus-visible,

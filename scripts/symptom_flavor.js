@@ -7,8 +7,9 @@ import { callOpenAICompatible } from './api.js';
 import { buildSymptomFlavorSystemPrompt } from './prompts/rules.js';
 import { getDerivedTypeIntroductionLine, getRaceComponents, getRaceIntroductionLine } from './race_config.js';
 import { descriptionListToObject } from './descriptions.js';
-import { flushHeldSymptomCues, getFetalRaceSet, getSymptomStageBand, listHeldSymptomCueNames, listSymptomsToName, needsSomaticBandPool, setSomaticBandPool, setSymptomFlavor, SOMATIC_BAND_POOL_SIZE, SOMATIC_ICON_KEYS, SOMATIC_TITLE_MAX, SYMPTOM_FLAVOR_MAX, SYMPTOM_STAGE_BAND_HINTS } from './tools.js';
+import { flushHeldSymptomCues, getFetalRaceSet, getHeldCouvadeToName, setCouvadeName, getSymptomStageBand, listHeldSymptomCueNames, listSymptomsToName, needsSomaticBandPool, setSomaticBandPool, setSymptomFlavor, SOMATIC_BAND_POOL_SIZE, SOMATIC_ICON_KEYS, SOMATIC_TITLE_MAX, SYMPTOM_FLAVOR_MAX, SYMPTOM_STAGE_BAND_HINTS } from './tools.js';
 import { isRealisticWorld } from './world_mode.js';
+import { getSireRecord } from './sires.js';
 
 /** 这名角色要送去命名的内容；没有待命名的回传 null */
 const describeRaces = (races) => races
@@ -85,10 +86,36 @@ export function applySymptomFlavorResult(profile, payload, result) {
   return applied;
 }
 
+/** 伴孕反应的命名：伴侣不限精方卵方，只看其本人；不送怀孕的是谁、胎儿与父亲 */
+export function buildCouvadeFlavorPayload(chatState, { worldBaseline = '' } = {}) {
+  const held = getHeldCouvadeToName(chatState);
+  const items = (held?.items || []).filter((item) => !item.flavor);
+  if (!items.length) return null;
+  const profile = chatState.characters?.[held.partner]?.profile;
+  const record = profile ? null : getSireRecord(chatState, held.partner);
+  const base = profile?.base || record || {};
+  const race = String(base.race || '').trim();
+  const raceIntro = describeRaces([race]);
+  const derivedType = String(base.derivedType || '').trim();
+  const derivedIntro = derivedType ? getDerivedTypeIntroductionLine(derivedType) : '';
+  const appearance = descriptionListToObject((profile || record)?.descriptions?.normalDescription);
+  const baseline = String(worldBaseline || '').trim().slice(0, WORLD_BASELINE_MAX);
+  return {
+    target_character: held.partner,
+    race,
+    ...(raceIntro.length ? { race_intro: raceIntro } : {}),
+    ...(baseline ? { world_baseline: baseline } : {}),
+    ...(derivedType ? { derived_type: derivedType, ...(derivedIntro ? { derived_intro: derivedIntro } : {}) } : {}),
+    ...(Object.keys(appearance).length ? { appearance } : {}),
+    symptoms: items.map((item) => ({ symptom: item.id, plain: item.plain })),
+  };
+}
+
 /** isCurrent()：请求回来时聊天与楼层还是同一个，否则结果作废、也不补提示 */
 export async function nameHeldSymptoms(settings, chatState, isCurrent = () => true) {
   const names = listHeldSymptomCueNames(chatState);
-  if (!names.length) return [];
+  const couvadeHeld = Boolean(getHeldCouvadeToName(chatState));
+  if (!names.length && !couvadeHeld) return [];
   // 写实世界只有人类、没有超自然，症状照原文就好
   const systemPrompt = buildSymptomFlavorSystemPrompt({ maxChars: SYMPTOM_FLAVOR_MAX });
   for (const name of isRealisticWorld(settings) ? [] : names) {
@@ -102,6 +129,20 @@ export async function nameHeldSymptoms(settings, chatState, isCurrent = () => tr
     } catch (error) {
       if (!isCurrent()) return [];
       console.warn(`[BS BioTracker] ${name} 的症状命名失败，这一楼照原文提示`, error);
+    }
+  }
+  const couvadePayload = couvadeHeld && !isRealisticWorld(settings) ? buildCouvadeFlavorPayload(chatState, { worldBaseline: settings?.worldBaselinePrompt }) : null;
+  if (couvadePayload) {
+    try {
+      const result = await callOpenAICompatible(settings, couvadePayload, systemPrompt, { flow: 'symptoms' });
+      if (!isCurrent()) return [];
+      // 等回应时开关可能被关掉：那一行已经拿掉，命名也不收
+      if (getHeldCouvadeToName(chatState)) {
+        for (const { symptom } of couvadePayload.symptoms) setCouvadeName(chatState, couvadePayload.target_character, symptom.slice('couvade:'.length), result?.names?.[symptom]);
+      }
+    } catch (error) {
+      if (!isCurrent()) return [];
+      console.warn(`[BS BioTracker] ${couvadePayload.target_character} 的伴孕反应命名失败，这一楼照原文提示`, error);
     }
   }
   if (!isCurrent()) return [];

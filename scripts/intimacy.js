@@ -80,16 +80,17 @@ export function recordIntimacyInsert(profile, partner, { minutesPassed = 0, comp
 
 /**
  * 精液实际进入体内（套子挡住、体外都不算）：契合累积 +0.25 × log₂(品质)，品质 0.25／1／4 为 −0.5／0／+0.5。
- * 负值最多扣到这一场插入加上去的量，单场合计不低于 0。回传实际加减的量。
+ * 负值最多扣到这一场插入加上去的量，单场合计不低于 0。
+ * gainFactor（1.7.6 孕期光环）只放大正的加成。回传实际加减的量。
  */
-export function recordIntimacySemen(profile, partner, { minutesPassed = 0, quality = 1, reproductiveSettings = null } = {}) {
+export function recordIntimacySemen(profile, partner, { minutesPassed = 0, quality = 1, gainFactor = 1, reproductiveSettings = null } = {}) {
   const name = String(partner || '').trim();
   const record = profile?.intimacy?.[name];
   if (!record) return 0;
   const { halfLifeMinutes } = getIntimacyConfig(reproductiveSettings);
   decayTo(record, Math.max(0, Number(minutesPassed) || 0), halfLifeMinutes);
   const bonus = 0.25 * Math.log2(normalizeSpermQuality(quality));
-  const applied = bonus < 0 ? Math.max(bonus, -(Number(record.sessionGain) || 0)) : bonus;
+  const applied = bonus < 0 ? Math.max(bonus, -(Number(record.sessionGain) || 0)) : bonus * gainFactor;
   record.effective = Math.max(0, record.effective + applied);
   record.sessionGain = (Number(record.sessionGain) || 0) + applied;
   return applied;

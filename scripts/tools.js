@@ -14,6 +14,8 @@ import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_LEAK_RATE_BOOST, SPERM_STORE_OVULAT
 import { depositPooledSource, enablePooledConception, invalidatePooledSegment, projectPooledSperms } from './pooled_reproduction.js';
 import { advancePooledTimeline } from './pooled_timeline.js';
 import { getStageProgress } from './stage_progress.js';
+import { collectCouvadeCue, describeCouvadeBonds, flushHeldCouvadeCue, getHeldCouvade, isCouvadeOn, isCouvadePartnerRegistered, listCouvadeReactions, setCouvadeBond, setCouvadeFlavor, settleCouvade } from './couvade.js';
+import { advancePregnancyViews, listPregnancyViewRows, recordPregnancyView, settlePregnancyViews, syncViewWithKnows } from './pregnancy_views.js';
 import { syncCardSettings } from './card_settings.js';
 import { getHostChat } from './host.js';
 import {
@@ -5237,6 +5239,8 @@ export function flushHeldSymptomCues(chatState) {
       if (getPmsKeys(profile).length) added.push(buildPmsCueLine(name, profile));
     }
   }
+  const couvadeLine = flushHeldCouvadeCue(chatState, { density, listOwn: listActiveSymptomEntries });
+  if (couvadeLine) added.push(couvadeLine);
   if (added.length) chatState.narrativeCues = [...(Array.isArray(chatState.narrativeCues) ? chatState.narrativeCues : []), ...added];
   return added;
 }
@@ -5299,6 +5303,38 @@ function describeRuptureReminders(female, stage, status) {
   }
   if (status.hatched) out.push(`${female}腹中宫内孵出的卵胎生没有破水这一步，不要为它调用 bsAssistFetalPosition（action=rupture）`);
   return out;
+}
+
+/** 身体步调（1.7.6）：状态换了（含玩家在面板上设的）就给一次，之后靠角色状态里的 physiology；解除另走「刚刚发生」 */
+function collectPaceCue(name, profile, seen, now) {
+  const view = describePhysiology(profile, { now, gestationSpeed: getGestationEffectiveSpeed(profile), speciesSpeed: getGestationSpeciesSpeed(profile) });
+  const key = view ? JSON.stringify([(profile.speedStates || []).map((item) => [item.name, describeSpeedAxes(item)]), profile.bio?.gestationModifierMultiplier, profile.bio?.gestationTargetDays, getLaborSpeed(profile), getNeedSpeed(profile)]) : '';
+  if (!key) { delete seen[name]; return ''; }
+  if (seen[name] === key) return '';
+  seen[name] = key;
+  return `步调：${name}的身体快慢与平常不同（${view.states.join('／')}）。照它写身体反应来得快或慢，不写倍率；原因是系统事实，她不一定知道`;
+}
+
+/** 等命名的伴侣与项目（命名请求用）；没有回 null */
+export const getHeldCouvadeToName = (chatState) => getHeldCouvade(chatState, { listOwn: listActiveSymptomEntries });
+
+/** 收一句伴孕反应的命名：长度与字元规则同症状风味 */
+export function setCouvadeName(chatState, name, key, value) {
+  return setCouvadeFlavor(chatState, name, key, cleanSymptomFlavor(value));
+}
+
+/** 给追踪模型的伴侣状态（只有剧情写明的事实） */
+export const listPregnancyCompanions = (chatState) => describeCouvadeBonds(chatState);
+/** 跨角色的妊娠认知（1.7.6），送提示词用；只有两人都在场、写过的才有 */
+export const listPregnancyViews = (chatState, mode) => listPregnancyViewRows(chatState, { mode, visibleIndexOf: (name, id) => (chatState.characters?.[name]?.profile?.pregnant?.fetuses || []).filter(isFetusKnownToCharacter).findIndex((fetus) => fetus?.embryoId === id) });
+
+/** 状态页的伴孕小标；开关关着回空 */
+export function listCouvadeBadges(chatState, name) {
+  return listCouvadeReactions(chatState, name, { listOwn: listActiveSymptomEntries }).map((item) => ({
+    id: item.id, type: 'couvade', typeLabel: '伴孕', glyph: item.glyph, shortLabel: item.title, icon: item.icon, flavor: item.flavor, plain: item.plain,
+    detail: `受${item.sources.join('、')}影响`,
+    tooltip: `伴孕·${item.title}（受${item.sources.join('、')}影响）：${item.flavor ? `${item.flavor}｜` : ''}${item.plain}`,
+  }));
 }
 
 /** 每轮追踪结束：算出这一楼的叙事提示，存在 chatState.narrativeCues（主线每次生成都读它） */
@@ -5372,7 +5408,9 @@ export function updateNarrativeCues(chatState, floor = 0) {
       director.lastMovementCueFloor = floor;
     }
   }
-  chatState.narrativeDirector = { ...director, wasHere };
+  const couvadeCue = collectCouvadeCue(chatState, { density, floor, listOwn: listActiveSymptomEntries });
+  if (couvadeCue) cues.push(couvadeCue);
+  chatState.narrativeDirector = { ...director, wasHere, ...(Object.keys(pace).length || director.pace ? { pace } : {}) };
   chatState.narrativeCues = cues;
   return cues;
 }
@@ -11685,6 +11723,8 @@ function applyTimeToCharacter(character, tick) {
   delete profile.__fluidClock;
   const laborCuts = profile.__laborCuts;
   delete profile.__laborCuts;
+  // 伴孕反应照她这一轮真正走过的阶段判定（passTimeMinutes 全员推完后一起算）
+  tick.stageSpans = applyLaborCutsToSpans(plan.spans, laborCuts);
   if (GESTATION_STAGES.includes(stage) && profile.pregnant) {
     if (fluidOutcome) noticeGestationFluid(profile, fluidOutcome, next.name, tick);
     else applyGestationFluidTick(profile, applyLaborCutsToSpans(plan.spans, laborCuts), next.name, tick);
@@ -12053,6 +12093,9 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, r
   const elapsedMinutes = totalMinutes;
   const previousMinutes = Math.max(0, Number(chatState.minutesPassed) || 0);
   chatState.minutesPassed = previousMinutes + elapsedMinutes;
+  advancePregnancyViews(chatState, totalMinutes);
+  settlePregnancyViews(chatState);
+  settleCouvade(chatState, { spans: stageSpans, listOwn: listActiveSymptomEntries });
   pooledEvents.sort((a, b) => a.minute - b.minute || a.female.localeCompare(b.female) || String(a.eggId).localeCompare(String(b.eggId)));
   return { applied: true,
     conceptionEvents: pooledEvents,

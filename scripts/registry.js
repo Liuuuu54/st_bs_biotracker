@@ -1715,6 +1715,10 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
         ...basePsychology,
         stageProfiles,
       };
+  // 胎儿会从 1 重新编号：主观胎儿（自己的与别人对她的看法）断开关联，免得对上另一胎
+  if (sanitizedProfile.pregnant) for (const belief of [base.profile.belief, ...(chatState.pregnancyViews || []).filter((view) => view.subject === name).map((view) => view.belief)]) {
+    for (const fetus of belief?.fetuses || []) delete fetus.embryoId;
+  }
   const nextCharacter = {
     ...base,
     name,
