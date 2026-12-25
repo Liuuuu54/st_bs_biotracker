@@ -9,8 +9,8 @@
 | action | 額外參數 | 寫入內容 |
 |---|---|---|
 | `cognition` | `method`、`content`，選填 `pin`、`belief`、`subject`、`psychology` | 追加該角色的 `profile.cognitionRecords`；給 `belief` 時更新[目前的認知](#目前的認知176)，`subject` 是別人時改記[對別人懷孕的看法](#對別人懷孕的看法176)，不進自己的紀錄 |
-| `date/breakup` | `partner` | 交往名單 `emotionalMates` 增／減一人 |
-| `marry/divorce` | `partner` | 婚姻名單 `marriageMates` 增／減一人 |
+| `date/breakup` | `partner` | 交往名單 `emotionalMates` 增／減一人；1.8.1 起，對方有檔案就雙方同步 |
+| `marry/divorce` | `partner` | 婚姻名單 `marriageMates` 增／減一人；1.8.1 起，對方有檔案就雙方同步 |
 | `child` | `childIndex`、`name` | 已出生孩子的名字 |
 | `claim` | `fetusIndex` 或 `childIndex`（二擇一）、`content`，選填 `selectedFather` | 胎兒或孩子的胎父認定：更新認定的父親，並追加一筆紀錄 `paternityClaims` |
 

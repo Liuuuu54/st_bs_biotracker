@@ -184,7 +184,7 @@
 
 `experience` 保存初次／近期性伴、獨立的交往与婚姻名單及後臺懷孕／生產／損失次數。`bsRecordExperience` 以必填 `female/action/time` 定位角色與分支：1.7.6 起移除新模型的 `prenatalCare`、`transform`、`physiology`（改由 `bsReproductiveCare target=policy` 與 `bsPhysiology` 承接），保留 `cognition`（含 `belief` 局部更新與 `psychology` 變化）、關係、`child`、`claim` 與 `companion`。純檢查另走 `bsReproductiveExam`（寫入 `profile.lastExam` 的 `checkup` 與 GM 對照 `truth`，不擲骰、不自動改認知、無健康增益）。胎兒與子女的 `selectedFather` 是角色自己心裡認定的父親，對外說法寫在白描紀錄裡（`action=claim` 記錄並追加），`fathers` 仍是實際遺傳來源。[工具參考](tool-reference.md)、[詳細機制](reproductive-tracking.md)。
 
-1.8.1 起，純精方也可用 `bsRecordExperience` 記交往、分手、結婚、離婚，一次只改指定的一方。伴孕反應判斷關係時會讀雙方的交往與婚姻名單，包括純精方的檔案；任一方還有紀錄就視為關係仍在。初次、最近性伴與身體轉化時的欄位去向見[精方檔案](registration.md#精方檔案)。
+1.8.1 起，純精方也可用 `bsRecordExperience` 記交往、分手、結婚、離婚。對方也有檔案（卵方或精方）時雙方名單一起改，記一次即可；先前只記了一方的，再記一次會補齊。對方沒有檔案時只改 `female` 這一方，不會因此建檔。伴孕反應判斷關係時會讀雙方的交往與婚姻名單，包括純精方的檔案；任一方還有紀錄就視為關係仍在。初次、最近性伴與身體轉化時的欄位去向見[精方檔案](registration.md#精方檔案)。
 
 1.7.6 心情頁將認知區塊清楚分為四段（[cognition_view.js](../../scripts/cognition_view.js)）：**本人認知現況**（呈現 `profile.belief` 的懷孕確信度、陳舊標記 `stale`、主觀數值／文字與主觀胎兒清單，並標出已關聯／未關聯與假孕 GM 階段提示）、**最新產檢（GM 對照）**（分列 `checkup` 診察經過與 `truth` GM 客觀對照，標明不代表任何人知情）、**本人認知滾動歷史**（跨週期永久滾動的 `cognitionRecords` 時間軸與 `cognitionEarlier` 摘要，摘要僅由同角色 `cognition` 原文整理，不從胎兒事件、出生紀錄或 GM 旁白補寫），以及**跨人懷孕認知（只讀）**（直接讀取完整保存的 `chatState.pregnancyViews`，分為「對別人的看法」與「別人對她的看法」，每方向附可折疊的方向歷史與更早摘要；嚴格按姓名精確比對避免同名片段串號，不受提示詞 20 筆截斷，離場參與者與純精方均附徽章完整保留）。純精方單頁亦唯讀呈現「對他人的懷孕看法（只讀）」（扶她改於卵方心情頁檢視）。認知時間軸每筆標題預設折疊，點擊展開內容；刷新與切頁保留手動開合狀態，新追加紀錄預設折疊。
 
