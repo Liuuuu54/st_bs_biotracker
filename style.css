@@ -9172,6 +9172,43 @@
   width: auto;
 }
 
+/* 追踪页「调适」（1.7.6） */
+#bs-biotracker-settings .bs-bt-pace-heading {
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+
+#bs-biotracker-settings .bs-bt-pace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+
+#bs-biotracker-settings .bs-bt-pace-grid .text_pole {
+  width: 100%;
+  margin: 2px 0 0;
+}
+
+#bs-biotracker-settings .bs-bt-pace-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+#bs-biotracker-settings .bs-bt-pace-state > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-pace-state .menu_button {
+  flex: none;
+  margin: 0;
+  width: auto;
+}
+
 /* ===== 表单控件主题化（1.6.7）：拉杆、勾选框、选单 =====
  * 共用基底只吃变量，各主题在下面覆写变量与少数形状。
  * --bsbt-range-fill 与 --bsbt-range-track 会放进渐层色标，只能给颜色，不能给渐层。

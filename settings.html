@@ -779,13 +779,21 @@
               </details>
 
               <details class="settings_section">
-                <summary>妊娠变速（选填）</summary>
+                <summary>身体变速（选填）</summary>
                 <div class="bs-bt-setting-toggle-row">
                   <input id="bs-bt-register-gestation-modifier" type="checkbox" />
                   <label for="bs-bt-register-gestation-modifier">此角色使用妊娠变速</label>
                   <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#開局已懷孕與特殊效果" target="_blank" rel="noopener noreferrer" title="妊娠变速说明" aria-label="妊娠变速说明">?</a>
                 </div>
                 <div id="bs-bt-register-gestation-slider" hidden></div>
+                <div id="bs-bt-register-gestation-days-row" hidden>
+                  <label for="bs-bt-register-gestation-days">或直接写整个孕期要几天（填了就不看上面的拉杆）</label>
+                  <input id="bs-bt-register-gestation-days" class="text_pole" type="number" min="1" max="9333" step="any" placeholder="例如 十天怀满填 10，怀胎三年六个月填 1277" />
+                </div>
+                <label for="bs-bt-register-labor-speed">分娩与恢复倍率（0～24）</label>
+                <input id="bs-bt-register-labor-speed" class="text_pole" type="number" min="0" max="24" step="any" placeholder="留空＝照原本，新角色是 1" />
+                <label for="bs-bt-register-need-speed">需求倍率（0～10）</label>
+                <input id="bs-bt-register-need-speed" class="text_pole" type="number" min="0" max="10" step="any" placeholder="留空＝照原本，新角色是 1" />
               </details>
 
               <details class="settings_section bs-bt-special-fetus">

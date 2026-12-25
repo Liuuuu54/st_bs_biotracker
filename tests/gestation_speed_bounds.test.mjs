@@ -1,4 +1,4 @@
-// 妊娠速度上下界（v1.0.7）：种族速度 × 变速倍率夹在 0.03～30 之间，倍率 0 另外代表冻结。
+// 妊娠速度上下界（v1.0.7）：种族速度 × 变速倍率夹在 0.03～280 之间，倍率 0 另外代表冻结。
 // 注册页勾「此角色使用妊娠变速」时以拉杆的倍率为准，模型只写效果名称与说明。
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -8,12 +8,12 @@ import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN } from '../scripts/stage_confi
 import { applyRegistryResult, buildRegistrySystemPrompt } from '../scripts/registry.js';
 import { applyToolCall } from '../scripts/tools.js';
 
-test('有效速度夹在 0.03～30，倍率 0 是冻结', () => {
+test('有效速度夹在 0.03～280，倍率 0 是冻结', () => {
   assert.equal(GESTATION_SPEED_MIN, 0.03);
-  assert.equal(GESTATION_SPEED_MAX, 30);
+  assert.equal(GESTATION_SPEED_MAX, 280);
   const speed = (species, modifier) => state.getGestationEffectiveSpeed({ bio: { gestationSpeciesSpeed: species, gestationModifierMultiplier: modifier } });
   assert.equal(speed(1, 28), 28);
-  assert.equal(speed(20, 28), 30, '种族速度 × 倍率超过上限要夹住');
+  assert.equal(speed(20, 28), 280, '种族速度 × 倍率超过上限要夹住');
   assert.equal(speed(1, 0.03), 0.03);
   assert.equal(speed(1, 0), 0);
 });

@@ -2303,6 +2303,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
   const sliderMultiplier = useGestationModifier && options.gestationModifierMultiplier !== undefined && options.gestationModifierMultiplier !== null
     ? Number(options.gestationModifierMultiplier)
     : NaN;
+  const targetDays = useGestationModifier ? normalizeTargetDays(options.gestationTargetDays) : null;
   const includeBreedingPsychology = Boolean(options.includeBreedingPsychology);
   const guides = {
     ...DEFAULT_REGISTRY_DESCRIPTION_GUIDES,
@@ -2466,7 +2467,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
       '【5.1 妊娠變速类补充设定（仅在存在特殊变速效果时填写 bio）】',
       '参数说明：',
       '- bio.gestationModifierMultiplier: 特殊妊娠速度修正倍率。大于 1 为加速，小于 1 为减速，0 为冻结；只影响注册之后的推进速度。目前发育到哪里仍填 pregnant.gestationalAgeDays，不会被倍率换算。',
-      '- 倍率与延产的分别：整个孕期本来就长或短用倍率，约为 280 ÷ 总孕期天数：怀胎三年才足月约 0.26，地母神祝福十天就怀满十个月约 28（倍率范围 0.03～30，0 为冻结）；正常长到足月、过了预产期才被某种手段拖着不生用延产（pregnant.extensionCount）。不要用倍率表现「过了预产期还不生」。',
+      '- 倍率与延产的分别：整个孕期本来就长或短用倍率，约为 280 ÷ 总孕期天数：怀胎三年才足月约 0.26，地母神祝福十天就怀满十个月约 28（有效范围 0.03～280，也就是最快一天怀满，0 为冻结）；正常长到足月、过了预产期才被某种手段拖着不生用延产（pregnant.extensionCount）。不要用倍率表现「过了预产期还不生」。',
       '- bio.gestationModifierName: 该倍率效果的名称，例如祝福、诅咒、体质、术式。',
       '- bio.gestationModifierDescription: 对该倍率来源与表现的简短说明。',
       '- 这组 bio 字段是可选的特殊效果，不是一般妊娠的必填资料。普通人类孕妇、常规妊娠、种族原生孕期速度都不要填写。',
@@ -2475,7 +2476,9 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
       '示例：',
       '- 被祝福的冒险者妊娠加快: {"bio":{"gestationModifierMultiplier":1.5,"gestationModifierName":"丰饶祝福","gestationModifierDescription":"受女神祝福后，妊娠期间胎儿发育明显加快，孕期反应也会更早显现。"}}',
       '- 红尘之力导致孕期极端延长，即使当前未怀孕也应保留: {"bio":{"gestationModifierMultiplier":0.001,"gestationModifierName":"红尘织命","gestationModifierDescription":"受红尘之力影响，若进入妊娠，孕期推进速度仅为常规人类的千分之一，整体妊娠期会被极度拉长。"}}',
-      ...(Number.isFinite(sliderMultiplier)
+      ...(targetDays !== null
+        ? [`使用者已在注册页指定这名角色整个孕期从头到足月是 ${targetDays} 天，由系统换算：不必估 bio.gestationModifierMultiplier（要写就写 1）；请依资料填写 bio.gestationModifierName 与 bio.gestationModifierDescription，说明这份变速的来源与表现。若资料只写了经过时间，pregnant.pregnantDays 会按这个孕期长度换算发育进度。`]
+        : Number.isFinite(sliderMultiplier)
         ? [`使用者已在注册页用拉杆设定这名角色的变速倍率为 ${sliderMultiplier}${sliderMultiplier === 0 ? '（冻结）' : ''}：bio.gestationModifierMultiplier 一律以此为准，不必自行估算；请依资料填写 bio.gestationModifierName 与 bio.gestationModifierDescription，说明这份变速的来源与表现。若资料只写了经过时间（例如怀胎三年），pregnant.pregnantDays 会按这个倍率换算发育进度。`]
         : ['使用者已确认这名角色使用妊娠变速：必须依资料填写 bio.gestationModifierMultiplier、bio.gestationModifierName、bio.gestationModifierDescription，倍率不可为 1。']),
     ] : [

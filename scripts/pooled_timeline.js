@@ -67,6 +67,8 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
   const carryDay = nonnegative(dayCarryMinutes) % DAY;
   const carryHour = nonnegative(hourCarryMinutes) % 60;
   const stageLimit = (stage) => finiteLimit(hooks.stageLimit(profile, stage));
+  // 产后恢复的进度倍率（分娩轴，1.7.6）；0＝停在原地
+  const recoverySpeedOf = () => nonnegative(hooks.recoverySpeed ? hooks.recoverySpeed(profile) : 1);
   const speedOf = () => nonnegative(hooks.gestationSpeed ? hooks.gestationSpeed(profile) : 1);
   const nextCalendar = (period, carry) => {
     const elapsed = carry + now - fromMinute;
@@ -166,11 +168,11 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
         const limit = stageLimit(stage);
         const age = stage === '假孕期' ? nonnegative(pregnant.pregnantDays) : nonnegative(base.days);
         // 剩下的天数换成分钟后小于时钟的浮点精度，也算到期：不然排程算出的终点就等于现在，推不动时间
-        if (Number.isFinite(limit) && (reached(age, limit) || close(now + (limit - age) * DAY, now))) {
+        if (Number.isFinite(limit) && (reached(age, limit) || close(now + (limit - age) * DAY / (stage === '产后恢复' ? recoverySpeedOf() || 1 : 1), now))) {
           // 阶段后继、季节计数及零天跳过只由默认模式共用策略决定，不在时间轴复制规则。
           // 第三个参数是这个阶段结束的那一刻（繁殖季定锚用）
           const next = isNatural(stage) ? hooks.nextMenstrualStage(profile, stage, now - Math.max(0, age - limit) * DAY) : '月经期';
-          changePhase(next, Math.max(0, age - limit));
+          changePhase(next, stage === '产后恢复' ? 0 : Math.max(0, age - limit));
           continue;
         }
       }
@@ -185,6 +187,7 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
     const stage = String(base.stage || '');
     const pregnantStage = isPregnant(stage);
     const speed = pregnantStage ? speedOf() : 0;
+    const recoverySpeed = stage === '产后恢复' ? recoverySpeedOf() : 1;
     const effectiveStart = nonnegative(pregnant.effectivePregnantDays);
     const pregnantStart = nonnegative(pregnant.pregnantDays);
     const daysStart = nonnegative(base.days);
@@ -199,7 +202,7 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
     let hourEvent = Infinity;
     if (isNatural(stage) || stage === '产后恢复' || stage === '假孕期') {
       const age = stage === '假孕期' ? pregnantStart : daysStart;
-      end = Math.min(end, now + Math.max(0, stageLimit(stage) - age) * DAY);
+      if (recoverySpeed > 0) end = Math.min(end, now + Math.max(0, stageLimit(stage) - age) * DAY / recoverySpeed);
     }
     if (pregnantStage && speed > 0) {
       const windowDays = nonnegative(hooks.superfetationWindowDays?.(profile));
@@ -261,7 +264,7 @@ export function advancePooledTimeline(profile, { fromMinute, toMinute, dayCarryM
       plan.pregnancyMinutes += stopped - now;
     } else if (stage === '假孕期') {
       pregnant.pregnantDays = pregnantStart + spanDays;
-    } else if (isNatural(stage) || stage === '产后恢复') base.days = daysStart + spanDays;
+    } else if (isNatural(stage) || stage === '产后恢复') base.days = daysStart + spanDays * recoverySpeed;
     if (stopped > now) plan.spans.push({ fromMinute: now, toMinute: stopped, stage,
       daysStart, daysEnd: nonnegative(base.days), pregnantDaysStart: pregnantStart,
       pregnantDaysEnd: nonnegative(pregnant.pregnantDays), effectiveDaysStart: effectiveStart,

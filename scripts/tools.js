@@ -34,6 +34,7 @@ import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycle
 import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AUGMENT_PRESSURE, INDUCE_CHANCE, INDUCE_RIPEN, getInduceSealFactor, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
 import { averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
+import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
@@ -1269,7 +1270,8 @@ function updateDerivedTypeProgress(profile, tick) {
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
   const motherDerivedType = base.derivedType ? String(base.derivedType) : null;
   const passedDays = Math.max(0, tick.passedDays);
-  const gestationModifierMultiplier = getGestationModifierMultiplier(profile);
+  // 目标孕期天数与具名状态也算变速：取有效孕速对物种孕速的倍数
+  const gestationModifierMultiplier = getGestationEffectiveSpeed(profile) / getGestationSpeciesSpeed(profile);
   if (fetuses.length === 0 || passedDays <= 0) return;
 
   // 父方拉力看母亲与胎父（嵌合胎取首位）的契合度；孕期中再交合会让它往上走
@@ -1898,13 +1900,12 @@ function applyPregnancyPhysiology(profile, runtime) {
   };
 
   const shift = calculatePregnancyPhysiology(profile.base, fetuses, originalBio);
-  const speed = shift.gestationSpeciesSpeed;
   // 药效只影响实际推进速度，产后恢复天数在分娩或流产当下另算。
   profile.bio = {
     ...(profile.bio || {}),
     ...shift,
-    gestationEffectiveSpeed: clampNumber(speed * getGestationModifierMultiplier(profile), 0, GESTATION_SPEED_MAX, speed),
   };
+  profile.bio.gestationEffectiveSpeed = getGestationEffectiveSpeed(profile);
   return true;
 }
 
@@ -1923,14 +1924,13 @@ function getPresentingBirthDifficulty(profile) {
 function restorePregnancyPhysiology(profile, runtime) {
   const originalBio = runtime?.originalPregnancyBio;
   if (!originalBio) return false;
-  const gestationModifierMultiplier = getGestationModifierMultiplier(profile);
   profile.bio = {
     ...(profile.bio || {}),
     gestationSpeciesSpeed: clampNumber(originalBio.gestationSpeciesSpeed, GESTATION_SPEED_MIN, GESTATION_SPEED_MAX, 1.0),
-    gestationEffectiveSpeed: clampNumber(originalBio.gestationSpeciesSpeed * gestationModifierMultiplier, 0, GESTATION_SPEED_MAX, 1.0),
     birthDifficulty: clampNumber(originalBio.birthDifficulty, 0.1, 100, 1.0),
     breedTolerance: clampNumber(originalBio.breedTolerance, 0.1, 100, 1.0),
   };
+  profile.bio.gestationEffectiveSpeed = getGestationEffectiveSpeed(profile);
   delete runtime.originalPregnancyBio;
   return true;
 }
@@ -2550,6 +2550,8 @@ function processPooledConception(profile, tick, notify, name) {
       }
       if (to === '产兆前驱' && from === '延产期') enterProdromalStage(p, name, from, `${name}的延产期已满，开始出现分娩前兆`);
     }
+    // 「本次妊娠」的变速到恢复期结束为止：从这一刻起回到原速，同一次推进里后面的周期不再加速
+    if (noteExpiredSpeedStates(p, name, atMinute)) tick.speedChangedAt = atMinute;
     const stage = p.base.stage;
     const cooldown = p.cooldown || {};
     p.cooldown = { ...cooldown, ...nextOrgasmOvulationCooldown(stage, cooldown),
@@ -4183,13 +4185,13 @@ function getFluxStressMultiplier(profile) {
   return clampNumber(1 + ((clampNumber(profile?.base?.psyStress, 0, 200, 100) - 100) / 200), 0.5, 1.5, 1.0);
 }
 
-function driftDerivedFlux(profile, amount) {
+function driftDerivedFlux(profile, amount, factor = 1) {
   if (!(amount > 0) || !hasDerivedMetabolism(profile)) return;
   const metabolism = profile.metabolism || {};
   const direction = getDerivedFluxDirection(metabolism.flux, 1);
   const acceleration = getActiveAccelerationMultiplier(profile, 'flux', Number(metabolism.flux) || direction);
   const fluxCap = getMetabolismCap(profile, 'flux', Number(metabolism.flux) || direction);
-  metabolism.flux = clampNumber((Number(metabolism.flux) || 0) + (amount * getFluxStressMultiplier(profile) * direction * acceleration), -fluxCap, fluxCap, metabolism.flux || 0);
+  metabolism.flux = clampNumber((Number(metabolism.flux) || 0) + (amount * getFluxStressMultiplier(profile) * direction * acceleration * factor), -fluxCap, fluxCap, metabolism.flux || 0);
   profile.metabolism = metabolism;
 }
 
@@ -4198,18 +4200,22 @@ function driftDerivedFlux(profile, amount) {
  * 跳过的总时数除以各自的处理间隔，余数乘上累积速度。跳不同长度落点就不同，不会六项都整整齐齐停在同一格；
  * 同样的跳跃得到同样的结果（不用乱数）。最后仍压在「中」以下。
  */
-function settleRoutineNeeds(profile, hours) {
+function settleRoutineNeeds(profile, hours, tick = {}) {
   if (profile?.immune?.metabolism || !profile?.metabolism) return;
   ensureNeedPools(profile);
   const metabolism = profile.metabolism;
   const pace = getNeedPace(profile);
   const total = Math.max(0, Number(hours) || 0);
+  // 需求倍率跟种族步调一样，积得快就处理得勤；慢积只让「上次处理之后」那一段积得慢，处理间隔不变。
+  // 回传那一段折算成几小时的累积；倍率是 0（冻结）时回 null，留着原来的数值
+  const sinceLast = (key, interval) => getRoutineTailHours(tick.needClock, key, total, interval);
   for (const [key, rate] of Object.entries(HOURLY_NEED_RATE)) {
     // 忍着的需求（1.6.2）她一直在撑，不算照常生活
     if (isMetabolismExempt(profile, key) || isNeedHeld(profile, key)) continue;
     const speed = pace[key] || 1;
     const interval = ROUTINE_INTERVAL_HOURS[key] / speed;
-    const since = total % interval;
+    const since = sinceLast(key, interval);
+    if (since === null) continue;
     const ceiling = getMetabolismCap(profile, key) * ROUTINE_NEED_RATIO;
     metabolism[key] = Math.round(Math.min(ceiling, rate * speed * since) * 100) / 100;
   }
@@ -4218,7 +4224,8 @@ function settleRoutineNeeds(profile, hours) {
     const milkRate = MILK_HOURLY_BASE * getMilkGainMultiplier(profile);
     if (milkRate > 0) {
       const ceiling = getMetabolismCap(profile, 'milk') * ROUTINE_NEED_RATIO;
-      metabolism.milk = Math.round(Math.min(ceiling, milkRate * (total % ROUTINE_MILK_INTERVAL_HOURS)) * 100) / 100;
+      const since = sinceLast('milk', ROUTINE_MILK_INTERVAL_HOURS);
+      if (since !== null) metabolism.milk = Math.round(Math.min(ceiling, milkRate * since) * 100) / 100;
     }
   }
   if (hasDerivedMetabolism(profile) && !isNeedHeld(profile, 'flux')) {
@@ -4226,10 +4233,107 @@ function settleRoutineNeeds(profile, hours) {
     const flux = Number(metabolism.flux) || 0;
     const direction = getDerivedFluxDirection(flux, 1);
     const fluxCap = getMetabolismCap(profile, 'flux', flux || direction);
-    const value = Math.min(fluxCap * ROUTINE_NEED_RATIO, HOURLY_FLUX_RATE * (total % ROUTINE_FLUX_INTERVAL_HOURS));
-    metabolism.flux = Math.round(direction * value * 100) / 100;
+    const since = sinceLast('flux', ROUTINE_FLUX_INTERVAL_HOURS);
+    if (since !== null) metabolism.flux = Math.round(direction * Math.min(fluxCap * ROUTINE_NEED_RATIO, HOURLY_FLUX_RATE * since) * 100) / 100;
   }
   syncNeedTotals(profile);
+}
+
+/** 到期的变速状态拿掉并告诉主线；妊娠中连带更新有效孕速。回传有没有拿掉 */
+function noteExpiredSpeedStates(profile, name, now) {
+  const expired = expireSpeedStates(profile, now);
+  if (!expired.length) return false;
+  if (profile.bio) profile.bio.gestationEffectiveSpeed = getGestationEffectiveSpeed(profile);
+  noteNarrativeEvent(profile, `${name}身上的「${expired.map((item) => item.name).join('」「')}」结束了，身体的步调恢复原样`);
+  return true;
+}
+
+// ---- 需求的倍率时钟（1.7.6）：需求只在跨过整点时累积，这里记住每一分钟当时的倍率 ----
+
+/**
+ * 把这次推进拆成倍率固定的小段：需求倍率（speed）与妊娠增益（boons，各项另乘）。
+ * 上次不满一小时的零头带着当时的倍率（profile.needRateCarry），所以 30＋30 分钟与一次 60 分钟结果相同，
+ * 增益在零头里到期、状态在零头里解除也不会丢。window 是这次真的结算的整点区间。
+ */
+function beginNeedClock(profile, tick, before, spans) {
+  const end = Number(tick.nowMinutes) || 0;
+  const start = end - Math.max(0, Number(tick.deltaMinutes) || 0);
+  const leftover = Math.max(0, Number(tick.nextRuntime?.hourCarryMinutes) || 0);
+  const hours = Math.max(0, Number(tick.passedHours) || 0);
+  const to = end - leftover;
+  const from = to - hours * 60;
+  const pastMinutes = Math.max(0, hours > 0 ? start - from : leftover - (end - start));
+  const carry = profile.needRateCarry;
+  const pieces = [];
+  if (pastMinutes > 1e-6) {
+    const valid = carry && Math.abs(Number(carry.minutes) - pastMinutes) < 0.01;
+    pieces.push({ from: start - pastMinutes, to: start, speed: valid ? Number(carry.speed) : 1, boons: (valid && carry.boons) || {} });
+  }
+  const { boon } = before;
+  const changedAt = Number.isFinite(tick.speedChangedAt) ? tick.speedChangedAt : end;
+  const speedAfter = getNeedSpeed(profile);
+  const cuts = [start, end, changedAt, ...(boon ? [Number(boon.since), Number(boon.until), ...spans.flatMap((span) => [span.fromMinute, span.toMinute])] : [])]
+    .filter((minute) => minute >= start && minute <= end).sort((a, b) => a - b);
+  for (let index = 1; index < cuts.length; index += 1) {
+    if (cuts[index] - cuts[index - 1] <= 1e-9) continue;
+    const middle = (cuts[index] + cuts[index - 1]) / 2;
+    const active = boon && middle >= Number(boon.since) && middle < Number(boon.until)
+      && spans.some((span) => middle >= span.fromMinute && middle < span.toMinute && BOON_STAGES.includes(span.stage));
+    pieces.push({ from: cuts[index - 1], to: cuts[index], speed: middle < changedAt ? before.speed : speedAfter, boons: active ? { [boon.key]: BOON_NEED_FACTOR } : {} });
+  }
+  tick.needClock = { from, to, pieces };
+  // 剩下的零头留给下一次
+  delete profile.needRateCarry;
+  const restFrom = end - leftover;
+  if (leftover > 1e-6) {
+    const speed = integrateNeedRate(tick.needClock, 'food', restFrom, end) / leftover;
+    const boons = {};
+    for (const key of SLOW_NEED_KEYS) {
+      const plain = NEED_SPEED_KEYS.includes(key) ? speed * leftover : leftover;
+      const ratio = plain > 0 ? integrateNeedRate(tick.needClock, key, restFrom, end) / plain : 1;
+      if (Math.abs(ratio - 1) > 1e-9) boons[key] = ratio;
+    }
+    if (Math.abs(speed - 1) > 1e-9 || Object.keys(boons).length) profile.needRateCarry = { minutes: leftover, speed, boons };
+  }
+}
+
+/** 这一小段里 key 的倍率 */
+function pieceRate(piece, key) {
+  return (NEED_SPEED_KEYS.includes(key) ? piece.speed : 1) * (piece.boons[key] ?? 1);
+}
+
+/** from～to 之间倍率对时间的积分（分钟） */
+function integrateNeedRate(clock, key, from, to) {
+  let total = 0;
+  for (const piece of clock.pieces) total += Math.max(0, Math.min(to, piece.to) - Math.max(from, piece.from)) * pieceRate(piece, key);
+  return total;
+}
+
+/** 结算区间里第 fromHour～toHour 小时的平均倍率 */
+function getNeedRate(clock, key, fromHour, toHour) {
+  if (!clock || !(toHour > fromHour)) return 1;
+  return integrateNeedRate(clock, key, clock.from + fromHour * 60, clock.from + toHour * 60) / ((toHour - fromHour) * 60);
+}
+
+/** 照常生活：离上次处理的那一段，折算成几小时的累积。没有时钟就照原速 */
+function getRoutineTailHours(clock, key, total, interval) {
+  if (!clock) return total % interval;
+  const speeded = NEED_SPEED_KEYS.includes(key);
+  const pieces = clock.pieces
+    .map((piece) => ({ minutes: Math.min(clock.to, piece.to) - Math.max(clock.from, piece.from), speed: speeded ? piece.speed : 1, rate: pieceRate(piece, key) }))
+    .filter((piece) => piece.minutes > 0);
+  const paced = pieces.reduce((sum, piece) => sum + piece.minutes * piece.speed, 0) / 60;
+  if (!(paced > 0)) return null;
+  let left = paced % interval;
+  let result = 0;
+  for (const piece of pieces.reverse()) {
+    if (left <= 0) break;
+    if (!(piece.speed > 0)) continue;
+    const used = Math.min(left, piece.minutes * piece.speed / 60);
+    result += used * (piece.rate / piece.speed);
+    left -= used;
+  }
+  return result;
 }
 
 /** 吃、喝、尿、便乘体型系数；困只看代谢型 */
@@ -4251,17 +4355,22 @@ export function getNeedPace(profile) {
   return result;
 }
 
-/** 某段时间的自然累积（八意、乳意、周期胀痛、衍生极性）；hours 可以是 1（逐小时）或整段 */
-function accrueNeeds(profile, hours) {
-  applyCycleBreastNeedGain(profile, hours);
-  applyMilkGain(profile, MILK_HOURLY_BASE * hours);
+/**
+ * 某段时间的自然累积（八意、乳意、周期胀痛、衍生极性）；hours 可以是 1（逐小时）或整段。
+ * 每一项＝基本速度 × 种族与体型步调（getNeedPace）× 需求倍率 × 妊娠增益（后两个来自倍率时钟，1.7.6）；快积在加进去时再乘。
+ * from／to 是这一段的起讫分钟，增益途中到期时照比例算。
+ */
+function accrueNeeds(profile, hours, clock, fromHour = 0) {
+  const factor = (key) => getNeedRate(clock, key, fromHour, fromHour + hours);
+  applyCycleBreastNeedGain(profile, hours * factor('milk'));
+  applyMilkGain(profile, MILK_HOURLY_BASE * hours * factor('milk'));
   const pace = getNeedPace(profile);
   for (const [key, rate] of Object.entries(HOURLY_NEED_RATE)) {
-    const amount = rate * hours * (pace[key] ?? 1);
+    const amount = rate * hours * (pace[key] ?? 1) * factor(key);
     if (POOL_PARENT[key]) addPoolValue(profile, key, amount);
     else addMetabolismValue(profile, key, amount, 0, 150);
   }
-  driftDerivedFlux(profile, HOURLY_FLUX_RATE * hours);
+  driftDerivedFlux(profile, HOURLY_FLUX_RATE * hours, factor('flux'));
 }
 
 /**
@@ -4282,21 +4391,21 @@ function applyPassiveMetabolism(profile, tick) {
   }
   const selfCare = tick.selfCare !== false;
   const stepwise = (selfCare && hours < ROUTINE_SKIP_HOURS) || holding;
+  const startMinute = now - (Number(tick.deltaMinutes) || hours * 60);
   if (!stepwise) {
-    accrueNeeds(profile, hours);
-    if (hours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, hours);
+    accrueNeeds(profile, hours, tick.needClock);
+    if (hours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, hours, tick);
     return;
   }
   const steps = Math.min(hours, MAX_NEED_STEPS);
-  const startMinute = (Number(tick.nowMinutes) || 0) - (Number(tick.deltaMinutes) || hours * 60);
   for (let step = 1; step <= steps; step += 1) {
-    accrueNeeds(profile, step === steps ? hours - steps + 1 : 1);
+    accrueNeeds(profile, step === steps ? hours - steps + 1 : 1, tick.needClock, step - 1);
     const minute = Math.min(now, startMinute + step * 60);
     if (selfCare && hours < ROUTINE_SKIP_HOURS) applySelfCareStep(profile);
     if (holding) applyHoldingStep(profile, minute, tick.characterName || '她');
   }
   if (holding && hasHeldNeeds(profile)) applyHoldingStep(profile, now, tick.characterName || '她');
-  if (hours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, hours);
+  if (hours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, hours, tick);
 }
 
 // ---- 叙事导演（1.6.2）：镜头外自理、忍着、撑到极限 ----
@@ -4699,13 +4808,17 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
   const metabolism = profile?.metabolism || {};
   const fetalEnergyDrain = clampNumber(pregnant.fetalEnergyDrain, 0, 9999, 0);
   const delta = (1 + fetalEnergyDrain) * 2 * tick.passedHours;
+  // 这一轮只有前段或后段在妊娠中时，只取那几个小时的倍率
+  const allHours = tick.needClock ? Math.round((tick.needClock.to - tick.needClock.from) / 60) : tick.passedHours;
+  const offset = tick.pregnantFromStart === false ? Math.max(0, allHours - tick.passedHours) : 0;
+  const rateOf = (key) => getNeedRate(tick.needClock, key, offset, offset + tick.passedHours);
 
   if (hasDerivedMetabolism(profile)) {
     const stressMultiplier = clampNumber(1 + ((clampNumber(profile?.base?.psyStress, 0, 200, 100) - 100) / 200), 0.5, 1.5, 1.0);
     const direction = getDerivedFluxDirection(metabolism.flux, 1);
     const acceleration = getActiveAccelerationMultiplier(profile, 'flux', Number(metabolism.flux) || direction);
     const fluxCap = getMetabolismCap(profile, 'flux', Number(metabolism.flux) || direction);
-    metabolism.flux = clampNumber((Number(metabolism.flux) || 0) + (delta * stressMultiplier * direction * acceleration), -fluxCap, fluxCap, metabolism.flux || 0);
+    metabolism.flux = clampNumber((Number(metabolism.flux) || 0) + (delta * stressMultiplier * direction * acceleration * rateOf('flux')), -fluxCap, fluxCap, metabolism.flux || 0);
     profile.metabolism = metabolism;
   }
   // 孕期多出来的这一份（1.5.4）：基本速度 × 胎儿的代谢步调 × 0.3 × 胎儿的胃口。
@@ -4714,8 +4827,8 @@ function applyHourlyPregnancyMetabolism(profile, tick) {
   // 节奏照胎儿的代谢型（按各胎索取量加权），不另乘母亲的代谢型；体型系数仍看母亲
   const pace = getPregnancyLoadPace(profile);
   const load = PREGNANCY_LOAD_FACTOR * getPregnancyAppetite(profile) * tick.passedHours;
-  for (const key of ['urine', 'stool', 'thirst', 'food']) addPoolValue(profile, key, HOURLY_NEED_RATE[key] * pace[key] * load);
-  addMetabolismValue(profile, 'sleep', HOURLY_NEED_RATE.sleep * pace.sleep * load, 0, 150);
+  for (const key of ['urine', 'stool', 'thirst', 'food']) addPoolValue(profile, key, HOURLY_NEED_RATE[key] * pace[key] * load * rateOf(key));
+  addMetabolismValue(profile, 'sleep', HOURLY_NEED_RATE.sleep * pace.sleep * load * rateOf('sleep'), 0, 150);
   applyDerivedMetabolismExemptions(profile);
 }
 
@@ -4861,7 +4974,7 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null, throughDay = Nu
   const speed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
   const days = clampNumber(pregnant.pregnantDays, 0, 99999, 0);
   // 产前护理的目标再按母胎分配偏 ±8（偏养宝往上）
-  const target = shiftCareTarget(getPrenatalCareTarget(pregnant), getAllocationAlpha(profile));
+  const target = shiftCareTarget(getPrenatalCareTarget(pregnant, profile.belief), getAllocationAlpha(profile));
   for (let k = from + 1; k <= week; k += 1) {
     const at = speed > 0 ? Math.max(0, days - (eff - k * 7) / speed) : days;
     // 镜头外胎儿事件（1.6.2）：这一个孕周照产前护理抽几件，先结算再周结算
@@ -4894,7 +5007,7 @@ export function setRoutineFetalEventsEnabled(enabled) {
  */
 export function drawRoutineFetalWeek(profile, week) {
   const pregnant = profile?.pregnant;
-  const routine = getPrenatalRoutine(pregnant);
+  const routine = getPrenatalRoutine(pregnant, profile?.belief);
   const lambda = Math.max(0, Number(routine?.perWeek) || 0);
   if (!lambda) return [];
   const anchor = (Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : []).find(isImplantedFetus)?.embryoId ?? 0;
@@ -5494,6 +5607,7 @@ export function updateNarrativeCues(chatState, floor = 0) {
   const density = normalizeNarrativeDensity(chatState.narrativeDensity);
   const director = chatState.narrativeDirector && typeof chatState.narrativeDirector === 'object' ? chatState.narrativeDirector : {};
   const wasHere = { ...(director.wasHere || {}) };
+  const pace = { ...(director.pace || {}) };
   const cues = [];
   const routine = [];
   for (const [name, character] of Object.entries(chatState.characters || {})) {
@@ -8936,8 +9050,14 @@ function processLabor(profile, tick, female) {
   const pregnant = profile.pregnant || {};
   const notify = profile.notify || {};
   let stage = String(base.stage || '');
-  let rawHours = tick.deltaDays * 24;
-  if (rawHours <= 0) return false;
+  // 分娩倍率（1.7.6）：整个产程在自己的时间里走，用力、疲劳、停滞都照那个时间算；切点换回真实小时给孕液用。
+  // ×0 时产程停住，已有的进度与位置都不动
+  const laborSpeed = getLaborSpeed(profile);
+  let rawHours = tick.deltaDays * 24 * laborSpeed;
+  if (rawHours <= 0) {
+    if (laborSpeed === 0) profile.notify = { ...notify, secondly: `${female}的分娩进程停住了，宫缩没有继续推进` };
+    return false;
+  }
   // 1.7.5：记下这一段里阶段与分期在第几小时切换，孕液结算按实际分期算封闭度（只在本次推进内有效，不存档）
   const cuts = [{ atHours: 0, stage, phase: pregnant.laborPhase ?? null }];
   profile.__laborCuts = cuts;
@@ -8945,7 +9065,7 @@ function processLabor(profile, tick, female) {
   const noteCut = (atHours) => {
     const last = cuts[cuts.length - 1];
     const now = { stage: String(base.stage || ''), phase: pregnant.laborPhase ?? null };
-    if (now.stage !== last.stage || now.phase !== last.phase) cuts.push({ atHours: Math.min(totalHours, Math.max(last.atHours, atHours)), ...now });
+    if (now.stage !== last.stage || now.phase !== last.phase) cuts.push({ atHours: Math.min(totalHours / laborSpeed, Math.max(last.atHours, atHours / laborSpeed)), ...now });
   };
 
   const libido = clampNumber(base.libido, 0, getLibidoCap(profile), 0);
@@ -8966,7 +9086,7 @@ function processLabor(profile, tick, female) {
     }
     updateLaborPain(profile, stage, null, 1 - (Math.max(0, remainingHours) / initialHours));
     if (remainingHours > 0) {
-      notify.secondly = `${female}仍处于产兆前驱，距离正式产程约剩${Math.ceil(remainingHours)}小时${engageNote}`;
+      notify.secondly = `${female}仍处于产兆前驱，距离正式产程约剩${Math.ceil(remainingHours / laborSpeed)}小时${engageNote}`;
       profile.notify = notify;
       return false;
     }
@@ -9013,7 +9133,7 @@ function processLabor(profile, tick, female) {
   for (let segment = 0; segment < 64 && remainingHours > 1e-9; segment += 1) {
     if (!LABOR_STAGES.includes(String(base.stage || ''))) break;
     const segmentHours = Math.min(remainingHours, getLaborSegmentHours(profile, libidoMultiplier));
-    markFluidSegmentStart(profile, segmentStart + rawHours - remainingHours);
+    markFluidSegmentStart(profile, (segmentStart + rawHours - remainingHours) / laborSpeed);
     const result = processLaborSegment(profile, female, segmentHours, { firstSegment: segment === 0, libidoMultiplier, crossedHour: tick.passedHours >= 1 });
     remainingHours -= Number.isFinite(result.consumedHours) ? result.consumedHours : segmentHours;
     noteCut(segmentStart + rawHours - remainingHours);
@@ -9055,7 +9175,8 @@ function settleHourlyLaborStall(profile, female, tick, rawHours) {
   const pressure = clampNumber(base.uterinePressure, 0, cap, 0);
   if (pressure >= cap * 0.66) return none;
   const chance = clampNumber(1 - (cap > 0 ? pressure / cap : 0), 0, 1, 0);
-  const hourChecks = Math.min(Math.max(0, Math.floor(Number(tick?.passedHours) || 0)), 24 * 30);
+  // 分娩加速时一个钟头里走了好几个产程小时，停滞照产程小时判
+  const hourChecks = Math.min(Math.max(0, Math.floor((Number(tick?.passedHours) || 0) * Math.max(1, getLaborSpeed(profile)))), 24 * 30);
   let stalled = 0;
   for (let hour = 0; hour < hourChecks; hour += 1) if (Math.random() < chance) stalled += 1;
   const hours = Math.min(stalled, rawHours);
@@ -11777,6 +11898,7 @@ function applyTimeToCharacter(character, tick) {
     ? Math.floor(clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0) / 7) : null;
   // 生殖时间线（共池＋事件积分）先把周期、孕程、受精与着床按真实边界推进到底，其他系统再按段结算
   const plan = processPooledConception(profile, tick, notify, next.name);
+  beginNeedClock(profile, tick, needBefore, plan.spans);
   // 1.7.5 第四阶段：孕液时钟（事件前先结清到事件时点）
   if (GESTATION_STAGES.includes(String(base.stage || stage))) beginFluidClock(profile, plan.spans);
   stage = String(base.stage || stage);
@@ -11793,7 +11915,7 @@ function applyTimeToCharacter(character, tick) {
   if (stage === '产兆前驱') {
     pregnant.pregnantDays = clampNumber(pregnant.pregnantDays, 0, 9999, 0) + laborTick.deltaDays;
     pregnant.effectivePregnantDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0)
-      + laborTick.deltaDays * clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
+      + laborTick.deltaDays * clampNumber(getGestationEffectiveSpeed(profile), 0, PRODROMAL_GESTATION_SPEED_MAX, 1);
   }
   applyPooledPregnancyBatch(profile, tick, plan, next.runtime || {}, isHere, next.name, notify, healthStartWeek);
 
@@ -11944,7 +12066,10 @@ function applyTimeToCharacter(character, tick) {
     stage,
     days,
   };
+  noteExpiredSpeedStates(profile, next.name, Number(tick.nowMinutes) || 0);
+  settlePregnancyBoons(profile, tick);
   refreshPregnancySymptoms(profile, tick);
+  rollPregnancyBoons(profile, tick);
   refreshPmsSymptoms(profile);
   applyMetabolismCapacityLimits(profile);
   refreshOutfitPregFit(profile);
@@ -12152,17 +12277,36 @@ function mergeCarriedNotifies(chatState, carried) {
 // 宫内位置、器官、自主敲击及母体状态都会影响下一天。整段推进后补抽几天的行为
 // 会拿最后一天的快照回算，也会错过中途发动。已有妊娠时按故事日推进，供养仍按有效孕日切段。
 const ONSET_STEP_MINUTES = 1440;
+/** 有效孕速超过 30 倍（1.7.6 起最高 280）时一天跨太多孕日：每段最多走 7 个有效孕日，器官、转卵与发动的门槛才不会整段跳过 */
+const FAST_GESTATION_SPEED = 30;
+const FAST_GESTATION_STEP_DAYS = 7;
+/** 孕程冻结时宫内不再变化，逐日只为了妊娠增益；增益最长 5 天，冻结很多年时只逐日走最后这一段 */
+const FROZEN_DAILY_MINUTES = 30 * 1440;
 
 function nextOnsetStepMinutes(chatState, remaining) {
+  // 变速状态到期的那一刻一定切开，前后各用各的倍率
+  const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+  const profiles = Object.values(chatState.characters || {}).map((character) => character?.profile)
+    .filter((profile) => profile && !String(profile.base?.wombReturnHost || '').trim());
+  const expiry = Math.min(Infinity, ...profiles.map((profile) => getNextSpeedExpiry(profile, now))) - now;
+  const fastest = Math.max(0, ...profiles.filter((profile) => PREGNANCY_STAGES.includes(profile.base?.stage)).map(getGestationEffectiveSpeed));
+  const fast = fastest > FAST_GESTATION_SPEED ? Math.max(1, Math.floor(FAST_GESTATION_STEP_DAYS / fastest * 1440)) : Infinity;
+  return Math.min(getDailyStepMinutes(chatState, remaining), expiry, fast);
+}
+
+function getDailyStepMinutes(chatState, remaining) {
   if (remaining <= ONSET_STEP_MINUTES) return remaining;
+  let frozen = false;
   for (const character of Object.values(chatState.characters || {})) {
     const profile = character?.profile;
     const stage = profile?.base?.stage;
     if (!profile || String(profile.base?.wombReturnHost || '').trim()) continue;
-    if (!PREGNANCY_STAGES.includes(stage) || stage === '延产期') continue;
+    if (!PREGNANCY_STAGES.includes(stage)) continue;
     if (getGestationEffectiveSpeed(profile) > 0) return ONSET_STEP_MINUTES;
+    frozen = frozen || isBoonStage(profile);
   }
-  return remaining;
+  if (!frozen) return remaining;
+  return remaining > FROZEN_DAILY_MINUTES ? remaining - FROZEN_DAILY_MINUTES : ONSET_STEP_MINUTES;
 }
 
 function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
@@ -14304,12 +14448,14 @@ function applyDebugSetGestationModifier(chatState, args) {
   const runtimeBaseSpeed = Number(next.runtime?.originalPregnancyBio?.gestationSpeciesSpeed);
   const baseSpeed = clampNumber(
     Number.isFinite(runtimeBaseSpeed) && runtimeBaseSpeed > 0 ? runtimeBaseSpeed : getGestationSpeciesSpeed(profile),
-    0.1,
-    20,
+    GESTATION_SPEED_MIN,
+    GESTATION_SPEED_MAX,
     1.0,
   );
 
   bio.gestationSpeciesSpeed = baseSpeed;
+  // 倍率与目标孕期天数二择一：这里设倍率（或清除），目标天数就作废
+  delete bio.gestationTargetDays;
   if (clear) {
     bio.gestationModifierMultiplier = 1.0;
     bio.gestationModifierName = '';
@@ -14317,7 +14463,7 @@ function applyDebugSetGestationModifier(chatState, args) {
   } else {
     const name = String(args?.name || '').trim();
     const description = String(args?.description || '').trim();
-    const multiplier = clampNumber(args?.multiplier, 0, GESTATION_SPEED_MAX, 1.0);
+    const multiplier = clampNumber(args?.multiplier, 0, GESTATION_MODIFIER_MAX, 1.0);
     if (!name) return { applied: false, message: `bsDebugSetGestationModifier skipped for ${female}: empty name.` };
     bio.gestationModifierMultiplier = multiplier;
     bio.gestationModifierName = name;

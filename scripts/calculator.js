@@ -13,6 +13,7 @@ import {
   getRaceInheritanceMode,
   getSpermDoseCompanionMultiplier,
 } from './race_config.js';
+import { GESTATION_MODIFIER_MAX } from './speed_states.js';
 import { GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGE_DAYS } from './stage_config.js';
 import { CONCEPTION_WEIGHT_LOG_SD, resolveConceptionWeightRatio } from './body_size.js';
 import { FETAL_HEALTH_INITIAL_MAX, FETAL_HEALTH_INITIAL_MIN, getConceptionTimingFactor } from './fetal_health.js';
@@ -259,7 +260,7 @@ function getDerivedInheritanceRate({
     GESTATION_SPEED_MAX,
     1,
   );
-  const modifier = clampNumber(gestationModifierMultiplier, 0, GESTATION_SPEED_MAX, 1);
+  const modifier = clampNumber(gestationModifierMultiplier, 0, GESTATION_MODIFIER_MAX, 1);
   const baseRate = (DERIVED_INHERITANCE_THRESHOLD / DERIVED_INHERITANCE_BASELINE_DAYS) * speciesSpeed * modifier;
   const sameType = Boolean(mother && father && getBaseDerivedTypeName(mother) === getBaseDerivedTypeName(father));
   // 没有对手衍生竞争的那一方另得一份不看感情、契合的底力

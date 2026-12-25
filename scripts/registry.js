@@ -100,6 +100,7 @@ import {
 } from './skill_config.js';
 import { resolveWardrobeItemRef, sanitizeWearState } from './wardrobe_config.js';
 import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, describeFetalMemories, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, withoutDiaryReminder, writeDiaryEntry } from './tools.js';
+import { GESTATION_MODIFIER_MAX, normalizeTargetDays, SPEED_AXIS_MAX } from './speed_states.js';
 import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 export { QUICKENING_RULE, buildBreedingInferenceSystemPrompt, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
 
@@ -1088,7 +1089,7 @@ function sanitizeRegistryBio(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const multiplier = Number(value.gestationModifierMultiplier);
   if (!Number.isFinite(multiplier)) return null;
-  const normalizedMultiplier = clampNumber(multiplier, 0, GESTATION_SPEED_MAX, 1);
+  const normalizedMultiplier = clampNumber(multiplier, 0, GESTATION_MODIFIER_MAX, 1);
   if (Math.abs(normalizedMultiplier - 1) <= 0.000001) return null;
   return {
     gestationModifierMultiplier: normalizedMultiplier,
@@ -1418,7 +1419,7 @@ function normalizeRegisteredPregnancy(profile, chatState) {
     pregnant.extensionUntilDays = null;
   }
   const motherDerivedType = profile?.base?.derivedType ? String(profile.base.derivedType) : null;
-  const gestationModifierMultiplier = clampNumber(profile?.bio?.gestationModifierMultiplier, 0, GESTATION_SPEED_MAX, 1);
+  const gestationModifierMultiplier = effectiveSpeed / getGestationSpeciesSpeed(profile);
   for (const fetus of pregnant.fetuses) {
     if (Number.isFinite(Number(fetus?.maternalDerivedTypeProgress))) continue;
     const conceivedAtDays = Math.max(0, Number(fetus?.conceivedAtDays) || 0);
@@ -1652,7 +1653,7 @@ function resolveRegistryBodyFields(sanitizedBase = {}, currentBase = {}, isFirst
   return next;
 }
 
-export function applyRegistryResult(chatState, result, { allowBreedingPsychology = true, allowDiary = true, useGestationModifier = true, gestationModifierMultiplier = null, initialCognitionRecords = undefined, bodySizeParents = [], random = Math.random } = {}) {
+export function applyRegistryResult(chatState, result, { allowBreedingPsychology = true, allowDiary = true, useGestationModifier = true, gestationModifierMultiplier = null, gestationTargetDays = null, laborSpeedMultiplier = null, needSpeedMultiplier = null, initialCognitionRecords = undefined, bodySizeParents = [], random = Math.random } = {}) {
   const name = String(result?.name || '').trim();
   if (!name) throw new Error('注册结果缺少角色名称');
   const current = chatState.characters[name];
@@ -1663,10 +1664,21 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
   });
   if (!allowBreedingPsychology) delete sanitizedProfile.psychology;
   // 注册页没勾「使用妊娠变速」：模型就算写了变速也不采用，倍率会在下面重设回 1
+  const targetDays = useGestationModifier ? normalizeTargetDays(gestationTargetDays) : null;
   if (!useGestationModifier) delete sanitizedProfile.bio;
+  // 直接写了目标孕期天数：不看拉杆与模型的倍率，只留效果名称与说明
+  else if (targetDays !== null) {
+    const rawBio = result?.profile?.bio && typeof result.profile.bio === 'object' ? result.profile.bio : {};
+    sanitizedProfile.bio = {
+      gestationModifierMultiplier: 1,
+      gestationTargetDays: targetDays,
+      gestationModifierName: String(rawBio.gestationModifierName || '').trim(),
+      gestationModifierDescription: String(rawBio.gestationModifierDescription || '').trim(),
+    };
+  }
   // 勾了而且用拉杆设定了倍率：倍率以拉杆为准，模型只负责效果名称与说明；拉到 1 就等于没有变速
   else if (gestationModifierMultiplier !== null && gestationModifierMultiplier !== undefined && Number.isFinite(Number(gestationModifierMultiplier))) {
-    const multiplier = clampNumber(Number(gestationModifierMultiplier), 0, GESTATION_SPEED_MAX, 1);
+    const multiplier = clampNumber(Number(gestationModifierMultiplier), 0, GESTATION_MODIFIER_MAX, 1);
     const rawBio = result?.profile?.bio && typeof result.profile.bio === 'object' ? result.profile.bio : {};
     if (Math.abs(multiplier - 1) <= 0.000001) delete sanitizedProfile.bio;
     else {
@@ -1782,6 +1794,14 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     },
     updatedAt: Date.now(),
   };
+  // 三轴变速（1.7.6）：目标天数跟着这次注册走；分娩、需求倍率没填就照原本
+  if (!sanitizedProfile.bio?.gestationTargetDays) delete nextCharacter.profile.bio.gestationTargetDays;
+  for (const [key, axis, value] of [['laborSpeedMultiplier', 'labor', laborSpeedMultiplier], ['needSpeedMultiplier', 'need', needSpeedMultiplier]]) {
+    if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) continue;
+    const speed = clampNumber(value, 0, SPEED_AXIS_MAX[axis], 1);
+    if (speed === 1) delete nextCharacter.profile.bio[key];
+    else nextCharacter.profile.bio[key] = speed;
+  }
   if (Array.isArray(nextCharacter.profile?.pregnant?.fetuses) && nextCharacter.profile.pregnant.fetuses.length > 0) {
     normalizeRegisteredPregnancy(nextCharacter.profile, chatState);
   }
@@ -1791,12 +1811,7 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     recoveryDays: base.initialized && base.profile?.base?.stage === '产后恢复' && nextCharacter.profile.base?.stage === '产后恢复'
       ? clampNumber(base.profile?.bio?.recoveryDays, 1, 9999, 56)
       : getRegisteredRecoveryDays(nextCharacter.profile),
-    gestationEffectiveSpeed: clampNumber(
-      getGestationEffectiveSpeed(nextCharacter.profile),
-      0,
-      20,
-      getGestationSpeciesSpeed(nextCharacter.profile),
-    ),
+    gestationEffectiveSpeed: getGestationEffectiveSpeed(nextCharacter.profile),
   };
   const latestSexDays = Number(nextCharacter.profile?.base?.latestSexDays);
   if (Number.isFinite(latestSexDays) && latestSexDays >= 0) {
@@ -2636,6 +2651,9 @@ export async function runRegistry(ctx, options = {}) {
       allowDiary,
       useGestationModifier: options.useGestationModifier === true,
       gestationModifierMultiplier: options.gestationModifierMultiplier ?? null,
+      gestationTargetDays: options.gestationTargetDays ?? null,
+      laborSpeedMultiplier: options.laborSpeedMultiplier ?? null,
+      needSpeedMultiplier: options.needSpeedMultiplier ?? null,
       initialCognitionRecords: options.initialCognitionRecords,
       bodySizeParents: sourceChildContext ? [
         { race: sourceChildContext.child?.fatherRace, bodySize: sourceChildContext.child?.fatherBodySize },

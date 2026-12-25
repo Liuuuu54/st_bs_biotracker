@@ -58,11 +58,11 @@ export const POSTTERM_START_DAYS = TERM_START_DAYS + PREGNANCY_STAGE_DAYS.临产
  * 有到期日（pregnant.extensionUntilDays）就一律是延产期，不再按孕日推算成逾期。
  */
 /**
- * 妊娠速度（种族速度 × 特殊变速倍率）的上下界：最快 30 倍（约 9 天怀满），最慢 0.03 倍（约 25 年）。
+ * 妊娠速度（种族速度 × 变速倍率）的上下界：最快 280 倍（1 天怀满，1.7.6 前是 30 倍），最慢 0.03 倍（约 25 年）。
  * 变速倍率另外允许 0，代表冻结；冻结不算在下界里。
  */
 export const GESTATION_SPEED_MIN = 0.03;
-export const GESTATION_SPEED_MAX = 30;
+export const GESTATION_SPEED_MAX = 280;
 
 export const EXTENSION_ATONY_FREE_DAYS = 364;
 export const EXTENSION_MONTH_DAYS = 28;

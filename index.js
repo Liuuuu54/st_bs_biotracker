@@ -145,6 +145,7 @@ import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLi
 import { LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
 import { buildRaceCatalogHint, describeRaceFieldValue } from './scripts/prompts/rules.js';
 import { getAllocationAlpha, getAllocationText, getBodyBaseline, getBuildText, getCupLabel, getHipText, hasHumanFigure, shiftCareTarget } from './scripts/maternal_body.js';
+import { applyPaceAction, bindPacePanel, buildPaceView, renderPacePanel } from './scripts/pace_panel.js';
 import { FETAL_EVENT_KINDS, describeFetalEventKind, describeFetalEventSummary, describePrenatalSummary, describeFetalResilience, describeCognitionSummary, getFetalHarmBreakdown, getFetalHealthRatio, getFetalHealthTier, getPrenatalCareKey, normalizeFetalEventList, PRENATAL_CARE_LEVELS } from './scripts/fetal_health.js';
 import { PSY_AXIS_LABELS } from './scripts/registry_psy_config.js';
 import { computeUterusLayout, getFetusSpriteSpec, getUterusGaugeColumns } from './scripts/uterus_layout.js';
@@ -2134,6 +2135,12 @@ function readRecordLimitControlsInto(settings) {
   if (found) settings.reproductiveSettings = normalizeReproductiveSettings(next);
 }
 
+/** 选填的数字栏：空白回 null */
+function readOptionalNumber(id) {
+  const text = String(document.getElementById(id)?.value ?? '').trim();
+  return text && Number.isFinite(Number(text)) ? Number(text) : null;
+}
+
 function getRegisterFormValues(ctx = getContextSafe()) {
   const sourceChildKey = String(document.getElementById('bs-bt-register-source')?.value || '');
   const rawTargetName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
@@ -2146,6 +2153,9 @@ function getRegisterFormValues(ctx = getContextSafe()) {
     specialFetus: getSpecialFetusRequest(),
     useGestationModifier: Boolean(document.getElementById('bs-bt-register-gestation-modifier')?.checked),
     gestationModifierMultiplier: Number(document.getElementById('bs-bt-register-gestation-multiplier')?.value ?? 1),
+    gestationTargetDays: readOptionalNumber('bs-bt-register-gestation-days'),
+    laborSpeedMultiplier: readOptionalNumber('bs-bt-register-labor-speed'),
+    needSpeedMultiplier: readOptionalNumber('bs-bt-register-need-speed'),
     sheathOffset: readOverrideSlider('bs-bt-register-sheath'),
     outletLayout: String(document.getElementById('bs-bt-register-outlet')?.value || '') || null,
     pouch: ({ on: true, off: false })[String(document.getElementById('bs-bt-register-pouch')?.value || '')] ?? null,
@@ -5303,6 +5313,29 @@ function applyHoldingFromPanel(ctx, root) {
   globalThis.toastr?.success?.(start.length ? `[BS BioTracker] ${name} 忍着：${start.map((key) => HOLDING_NEED_LABELS[key]).join('、')}` : `[BS BioTracker] ${name} 不再忍着`);
 }
 
+/** 展开着「调适」的角色：套用后重画，面板维持展开 */
+const openPacePanels = new Set();
+
+/** 追踪页的「调适」：改个体倍率、新增／覆写／解除具名状态（来源记为玩家） */
+function applyPaceFromPanel(ctx, name, action, fields) {
+  const settings = getSettings(ctx);
+  const chatState = getChatState(ctx, settings);
+  const profile = chatState.characters?.[name]?.profile;
+  if (!profile) return;
+  const result = applyPaceAction(profile, action, fields, Math.max(0, Number(chatState.minutesPassed) || 0));
+  if (!result.ok) {
+    globalThis.toastr?.warning?.(`[BS BioTracker] ${result.message}`);
+    return;
+  }
+  profile.bio = { ...(profile.bio || {}), gestationEffectiveSpeed: getGestationEffectiveSpeed(profile) };
+  recordChatStateSnapshot(ctx, chatState, { reason: 'manual_pace' });
+  saveSettings(ctx);
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  updateMainFlowPrompt(ctx);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${name}：${result.message}`);
+}
+
 function renderMetabolismSummary(summary) {
   if (typeof summary === 'string') return `<div>${escapeHtml(summary)}</div>`;
   const items = getMetabolismNeedItems(summary);
@@ -7683,6 +7716,7 @@ function renderTrackPregnancy(viewModel) {
   const hasGestationModifier = Boolean(
     String(gestationModifier.name || '').trim()
     || String(gestationModifier.description || '').trim()
+    || gestationModifier.targetDays > 0
     || Math.abs(Number(gestationModifier.multiplier ?? 1) - 1) > 0.000001,
   );
   return `
@@ -7697,7 +7731,7 @@ function renderTrackPregnancy(viewModel) {
       <div class="bs-bt-track-section-title">妊娠变速效果</div>
       <div class="bs-bt-track-meta">
         <div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">效果名称</span><span class="bs-bt-track-meta-value">${escapeHtml(gestationModifier.name || '无')}</span></div>
-        <div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">当前倍率</span><span class="bs-bt-track-meta-value">${Number(gestationModifier.multiplier || 0).toFixed(3)}x</span></div>
+        <div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">${gestationModifier.targetDays > 0 ? '足月天数' : '当前倍率'}</span><span class="bs-bt-track-meta-value">${gestationModifier.targetDays > 0 ? `${Math.round(gestationModifier.targetDays * 100) / 100} 天` : `${Number(gestationModifier.multiplier || 0).toFixed(3)}x`}</span></div>
         <div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">说明</span><span class="bs-bt-track-meta-value">${escapeHtml(gestationModifier.description || '无')}</span></div>
       </div>
     </div>` : ''}
@@ -9408,7 +9442,7 @@ function bindDebugPregnancyDraftControls(root, refresh) {
   });
 }
 
-// ── 妊娠变速拉杆：对数刻度（0.03～30 差一千倍，线性拉杆在慢的那端没有解析度），冻结（0）另外勾选 ──
+// ── 妊娠变速拉杆：对数刻度（0.03～280 差近一万倍，线性拉杆在慢的那端没有解析度），冻结（0）另外勾选 ──
 const GESTATION_SLIDER_STEPS = 1000;
 
 function gestationMultiplierToSliderPosition(multiplier) {
@@ -9514,6 +9548,8 @@ function setupRegisterGestationSlider() {
   bindGestationSpeedSlider(anchor);
   const sync = () => {
     anchor.hidden = !toggle.checked;
+    const targetRow = document.getElementById('bs-bt-register-gestation-days-row');
+    if (targetRow) targetRow.hidden = !toggle.checked;
     setGestationSliderSpeciesSpeed(anchor, getRegisterRaceSpeciesSpeed());
   };
   toggle.addEventListener('change', sync);
@@ -10665,6 +10701,8 @@ function renderStatusPanel(ctx) {
     if (content.querySelector('.bs-bt-cognition-timeline')?.dataset.cognitionRestorePending) restoreCognitionTimeline(content, owner);
     return;
   }
+  // 展开着「调适」而内容没变：例行刷新不重画，免得填到一半的表单被清掉
+  if (selectedTrackSubpage === 'overview' && cached?.viewKey === viewKey && cached.markup === markup && content.querySelector('.bs-bt-pace[open]')) return;
   closeSymptomBubble();
   content.innerHTML = markup;
   trackContentRenderCache.set(content, { viewKey, markup });
@@ -10674,6 +10712,11 @@ function renderStatusPanel(ctx) {
   mountBellyView(ctx, content, viewModel);
   mountWombView(ctx, content, viewModel);
   bindDebugPregnancyDraftControls(content, () => renderStatusPanel(ctx));
+  bindPacePanel(content, {
+    onApply: (name, action, fields) => applyPaceFromPanel(ctx, name, action, fields),
+    isOpen: (name) => openPacePanels.has(name),
+    onToggle: (name, open) => (open ? openPacePanels.add(name) : openPacePanels.delete(name)),
+  });
   content.querySelectorAll('[data-card-nav]').forEach((node) =>
     node.addEventListener('click', () => {
       const kind = String(node.getAttribute('data-card-nav') || '').trim();
@@ -14662,7 +14705,7 @@ async function ensureModal(ctx) {
       globalThis.toastr?.info?.('[BS BioTracker] 注册请求正在进行中，请等待完成');
       return;
     }
-    const { targetName, declaredRace, customNotes, initialCognitionRecords, sourceChild, specialFetus, useGestationModifier, gestationModifierMultiplier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides } = getRegisterFormValues();
+    const { targetName, declaredRace, customNotes, initialCognitionRecords, sourceChild, specialFetus, useGestationModifier, gestationModifierMultiplier, gestationTargetDays, laborSpeedMultiplier, needSpeedMultiplier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides } = getRegisterFormValues();
     if (specialFetus?.error) {
       setRegisterStatus(specialFetus.error, true);
       globalThis.toastr?.warning?.(specialFetus.error, '[BS BioTracker]');
@@ -14703,7 +14746,8 @@ async function ensureModal(ctx) {
     try {
       const character = await runRegistry(ctx, {
         targetName, customNotes, initialCognitionRecords, declaredRace, breedingInference, sourceChild, specialFetus: specialFetusRequest, useGestationModifier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides, bodyOnly,
-        ...(useGestationModifier ? { gestationModifierMultiplier } : {}),
+        ...(useGestationModifier ? { gestationModifierMultiplier, gestationTargetDays } : {}),
+        laborSpeedMultiplier, needSpeedMultiplier,
         ...(bundleOptions ? { bundle: bundleOptions, bundleReport } : {}),
       });
       renderStatusPanel(ctx);
