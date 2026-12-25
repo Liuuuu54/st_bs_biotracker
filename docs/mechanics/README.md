@@ -17,6 +17,8 @@
 
 11. [生殖認知與避孕](reproductive-tracking.md)：統一紀錄工具、單側心理、逐次避孕、自然線索與迁移。
 
+常用查詢：[體外孵蛋與保育](pregnancy-and-labor.md#體外孵蛋) · [孵蛋工具參數](tool-reference.md#體外孵蛋) · [自行驗孕](reproductive-tracking.md#自行驗孕) · [藥的可靠度](settings-and-encyclopedia.md#藥的可靠度)
+
 ## 核心資料流
 
 ```mermaid

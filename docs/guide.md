@@ -63,6 +63,14 @@ BS BioTracker 會依角色設定與對話追蹤角色狀態。插件內的 PDA �
 
 時間推進如何影響週期、受孕和產程，見[時間、週期與受孕](mechanics/cycles-and-conception.md)及[妊娠、供養與分娩](mechanics/pregnancy-and-labor.md)。
 
+### 產下蛋以後
+
+照常推進時間即可，每顆蛋自己計時，不必等母體恢復。想請別人代孵，請在故事裡寫清楚哪顆蛋交給誰、是抱孵還是放進育兒袋。若內膜破裂而幼體還不能離殼，時間會停在這顆蛋的破膜進度，等故事交代保育或放棄。其他蛋仍會繼續孵。[查看孵蛋與保育](mechanics/pregnancy-and-labor.md#體外孵蛋)
+
+### 驗孕與用藥
+
+在 `百科` 的 `基准` 設定世界裡能不能自行驗孕。太早驗可能看不出來，自己驗也看不出胎數。若要查藥的可靠度，請到 `药物` 展開藥名，避孕藥與事後藥都在這裡設定。[自行驗孕](mechanics/reproductive-tracking.md#自行驗孕) · [藥的可靠度](mechanics/settings-and-encyclopedia.md#藥的可靠度)
+
 ## 其他頁面
 
 | 首頁入口 | 用途 |

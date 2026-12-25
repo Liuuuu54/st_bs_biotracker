@@ -30,12 +30,14 @@
 
 模型只能選擇[公開工具定義](../../scripts/tools.js)中的名稱與參數。分派器再次處理角色名和參數；未知工具或未知角色會回報未套用。[applyToolCall](../../scripts/tools.js)在前後整理胚胎 ID、羊膜、胎位與供養扣分。多個工具不是交易：前一步已成功套用時，後一步跳過不會自動撤回前一步。工具結果及 `applied` 旗標會進操作紀錄。
 
+[追蹤結果正規化](../../scripts/tracker.js)優先讀 `arguments`、`args`、`parameters`、`params` 或 `function.arguments`。都沒給時，也能讀與工具名同層的參數。例如 `{"name":"bsPassedTime","day":1}` 與 `{"name":"bsPassedTime","arguments":{"day":1}}` 等效。已有參數物件時不會再混入同層欄位。
+
 主要工具分組：
 
 | 類別 | 工具 |
 | --- | --- |
 | 時間與身體 | `bsPassedTime`、`bsUpdateCharacterStatus`、`bsAdjustMetabolism`、`bsReproductiveIntervention`、`bsPhysiology`（`state`／`derived`／`body`／`fetus`）、`bsSetCharacterPresence` |
-| 生殖與分娩 | `bsAddSperm`、`bsDrainSperm`、`bsImplantEmbryo`、`bsAbortion`、`bsChildbirth`、`bsAssistFetalPosition`、`bsFetalEvent`（`treatment`／`eggTransition` 等）、`bsReproductiveCare`（含 `target=policy` 產前護理方針）、`bsReproductiveExam`、`bsWombReturn` |
+| 生殖與分娩 | `bsAddSperm`、`bsDrainSperm`、`bsImplantEmbryo`、`bsAbortion`、`bsChildbirth`、`bsIncubateEgg`、`bsAssistFetalPosition`、`bsFetalEvent`（`treatment`／`eggTransition` 等）、`bsReproductiveCare`（含 `target=policy` 產前護理方針）、`bsReproductiveExam`、`bsWombReturn` |
 | 記錄與描述 | `bsWriteDiary`、`bsRecordExperience`（`cognition` 含 `belief` 與 `psychology`、關係、`child`、`claim`、`companion`）、`bsSetDescription` |
 | 技能與衣物 | `bsTrainSkill`（含 `define` 登記新技能）、`bsAddWardrobeItem`、`bsChangeOutfit`（含 `discardItemIds` 刪衣物） |
 | 測試／診斷 | `bsDebugInjectPregnancy`、`bsDebugClearContainers`、`bsDebugSetGestationModifier`、`bsDebugFetalActivity`、`bsDebugSetProdromal`、`bsDebugSetFetalPosition` |
@@ -64,6 +66,9 @@
 
 ### 生殖狀態與提示投影
 
+- 待孵蛋的進度保存在產下者的 `profile.hatchingEggs`。追蹤用 `hatchingEggList` 提供可操作的蛋與待保育成員，代孵者不另存一份。失去的成員進 `profile.lostEggs`。[體外孵蛋](pregnancy-and-labor.md#體外孵蛋)
+- `self_test` 說明世界設定。最近兩則非系統訊息提到驗孕時，主線才可能收到 `self_test_results`。結果不會自動寫進角色認知。[自行驗孕](reproductive-tracking.md#自行驗孕)
+
 1.7.2 的追蹤模型會收到各可見胎的白話 `memories`，手足用角色已知的「第 N 胎」稱呼。每胎最多送 5 條；可見胎數 ≥ 5，每胎只送強度最高的 3 條。這只裁切這次送出的文字，存檔仍保留對人 3 格、自身與宮內環境 2 格。相殘危機出現時，`pregnant.broodCrisis` 只提示腹中幼體缺乳躁動。[胎兒記憶投影](../../scripts/tracker.js)、[相殘危機](pregnancy-and-labor.md#同胞相殘危機)。
 
 每個角色的 `base.spermPool`（共池、卵門檻、隨機種子）與逐次接觸 `base.spermContacts` 保存在角色狀態；其中 `spermPool.segment` 是連續段的錨點、凍結來源、係數與首穿資料，存檔重載後從原段續算。建立追蹤 payload 與主流程提示時，深複製後刪除**整個池**及接觸歷史；匯總精源只保留敘事白名單，胎兒的公開審計只留顯示分鐘，孩子的受孕審計從日常提示省略。這項投影不修改保存中的池。[投影](../../scripts/tracker.js)。
@@ -90,7 +95,7 @@
 | 孕肚大小 | 平坦、微隆、明顯隆起、渾圓、足月大小、碩大、巨大 |
 | 胎兒個頭、母胎親密度 | 偏小／適中／偏大；親近、略親、一般、疏離、排斥 |
 | 用力疲勞 | 還有餘力、疲憊、力竭 |
-| 生效中的藥 | 「避孕藥·一般（剩 29 天）」這種文字（追蹤模型也一樣，1.5.4） |
+| 生效中的藥 | 「避孕药（剩 29 天）」這種文字（追蹤模型也一樣，1.5.4） |
 
 拿掉的：卵子品質、這一輪的卵子品質、週期長度係數、胎兒的卵子品質、可受精卵數、受精天數、季內輪數、活力與情壓的等級數字（已有文字）、有文字版的胎位角度、有效孕日。留下的數字是讀得懂的：階段第幾天、年齡、孕齡天數、經歷次數、血統比例。
 
@@ -99,6 +104,8 @@
 DeepSeek、Gemini 等服務會自動快取「從開頭起完全相同」的提示內容，命中的部分計價便宜得多。所以追蹤請求的順序是刻意排的（1.5.4）：系統提示詞只放同一個聊天裡不變的規則（今天的日期、優先角色的名字改放 payload），payload 先放工具定義、設定、藥物名錄、曆法本身與角色卡，接著是會隨關鍵字變的世界書，最後才是在場精方、角色狀態、今天（`calendar_today`）與最近對話。連續兩輪之間從開頭起相同的部分約 97%。角色卡的描述與世界書只送一份。[buildTrackerPayload](../../scripts/tracker.js)。
 
 ## 快照與宿主保存
+
+[存檔遷移](../../scripts/state_migration.js)從 v26 升到 v27 時，聊天與快照各自按當時的時間補上舊蛋計時。已懷上的受影響胎兒保留 `legacyEggSpeed`，已知性別不改回「未定」。沉睡胚胎醒來著床後才用新孕速，手動設定的母體孕速保持原值。
 
 1.7.2 的存檔會記住這些妊娠資料，讀檔後接著原本的進度結算。
 
