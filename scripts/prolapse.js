@@ -1,5 +1,5 @@
 // 宫脱（1.6.0）。base.prolapse 是 0–4 的小数：整数部分是分级，小数是往下一级的进度。
-// 来源：第二产程在高宫压（≥ 66%）下实际用力（歇着不算，胎位越歪越伤）、阴道娩出、剑比鞘大的插入、剧情（bsRecordExperience prolapse）。单纯宫压高不会脱。
+// 来源：第二产程在高宫压（≥ 66%）下实际用力（歇着不算，胎位越歪越伤）、阴道娩出、剑比鞘大的插入与抽送（照时长与激烈程度）、剧情（bsRecordExperience prolapse）。单纯宫压高不会脱。
 // 回复：分级 III 以下每天自然回一点（臀部增长倾向越高越快、种族恢复系数越大越慢）；
 // III 以上要先推回（reduce），托住（support）期间来源减半、回复加倍、III 以上也能慢慢回；修复（repair）归零但要休养。
 // 孕中期起子宫大到卡在骨盆上方，分级最多显示 II，累积照算，生完才掉出来。
@@ -20,6 +20,9 @@ const BIG_FETUS_STRAIN = 0.3;
 /** 剑锁住（1.6.0）还没消退就硬拔，往外拖一把，比照极不相称的剑 */
 export const FORCED_UNLOCK_STRAIN = 0.3;
 const SWORD_STRAIN = Object.freeze([[4, 0.6], [2.5, 0.3], [1.5, 0.1]]); // 剑比鞘大多少级 → 加多少：明显不合 0.1、极不相称 0.3、体型悬殊 0.6
+/** 激烈程度（bsAddSperm 的 vigor）→ 抽送加重的倍率 */
+export const THRUST_VIGOR = Object.freeze({ gentle: 0.5, normal: 1, rough: 2 });
+const THRUST_MAX_MINUTES = 180; // 一次插入最多算这么久，忘了拔出也不会一直加
 const DAILY_RECOVERY = 0.15;
 const REDUCE_TO = 2.5;
 const SUPPORT_DEFAULT_HOURS = 14 * 24;
@@ -143,6 +146,23 @@ export function getSwordProlapseStrain(diff) {
   const value = Number(diff);
   if (!Number.isFinite(value) || value <= 0) return 0;
   return (SWORD_STRAIN.find(([min]) => value >= min) || [0, 0])[1];
+}
+
+/**
+ * 剑比鞘大时，抽送多久加重多少：每小时等于插入那一下的量（0.1／0.3／0.6）× 激烈程度。
+ * 已算过的分钟记在 base.penetrationFit.thrustMinutes（每次 insert 重新起算）：
+ * passed 是刚推进的时间；total 是模型回报的「这次插入后总共多久」，只补还没算到的部分。
+ */
+export function applyThrustProlapse(profile, { passed = 0, total = 0, vigor, now = 0 } = {}) {
+  const fit = profile?.base?.penetrationFit;
+  const perHour = fit?.sizeBridge ? 0 : getSwordProlapseStrain(fit?.diff);
+  if (perHour <= 0) return 0;
+  if (Object.hasOwn(THRUST_VIGOR, String(vigor))) fit.vigor = vigor;
+  const counted = clamp(fit.thrustMinutes, 0, THRUST_MAX_MINUTES, 0);
+  const until = Math.min(THRUST_MAX_MINUTES, Math.max(counted, counted + (Number(passed) || 0), Number(total) || 0));
+  if (until <= counted) return 0;
+  fit.thrustMinutes = until;
+  return addProlapse(profile, perHour * (THRUST_VIGOR[fit.vigor] ?? 1) * (until - counted) / 60, { now }).added;
 }
 
 /**

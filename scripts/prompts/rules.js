@@ -216,7 +216,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- fertilizationDays: 受精后、着床前已经过的天数；着床等待期以 6 天为基础，并随角色实际月经周期长度等比缩放。',
   '- latestSexDays: 距最近一次性行为经过的天数；超过一个周期后通常会失效。',
   '- penetrationState / penetrationSource 是当前可受孕生殖道的插入状态与来源；只按剧情事件用 bsAddSperm 更新，插入不等于射精。',
-  '- penetrationFit: 本次插入的体型契合（label、gap、text 与是否变化态、sizeBridge），由 bsAddSperm insert 结算，拔出后清除；只影响叙述，不限制交合与受孕。',
+  '- penetrationFit: 本次插入的体型契合（label、gap、text 与是否变化态、sizeBridge），由 bsAddSperm insert 结算，拔出后清除；不限制交合与受孕，剑明显比鞘大时做得越久、越激烈越容易宫脱。',
   '- age: 角色年龄，单位为年。',
   '- bodySize: 角色常态（人态）的个体体型，1–7 级，人类为 4；缺省时按种族平均。变化态体型由系统按种族推算。',
   '- sheath: 鞘（阴道）实际舒适的深度与同体型的人相比（偏浅、很浅、偏深、很深），只读；没有这栏代表适中。',

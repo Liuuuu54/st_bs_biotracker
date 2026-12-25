@@ -36,7 +36,7 @@ import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDat
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
-import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
+import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, applyThrustProlapse, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
 import { clampIndividualBodySize, describeBodySizeFit, getBodySizePaceFactor, normalizeSwordOffset, getAltFormBodySize, getBodySizeSigma, getBodySizeVolumeFactor, getUterusVolumeFactor, resolveBodySize, resolveConceptionWeightRatio } from './body_size.js';
@@ -8741,6 +8741,15 @@ function noteProlapseWorsened(profile, female, before) {
   return text;
 }
 
+/** bsAddSperm 回报的 minutes、vigor：补算抽送造成的宫脱，回传加重的提示 */
+function settleReportedThrust(profile, female, args, now) {
+  const before = getProlapseGrade(profile);
+  applyThrustProlapse(profile, { total: args.minutes, vigor: args.vigor, now });
+  const notice = noteProlapseWorsened({ base: profile.base, notify: {} }, female, before);
+  if (notice) profile.notify = { ...(profile.notify || {}), secondly: [profile.notify?.secondly, notice].filter(Boolean).join('；') };
+  return notice;
+}
+
 /** 时间推进：第二产程高宫压下实际用力的时数会加重，没在用力时自然回复；头三个月脱出外口会伤胎（prolapse.js） */
 function applyProlapseTimeTick(profile, tick, female) {
   const hours = Math.max(0, Number(tick?.passedHours) || 0);
@@ -12381,6 +12390,12 @@ function applyTimeToCharacter(character, tick) {
   const oldStage = stage;
 
   if (deltaDays <= 0) return { character: next, stageChanged: false, oldStage, newStage: stage };
+  // 还插着、还没射：剑太大就随抽送的时间加重宫脱（1.8.0）。算在这段时间的开头，之后照常回复
+  if (base.penetrationState === 'inserted') {
+    const before = getProlapseGrade(profile);
+    applyThrustProlapse(profile, { passed: tick.deltaMinutes, now: Math.max(0, Number(tick.nowMinutes) - tick.deltaMinutes) });
+    notify.secondly = noteProlapseWorsened({ base, notify: {} }, next.name, before);
+  }
   wombClockMinutes = Math.max(0, Number(tick.nowMinutes) || 0);
   laborDayLag = 0;
   decayAssistPainBoost(profile, tick.deltaMinutes);
@@ -13694,7 +13709,10 @@ function applyAddSperm(chatState, args) {
       // 强精（1.5.4）：剑暂时加大
       swordOffset: getSireRecord(chatState, male) ? getEffectiveSwordOffset(getSireRecord(chatState, male), Number(chatState.minutesPassed) || 0) : (sireInfo?.swordOffset ?? 0),
     });
+    // 激烈程度（1.8.0）：换姿势重插没再给就沿用
+    const vigor = args.vigor ?? (currentState !== 'idle' && currentSource === male ? base.penetrationFit?.vigor : undefined);
     base.penetrationFit = fit.record;
+    if (fit.record && Object.hasOwn(THRUST_VIGOR, String(vigor))) base.penetrationFit.vigor = vigor;
     // 性爱纪录：相容倍率照体型契合（含经产扩张）；同一场重复 insert 不重算
     const newSession = recordIntimacyInsert(next.profile, male, {
       minutesPassed: Number(chatState.minutesPassed) || 0,
@@ -13748,12 +13766,14 @@ function applyAddSperm(chatState, args) {
     const forced = wasLocked && args.forced === true;
     const lockedAnal = false;
     const lockedBoth = base.penetrationChannel === 'both';
+    // 抽送多久、多激烈（1.8.0）：推进时间时没算到的，照模型回报的总分钟数补上
+    const thrustNotice = settleReportedThrust(next.profile, female, args, Number(chatState.minutesPassed) || 0);
     let unlockNote = '';
     if (forced) {
       const prolapseBefore = getProlapseGrade(next.profile);
       if (!lockedAnal) addProlapse(next.profile, FORCED_UNLOCK_STRAIN, { now: Number(chatState.minutesPassed) || 0 });
       const prolapseNotice = lockedAnal ? '' : noteProlapseWorsened({ base: next.profile.base, notify: {} }, female, prolapseBefore);
-      if (prolapseNotice) next.profile.notify = { ...(next.profile.notify || {}), secondly: prolapseNotice };
+      if (prolapseNotice) next.profile.notify = { ...(next.profile.notify || {}), secondly: [thrustNotice, prolapseNotice].filter(Boolean).join('；') };
       unlockNote = ` 锁还没消退就硬拔：${lockedAnal ? '肛门被拉伤' : lockedBoth ? '产道被往外拖了一把（加重宫脱），肛门也被拉伤' : '产道被往外拖了一把（加重宫脱）'}，很痛${prolapseNotice ? `；${prolapseNotice}` : ''}。`;
     } else if (wasLocked) unlockNote = ' 锁已消退，顺利拔出。';
     delete base.penetrationLocked;
@@ -13764,7 +13784,7 @@ function applyAddSperm(chatState, args) {
     delete base.penetrationChannel;
     next.profile.base = base;
     chatState.characters[female] = next;
-    return { applied: true, message: `bsAddSperm withdraw applied to ${female}: penetrationState=idle.${unlockNote}` };
+    return { applied: true, message: `bsAddSperm withdraw applied to ${female}: penetrationState=idle.${unlockNote}${thrustNotice ? ` ${thrustNotice}。` : ''}` };
   }
 
   if (amount <= 0) return { applied: false, message: `bsAddSperm skipped for ${female}: deposit 的 amount 必须为正数。` };
@@ -13783,6 +13803,7 @@ function applyAddSperm(chatState, args) {
       return { applied: false, message: `bsAddSperm skipped for ${female}: 当前插入来源是 ${currentSource}，不是 ${male}。` };
     }
   }
+  const thrustNotice = useAnalSlot ? '' : settleReportedThrust(next.profile, female, args, Number(chatState.minutesPassed) || 0);
   // 精量（1.6.0）：模型照平常给，系统乘上精方档案的倍率
   const semenVolume = normalizeSemenVolume(getSireRecord(chatState, male)?.semenVolume);
   const requestedAmount = amount;
@@ -13890,9 +13911,9 @@ function applyAddSperm(chatState, args) {
   } else if (hasCondom && !anal) setVisualCue(next.profile, 'ejaculateCondom');
   // 前驱的精液催熟只看进了产道的量
   const ripening = vaginalAmount > 0 ? applyProdromalSemenRipening(next.profile, female) : null;
-  if (ripening) next.profile.notify = { ...(next.profile.notify || {}), secondly: ripening };
+  if (ripening) next.profile.notify = { ...(next.profile.notify || {}), secondly: [thrustNotice, ripening].filter(Boolean).join('；') };
   chatState.characters[female] = ripening ? syncCharacterStageFromProfile(next) : next;
-  return { applied: true, message: `bsAddSperm deposit applied to ${female}: ${anal ? '肛门 spent' : 'penetrationState=spent'}${semenVolume !== 1 ? `，${male} 的精量是平时的 ${semenVolume} 倍：amount ${requestedAmount} × ${semenVolume} ＝ ${amount}` : ''}, hasCondom=${hasCondom}, condomFailed=${condomFailed}${condomFailReason ? ` (${condomFailReason === 'overflow' ? '超过容量撑破' : '套子破裂'})` : ''}, enteredAmount=${enteredAmount}${anal ? `, channel=anal（射进直肠，不会受孕；外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}，约 3 小时减半、排便清空）` : ''}${both ? `, channel=both（双剑各射一半：产道 ${Math.round((enteredAmount - analPart) * 100) / 100}、直肠 ${Math.round(analPart * 100) / 100}，直肠外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}）` : ''}${inert && enteredAmount > 0 ? '，男方服了避孕药：这次的精液没有活性' : ''}${spilled > 0 ? `，超过子宫容量当场流出 ${Math.round(spilled)}` : ''}${autoStored > 0 ? `，储精囊自动收了约 ${Math.round(autoStored * 10) / 10}（囊里共约 ${Math.round(getSpermStoreTotal(base))}）` : ''}（系统结算，不代表角色知情；下轮承接）.${locked ? ` ${male} 的剑射精后锁住了（penetrationLocked）：约 10–30 分钟消退前拔不出来，这段时间精液排不出来、别人也插不进来；消退后照常 withdraw${anal ? '（channel=anal）' : ''}，还没消退就硬拔给 forced=true（${anal ? '会拉伤肛门' : '会加重宫脱'}）。` : ''}${ripening ? ` ${ripening}。` : ''}${futaOvum ? ` ${male} 在融卵药效中，这次也带出她的一颗卵，化成约 ${Math.round(futaOvum.value)} 的卵液进了 ${female} 体内（她还剩 ${futaOvum.eggsLeft} 颗卵）。` : ''}${raceNote ? ` ${raceNote}` : ''}` };
+  return { applied: true, message: `bsAddSperm deposit applied to ${female}: ${anal ? '肛门 spent' : 'penetrationState=spent'}${semenVolume !== 1 ? `，${male} 的精量是平时的 ${semenVolume} 倍：amount ${requestedAmount} × ${semenVolume} ＝ ${amount}` : ''}, hasCondom=${hasCondom}, condomFailed=${condomFailed}${condomFailReason ? ` (${condomFailReason === 'overflow' ? '超过容量撑破' : '套子破裂'})` : ''}, enteredAmount=${enteredAmount}${anal ? `, channel=anal（射进直肠，不会受孕；外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}，约 3 小时减半、排便清空）` : ''}${both ? `, channel=both（双剑各射一半：产道 ${Math.round((enteredAmount - analPart) * 100) / 100}、直肠 ${Math.round(analPart * 100) / 100}，直肠外流进产道 ${leakedAmount}，肛内残精约 ${Math.round(Number(base.analSemen) || 0)}）` : ''}${inert && enteredAmount > 0 ? '，男方服了避孕药：这次的精液没有活性' : ''}${spilled > 0 ? `，超过子宫容量当场流出 ${Math.round(spilled)}` : ''}${autoStored > 0 ? `，储精囊自动收了约 ${Math.round(autoStored * 10) / 10}（囊里共约 ${Math.round(getSpermStoreTotal(base))}）` : ''}（系统结算，不代表角色知情；下轮承接）.${locked ? ` ${male} 的剑射精后锁住了（penetrationLocked）：约 10–30 分钟消退前拔不出来，这段时间精液排不出来、别人也插不进来；消退后照常 withdraw${anal ? '（channel=anal）' : ''}，还没消退就硬拔给 forced=true（${anal ? '会拉伤肛门' : '会加重宫脱'}）。` : ''}${ripening ? ` ${ripening}。` : ''}${thrustNotice ? ` ${thrustNotice}。` : ''}${futaOvum ? ` ${male} 在融卵药效中，这次也带出她的一颗卵，化成约 ${Math.round(futaOvum.value)} 的卵液进了 ${female} 体内（她还剩 ${futaOvum.eggsLeft} 颗卵）。` : ''}${raceNote ? ` ${raceNote}` : ''}` };
 }
 
 /**
