@@ -934,8 +934,16 @@ function normalizeChatRole(value, fallback = 'system') {
   return fallback;
 }
 
+/**
+ * 复制来的主线请求里有本扩充注入的两种区块（1.7.6）：那是给旁白的全知状态与导演提示，不是剧情，
+ * 追踪模型读到会当成角色已经知道的事。只拿掉这两块，同一则里混排的世界书与其他内容照留。
+ */
+const OWN_MAINFLOW_BLOCKS = /<bs_biotracker(_cues)?>[^]*?<\/bs_biotracker\1>\s*/g;
+
 function normalizeMainflowSnapshotMessages(messages) {
   return (Array.isArray(messages) ? messages : [])
+    .map((message) => (message && typeof message === 'object' && typeof message.content === 'string'
+      ? { ...message, content: message.content.replace(OWN_MAINFLOW_BLOCKS, '') } : message))
     .filter((message) => message && typeof message === 'object' && String(message.content || '').trim())
     .map((message) => ({
       role: normalizeChatRole(message.role, 'user'),
@@ -967,10 +975,12 @@ function filterRecentMessagesForMainflowCopy(recentMessages, settings = null) {
   const originalMessages = Array.isArray(recentMessages) ? recentMessages : [];
   const filteredMessages = originalMessages.filter((message) => {
     if (!message || typeof message !== 'object') return false;
-    if (message.role === 'user') return true;
+    // 这一轮要结算的新讯息一定留着：回复再短也是还没结算的剧情，复制来的主线请求里没有它
+    if (message.role === 'user' || message.new_message === true) return true;
     return shouldKeepMainflowChatMessage(message.text || message.content || '');
   });
-  const trimmedMessages = filteredMessages.slice(-resolveMainflowCopyMessageLimit(settings));
+  const cut = filteredMessages.length - resolveMainflowCopyMessageLimit(settings);
+  const trimmedMessages = filteredMessages.filter((message, index) => index >= cut || message.new_message === true);
   return {
     originalCount: originalMessages.length,
     filteredCount: filteredMessages.length,
@@ -1027,6 +1037,24 @@ export function capMainflowCopy(chatMessages, systemMessages, limit) {
   return { chat, system, droppedMessages, truncatedChars };
 }
 
+/**
+ * recent_messages 已经保留的已结算旧讯息，复制来的主线里又有一模一样的一则时只送一次（1.7.6），留有楼层标记的那份。
+ * 一笔旧讯息最多抵掉一则，从最近的配起：同一句话出现在两层楼就还是两则。角色、全文都要相同；
+ * 混排了世界书或别的扩充内容的、还没结算的新讯息都不算。
+ */
+export function dropCopiedSettledMessages(copied, recent) {
+  const sameText = (value) => sanitizeTransportString(value ?? '').trim();
+  const dropped = new Set();
+  for (const message of [...recent].reverse()) {
+    if (message.already_settled !== true || message.new_message === true) continue;
+    const text = sameText(message.text ?? message.content);
+    const at = copied.findLastIndex((item, index) => !dropped.has(index) && item.role === message.role
+      && (!item.name || !message.name || item.name === message.name) && sameText(item.content) === text);
+    if (at >= 0) dropped.add(at);
+  }
+  return copied.filter((_, index) => !dropped.has(index));
+}
+
 function buildPayloadWithMainflowCopy(payload, settings = null) {
   if (!payload || typeof payload !== 'object') {
     return { payload, hasMainflowCopy: false, messageCount: 0 };
@@ -1043,8 +1071,12 @@ function buildPayloadWithMainflowCopy(payload, settings = null) {
     ? copiedMessages.filter((message) => shouldKeepMainflowChatMessage(message.content))
     : [];
   const charLimit = resolveMainflowCopyCharLimit(settings);
+  const recentMessagesFilter = filterRecentMessagesForMainflowCopy(payload.recent_messages, settings);
+  // 先取则数再消重（不拿更旧的来补），消重后才算字数上限，免得为重复的长文截掉世界书
+  const windowMessages = filteredMessages.slice(-resolveMainflowCopyMessageLimit(settings));
+  const uniqueMessages = dropCopiedSettledMessages(windowMessages, recentMessagesFilter.messages);
   const capped = capMainflowCopy(
-    filteredMessages.slice(-resolveMainflowCopyMessageLimit(settings)),
+    uniqueMessages,
     copiedSystemMessages.filter((message) => shouldKeepMainflowSystemMessage(message.content)),
     charLimit,
   );
@@ -1055,7 +1087,6 @@ function buildPayloadWithMainflowCopy(payload, settings = null) {
     console.warn(notice);
     globalThis.toastr?.warning?.(notice);
   }
-  const recentMessagesFilter = filterRecentMessagesForMainflowCopy(payload.recent_messages, settings);
   const { mainflow_context_snapshot: _discarded, ...restPayload } = payload;
   if (trimmedMessages.length === 0 && filteredSystemMessages.length === 0) {
     return {
@@ -1068,6 +1099,7 @@ function buildPayloadWithMainflowCopy(payload, settings = null) {
               filtered_recent_message_count: recentMessagesFilter.filteredCount,
               retained_recent_message_count: recentMessagesFilter.retainedCount,
               stripped_recent_messages: recentMessagesFilter.strippedCount,
+              omitted_already_in_recent_messages: windowMessages.length - uniqueMessages.length,
             },
           }
         : restPayload,
@@ -1092,6 +1124,7 @@ function buildPayloadWithMainflowCopy(payload, settings = null) {
         copied_message_count: copiedMessages.length,
         filtered_message_count: filteredMessages.length,
         retained_message_count: trimmedMessages.length,
+        omitted_already_in_recent_messages: windowMessages.length - uniqueMessages.length,
         copied_system_message_count: copiedSystemMessages.length,
         retained_system_message_count: filteredSystemMessages.length,
         stripped_messages: Math.max(0, copiedMessages.length - filteredMessages.length),
