@@ -129,6 +129,7 @@ import {
   isFetusKnownToCharacter,
   getFetusGrowthShape,
   describeBirthRecord,
+  describeFrailChild,
   getAvailableNeedBoonKeys,
   listActiveSymptomBadges,
   listCouvadeBadges,
@@ -1460,6 +1461,7 @@ function syncRegisterChildSourceFields(ctx) {
       Number(child.birthCompanionEggCount) > 0 ? `出生伴生卵 ${Math.round(Number(child.birthCompanionEggCount))}枚` : '',
       Number.isFinite(Number(child.birthAffinity)) ? `出生亲和 ${formatIntegerDisplay(child.birthAffinity)}` : '',
       child.birth ? `出生：${describeBirthRecord(child.birth)}` : '',
+      describeFrailChild(child),
       child.prenatalSummary ? `孕期：${describePrenatalSummary(child.prenatalSummary)}` : '',
     ].filter(Boolean);
     summary.textContent = `${source.motherName}的孩子 ${source.childIndex + 1}；${[...birthInfo, `天赋：${talentNames.join('、') || '无'}`].join('；')}`;
@@ -8022,7 +8024,8 @@ function renderTrackExperience(viewModel) {
 function renderTrackLineageEntry(viewModel) {
   const children = Array.isArray(viewModel?.experience?.children) ? viewModel.experience.children : [];
   const name = String(viewModel?.name || '').trim();
-  const summary = children.length ? `共 ${children.length} 名子女`
+  const frail = children.filter((child) => describeFrailChild(child)).length;
+  const summary = children.length ? `共 ${children.length} 名子女${frail ? `（${frail} 名还体弱）` : ''}`
     : viewModel?.experience?.hatchingEggs?.length ? '待孵蛋尚未计入子女' : '暂无子女记录';
   return `
     <div class="bs-bt-track-section">

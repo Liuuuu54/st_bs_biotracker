@@ -358,7 +358,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- children[*].derivedType: 孩子继承到的衍生类型；没有则为 null。',
   '- children[*].age: 孩子年龄，单位为年，会随时间推进。',
   '- children[*].tags / identicalGroup: 孩子的来历标签与同卵组别，意义同 fetuses。',
-  '- children[*].birthNote: 出生概况一句（足月或早产、生产方式、多胞胎中第几个出生）。孕周、难产、产伤、出生胎重、孕期经历与天赋这些细节不在这里，只在注册该孩子为角色时提供；不要凭空补写。',
+  '- children[*].birthNote: 出生概况一句（足月或早产、生产方式、多胞胎中第几个出生）。孕周、难产、产伤、出生胎重、孕期经历与天赋这些细节不在这里，只在注册该孩子为角色时提供；不要凭空补写。children[*].frail 是没孵满就离壳的孩子现在仍体弱：照它写得比同龄小、怕冷、易累，天数到了这一栏会消失，在那之前不要写成已经健壮；系统不会让孩子因此死去。',
   '',
   '[diary]',
   '- diary 是角色主观日记，保存为数组；existing_state 中只会发送最近几笔，前端完整变量仍会保留全量。',

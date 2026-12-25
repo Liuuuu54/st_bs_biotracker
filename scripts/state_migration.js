@@ -551,6 +551,8 @@ function startPendingEggTiming(profile, minutesPassed) {
     egg.laidAtMinute = null;
     if (left === null) egg.timingEstimated = true;
     else {
+      // 照母体剩下的恢复时间换算，不另外加长
+      delete egg.pretermDays;
       egg.hatchDays = Math.max(egg.hatchDays, left);
       egg.incubatedDays = egg.hatchDays - left;
     }

@@ -173,7 +173,7 @@ import {
   shellFloor, resolveEggBirthForm, buildHatchHandoff, isShellStarted, applyShellNodeWear, getEggPassageForm, resolveEggKnock, capEggKnockPressure, applyEggImpact, EGG_SIBLING_PUSH_DAMAGE, getDrugShellRepair, getOffscreenEggDamage, getEggDemand, getEggDepositionHealthDelta,
 } from './egg_development.js';
 import { hasPouch } from './belly_pouch.js';
-import { EGG_DAMAGE, EGG_DAMAGE_LABELS, damageEgg, describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, isSelfPouchRace, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
+import { getEarlyHatchToll, getFrailDaysLeft, EGG_DAMAGE, EGG_DAMAGE_LABELS, damageEgg, describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, isSelfPouchRace, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
 import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
 import { getOrganStorageModifiers, getStorageModifiers } from './placenta_conversion.js';
 import { getMaternalActivity, getCoreConversionFactor, calculateAmorphousLaborSignal,
@@ -6885,14 +6885,21 @@ function hatchDueEggs(profile, name, nowMinute) {
         { birthPregnancy: pregnancies.get(egg), mode: egg.mode },
       );
       const gender = resolveHatchSex(egg, member) || record.gender;
-      const birth = progress < 1 ? { birth: { ...(record.birth || {}), hatchProgress: Math.round(progress * 1000) / 1000, ...(rescued ? { hatchRescued: true } : {}) } } : {};
-      return { ...record, ...birth, gender, id: createChildId(), age: (nowMinute - at) / 1440 / 365 };
+      const early = {};
+      if (progress < 1) {
+        const toll = getEarlyHatchToll(progress, egg.hatchDays);
+        const health = Number(record.birth?.healthRatio);
+        early.birth = { ...(record.birth || {}), hatchProgress: Math.round(progress * 1000) / 1000, ...(rescued ? { hatchRescued: true } : {}), frailDays: toll.frailDays,
+          ...(Number.isFinite(health) ? { healthRatio: Math.round(health * toll.healthFactor * 100) / 100 } : {}) };
+        early.birthWeightRatio = Math.round(clampNumber((Number(record.birthWeightRatio) || 1) * toll.weightFactor, 0.33, 3, 1) * 1000) / 1000;
+      }
+      return { ...record, ...early, gender, id: createChildId(), age: (nowMinute - at) / 1440 / 365 };
     });
     profile.children = [...(profile.children || []), ...newborns];
     linkNestedChildren(profile);
     const early = hatched.filter((item) => item.progress < 1);
     if (hatchedEggs) messages.unshift(`${name}的${hatchedEggs}枚蛋已孵化，${hatched.length - early.length}名幼体破壳而出`);
-    if (early.length) messages.push(`${name}有${early.length}名幼体提前离壳（发育约${[...new Set(early.map((item) => `${Math.floor(item.progress * 100)}%`))].join('、')}），偏弱，需要多照护`);
+    if (early.length) messages.push(`${name}有${early.length}名幼体提前离壳（发育约${[...new Set(early.map((item) => `${Math.floor(item.progress * 100)}%`))].join('、')}），体弱，约要${[...new Set(early.map((item) => getEarlyHatchToll(item.progress, item.egg.hatchDays).frailDays))].join('、')}天才追得上，需要多照护`);
   }
   if (lost.length) {
     recordLostEggs(profile, lost, 'exhausted');
@@ -7551,7 +7558,7 @@ export function describeLaborRecord(record) {
 /** 没孵到足期就离壳的，写进出生纪录；足期的回空字串 */
 function describeEarlyHatch(birth, detailed = false) {
   if (!(Number(birth.hatchProgress) < 1)) return '';
-  return `${birth.hatchRescued ? '破膜后保育离壳' : '提前破壳'}${detailed ? `（发育约 ${Math.floor(Number(birth.hatchProgress) * 100)}%）` : ''}`;
+  return `${birth.hatchRescued ? '破膜后保育离壳' : '提前破壳'}${detailed ? `（发育约 ${Math.floor(Number(birth.hatchProgress) * 100)}%${birth.frailDays > 0 ? `，虚弱期 ${birth.frailDays} 天` : ''}）` : ''}`;
 }
 
 /** 孩子的出生纪录文字：「第 2 胎（共 3 胎），孕 38 周早产，自然产，肩难产，出生健康 72%」 */
@@ -7575,6 +7582,12 @@ export function describeBirthNote(birth) {
   const mode = BIRTH_MODE_LABELS[birth.mode] || '';
   const order = Number.isInteger(birth.order) && Number.isInteger(birth.of) && birth.of > 1 ? `${birth.of} 胞胎中第 ${birth.order} 个出生` : '';
   return [`${term}${mode}`, birth.form === 'egg' ? '体外孵化' : '', describeEarlyHatch(birth), order].filter(Boolean).join('，');
+}
+
+/** 早孵的孩子现在还弱不弱：虚弱期内才有字，追上后回空字串 */
+export function describeFrailChild(child) {
+  const days = getFrailDaysLeft(child);
+  return days > 0 ? `体弱，要保暖、勤喂，约 ${days} 天后追上` : '';
 }
 
 /** 出生纪录：生产方式、出生孕龄与早产／过期、第几个出生、并发症、产伤、出生健康 */

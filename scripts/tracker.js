@@ -36,7 +36,7 @@ export { buildMovementCue } from './tools.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
 import { describeAfterbirthForPrompt, getGestationPools } from './tools.js';
 import { getFluidGrade } from './gestation_fluid.js';
-import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
+import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFrailChild, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
   buildRecentMessages,
@@ -1790,6 +1790,8 @@ function projectChildForPrompt(child) {
   for (const key of PROMPT_CHILD_FIELDS) if (child[key] !== undefined) view[key] = child[key];
   const birthNote = describeBirthNote(child.birth);
   if (birthNote) view.birthNote = birthNote;
+  const frail = describeFrailChild(child);
+  if (frail) view.frail = frail;
   return view;
 }
 
@@ -1987,7 +1989,7 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       if (eggs.length) {
         view.profile.hatchingEggList = eggs.map((egg) => ({ id: egg.id, race: [...new Set(egg.members.map((member) => member.race))].join('、'),
           care: describeEggCare(egg, name),
-          ...(egg.breach ? { rescue: listRescueStates(egg, minutesPassed) } : { daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)) }),
+          ...(egg.breach ? { rescue: listRescueStates(egg, minutesPassed) } : { daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)), ...(egg.pretermDays > 0 ? { pretermExtraDays: egg.pretermDays } : {}) }),
           ...(describeEggOutlook(egg, minutesPassed) ? { risk: describeEggOutlook(egg, minutesPassed) } : {}) }));
       }
       // 袋里的蛋照实际由谁带着，不看是谁生的

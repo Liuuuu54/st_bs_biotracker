@@ -39,6 +39,16 @@ export function getEggHatchDays(egg) {
   return Math.max(1, ...(egg?.members || []).map((member) => getRaceHatchDays(member?.race, member?.bloodline)));
 }
 
+/** 自身有效孕龄满 37 周（人类换算）才算足月，与出生纪录的早产界线相同 */
+const TERM_DAYS = 259;
+
+/** 早产的蛋要多孵几天：离足月还差的发育照这一族的孕速换回真实天数，在肚子里少待多久就在壳里补多久 */
+function getPretermDays(member) {
+  if (!Number.isFinite(member?.ownDays)) return 0;
+  const speed = Number(getMergedRacePhysiologyProfile(member.race, member.bloodline)?.gestationSpeciesSpeed) || 1;
+  return Math.max(0, TERM_DAYS - member.ownDays) / speed;
+}
+
 export function isHatchableEgg(egg) {
   return Array.isArray(egg?.members) && egg.members.length > 0 && egg.members.every((member) => member?.embryoId != null);
 }
@@ -54,7 +64,11 @@ export function createEggId(egg, pregnancyKey) {
 
 export function startEggTiming(egg, minute) {
   const at = Math.max(0, Math.round(Number(minute) || 0));
-  return Object.assign(egg, { laidAtMinute: at, settledAtMinute: at, incubatedDays: 0, hatchDays: getEggHatchDays(egg) });
+  const base = getEggHatchDays(egg);
+  // 同壳的照最慢的那一胎：各自的孵期加上各自欠的天数再比
+  const hatchDays = Math.max(base, ...egg.members.map((member) => getRaceHatchDays(member.race, member.bloodline) + Math.round(getPretermDays(member))));
+  delete egg.pretermDays;
+  return Object.assign(egg, { laidAtMinute: at, settledAtMinute: at, incubatedDays: 0, hatchDays, ...(hatchDays > base ? { pretermDays: hatchDays - base } : {}) });
 }
 
 // ---- 孵法 ----
@@ -275,7 +289,27 @@ export function describeEggStatus(egg, minute) {
       ? `${state.inCare ? '' : '保育'}约 ${state.daysLeft} 天可离壳` : '保育额度也不够'}`).join('；')}`;
   }
   const days = getEggRemainingDays(egg, minute);
-  return describeEggOutlook(egg, minute) || (days > 0 ? `约剩 ${Math.ceil(days)} 天` : '即将破壳');
+  const preterm = egg.pretermDays > 0 ? `，早产，孵期加长 ${egg.pretermDays} 天` : '';
+  return `${describeEggOutlook(egg, minute) || (days > 0 ? `约剩 ${Math.ceil(days)} 天` : '即将破壳')}${preterm}`;
+}
+
+// ---- 早孵幼体的虚弱 ----
+
+/** 壳外追赶发育比在壳里慢，缺的孵化天数要花几倍时间补回来 */
+const FRAIL_CATCH_UP = 2;
+/** 缺一成发育，出生健康少两成 */
+const FRAIL_HEALTH_LOSS = 2;
+
+/** 没孵满就离壳的代价：progress 是离壳时的发育进度。孩子没有逐日健康，虚弱期满就追上，不会自己恶化 */
+export function getEarlyHatchToll(progress, hatchDays) {
+  const gap = Math.min(1, Math.max(0, 1 - progress));
+  return { frailDays: Math.max(1, Math.round(gap * hatchDays * FRAIL_CATCH_UP)), healthFactor: Math.max(0, 1 - gap * FRAIL_HEALTH_LOSS), weightFactor: progress };
+}
+
+/** 还要虚弱几天；已经追上或不是早孵的回 0。age 是孩子的年龄（年） */
+export function getFrailDaysLeft(child) {
+  const total = Number(child?.birth?.frailDays);
+  return total > 0 ? Math.max(0, Math.ceil(total - (Number(child.age) || 0) * 365 - 1e-6)) : 0;
 }
 
 // ---- 温度决定性别 ----

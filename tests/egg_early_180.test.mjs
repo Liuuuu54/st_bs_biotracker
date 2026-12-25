@@ -92,7 +92,7 @@ test('发育够了破膜就提前破壳：年龄从那一刻算，出生纪录�
   pass(chat, 94);
   assert.match(P(chat).notify.secondly, /提前离壳（发育约88%）/);
   const { birth } = P(chat).children[0];
-  assert.match(describeBirthRecord(birth), /提前破壳（发育约 88%）/);
+  assert.match(describeBirthRecord(birth), /提前破壳（发育约 88%，虚弱期 22 天）/);
   assert.match(describeBirthNote(birth), /提前破壳/);
 });
 
