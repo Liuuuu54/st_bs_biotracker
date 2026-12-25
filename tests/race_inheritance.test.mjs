@@ -191,9 +191,9 @@ test('内建名录共 180 个物种，新增种族进入正确胚胎分组', () 
   assert.equal(getRacePhysiologyProfile('腔棘鱼').gestationSpeciesSpeed, 0.15, '腔棘鱼约 5 年');
 });
 
-test('十八个雄核与二十一个雌核种族配置完整', () => {
-  const paternal = ['哥布林', '深潜者', '海马族', '怪兽类', '怪鸟类', '怪鱼类', '拜亚基', '月兔族', '鸡蛇族', '沙虫族', '巨魔', '怪虫类', '怪爬虫类', '玛坦戈', '蜻蛉族', '陆行鸟', '禾灵', '镜灵'];
-  const maternal = ['媚魔', '夢魔', '图帕', '星繭族', '群居虫人', '梅杜莎', '华根蕴果', '核焰族', '爱那温', '赛壬', '炉蚜', '阿拉克涅', '斯库拉', '鬣狗族', '宁芙', '杜鹃族', '灯笼鱼族', '景天族', '蜾捻族', '黑森幼体', '蚊族'];
+test('二十二个雄核与二十二个雌核种族配置完整', () => {
+  const paternal = ['哥布林', '深潜者', '海马族', '怪兽类', '怪鸟类', '怪鱼类', '拜亚基', '月兔族', '鸡蛇族', '沙虫族', '巨魔', '怪虫类', '怪爬虫类', '玛坦戈', '蜻蛉族', '陆行鸟', '禾灵', '镜灵', '本耶普', '卡律布狄斯', '凯尔派', '廷达洛斯猎犬'];
+  const maternal = ['媚魔', '夢魔', '图帕', '星繭族', '群居虫人', '梅杜莎', '华根蕴果', '核焰族', '爱那温', '赛壬', '炉蚜', '阿拉克涅', '斯库拉', '鬣狗族', '宁芙', '杜鹃族', '灯笼鱼族', '景天族', '蜾捻族', '黑森幼体', '蚊族', '阳螺'];
   for (const race of paternal) {
     assert.equal(getRaceInheritanceMode(race), RACE_INHERITANCE_MODES.PATERNAL, race);
   }
@@ -202,12 +202,17 @@ test('十八个雄核与二十一个雌核种族配置完整', () => {
   }
   assert.equal(
     ALL_BUILTIN_RACES.filter((race) => getRaceInheritanceMode(race) === RACE_INHERITANCE_MODES.PATERNAL).length,
-    18,
+    22,
   );
   assert.equal(
     ALL_BUILTIN_RACES.filter((race) => getRaceInheritanceMode(race) === RACE_INHERITANCE_MODES.MATERNAL).length,
-    21,
+    22,
   );
+  for (const beastRace of ['飞天水螅', '廷达洛斯猎犬', '黑森幼体', '太岁']) {
+    assert.equal(getRacePhysiologyProfile(beastRace).bodyPlan, 'beast', beastRace);
+  }
+  assert.equal(getRacePhysiologyProfile('本耶普').bodyPlan, 'hybrid', '本耶普为类拉米亚半人形');
+  assert.equal(getRacePhysiologyProfile('飞棍').bodyPlan, 'humanoid', '飞棍为蜉蝣亚人');
 });
 
 test('精方与卵方核型依完整九格矩阵决定胎儿种族', () => {
