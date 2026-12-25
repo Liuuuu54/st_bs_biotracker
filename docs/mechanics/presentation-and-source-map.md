@@ -20,12 +20,15 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 
 待孵清單按蛋顯示進度。符合溫度判性的成員在離殼前顯示「未定」，早孵者在追上進度前顯示體弱。[體外孵蛋](pregnancy-and-labor.md#體外孵蛋)
 
+1.8.1 起，卵方狀態頁的症狀列可顯示「痔疮」「脱肛」「肛裂」小標，外陰圖目前沒有對應的肛門畫面。精方卡在「经历与关系」列出經歷，扶她的精方段另有「插入方初次」，卵方經歷頁在細節開啟且有獨立肛門時顯示「肛门初次」。[追蹤頁與調試表單](../../index.js)。
+
 ## 模組索引
 
 | 模組 | 責任 |
 | --- | --- |
 | [index.js](../../index.js) | 擴充入口、設定與 PDA 介面接線。 |
 | [host.js](../../scripts/host.js) | SillyTavern、TauriTavern、Luker 的聊天、設定、世界書與保存介面。 |
+| [anal_prolapse.js](../../scripts/anal_prolapse.js) | 獨立肛門的脫肛、肛裂、回復與處置，以及排便折扣、憋忍與症狀小標。 |
 | [egg_incubation.js](../../scripts/egg_incubation.js) | 孵期、代孵、溫度判性、內膜磨損、保育與早孵體弱。 |
 | [self_test.js](../../scripts/self_test.js) | 自行驗孕等級、訊息關鍵詞與驗出時機。 |
 | [state.js](../../scripts/state.js) | 預設值、正規化、角色與聊天狀態、訊息簽名及快照。 |
