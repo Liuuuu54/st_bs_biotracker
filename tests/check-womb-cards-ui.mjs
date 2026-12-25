@@ -59,6 +59,8 @@ const server = createServer((request, response) => {
         {members:[{race:'鸟人',memory:['内部记忆']},{race:'鸟人'}],shellMaturity:0.6382},
         {members:[{embryoId:3,race:'龙族'}],settledAtMinute:0,incubatedDays:7,hatchDays:28},
         {members:[{race:'精灵'},{race:'海马族'}]},
+        {members:[{embryoId:4,race:'龟族',health:50,reserve:0.78}],settledAtMinute:0,incubatedDays:0,hatchDays:100,shellIntegrity:0.1,membrane:1},
+        {members:[{embryoId:5,race:'龟族',health:50,reserve:0.78},{embryoId:6,race:'龟族',health:0,reserve:0,rescue:{settledAt:0,gained:0}}],settledAtMinute:0,incubatedDays:70,hatchDays:100,shellIntegrity:0.01,membrane:0,breach:true},
       ];
       chatState.characters.待孵=mother;
       const mixed = {...structuredClone(mother),name:'混合产后'};
@@ -303,8 +305,8 @@ try {
       return {text:section.textContent,rows:section.querySelectorAll('li').length,overflow:section.scrollWidth-section.clientWidth,
         interactive:!!section.querySelector('button,input,a'),summary:document.querySelector('.bs-bt-track-lineage-row').textContent};
     })()`);
-    if(eggView.rows!==3 || eggView.overflow>1 || eggView.interactive || !eggView.summary.includes('尚未计入子女')
-       || !['每枚各自孵化，到期破壳','约剩 21 天','尚未开始计时','3 枚 · 共 5 胎','同壳 2 胎','鸟人','龙族','精灵、海马族'].every(t=>eggView.text.includes(t))
+    if(eggView.rows!==5 || eggView.overflow>1 || eggView.interactive || !eggView.summary.includes('尚未计入子女')
+       || !['每枚各自孵化，到期破壳','约剩 21 天','尚未开始计时','5 枚 · 共 8 胎','天后失守，届时可提前破壳','5号待决定，保育约 10 天可离壳','6号保育中，保育额度也不够','同壳 2 胎','鸟人','龙族','精灵、海马族'].every(t=>eggView.text.includes(t))
        || /内部记忆|0.6382/.test(eggView.text))throw Error(JSON.stringify(eggView));
     await shot('eggs-'+width);
     await evaluate(`selectMother('混合产后');document.querySelector('[data-track-tab="experience"]').click()`);

@@ -1156,6 +1156,7 @@ export function buildMainFlowCueBlock(cuesInput, styleInput = '', options = {}) 
 }
 
 export function projectHatchingEggs(profile) {
+  delete profile.lostEggs; // 只是纪录，发生当下已另外通知
   if (typeof profile.hatchingEggs === 'string') return;
   // 待孵蛋交接含原始记忆、编号与壳膜数值，提示只需要知道有几枚、各有几胎。
   const eggs = profile.hatchingEggs;
@@ -1163,7 +1164,8 @@ export function projectHatchingEggs(profile) {
     const counts = eggs.map(egg => egg?.members?.length ? `${egg.members.length}胎` : '胎数未知');
     const cared = new Map();
     for (const egg of eggs) if (egg?.care && getEggCare(egg).site !== 'environment') cared.set(describeEggCare(egg), (cared.get(describeEggCare(egg)) || 0) + 1);
-    profile.hatchingEggs = `待孵蛋${eggs.length}枚（${counts.join('、')}）${[...cared].map(([text, count]) => `；${text}${count}枚`).join('')}`;
+    const breached = eggs.filter((egg) => egg?.breach).length;
+    profile.hatchingEggs = `待孵蛋${eggs.length}枚（${counts.join('、')}）${[...cared].map(([text, count]) => `；${text}${count}枚`).join('')}${breached ? `；${breached}枚内膜已破，幼体还不能离壳，等人保育` : ''}`;
   } else {
     delete profile.hatchingEggs;
   }

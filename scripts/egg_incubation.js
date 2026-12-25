@@ -61,11 +61,11 @@ export function startEggTiming(egg, minute) {
 // egg.care = { site, holder, heat }；没有就是环境孵。holder 是角色名，null 表示产下它的母体本人。
 // heat 是剧情指定的冷热，null 跟季节。蛋一直只存在母体名下，袋里有哪些蛋由这里反查。
 
-/** speed：孵化速度；heat：冷热偏移打几折 */
+/** speed：孵化速度；heat：冷热偏移打几折；wear：内膜损耗打几折 */
 export const EGG_SITES = Object.freeze({
-  environment: { label: '环境孵', speed: 1, heat: 1 },
-  brood: { label: '抱孵', speed: 1, heat: 0.5 },
-  pouch: { label: '袋孵', speed: 1.5, heat: 0.5 },
+  environment: { label: '环境孵', speed: 1, heat: 1, wear: 1 },
+  brood: { label: '抱孵', speed: 1, heat: 0.5, wear: 1 },
+  pouch: { label: '袋孵', speed: 1.5, heat: 0.5, wear: 0.7 },
 });
 /** 产后预设由母体自己袋孵的种族（有育儿袋时）；其他有袋种族照样放在环境里 */
 const SELF_POUCH_RACES = new Set(['足具虫族', '甲壳族']);
@@ -84,7 +84,10 @@ export function isSelfPouchRace(race, bloodline = null) {
 /** 换孵法之前先把旧孵法结清到 minute，进度与冷热都不重算 */
 export function settleEgg(egg, minute, cal) {
   const at = Math.max(egg.settledAtMinute, Math.round(Number(minute) || 0));
-  return { ...accrueEggHeat(egg, at, cal), incubatedDays: getEggIncubatedDays(egg, at), settledAtMinute: at };
+  const settled = { ...accrueEggHeat(egg, at, cal), incubatedDays: getEggIncubatedDays(egg, at), settledAtMinute: at };
+  if (Number.isFinite(egg.membrane)) settled.membrane = getEggMembrane(egg, at);
+  if (egg.breach) settled.members = egg.members.map((member) => (member.rescue ? { ...member, rescue: { settledAt: at, gained: getRescueGain(egg, member, at) } } : member));
+  return settled;
 }
 
 /** 这个角色的袋里现在有几颗蛋（含替别人孵的） */
@@ -100,17 +103,160 @@ export function describeEggCare(egg, owner = '本人') {
 }
 
 export function getEggIncubatedDays(egg, minute) {
+  if (egg.breach) return egg.incubatedDays; // 破膜后整颗停住，往后只算各成员的保育
   const passed = Math.max(0, Number(minute) - egg.settledAtMinute) * getEggSpeed(egg) / MINUTES_PER_DAY;
   return Math.min(egg.hatchDays, egg.incubatedDays + passed);
 }
 
-/** 破壳的那一分钟 */
+/** 足期破壳的那一分钟；内膜撑不到那时的看 getEggBreach */
 export function getEggHatchMinute(egg) {
   return egg.settledAtMinute + Math.ceil((egg.hatchDays - egg.incubatedDays) * MINUTES_PER_DAY / getEggSpeed(egg) - 1e-6);
 }
 
 export function getEggRemainingDays(egg, minute) {
-  return hasEggTiming(egg) ? Math.max(0, getEggHatchMinute(egg) - Number(minute)) / MINUTES_PER_DAY : null;
+  return hasEggTiming(egg) && !egg.breach ? Math.max(0, getEggHatchMinute(egg) - Number(minute)) / MINUTES_PER_DAY : null;
+}
+
+// ---- 内膜与早孵 ----
+// 壳伤重的蛋，内膜随孵化进度变薄。撑不到足期时只看破膜那一刻：发育够的提前破壳，
+// 不够的停在原地等人决定保育或放弃，不会因为时间过去就自己死掉。没有 membrane 的蛋（旧存档）不会失守。
+
+const WEAR_BASE = 1.5;
+/** 壳完整度到这里就完全不耗内膜 */
+const WEAR_SAFE_INTEGRITY = 0.75;
+/** 保育最多再撑多少发育进度 */
+export const RESCUE_LIMIT = 0.12;
+const PROGRESS_EPSILON = 1e-9;
+const toRatio = (value, full) => Math.min(1, Math.max(0, Number(value) || 0) / full);
+const minutesFor = (egg, days) => Math.ceil(days * MINUTES_PER_DAY / getEggSpeed(egg) - 1e-6);
+
+/** 每孵完一整颗蛋的进度要耗掉多少内膜 */
+function getEggWear(egg) {
+  return WEAR_BASE * Math.max(0, 1 - toRatio(egg.shellIntegrity, WEAR_SAFE_INTEGRITY)) ** 2 * EGG_SITES[getEggCare(egg).site].wear;
+}
+
+/** 当下的内膜（0–1）；没有记录的回 null */
+export function getEggMembrane(egg, minute) {
+  if (!Number.isFinite(egg.membrane)) return null;
+  return Math.max(0, egg.membrane - getEggWear(egg) * (getEggIncubatedDays(egg, minute) - egg.incubatedDays) / egg.hatchDays);
+}
+
+/** 照现在的孵法，内膜在足期前失守的时刻与当时孵了几天；撑得到就回 null */
+export function getEggBreach(egg) {
+  if (egg.breach) return { minute: egg.settledAtMinute, days: egg.incubatedDays };
+  if (!Number.isFinite(egg.membrane)) return null;
+  const wear = getEggWear(egg);
+  const lasts = egg.membrane <= PROGRESS_EPSILON ? 0 : wear > 0 ? egg.membrane / wear * egg.hatchDays : Infinity;
+  if (lasts >= egg.hatchDays - egg.incubatedDays - PROGRESS_EPSILON) return null;
+  const minute = egg.settledAtMinute + minutesFor(egg, lasts);
+  // 同一分钟算足期
+  return minute < getEggHatchMinute(egg) ? { minute, days: egg.incubatedDays + lasts } : null;
+}
+
+/** 离壳后能自己活下来的最低发育进度：健康差、卵黄少的要再长久一点 */
+export function getLeaveProgress(member) {
+  return 0.8 + 0.1 * (1 - toRatio(member?.health, 50)) + 0.05 * (1 - toRatio(member?.reserve, 0.78));
+}
+
+const canLeaveAt = (egg, member, days) => days / egg.hatchDays >= getLeaveProgress(member) - PROGRESS_EPSILON;
+
+/** 已破膜的蛋里，这名成员还差多少、保育够不够 */
+export function getRescuePlan(egg, member) {
+  const gap = Math.max(0, getLeaveProgress(member) - egg.incubatedDays / egg.hatchDays);
+  const canLive = gap <= RESCUE_LIMIT + PROGRESS_EPSILON;
+  return { gap, canLive, days: (canLive ? gap : RESCUE_LIMIT) * egg.hatchDays };
+}
+
+/** 保育已经多长了几天，照孵法的速度算，用完额度为止 */
+function getRescueGain(egg, member, minute) {
+  const passed = Math.max(0, minute - member.rescue.settledAt) * getEggSpeed(egg) / MINUTES_PER_DAY;
+  return Math.min(getRescuePlan(egg, member).days, member.rescue.gained + passed);
+}
+
+const getRescueEndMinute = (egg, member) => member.rescue.settledAt + minutesFor(egg, getRescuePlan(egg, member).days - member.rescue.gained);
+
+/** 开始保育；已经在保育的不动，额度不会刷新 */
+export function startRescue(member, minute) {
+  return member.rescue ? member : { ...member, rescue: { settledAt: Math.round(minute), gained: 0 } };
+}
+
+/**
+ * 把一颗蛋算到 minute。回传还留在壳里的 egg（全部离壳或没了就是 null）、
+ * hatched／lost（各附发生的那一分钟与当时的发育进度）、breached（这次才破膜）。
+ */
+export function resolveEgg(egg, minute) {
+  const hatched = [];
+  const lost = [];
+  let current = egg;
+  const breach = getEggBreach(egg);
+  if (!breach) {
+    const at = getEggHatchMinute(egg);
+    if (at > minute) return { egg, hatched, lost, breached: false };
+    return { egg: null, hatched: egg.members.map((member) => ({ member, at, progress: 1 })), lost, breached: false };
+  }
+  if (breach.minute > minute) return { egg, hatched, lost, breached: false };
+  const breached = !egg.breach;
+  if (breached) current = { ...egg, membrane: 0, incubatedDays: breach.days, settledAtMinute: breach.minute, breach: true };
+  const progress = breach.days / egg.hatchDays;
+  const members = current.members.filter((member) => {
+    if (canLeaveAt(current, member, breach.days)) {
+      hatched.push({ member, at: breach.minute, progress });
+      return false;
+    }
+    if (!member.rescue || getRescueEndMinute(current, member) > minute) return true;
+    const plan = getRescuePlan(current, member);
+    (plan.canLive ? hatched : lost).push({ member, at: getRescueEndMinute(current, member), progress: progress + plan.days / egg.hatchDays, rescued: true });
+    return false;
+  });
+  return { egg: members.length ? { ...current, members } : null, hatched, lost, breached };
+}
+
+/** 预计破膜时最糟的那名成员：early 可以提前破壳、rescue 要保育、lost 保育也不够 */
+function getBreachOutcome(egg, breach) {
+  const then = { ...egg, incubatedDays: breach.days };
+  const outcomes = egg.members.map((member) => (canLeaveAt(egg, member, breach.days) ? 'early' : getRescuePlan(then, member).canLive ? 'rescue' : 'lost'));
+  return ['lost', 'rescue', 'early'].find((outcome) => outcomes.includes(outcome));
+}
+
+const OUTCOME_TEXT = Object.freeze({ early: '届时可提前破壳', rescue: '届时需要保育', lost: '届时保育也不够' });
+const OUTCOME_RANK = Object.freeze({ lost: 0, rescue: 1, early: 2, term: 3 });
+const ceilDays = (days) => Math.max(1, Math.ceil(days - 1e-9));
+
+/** 照现在的孵法会不会提前破膜；换袋孵会比较好就一并说 */
+export function describeEggOutlook(egg, minute) {
+  const breach = egg.breach ? null : getEggBreach(egg);
+  if (!breach) return '';
+  const outcome = getBreachOutcome(egg, breach);
+  let advice = '';
+  if (getEggCare(egg).site !== 'pouch') {
+    const pouched = { ...egg, incubatedDays: getEggIncubatedDays(egg, minute), membrane: getEggMembrane(egg, minute), settledAtMinute: Math.max(egg.settledAtMinute, minute), care: { site: 'pouch' } };
+    const later = getEggBreach(pouched);
+    const better = later ? getBreachOutcome(pouched, later) : 'term';
+    if (OUTCOME_RANK[better] > OUTCOME_RANK[outcome]) advice = `，改袋孵${{ term: '可撑到足期', early: '可撑到能提前破壳', rescue: '还来得及保育' }[better]}`;
+  }
+  return `内膜约 ${ceilDays((breach.minute - minute) / MINUTES_PER_DAY)} 天后失守，${OUTCOME_TEXT[outcome]}${advice}`;
+}
+
+/** 破膜后还在壳里的成员，各自的预后；memberId 就是胚胎编号 */
+export function listRescueStates(egg, minute) {
+  if (!egg.breach) return [];
+  return egg.members.map((member) => {
+    const plan = getRescuePlan(egg, member);
+    const left = plan.days - (member.rescue ? getRescueGain(egg, member, minute) : 0);
+    return { memberId: member.embryoId, inCare: Boolean(member.rescue), canLive: plan.canLive, daysLeft: ceilDays(left / getEggSpeed(egg)) };
+  });
+}
+
+/** 画面、提示词与工具回传共用的一句近况 */
+export function describeEggStatus(egg, minute) {
+  if (!hasEggTiming(egg)) return '尚未开始计时';
+  if (egg.breach) {
+    const states = listRescueStates(egg, minute);
+    return `内膜已破，${states.map((state) => `${states.length > 1 ? `${state.memberId}号` : ''}${state.inCare ? '保育中' : '待决定'}，${state.canLive
+      ? `${state.inCare ? '' : '保育'}约 ${state.daysLeft} 天可离壳` : '保育额度也不够'}`).join('；')}`;
+  }
+  const days = getEggRemainingDays(egg, minute);
+  return describeEggOutlook(egg, minute) || (days > 0 ? `约剩 ${Math.ceil(days)} 天` : '即将破壳');
 }
 
 // ---- 温度决定性别 ----
@@ -160,7 +306,7 @@ export function assignSexRoll(member, fetus, eggId, pregnancyKey) {
 export function accrueEggHeat(egg, minute, cal) {
   if (!hasEggTiming(egg) || !egg.members.some((member) => Number.isFinite(member.sexRoll))) return egg;
   const heat = egg.heat || { through: egg.settledAtMinute, cool: 0, hot: 0 };
-  const until = Math.min(minute, getEggHatchMinute(egg));
+  const until = egg.breach ? heat.through : Math.min(minute, getEggBreach(egg)?.minute ?? Infinity, getEggHatchMinute(egg));
   if (!(until > heat.through)) return egg;
   const care = getEggCare(egg);
   const { speed, heat: factor } = EGG_SITES[care.site];

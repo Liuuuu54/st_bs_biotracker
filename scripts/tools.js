@@ -173,7 +173,7 @@ import {
   shellFloor, resolveEggBirthForm, buildHatchHandoff, isShellStarted, applyShellNodeWear, getEggPassageForm, resolveEggKnock, capEggKnockPressure, applyEggImpact, EGG_SIBLING_PUSH_DAMAGE, getDrugShellRepair, getOffscreenEggDamage, getEggDemand, getEggDepositionHealthDelta,
 } from './egg_development.js';
 import { hasPouch } from './belly_pouch.js';
-import { EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, getEggRemainingDays, isSelfPouchRace, settleEgg, getDisclosedFetusSex, getEggHatchMinute, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
+import { describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, isSelfPouchRace, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
 import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
 import { getOrganStorageModifiers, getStorageModifiers } from './placenta_conversion.js';
 import { getMaternalActivity, getCoreConversionFactor, calculateAmorphousLaborSignal,
@@ -6848,39 +6848,71 @@ function buildChildRecord(profile, fetus, { birthPregnancy, mode, order, total }
 function hatchDueEggs(profile, name, nowMinute) {
   if (!Array.isArray(profile.hatchingEggs) || !profile.hatchingEggs.length) return;
   const remaining = [];
-  const due = [];
+  const hatched = [];
+  const lost = [];
+  const messages = [];
+  let hatchedEggs = 0;
   const calendar = getActiveCalendar();
   for (const pending of profile.hatchingEggs) {
     const egg = accrueEggHeat(pending, nowMinute, calendar);
     if (!isHatchableEgg(egg)) remaining.push(egg);
     // 没有计时资料的蛋从这一刻起算，不猜它孵了多久
     else if (!hasEggTiming(egg)) remaining.push(startEggTiming({ ...egg, id: egg.id || createEggId(egg, egg.birthPregnancy || createChildId()) }, nowMinute));
-    else if (getEggHatchMinute(egg) <= nowMinute) due.push(egg);
-    else remaining.push(egg);
+    else {
+      const result = resolveEgg(egg, nowMinute);
+      hatched.push(...result.hatched.map((item) => ({ ...item, egg })));
+      lost.push(...result.lost.map((item) => ({ ...item, egg })));
+      if (result.hatched.some((item) => item.progress >= 1)) hatchedEggs += 1;
+      if (!result.egg) continue;
+      if (result.breached) messages.push(`${name}有1枚蛋的内膜破了，壳里${result.egg.members.length}名幼体还不能自己离壳，${describeEggStatus(result.egg, nowMinute)}`);
+      // 撑不到足期的只提醒一次，换孵法时工具会回报新的预估
+      const outlook = result.egg.warned ? '' : describeEggOutlook(result.egg, nowMinute);
+      if (outlook) messages.push(`${name}有1枚蛋壳伤较重，${outlook}`);
+      remaining.push(outlook ? { ...result.egg, warned: true } : result.egg);
+    }
   }
   if (remaining.length) profile.hatchingEggs = remaining;
   else delete profile.hatchingEggs;
-  if (!due.length) return;
-  due.sort((a, b) => getEggHatchMinute(a) - getEggHatchMinute(b));
-  const newborns = due.flatMap((egg) => {
-    const birthPregnancy = egg.birthPregnancy || createChildId();
-    const age = (nowMinute - getEggHatchMinute(egg)) / 1440 / 365;
-    return egg.members.map((member) => {
+  if (hatched.length) {
+    hatched.sort((a, b) => a.at - b.at);
+    const pregnancies = new Map();
+    const newborns = hatched.map(({ egg, member, at, progress, rescued }) => {
+      if (!pregnancies.has(egg)) pregnancies.set(egg, egg.birthPregnancy || createChildId());
       // 旧存档只有交接资料，不借用下一次妊娠的孕日或事件。
       const record = member.childRecord ?? buildChildRecord(
         { pregnant: { effectivePregnantDays: member.ownDays } },
         { ...member, memories: member.memory, companionEggCount: member.birthCompanionEggCount, eggBirth: { form: 'egg' } },
-        { birthPregnancy, mode: egg.mode },
+        { birthPregnancy: pregnancies.get(egg), mode: egg.mode },
       );
       const gender = resolveHatchSex(egg, member) || record.gender;
-      return { ...record, gender, id: createChildId(), age };
+      const birth = progress < 1 ? { birth: { ...(record.birth || {}), hatchProgress: Math.round(progress * 1000) / 1000, ...(rescued ? { hatchRescued: true } : {}) } } : {};
+      return { ...record, ...birth, gender, id: createChildId(), age: (nowMinute - at) / 1440 / 365 };
     });
-  });
-  profile.children = [...(profile.children || []), ...newborns];
-  linkNestedChildren(profile);
-  const message = `${name}的${due.length}枚蛋已孵化，${newborns.length}名幼体破壳而出`;
-  profile.notify = { ...(profile.notify || {}), secondly: [profile.notify?.secondly, message].filter(Boolean).join('；') };
-  noteNarrativeEvent(profile, message);
+    profile.children = [...(profile.children || []), ...newborns];
+    linkNestedChildren(profile);
+    const early = hatched.filter((item) => item.progress < 1);
+    if (hatchedEggs) messages.unshift(`${name}的${hatchedEggs}枚蛋已孵化，${hatched.length - early.length}名幼体破壳而出`);
+    if (early.length) messages.push(`${name}有${early.length}名幼体提前离壳（发育约${[...new Set(early.map((item) => `${Math.floor(item.progress * 100)}%`))].join('、')}），偏弱，需要多照护`);
+  }
+  if (lost.length) {
+    recordLostEggs(profile, lost, 'exhausted');
+    messages.push(`${name}有${lost.length}名幼体保育到最后仍没能离壳，没有活下来`);
+  }
+  addEggNotice(profile, messages);
+}
+
+function addEggNotice(profile, messages) {
+  if (!messages.length) return;
+  profile.notify = { ...(profile.notify || {}), secondly: [profile.notify?.secondly, ...messages].filter(Boolean).join('；') };
+  for (const message of messages) noteNarrativeEvent(profile, message);
+}
+
+/** 没能离壳的留一笔纪录，不算子女。reason：exhausted 保育额度用完、declined 放弃 */
+function recordLostEggs(profile, lost, reason) {
+  profile.lostEggs = [...(Array.isArray(profile.lostEggs) ? profile.lostEggs : []), ...lost.map(({ egg, member, at, progress }) => ({
+    eggId: egg.id, embryoId: member.embryoId, race: member.race, birthPregnancy: egg.birthPregnancy ?? null,
+    minute: at, progress: Math.round(progress * 1000) / 1000, reason,
+  }))];
 }
 
 /** 孵蛋的人还能不能照原样孵：人还在、没被吞进子宫，袋孵的还要有育儿袋。回传不行的原因，可以就是空字串 */
@@ -6913,13 +6945,20 @@ export function reconcileEggCare(chatState) {
   }
 }
 
-/** bsIncubateEgg：换孵法、换人或换冷热。先全部检查过才动，任何一颗不行就整批不改 */
+/** bsIncubateEgg：换孵法、换人或换冷热，破膜后保育或放弃。先全部检查过才动，任何一颗不行就整批不改 */
 function applyIncubateEgg(chatState, args) {
   const skip = (reason) => ({ applied: false, message: `bsIncubateEgg skipped: ${reason}` });
   const ids = [...new Set((Array.isArray(args?.eggIds) ? args.eggIds : [args?.eggIds]).map((id) => String(id ?? '').trim()).filter(Boolean))];
   if (!ids.length) return skip('eggIds 必填，照 hatchingEggList 的 id。');
   const given = (key) => args[key] !== undefined && args[key] !== null && String(args[key]).trim() !== '';
-  if (!given('site') && !given('heat') && !given('holder')) return skip('site、holder、heat 至少给一项。');
+  const caring = given('site') || given('heat') || given('holder');
+  const rescue = args.rescue === true;
+  const decline = args.decline === true;
+  if (!caring && !rescue && !decline) return skip('site、holder、heat、rescue、decline 至少给一项。');
+  if (decline && (rescue || caring)) return skip('decline 是放弃，不能同时保育或换孵法。');
+  const memberIds = new Set((Array.isArray(args.memberIds) ? args.memberIds : given('memberIds') ? [args.memberIds] : []).map(Number));
+  if (memberIds.size && !rescue && !decline) return skip('memberIds 只配合 rescue 或 decline。');
+  if (memberIds.size && ids.length > 1) return skip('给 memberIds 时一次只能指一颗蛋。');
   if (given('site') && !Object.hasOwn(EGG_SITES, args.site)) return skip(`site 必须是 ${Object.keys(EGG_SITES).join('、')}。`);
   if (given('heat') && !Object.hasOwn(SEASON_HEATS, args.heat)) return skip(`heat 必须是 ${Object.keys(SEASON_HEATS).join('、')}。`);
   const now = Math.max(0, Number(chatState.minutesPassed) || 0);
@@ -6930,27 +6969,54 @@ function applyIncubateEgg(chatState, args) {
       .some((egg) => egg?.id === id && isHatchableEgg(egg) && hasEggTiming(egg)));
     if (matches.length !== 1) return skip(`找不到待孵蛋 ${id}（可能已经破壳）。`);
     const [owner, item] = matches[0];
-    const before = getEggCare(item.profile.hatchingEggs.find((egg) => egg.id === id));
+    const egg = item.profile.hatchingEggs.find((entry) => entry.id === id);
+    let targets = null;
+    if (rescue || decline) {
+      if (!egg.breach) return skip(`${id} 的内膜还没破，不需要保育或放弃。`);
+      const unknown = [...memberIds].filter((memberId) => !egg.members.some((member) => member.embryoId === memberId));
+      if (unknown.length) return skip(`${id} 里没有编号 ${unknown.join('、')} 的幼体。`);
+      targets = new Set(egg.members.filter((member) => (!memberIds.size || memberIds.has(member.embryoId)) && (decline || !member.rescue)).map((member) => member.embryoId));
+    }
+    const before = getEggCare(egg);
+    if (!caring) {
+      if (targets.size) plans.set(id, { owner, care: null, targets });
+      continue;
+    }
     const site = given('site') ? args.site : before.site;
     if (site === 'environment' && holderArg) return skip('环境孵没有孵化者，不要给 holder；要由人孵就用 brood 或 pouch。');
     const holder = site === 'environment' ? owner : holderArg || (site === before.site && before.holder) || owner;
     const problem = site === 'environment' ? '' : getHolderProblem(chatState, holder, site);
     if (problem) return skip(`${problem}，不能${EGG_SITES[site].label}。`);
     const care = { site, holder: holder === owner ? null : holder, heat: given('heat') ? args.heat : null };
-    if (['site', 'holder', 'heat'].some((key) => care[key] !== before[key])) plans.set(id, { owner, care });
+    if (['site', 'holder', 'heat'].some((key) => care[key] !== before[key]) || targets?.size) plans.set(id, { owner, care, targets });
   }
-  if (!plans.size) return skip('这些蛋已经是这样孵了。');
+  if (!plans.size) return skip(rescue ? '已经在保育了，额度不会重新计算。' : '这些蛋已经是这样孵了。');
   const calendar = getActiveCalendar();
   const done = [];
   for (const owner of new Set([...plans.values()].map((plan) => plan.owner))) {
     const next = cloneValue(chatState.characters[owner]);
-    next.profile.hatchingEggs = next.profile.hatchingEggs.map((egg) => {
+    const lost = [];
+    next.profile.hatchingEggs = next.profile.hatchingEggs.flatMap((egg) => {
       const plan = plans.get(egg.id);
       if (!plan) return egg;
-      const moved = { ...settleEgg(egg, now, calendar), care: plan.care };
-      done.push(`${owner}的 ${egg.id}：${describeEggCare(moved, owner)}，约剩 ${Math.ceil(getEggRemainingDays(moved, now))} 天`);
+      const moved = settleEgg(egg, now, calendar);
+      if (plan.care) moved.care = plan.care;
+      if (decline) {
+        const given = moved.members.filter((member) => plan.targets.has(member.embryoId));
+        lost.push(...given.map((member) => ({ egg, member, at: now, progress: (moved.incubatedDays + (member.rescue?.gained || 0)) / egg.hatchDays })));
+        moved.members = moved.members.filter((member) => !plan.targets.has(member.embryoId));
+        done.push(`${owner}的 ${egg.id}：放弃${given.length}名幼体${moved.members.length ? `，${describeEggStatus(moved, now)}` : ''}`);
+        return moved.members.length ? moved : [];
+      }
+      if (rescue) moved.members = moved.members.map((member) => (plan.targets.has(member.embryoId) ? startRescue(member, now) : member));
+      done.push(`${owner}的 ${egg.id}：${describeEggCare(moved, owner)}，${describeEggStatus(moved, now)}`);
       return moved;
     });
+    if (!next.profile.hatchingEggs.length) delete next.profile.hatchingEggs;
+    if (lost.length) {
+      recordLostEggs(next.profile, lost, 'declined');
+      addEggNotice(next.profile, [`${owner}有${lost.length}名没能离壳的幼体被放弃了`]);
+    }
     chatState.characters[owner] = next;
   }
   return { applied: true, message: `bsIncubateEgg applied: ${done.join('；')}.` };
@@ -6970,6 +7036,7 @@ function appendChildrenFromFetuses(profile, fetuses, { mode = 'natural', firstOr
     if (!Array.isArray(profile.hatchingEggs)) profile.hatchingEggs = [];
     const egg = { ...fetus.hatchHandoff, birthPregnancy, mode };
     egg.id = createEggId(egg, birthPregnancy || createChildId());
+    egg.membrane = egg.amnionDurability / 100;
     for (const member of egg.members) assignSexRoll(member, fetuses.find((item) => item.embryoId === member.embryoId), egg.id, birthPregnancy);
     if (isSelfPouchRace(profile.base?.race, profile.base?.bloodline) && hasPouch(profile.base)) egg.care = { site: 'pouch', holder: null, heat: null };
     // 产程中娩出的，processLabor 随后改记成实际娩出的那一分钟
@@ -7471,6 +7538,12 @@ export function describeLaborRecord(record) {
   ].join('、');
 }
 
+/** 没孵到足期就离壳的，写进出生纪录；足期的回空字串 */
+function describeEarlyHatch(birth, detailed = false) {
+  if (!(Number(birth.hatchProgress) < 1)) return '';
+  return `${birth.hatchRescued ? '破膜后保育离壳' : '提前破壳'}${detailed ? `（发育约 ${Math.floor(Number(birth.hatchProgress) * 100)}%）` : ''}`;
+}
+
 /** 孩子的出生纪录文字：「第 2 胎（共 3 胎），孕 38 周早产，自然产，肩难产，出生健康 72%」 */
 export function describeBirthRecord(birth) {
   if (!birth || typeof birth !== 'object') return '';
@@ -7479,7 +7552,7 @@ export function describeBirthRecord(birth) {
   const labor = describeLaborRecord(birth);
   const health = Number.isFinite(Number(birth.healthRatio)) ? `出生健康 ${Math.round(Number(birth.healthRatio) * 100)}%` : '';
   const membrane = birth.membrane ? `带膜出生${Number(birth.yolkReserve) > 0 ? '（卵黄还剩一些）' : ''}` : '';
-  return [order, weeks, BIRTH_MODE_LABELS[birth.mode] || '', birth.form === 'egg' ? '整蛋娩出' : '', membrane, labor, health].filter(Boolean).join('，');
+  return [order, weeks, BIRTH_MODE_LABELS[birth.mode] || '', birth.form === 'egg' ? '整蛋娩出' : '', describeEarlyHatch(birth, true), membrane, labor, health].filter(Boolean).join('，');
 }
 
 /**
@@ -7491,7 +7564,7 @@ export function describeBirthNote(birth) {
   const term = BIRTH_TERM_LABELS[birth.term] || '';
   const mode = BIRTH_MODE_LABELS[birth.mode] || '';
   const order = Number.isInteger(birth.order) && Number.isInteger(birth.of) && birth.of > 1 ? `${birth.of} 胞胎中第 ${birth.order} 个出生` : '';
-  return [`${term}${mode}`, birth.form === 'egg' ? '体外孵化' : '', order].filter(Boolean).join('，');
+  return [`${term}${mode}`, birth.form === 'egg' ? '体外孵化' : '', describeEarlyHatch(birth), order].filter(Boolean).join('，');
 }
 
 /** 出生纪录：生产方式、出生孕龄与早产／过期、第几个出生、并发症、产伤、出生健康 */

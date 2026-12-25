@@ -168,7 +168,7 @@ import { DISPLAY_NAVELS, DISPLAY_NAVEL_SIZES, DISPLAY_NIPPLE_PRESETS, DISPLAY_AN
 import { SEASON_HEATS, averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthday, formatCalendarDate, getActiveCalendar, legalAge, minutesAtDate, nextBirthdayMinutes, monthCount, monthDays, monthName, normalizeCalendar, randomBirthday, setCalendarProvider, toLocalYears } from './scripts/calendar.js';
 import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts/story_calendar.js';
 import { getEggQualityTier } from './scripts/egg_quality.js';
-import { countPouchedEggs, describeEggCare, getDisclosedFetusSex, getEggRemainingDays } from './scripts/egg_incubation.js';
+import { countPouchedEggs, describeEggCare, describeEggStatus, getDisclosedFetusSex, hasEggTiming } from './scripts/egg_incubation.js';
 import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
@@ -6232,13 +6232,14 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
         ['手术产', `${Number(experience.surgicalBirthExperience) || 0}次`],
         ['流产', `${Number(experience.miscarriageExperience) || 0}次`],
         ['堕胎', `${Number(experience.abortionExperience) || 0}次`],
+        ...(profile.lostEggs?.length ? [['未能孵化', `${profile.lostEggs.length}名`]] : []),
       ],
       // 只取展示所需信息。整枚蛋保留一行，不并入已出生子女。
       hatchingEggs: (Array.isArray(profile.hatchingEggs) ? profile.hatchingEggs : []).map(egg => {
         const members = Array.isArray(egg?.members) ? egg.members : [];
         const races = [...new Set(members.map(member => String(member?.race || '').trim()).filter(Boolean))];
-        const days = getEggRemainingDays(egg, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0);
-        return { count: members.length, races, timing: days === null ? '尚未开始计时' : `${describeEggCare(egg)} · ${days > 0 ? `约剩 ${Math.ceil(days)} 天` : '即将破壳'}` };
+        const status = describeEggStatus(egg, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0);
+        return { count: members.length, races, timing: hasEggTiming(egg) ? `${describeEggCare(egg)} · ${status}` : status };
       }),
       children: Array.isArray(profile.children) ? profile.children.map((child) => ({
         ...child,

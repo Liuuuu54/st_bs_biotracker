@@ -702,10 +702,11 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsIncubateEgg',
-    description: '剧情明确写到待孵蛋换了孵法、换了人或换了冷热时才用；孵化进度由 bsPassedTime 自动累积，照原样孵着不用调用，也不能用它催破壳、定性别或判死活。'
+    description: '剧情明确写到待孵蛋换了孵法、换了人或换了冷热，或破膜后决定保育、放弃时才用；孵化进度由 bsPassedTime 自动累积，照原样孵着不用调用，也不能用它催破壳、定性别或判死活。'
       + 'site：environment 放在环境里（产后预设，不需要有人孵）；brood 抱孵，由人贴身抱着或趴着孵；pouch 袋孵，放进育儿袋，快 1.5 倍，孵化者要有育儿袋。'
       + 'holder 只给 brood、pouch：谁在孵，可以是别的已登记角色或精方，省略就是产下它的母体。交给别人、取回、转手都是同一个写法，已孵的进度照算。'
       + 'heat 是蛋周围的冷热（cool 冰窖雪地、mild 适中、hot 沙滩温泉火山沙），持续到下次改变；省略就跟季节走。只改冷热时可以不给 site。'
+      + 'rescue、decline 只用在 hatchingEggList 里有 rescue 栏的蛋（内膜已破、还不能离壳）：剧情写到有人抢救照料就给 rescue=true，明确放弃才给 decline=true，没写就不要调用，蛋会停着等；memberIds 照 rescue 栏的 memberId，省略就是壳里全部。重复保育不会增加额度。'
       + 'eggIds 照 hatchingEggList 的 id，一次可以给多颗；有一颗不成立就整批不改。',
     input_schema: {
       type: 'object',
@@ -714,6 +715,9 @@ export const TOOL_DEFINITIONS = Object.freeze([
         site: { type: 'string', enum: ['environment', 'brood', 'pouch'] },
         holder: { type: 'string' },
         heat: { type: 'string', enum: ['cool', 'mild', 'hot'] },
+        rescue: { type: 'boolean' },
+        decline: { type: 'boolean' },
+        memberIds: { type: 'array', items: { type: 'integer' } },
       },
       required: ['eggIds'],
       additionalProperties: false,

@@ -21,7 +21,7 @@ import { syncCardSettings } from './card_settings.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
-import { countPouchedEggs, describeEggCare, getDisclosedFetusSex, getEggRemainingDays, hasEggTiming, isHatchableEgg } from './egg_incubation.js';
+import { countPouchedEggs, describeEggCare, describeEggOutlook, getDisclosedFetusSex, getEggRemainingDays, hasEggTiming, listRescueStates, isHatchableEgg } from './egg_incubation.js';
 import { TRACKER_SCOPE, projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
@@ -1984,7 +1984,9 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       const eggs = forMainFlow ? [] : listTrackedEggs(item?.profile);
       if (eggs.length) {
         view.profile.hatchingEggList = eggs.map((egg) => ({ id: egg.id, race: [...new Set(egg.members.map((member) => member.race))].join('、'),
-          care: describeEggCare(egg, name), daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)) }));
+          care: describeEggCare(egg, name),
+          ...(egg.breach ? { rescue: listRescueStates(egg, minutesPassed) } : { daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)) }),
+          ...(describeEggOutlook(egg, minutesPassed) ? { risk: describeEggOutlook(egg, minutesPassed) } : {}) }));
       }
       // 袋里的蛋照实际由谁带着，不看是谁生的
       if (view?.profile?.base && view.offscreen !== true) {
