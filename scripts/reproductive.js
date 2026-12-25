@@ -1,10 +1,11 @@
 // Shared reproductive data contracts. Beliefs never overwrite physiological facts.
 import { RECORD_LIMIT_DEFAULTS, normalizeRecordLimits, compactCognitionRecords } from './fetal_health.js';
+import { applyBeliefPatch, hasRealPregnancy, refreshCycleBelief, syncBeliefFathers, PSEUDO_KNOWN_DAYS } from './cognition.js';
 
 // experience（1.3.0）：让她心境改变的经历，不限于怀孕（性爱里的主导或被迫、看到别人的孩子、爱人的话、失去孩子的阴影），心理变化多半挂在这里
 export const COGNITION_METHODS = Object.freeze(['perception', 'guess', 'informed', 'test', 'prenatal', 'experience']);
 export const EXPERIENCE_ACTIONS = Object.freeze(['cognition', 'date', 'breakup', 'marry', 'divorce', 'child', 'claim']);
-/** 产前护理三档（数值与说明见 fetal_health.js 的 PRENATAL_CARE_LEVELS） */
+/** 护理档位；1.7.6 起由 bsReproductiveCare target=policy 设定，cognition 附 prenatalCare 只留给旧呼叫（数值与说明见 fetal_health.js 的 PRENATAL_CARE_LEVELS） */
 export const PRENATAL_CARE_KEYS = Object.freeze(['abusive', 'neglect', 'unaware', 'normal', 'attentive', 'devoted']);
 /** 认知纪录附带的心理变化：每轴一个程度（与胎儿事件同一套写法） */
 const PSY_SHIFT_PATTERN = /^(slight|significant|severe)_(increase|decrease)$/;
@@ -103,11 +104,18 @@ export function psychologySide(stage) {
   return /孕|产兆|产程|延产|回归/.test(String(stage || '')) ? 'preg' : 'mens';
 }
 
+/** 进入月经：认知纪录跨周期滚动保留（1.7.6），只清这一轮的周期推算与当次避孕；轮次加一，自然假孕的资格从头算 */
 export function refreshCognition(profile) {
-  profile.cognitionRecords = [];
-  delete profile.cognitionSummary;
   profile.cognitionCycle = (Number(profile.cognitionCycle) || 0) + 1;
-  profile.reproductiveOperations = (profile.reproductiveOperations || []).filter((x) => x.action !== 'cognition');
+  refreshCycleBelief(profile);
+}
+
+/** 系统写进认知纪录堆的一条（封存旧的怀孕认知） */
+export function pushCognitionRecord(profile, { time, method = 'experience', content, minutesPassed = 0, source = 'system', pin = false }, limits) {
+  profile.cognitionRecords = normalizeCognitionRecords(profile.cognitionRecords);
+  const sequence = (profile.cognitionRecords.at(-1)?.sequence || 0) + 1;
+  profile.cognitionRecords.push({ id: `${profile.cognitionCycle || 0}:${sequence}`, sequence, source, time, method, content, minutesPassed, storyDayIndex: Math.floor(minutesPassed / 1440), ...(pin ? { pin: true } : {}) });
+  compactCognitionRecords(profile, limits);
 }
 
 /** 胎父认定纪录：只增不改的白描，跟着胎儿与孩子长期保留；不合格的项目丢掉 */
@@ -149,7 +157,7 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
   const { action, time } = args;
   if (!EXPERIENCE_ACTIONS.includes(action)) return fail('action 或 time 无效。');
   if (action !== 'child' && (typeof time !== 'string' || !time.trim())) return fail('action 或 time 无效。');
-  const fields = action === 'cognition' ? ['method', 'content', 'pin', 'prenatalCare', 'psychology']
+  const fields = action === 'cognition' ? ['method', 'content', 'pin', 'prenatalCare', 'psychology', 'belief']
     : action === 'child' ? ['childIndex', 'name', 'content']
       : action === 'claim' ? ['fetusIndex', 'childIndex', 'content', 'selectedFather'] : ['partner'];
   const allowed = new Set(['female', 'action', 'time', ...fields]);
@@ -203,11 +211,27 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
       time: time.trim(), method: args.method, content: args.content.trim(), minutesPassed, storyDayIndex,
       ...(args.pin === true ? { pin: true } : {}),
       ...(Object.keys(psychologyEffects).length > 0 ? { psychology: psychologyEffects } : {}) });
+    // 旧呼叫的 prenatalCare：以前同时代表知孕与护理，拆成认知与方针；没有妊娠（含假孕）时只记认知
+    const legacyBelief = !Object.hasOwn(args, 'prenatalCare') || args.belief?.pregnancyBelief !== undefined ? null
+      : { pregnancyBelief: args.prenatalCare === 'unaware' ? 'unaware' : 'convinced' };
+    if (Object.hasOwn(args, 'belief') || legacyBelief) {
+      const result = applyBeliefPatch(profile, { ...(args.belief || {}), ...(legacyBelief || {}) }, { resolveFetus });
+      if (result.error) return fail(result.error);
+      if (result.archived) {
+        const last = profile.cognitionRecords.pop();
+        pushCognitionRecord(profile, { time: time.trim(), content: `先前对怀孕的认知到此为止：${result.archived}`, minutesPassed }, chatState.reproductiveSettings);
+        profile.cognitionRecords.push({ ...last, id: `${profile.cognitionCycle || 0}:${sequence + 1}`, sequence: sequence + 1 });
+      }
+      // 明确得知没有怀孕：自然假孕最多再撑几天；外力强制的照原定天数
+      const pregnant = profile.pregnant;
+      if (result.denied && profile.base?.stage === '假孕期' && pregnant?.pseudoNatural === true) {
+        pregnant.pseudoDurationDays = Math.max(1, Math.min(Number(pregnant.pseudoDurationDays) || 84, Math.floor(Number(pregnant.pregnantDays) || 0) + PSEUDO_KNOWN_DAYS));
+      }
+    }
     compactCognitionRecords(profile, chatState.reproductiveSettings);
-    // 产前护理跟着这次妊娠：没有已着床的胎儿（还没着床、误以为怀孕）时只记认知
     if (Object.hasOwn(args, 'prenatalCare')) {
-      const implanted = (Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : []).some((x) => x && !x.pendingImplantation);
-      if (implanted) profile.pregnant.prenatalCare = args.prenatalCare;
+      if (args.prenatalCare === 'unaware') delete profile.pregnant?.prenatalCare;
+      else if (hasRealPregnancy(profile) || profile.base?.stage === '假孕期') profile.pregnant.prenatalCare = args.prenatalCare;
       else careSkipped = true;
     }
     const psy = profile.psychology;
@@ -225,6 +249,7 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
       ? resolveFetus(profile.pregnant.fetuses, args.fetusIndex)
       : profile.children[args.childIndex];
     if (!recordPaternityClaim(target, args, time.trim(), source, minutesPassed)) return { applied: false, unchanged: true, message: '认定来源已记录。' };
+    syncBeliefFathers(profile);
   } else {
     profile.experience = normalizeExperience(profile.experience);
     const field = ['date', 'breakup'].includes(action) ? 'emotionalMates' : 'marriageMates';

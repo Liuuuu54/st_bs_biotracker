@@ -8,6 +8,7 @@
 // 事件堆比照认知纪录：每次妊娠保存上限条，超过时最旧、没钉选的并进摘要；送给追踪模型的只有窗口。
 import { CONCEPTION_WEIGHT_LOG_SD, getConceptionStageWeight } from './body_size.js';
 import { getMergedRacePhysiologyProfile } from './race_config.js';
+import { believesPregnant, suspectsPregnancy } from './cognition.js';
 
 export const FETAL_HEALTH_BASE = 100;
 export const FETAL_HEALTH_INITIAL_RATIO = 0.5;
@@ -221,9 +222,9 @@ export function addFetalHealth(fetus, amount) {
 }
 
 /**
- * 产前护理：角色知道（或相信）自己怀孕后，整体怎么养胎——饮食、作息、休养、产检的日常习惯。
- * 由模型照剧情用 bsRecordExperience（cognition 附 prenatalCare）设定，跟着这次妊娠，妊娠结束时清掉；
- * 没设定（还不知道怀孕）当「未察觉」：照常过日子，偶尔无意间做了不利孕育的事。
+ * 护理方针：镜头外整体怎么照顾这次怀孕——饮食、作息、休养的日常习惯。1.7.6 起与知不知孕分开：
+ * 由 bsReproductiveCare target=policy 设定（她不知情时，身边的人照样可以悉心照料），跟着这次妊娠（含假孕），结束时清掉；
+ * 没设定时照认知推：怀疑或相信怀孕当「一般」，否则当「未察觉」，照常过日子，偶尔无意间做了不利孕育的事。
  *
  * 1.6.2（叙事导演）起，档位改管「镜头外胎儿事件」的频率与方向：每个孕周照 routine 抽几件（泊松，用角色种子，推进怎么切都一样），
  * 正面是休养、进补（rest、other_care），负面是过劳、有害物质、作息（overexertion、substance、other_harm），数值当下结算、
@@ -248,20 +249,25 @@ export const ROUTINE_FETAL_EVENT_KINDS = Object.freeze({
   negative: Object.freeze(['overexertion', 'substance', 'other_harm']),
 });
 
-/** 没设定时当「未察觉」：规则只让模型在她知道或相信怀孕后才给，没设定就等于还没认定她知道 */
+/** 没设定方针、也没有怀孕认知时 */
 export const DEFAULT_PRENATAL_CARE = 'unaware';
 
-export function getPrenatalCareKey(pregnant) {
+/** 她相信自己怀孕（1.7.6 起只看 profile.belief，不从护理方针推；怀疑不算） */
+export const knowsPregnancy = believesPregnant;
+
+/** 有效的护理档位：设过的方针优先，没设过照她的认知（belief 省略时当没有认知） */
+export function getPrenatalCareKey(pregnant, belief = null) {
   const key = pregnant?.prenatalCare;
-  return typeof key === 'string' && Object.hasOwn(PRENATAL_CARE_LEVELS, key) ? key : DEFAULT_PRENATAL_CARE;
+  if (typeof key === 'string' && Object.hasOwn(PRENATAL_CARE_LEVELS, key)) return key;
+  return suspectsPregnancy({ belief }) ? 'normal' : DEFAULT_PRENATAL_CARE;
 }
 
-export function getPrenatalCareTarget(pregnant) {
-  return PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].target;
+export function getPrenatalCareTarget(pregnant, belief = null) {
+  return PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant, belief)].target;
 }
 
-export function getPrenatalRoutine(pregnant) {
-  return PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant)].routine;
+export function getPrenatalRoutine(pregnant, belief = null) {
+  return PRENATAL_CARE_LEVELS[getPrenatalCareKey(pregnant, belief)].routine;
 }
 
 /**
@@ -318,14 +324,35 @@ export const FETAL_EVENT_KINDS = Object.freeze({
   curse: { group: 'harm', label: '诅咒或腐化', sensitivity: 'toxic' },
   other_harm: { group: 'harm', label: '其他伤害' },
   medicine: { group: 'care', label: '安胎药或补品' },
-  checkup: { group: 'care', label: '产检治疗' },
+  // 工具里叫 treatment（1.7.6）；存档沿用 checkup
+  checkup: { group: 'care', label: '直接治疗' },
   rest: { group: 'care', label: '充分休养' },
   blessing: { group: 'care', label: '祝福或治疗魔法' },
   other_care: { group: 'care', label: '其他照料' },
   // 孕液（1.7.5 补充）：一次性改羊水实际存量，不加减健康、亲和、胎膜与胎盘；之后自然趋近原目标
   fluid_increase: { group: 'fluid', label: '羊水增多', sign: 1 },
   fluid_decrease: { group: 'fluid', label: '羊水减少', sign: -1 },
+  // 生殖处置（1.7.6）：只由 bsReproductiveCare 写入，不加减健康与亲和
+  placenta_damage: { group: 'organ', label: '胎盘机能受损' },
+  placenta_repair: { group: 'organ', label: '胎盘修复' },
+  core_damage: { group: 'organ', label: '共生核受损' },
+  core_repair: { group: 'organ', label: '共生核修复' },
+  shell_damage: { group: 'organ', label: '蛋壳受损' },
+  shell_repair: { group: 'organ', label: '蛋壳修复' },
+  amnion_repair: { group: 'organ', label: '羊膜修复' },
+  cervix_repair: { group: 'organ', label: '宫颈修复' },
+  // 胎儿性转（1.7.6）：bsRecordExperience transform 写入，没有数值效果
+  sex_change: { group: 'system', label: '性别转变' },
 });
+
+/** 工具用的名字 → 存档的类别（1.7.6）：模型新回复的 checkup 在 tools.js 挡下，两种写法共用同一份每日限额与递减 */
+const FETAL_EVENT_KIND_ALIASES = Object.freeze({ treatment: 'checkup', eggTransition: 'shell' });
+export const resolveFetalEventKind = (kind) => (Object.hasOwn(FETAL_EVENT_KIND_ALIASES, kind) ? FETAL_EVENT_KIND_ALIASES[kind] : kind);
+export const getFetalEventToolKind = (kind) => Object.keys(FETAL_EVENT_KIND_ALIASES).find((alias) => FETAL_EVENT_KIND_ALIASES[alias] === kind) || kind;
+
+/** bsFetalEvent 给模型选的类别：羊水与器官处置改由 bsReproductiveCare 送（旧的 fluid_* 呼叫照收） */
+export const FETAL_EVENT_TOOL_KINDS = Object.freeze(Object.keys(FETAL_EVENT_KINDS)
+  .filter((kind) => !['fluid', 'organ', 'system'].includes(FETAL_EVENT_KINDS[kind].group)).map(getFetalEventToolKind));
 
 export const FETAL_EVENT_CHANGES = Object.freeze([
   'slight_increase', 'significant_increase', 'severe_increase',
@@ -665,7 +692,7 @@ export function buildFetalEventWindow(pregnant, limits, { minutesPassed = 0, lab
   const { shown, hidden } = selectRecordWindow(list, fetalEventWindow);
   const events = shown.map((event) => ({
     time: event.time,
-    kind: event.kind,
+    kind: getFetalEventToolKind(event.kind),
     ...(event.change ? { change: event.change } : {}),
     target: labelFetuses(event),
     content: event.content,
@@ -677,7 +704,7 @@ export function buildFetalEventWindow(pregnant, limits, { minutesPassed = 0, lab
   const today = getStoryDayIndex(minutesPassed);
   const countedToday = [...new Set(list
     .filter((event) => event.counted !== false && Number(event.storyDayIndex) === today)
-    .map((event) => event.kind))];
+    .map((event) => getFetalEventToolKind(event.kind)))];
   return {
     events,
     ...(earlier ? { earlier: withNotes(`更早 ${earlier.count} 条：${countText(earlier.kinds, describeFetalEventKind)}${spanText(earlier.from, earlier.to)}`, summary?.notes) } : {}),

@@ -168,6 +168,8 @@ import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, getWorld
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
 import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrativeDensity, normalizeNarrativeStyle } from './scripts/state.js';
+import { normalizeNarrativePerspective } from './scripts/prompts/narrative_perspective.js';
+import { collectCrossPersonViews, renderBeliefOverview, renderCrossPersonViewsSection, renderLastExamCard } from './scripts/cognition_view.js';
 import { buildBellyCloseupState, getBellyCueAction, getBellyThrustReach, resolveBellyCuePair } from './scripts/belly_state.js';
 import { createVulvaRenderer } from './scripts/vulva_render.js';
 import { buildVulvaParams, buildVulvaTheme, buildWombAppearance, getHymenState, getLockKnot } from './scripts/vulva_params.js';
@@ -11255,6 +11257,8 @@ function validateManualCharacterState(next, currentName) {
     if (profile[path] !== undefined && !isPlainObject(profile[path])) errors.push(`profile.${path} 必须是对象。`);
   }
   if (profile.cognitionRecords !== undefined && !Array.isArray(profile.cognitionRecords)) errors.push('profile.cognitionRecords 必须是数组。');
+  if (profile.belief !== undefined && profile.belief !== null && !isPlainObject(profile.belief)) errors.push('profile.belief 必须是对象或 null。');
+  if (profile.lastExam !== undefined && profile.lastExam !== null && !isPlainObject(profile.lastExam)) errors.push('profile.lastExam 必须是对象或 null。');
   if (profile.children !== undefined && !Array.isArray(profile.children)) errors.push('profile.children 必须是数组。');
   if (profile.skills !== undefined && !Array.isArray(profile.skills)) errors.push('profile.skills 必须是数组。');
   if (profile.talents !== undefined && !Array.isArray(profile.talents)) errors.push('profile.talents 必须是数组。');

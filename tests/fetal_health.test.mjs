@@ -354,7 +354,7 @@ test('v12 → v13：每周供养池换成健康（50 ＋ 池换算），母胎�
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 25);
+  assert.equal(migrated.schemaVersion, 26);
   const [a, b] = migrated.characters.A.profile.pregnant.fetuses;
   assert.equal('healthMax' in a, false);
   near(a.health, 50 + 20 * 0.18);
@@ -536,7 +536,7 @@ test('追踪页的认知摘要一行：次数、方式、日期与要点；没�
 
 test('追踪视角：产前护理一律送文字，没设定时是未察觉', () => {
   const chatState = setup();
-  assert.match(trackerProfile(chatState).pregnant.prenatalCare, /^未察觉（还没设定；.*必须附 prenatalCare）/);
+  assert.match(trackerProfile(chatState).pregnant.prenatalCare, /^未察觉（没设方针/);
   care(chatState, 'neglect');
   assert.equal(trackerProfile(chatState).pregnant.prenatalCare, '疏忽');
 });

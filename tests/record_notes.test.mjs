@@ -122,7 +122,7 @@ test('整理请求的内容：事件用已知编号与中文类别，认知用�
   overflow(chatState);
   const payload = buildRecordNotesPayload('A', P(chatState));
   assert.equal(payload.target_character, 'A');
-  assert.deepEqual(payload.fetal_events.folded[0], { time: '第0日', kind: '产检治疗', change: '轻微增加', target: '第1胎', content: '产婆说第1胎胎盘偏低，不可提重物' });
+  assert.deepEqual(payload.fetal_events.folded[0], { time: '第0日', kind: '直接治疗', change: '轻微增加', target: '第1胎', content: '产婆说第1胎胎盘偏低，不可提重物' });
   assert.equal(payload.fetal_events.previous_notes, '');
   assert.deepEqual(payload.cognition.folded[0], { time: '第0日', method: '检测', content: '验孕棒两道线，确定怀孕了' });
   assert.equal(payload.cognition.folded.length, 10);

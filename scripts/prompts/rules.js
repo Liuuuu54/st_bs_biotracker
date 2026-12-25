@@ -284,13 +284,16 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '[bodyFamiliarity]',
   '- 身体对各性伴的熟悉度，前三名与「身体最熟悉谁」；由系统依 bsAddSperm 的插入次数、体型相容（含经产扩张）、精子品质与时间衰减算出。只读，没有工具能改；只描述身体记忆，不代表感情。',
   '',
-  '[cognitionRecords]',
-  '- 纪录较多时只送最近几条与钉选（pin=true）的条目，更早的并成 cognitionEarlier 一行摘要：各方式次数与日期，整理过的再附「要点」，写的是她目前的信念（照她的理解，可能与事实不同）；摘要里的旧认知仍然成立，只是不再逐条列出。重要的认知记得钉选。',
-  '- 每名角色独立的当前周期认知纪录；只有 bsRecordExperience(action=cognition) 追加，缺少纪录不等于相信未孕。允许猜错孕程、胎数与胎父；不改客观事实。实际进入月经才刷新，长期 experience 与 children 保留。',
-  '- 最新改口不删除旧笔；按先后与来源解读。系统受孕、胎父或工具成功不代表角色知情。未知身份不能用系统姓名补真相。',
+  '[belief / lastExam / cognitionRecords]',
+  '- profile.belief 是该角色当前的主观妊娠与生殖认知，写她以为的：可以误诊、凭空存在或撤销，绝不从真相自动校正。更新用 bsRecordExperience action=cognition 的 belief（省略不变，null 清空），栏位见工具参数；fetuses 已关联的胎父与 selectedFather 共用。主观孕龄随故事时间及已知倍率推算，未知孕龄不猜；矛盾或长期离场会标 belief.stale。',
+  '- profile.lastExam 是最近一次生殖／产前检查（bsReproductiveExam 写入，未孕与假孕也可以）：checkup 是检查经过与当场口头诊断，truth 是 GM 客观对照，绝不代表施检者、角色本人或任何人知情；角色听见或相信结果另用 cognition 记录，叙事依角色与世界风味判读误诊。',
+  '- cognitionRecords 是跨周期永久滚动的认知纪录堆（容量、摘要与钉选照旧；换周期只清除失效的周期推算与当次避孕等短期资讯，保留怀孕信念，已知结束才封存至历史）；纪录较多时只送最近几条与钉选（pin=true）的条目，更早的并成 cognitionEarlier 一行摘要。缺少纪录或字段省略／null 表示未知，不等于相信未孕。',
+  '- 最新改口不删除旧笔；按先后与来源解读。系统受孕、胎父、工具成功、GM 旁白描写或离场角色的秘密，均不得作为本轮任何角色的知情证据。未知身份不能用系统姓名补真相。',
+  '- 多角色与共用配偶防串写（硬性）：bsRecordExperience(action=cognition) 的 female 必须严格填写实际形成该认知的承载者本人；若甲、乙两名卵方共用配偶丙，丙只得知甲的报告，绝不可因此误填 female=乙 改写乙的 pregnancyBelief，也不代表甲本人知情；丙得知、怀疑或误会甲怀孕，写成 female=丙、subject=甲（丙是卵方或纯精方都一样，两人不必是伴侣），省略 subject 就是丙对自己的认知，所以这里一定要写，严禁误写成丙本人的 pregnancyBelief；action=companion（female=甲、partner=丙）只记伴侣关系里明写的知情、同住、照料与共感契约。',
+  '- payload.pregnancy_views 每行是 holder 对 subject 怀孕的看法，只列目前同场且写过的；没列不代表不知道，也不要因为没列就补记。看法可能是错的，不等于 subject 的真相，不会自动传给 subject 或第三人。',
   '- hasCondom 与事后避孕在工具执行时结算，结果下一次回复承接，不预测或强制改写当轮正文；未结算的亲历结果不得预写。',
-  '- 自然妊娠线索只提示较容易注意身体变化，不自动确认怀孕。恢复期禁孕；恢复/假孕结束先进入月经刷新。',
-  '- 察觉分娩同理：产兆前驱、产程是系统结果，不等于她知道自己在生。认出之前，阵痛可能被当成腹痛、经痛、吃坏肚子或便意。何时认出照剧情与状态判断：经产妇（experience 有生产次数）通常一进第一产程就认得出；初产妇常要等到破水或宫缩变得规律密集；第二产程很难不察觉，但仍可能误以为是便意；急产可能来不及反应；连怀孕都不知道的人更难联想到分娩。她认出来时记一条认知（身体自觉 perception、被人点破 informed、产婆或医师判断 prenatal），写明怎么认出来，重要的钉选。直到生下来都没认出也可以，分娩照常结算，事后补记。',
+  '- 自然妊娠线索只提示较容易注意身体变化，不自动确认怀孕。假孕可由有效信念触发，明确得知假孕或自然到期后会结束；不得把假孕硬写成真孕。',
+  '- 察觉分娩同理：产兆前驱、产程是系统结果，不等于她知道自己在生。认出之前，阵痛可能被当成腹痛、经痛、吃坏肚子或便意。何时认出照剧情与状态判断：经产妇（experience 有生产次数）通常一进第一产程就认得出；初产妇常要等到破水或宫缩变得规律密集；第二产程很难不察觉，但仍可能误以为是便意；急产可能来不及反应；连怀孕都不知道的人更难联想到分娩。她认出来时记一条认知（身体自觉 perception、被人点破 informed、产婆或医师判断 prenatal，并更新 belief.laborBelief），写明怎么认出来，重要的钉选。直到生下来都没认出也可以，分娩照常结算，事后补记。',
   '',
   '[psychology]',
   '- psychology 分为 mens (常规/生理) 与 preg (妊娠相关) 两大组心理指数。',
@@ -798,13 +801,14 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced') {
   const lines = [
     '[状态字段速读]',
     '- 值为空的字段一律省略；认知与心理的省略/null 表示未知，不等于未孕或0。',
-    '- cognitionRecords 保存角色信念，可以与事实不同；系统结果、真实胎父与胎数不自动成为角色知识。自然线索到点也不强制知孕；产程是系统结果，她认出自己在分娩之前不得写成她知道。',
+    '- profile.belief、cognitionRecords 与 cognitionEarlier 保存角色私有信念（允许与真相不符、误诊或标为 belief.stale 陈旧）；系统结果、真实胎父（fathers）与胎数不自动成为角色知识，对外说法（paternityClaims）也不等于心里认定或真相。自然线索到点也不强制知孕；产程是系统结果，她认出自己在分娩之前不得写成她知道。',
+    ...(profiles.some((profile) => profile.lastExam) ? ['- lastExam 仅保存最近一次生殖／产前检查：checkup 为当场检查经过与口头诊断（可能误诊，按角色风味解读），truth 为 GM 客观对照，绝不代表施检者或角色本人知情；纯检查不产生健康增益。'] : []),
     ...(profiles.some((profile) => profile.bodyFamiliarity) ? ['- bodyFamiliarity 是身体对各性伴的熟悉度（系统按次数、体型相容与时间算出，前三名）：只描述身体的记忆与反应，例如对谁的触碰更快有反应，不代表感情或爱意。'] : []),
     ...(profiles.some((profile) => profile.lastCondomResult || profile.lastEmergencyResult) ? ['- lastCondomResult/lastEmergencyResult 只在结算后的下一次叙事出现：是系统结果，不等于角色察觉；可据此描写合理可见的后果，不要求本轮处理。'] : []),
     `- base：vitality 活力、psyStress 情压、libido 性欲、uterinePressure 宫压都已按她自己的上限换成文字（宫压在产程中表示宫缩强弱）；vitalityLevelText 与 psyStressLevelText 分别描述长期的基础体能与情绪反应强度；activeDrugs 身上生效中的药与还剩多久；fertility 天生的生育力、cycleCondition 这一轮的状态（她自己察觉得到的只有月经准不准，其余是体质，角色不会知道自己的卵好不好）；figure 当下身材（含孕期变化，胸部大小与奶量无关）；sperms 为体内残留精液（value 是多寡），每天自然衰减；penetrationState 为 idle 未插入／inserted 插入中／spent 已射精${baseFieldNotes(bases)}。描写照这些文字，不写数字。`,
   ];
   if (profiles.some((profile) => profile.metabolism)) {
-    lines.push('- metabolism：excretion 泄意、hunger 食意、sleep 困意、milk 乳意（孕晚期以前是乳房胀痛敏感，孕晚期起才可能溢乳）、odor 臭意、companionship 伴意，flux 为衍生种族的正负极需求；分级为 低／中／高／满／爆（没列的就是没有）；泄意、食意后面的括号是比较急的那一种（尿意／便意、饿意／渴意），写剧情照它分小便、大号、吃东西、喝水。pregnant.symptoms 是当天的妊娠症状（便秘、频尿、胀气、怪口味……），可以自然带进身体描写。需求高时可自然体现身体状态，何时处理由剧情决定，不要求每轮安排。');
+    lines.push('- metabolism：excretion 泄意、hunger 食意、sleep 困意、milk 乳意（孕晚期以前是乳房胀痛敏感，孕晚期起才可能溢乳）、odor 臭意、companionship 伴意，flux 为衍生种族的正负极需求；分级为 低／中／高／满／爆（没列的就是没有）；泄意、食意后面的括号是比较急的那一种（尿意／便意、饿意／渴意），写剧情照它分小便、大号、吃东西、喝水。pregnant.symptoms 是当天的妊娠症状（便秘、频尿、胀气、怪口味……）与孕期增益（精力旺盛、孕期体香、孕期光环……，是好的变化），可以自然带进身体描写；孕期光环只写她的感受，不拿来推断或暗示孩子的父亲是谁。需求高时可自然体现身体状态，何时处理由剧情决定，不要求每轮安排。');
     if (density !== 'immersive') {
       lines.push('- 日常吃喝拉撒睡在镜头外已经处理，不必写；metabolism 只列她正忍着（有需求却不能或不准处理）或已到极限的需求，那才是剧情要写的。');
     }
@@ -2904,9 +2908,10 @@ export function buildRecordNotesSystemPrompt({ maxChars = 300 } = {}) {
     '- 胎儿照 target 的写法指认，不要自己编号；不写健康数值。',
     '',
     '[认知纪录 cognition]',
-    '- 这是角色本人的认知，也就是她相信什么，可能与事实不同。folded 每条有 time、method（得知方式）、content。',
-    '- 按主题写她目前的信念：知不知道自己怀孕、知不知道自己正在分娩、几胎、孩子的父亲、孕期与预产期、身体状况与医嘱等；同一主题以最新的为准，被推翻的旧想法一句带过（曾以为……，后来……）。',
-    '- 照她的理解写，错的也照错的写，不要更正成事实；写明来源（自己察觉、猜测、被告知、检测、诊察）。',
+    '- 这是角色本人跨周期永久滚动的主观认知历史，也就是她相信什么，可能与事实不同。folded 每条有 time、method（得知方式）、content。',
+    '- 严格隔离来源：只读取同一角色的 cognition 段落（previous_notes 与 folded）整理，严禁根据胎儿事件（fetal_events）、出生记录（birth_logs）、GM 旁白或其他角色的记录来补写、纠正或推断认知。',
+    '- 按主题写她目前的信念与已封存的过往认知：知不知道自己怀孕、知不知道自己正在分娩、几胎、孩子的父亲、孕期与预产期、身体状况与医嘱等；同一主题以最新的为准，被推翻或已知结束的旧想法一句带过（曾以为……，后来……）。',
+    '- 照她的理解写，错的也照错的写，不要从真相或检查对照更正成事实；写明来源（自己察觉、猜测、被告知、检测、诊察）。',
     '',
     '[孩子的孕期经历 birth_logs]',
     '- 每项是一个刚出生的孩子，draft 是系统拼出的固定格式（妊娠要点、跟这一胎有关的事件、分娩经过）。',
@@ -2919,8 +2924,8 @@ export function buildRecordNotesSystemPrompt({ maxChars = 300 } = {}) {
 export function buildSymptomFlavorSystemPrompt({ maxChars = 40 } = {}) {
   return [
     '你是 AIRP 症状命名器。负责两件事（看 payload 有哪些栏位就给哪些）：',
-    '1) payload.symptoms（若有）：pms: 开头的是经前症状，其余是孕期／产后代谢症状。系统已经决定每项症状的作用（plain），你只决定它在她身上长什么样，填进 JSON 的 "names":{"编号":"一句"}。',
-    '2) payload.somatic_band_need（若有）：为她当前阶段自由拟定 count（通常 3）项「纯体感、不改代谢数值」的原生躯体症状，填进 JSON 的 "somatic_pool":[{"title":"短名","desc":"一句体感","icon":"图标键"}]。不要硬套人类解剖学（史莱姆没有小腿抽筋、宝石人没有耻骨痛、电子幽灵没有水肿）：直接照她这一族（与衍生、胎儿种族、世界观、当前阶段）真实会有的生理／材质／超凡反应来写，三项彼此不重复。',
+    '1) payload.symptoms（若有）：pms: 开头的是经前症状，boon: 开头的是孕期增益（好的变化，写成舒服、安稳、有余裕，不要写成不适；boon:halo 不点名、不写孩子的父亲是谁），其余是孕期／产后症状。系统已经决定每项症状的作用（plain），你只决定它在她身上长什么样，填进 JSON 的 "names":{"编号":"一句"}。',
+    '2) payload.somatic_band_need（若有）：为她当前阶段自由拟定 count（通常 3）项「纯体感、不改代谢数值」的原生躯体症状，填进 JSON 的 "somatic_pool":[{"title":"短名","desc":"一句体感","icon":"图标键"}]。不要硬套人类解剖学（史莱姆没有小腿抽筋、宝石人没有耻骨痛、电子幽灵没有水肿）：直接照她这一族（与衍生、胎儿种族、世界观、当前阶段）真实会有的生理／材质／超凡反应来写，三项彼此不重复。孕期可以挑一项写她这一族式的怪口味、想喝怪东西或胀气（例：宝石人馋矿砂、人鱼想灌浓盐水）。',
     '只输出 JSON：{"names":{...},"somatic_pool":[...]}（没有对应栏位可省略该键）。',
     '先看她是谁：race、race_intro（种族短叙述）、derived_type 与 derived_intro（衍生类型）、appearance（她本人的设定），以及 world_baseline（这个世界的基准设定）。',
     '- 非人类：从这一族最有辨识度的特点写进症状：魔力、元素、灵力、特殊器官、鳞羽角尾、植物或矿物的身体、算力与投影、与自然或星辰的连结等。例：龙族孕吐写成「喉头发烫、吐出火星，看到肉就反胃」；精灵孕吐写成「体内魔力被往里牵，施法时指尖的光散掉，闻到甜味就反胃」；宝石人孕晚躯体症状可写成 title「晶面起雾」、desc「腹侧晶体表面蒙上细密白雾，受压处微微发颤」、icon「shell」。人类那层感受可以留着当底，但要让人一看就知道是这一族。',

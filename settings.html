@@ -483,6 +483,15 @@
               <summary>导演与叙事表现</summary>
               <div class="bs-bt-drawer__body">
                 <div class="settings_section">
+                  <label for="bs-bt-narrative-perspective">叙事视角 <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/settings-and-encyclopedia.md#敘事視角" target="_blank" rel="noopener noreferrer" title="叙事视角说明" aria-label="叙事视角说明">?</a></label>
+                  <select id="bs-bt-narrative-perspective" class="text_pole">
+                    <option value="gm">全知 GM（预设）</option>
+                    <option value="character">角色视角（主观防剧透）</option>
+                  </select>
+                  <small>与生理描写密度互相独立。全知 GM 送出客观状态并严格区分私有认知、公开说法、他人知情与 GM 真相；角色视角只送主观认知、可感知线索与公开信息，避免主线旁路剧透真假孕、隐藏胎数或生父。</small>
+                </div>
+
+                <div class="settings_section">
                   <label for="bs-bt-narrative-density">生理描写密度</label>
                   <select id="bs-bt-narrative-density" class="text_pole">
                     <option value="story">剧情优先</option>

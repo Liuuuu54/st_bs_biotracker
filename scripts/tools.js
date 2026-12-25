@@ -5,7 +5,8 @@ import {
   getBodyProgress, getBulkDrive, getEarlyBodyRamp, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
   getFetalLossAllocationFactor, getFetusDemand, getShowingFactor, shiftCareTarget, splitPregnancyEndIncrements,
 } from './maternal_body.js';
-import { recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, syncPsychologyLifecycle, psychologySide, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
+import { getPregnancyBelief, describeBeliefNote, describeCountNote, suspectsPregnancy, advanceBelief, markBeliefStale, archivePregnancyBelief, syncBeliefFathers, recordReproductiveExam, getPseudoPregnancyChance, drawPseudoDuration } from './cognition.js';
+import { pushCognitionRecord, recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, syncPsychologyLifecycle, psychologySide, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
 import { GESTATION_STAGES, getEmptyLining, getPressureLevel, getProfileSemenCapacity } from './semen_capacity.js';
 import { drainSpermPool } from './sperm_pool.js';
 import { DIAPAUSE_IMPLANT_MAX_DAYS, DIAPAUSE_MAX_SLEEPING, getDormantEmbryos, getPoorConditions, getRaceDiapauseMode, getWakeAction, planDiapause } from './diapause.js';
@@ -20,7 +21,7 @@ import {
   FETAL_EVENT_DAILY_AFFINITY_CAP, FETAL_EVENT_DAILY_CARE_CAP, FETAL_EVENT_DECAY_DAYS, FETAL_EVENT_FLUID, FETAL_EVENT_HEALTH, FETAL_EVENT_KINDS,
   FETAL_EVENT_NESTED_FACTOR, FETAL_EVENT_PRESSURE, FETAL_HEALTH_BASE, FETAL_HEALTH_BOTTOM_RATIO, FETAL_HEALTH_FLOOR_RATIO, addFetalHealth, buildPrenatalLogDraft, buildPrenatalSummary, compactFetalEvents,
   createFetalHealthFields, describeFetalEventKind, describeFetalEventMagnitude, getChangeMagnitude, getChangeSign,
-  applyFetalGuardRegen, getAllOrNoneLossChance, isAllOrNoneFetalEvent, getFetalEventSensitivity, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getMaternalStrainFactor, isPhysicalFetalEvent, ORGAN_STRAIN_DAMAGE, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth,
+  applyFetalGuardRegen, getAllOrNoneLossChance, isAllOrNoneFetalEvent, getFetalEventSensitivity, resolveFetalEventKind, getFetalEventToolKind, knowsPregnancy, getPrenatalCareKey, getPrenatalCareTarget, getPrenatalRoutine, ROUTINE_FETAL_EVENT_KINDS, getFetalHarmFactor, getFetalHealthRatio, getMaternalStrainFactor, isPhysicalFetalEvent, ORGAN_STRAIN_DAMAGE, getStoryDayIndex, normalizeFetalEventList, normalizeFetalHealthFields, sampleFetalInitialHealth, PRENATAL_CARE_LEVELS,
   settleFetalHealthWeek,
   getConceptionTimingFactor,
 } from './fetal_health.js';
@@ -916,10 +917,10 @@ export function getPregnancyBodyIncrements(profile) {
   const pregnant = profile?.pregnant || {};
   const stage = String(base.stage || '');
   const baseline = getBodyBaseline(base);
-  const care = getPrenatalCareKey(pregnant);
+  const care = getPrenatalCareKey(pregnant, profile?.belief);
   if (stage === '假孕期') {
     const limit = getPseudoPregnancyLimit(profile);
-    const progress = PSEUDO_PREGNANCY_PROGRESS_CAP * Math.min(1, clampNumber(base.days, 0, 99999, 0) / limit);
+    const progress = PSEUDO_PREGNANCY_PROGRESS_CAP * Math.min(1, Math.max(clampNumber(base.days, 0, 99999, 0), clampNumber(pregnant.pregnantDays, 0, 99999, 0)) / limit);
     return computeBodyIncrements({ progress, bulkDrive: 1, alpha: baseline.allocationBias, care, averageHealthRatio: 0.5, bustGain: baseline.bustGain, hipGain: baseline.hipGain });
   }
   if (!hasBodyGrowthStage(stage)) return { build: 0, bust: 0, hip: 0 };
@@ -4866,7 +4867,7 @@ function finalizeRoutineFetalEvents(profile, tick) {
 /** 待补写的镜头外事件（给追踪模型）：她知不知道怀孕决定补写的口吻 */
 export function listPendingRoutineEvents(profile) {
   const events = normalizeFetalEventList(profile?.pregnant?.fetalEvents);
-  const aware = Boolean(profile?.pregnant?.prenatalCare);
+  const aware = knowsPregnancy(profile);
   return events.filter((event) => event.origin === 'routine' && event.pending).map((event) => ({
     routineId: event.id,
     span: event.routine?.span || '',
@@ -5026,10 +5027,10 @@ function pickMovementCue(candidates, minutesPassed) {
   if (!candidates.length) return '';
   const { name, profile, cue } = [...candidates].sort((a, b) => b.cue.level - a.cue.level || a.last - b.last)[0];
   profile.base.movementCueAt = Number(minutesPassed) || 0;
-  const unaware = !profile.pregnant?.prenatalCare;
+  const note = describeBeliefNote(profile, { unaware: '照她的理解写成胀气、肠胃蠕动', count: countKnownFetuses(profile) });
   // 单胎的描述本身以「腹中」开头（「腹中的孩子今天格外好动」），多胎以「老大」开头
   const line = cue.text.startsWith('腹中') ? `${name}${cue.text}` : `${name}腹中，${cue.text}`;
-  return `胎动：${line}（这一轮正文带一笔胎动，一句即可${unaware ? '；她还不知道自己怀孕，照她的理解写成胀气、肠胃蠕动' : ''}）`;
+  return `胎动：${line}（这一轮正文带一笔胎动，一句即可${note}）`;
 }
 
 // 产程宫缩节奏（1.6.7）：写节奏与间歇，不只写痛。阶段一换就给；平衡、沉浸另按楼层间隔再给，剧情优先只在换阶段时给
@@ -5056,7 +5057,7 @@ function buildLaborCue(name, profile, key) {
   const rhythm = LABOR_RHYTHM[key];
   if (!rhythm) return '';
   const painPleasure = profile.immune?.painPleasure;
-  const ask = painPleasure ? '这一轮带一笔即可；她把这份痛感受为快感，主观感受按快感描写' : '这一轮带一笔即可，别整段只写痛';
+  const ask = `${painPleasure ? '这一轮带一笔即可；她把这份痛感受为快感，主观感受按快感描写' : '这一轮带一笔即可，别整段只写痛'}${key === '产兆前驱' ? '' : describeBeliefNote(profile, { unaware: '她不一定认得出这是要生了' })}`;
   if (key === '产兆前驱' && !knowsPregnancy(profile)) return `宫缩：${name}的肚子不时发紧、往下坠，她不明白是怎么回事；其余时间如常（${ask}）`;
   const feel = painPleasure ? '' : `，${rhythm.feel}`;
   return `宫缩：${name}${rhythm.rhythm}${feel}；${rhythm.gap}（${ask}）`;
@@ -5113,7 +5114,7 @@ function takeBodySnapshot(profile) {
 function buildBodyCueLine(name, profile, parts) {
   if (!parts.length) return '';
   const isPostpartum = String(profile?.base?.stage || '') === '产后恢复';
-  const unawareNote = isPostpartum || knowsPregnancy(profile) ? '' : '；她还不知道自己怀孕，照她的理解写成发胖、衣服缩水、肠胃不好';
+  const unawareNote = isPostpartum ? '' : describeBeliefNote(profile, { unaware: '照她的理解写成发胖、衣服缩水、肠胃不好' });
   return `身体变化：${name}${parts.join('；')}（这一轮让她察觉到一处即可${unawareNote}）`;
 }
 
@@ -5150,11 +5151,11 @@ function collectBodyCue(name, profile) {
     now.symptomsSeen = [...now.symptoms];
     return '';
   }
-  const aware = knowsPregnancy(profile);
+  const aware = suspectsPregnancy(profile);
   const parts = held && Array.isArray(held.parts) ? [...held.parts] : [];
   if (stage !== '产后恢复') {
     if (now.belly > (Number(before.belly) || 0) && now.belly >= 1) {
-      parts.push(aware ? `肚子又大了一圈（${BELLY_SIZE_TIERS[now.belly][1]}）` : '小腹好像鼓起来了，她以为是胖了');
+      parts.push(aware ? `肚子又大了一圈（${BELLY_SIZE_TIERS[now.belly][1]}）` : `小腹好像鼓起来了${getPregnancyBelief(profile) === 'unaware' ? '，她以为是胖了' : ''}`);
     }
     if (now.cup && now.bust > (Number(before.bust) || 0) && now.cup !== before.cup) parts.push(`胸部涨到${now.cup}罩杯，内衣紧了`);
     if (now.hipText && now.hip > (Number(before.hip) || 0) && now.hipText !== before.hipText) parts.push(`臀部变得${now.hipText}`);
@@ -5516,12 +5517,13 @@ function applyFetalHealthCrisis(profile, runtime, female) {
     const experience = profile.experience || {};
     experience.miscarriageExperience = clampNumber(experience.miscarriageExperience, 0, 999, 0) + 1;
     if (stage === '胚前期') {
+      // 清空妊娠之前先取她的认知；正文只写体感，流产是系统事实、不替她下诊断
+      const aware = suspectsPregnancy(profile);
       endEmbryonicPregnancyAsMenses(profile, runtime);
       profile.experience = experience;
-      const aware = knowsPregnancy(profile);
       profile.notify = { ...notify, firstly: `${female}进入了月经期`, secondly: `${female}腹中的胚胎停止发育，随这次出血流掉了，像一次晚来、量多一些的月经` };
       noteNarrativeEvent(profile, aware
-        ? `${female}流产了：下身出血，胚胎随血流掉了`
+        ? `${female}下身出血，比平常晚，量也多一些（系统事实：早期流产，胚胎随血流掉了；她认为自己怀孕，但还没有人告诉她流产，照她的理解写）`
         : `${female}的月经来了，比平常晚，量也多一些`);
       return { changed: true, miscarried: true };
     }
@@ -6313,6 +6315,28 @@ function applyAdjustMetabolism(chatState, args) {
   });
 }
 
+function archiveBeliefAtBirth(profile) {
+  const summary = archivePregnancyBelief(profile);
+  if (summary) pushCognitionRecord(profile, { time: '分娩时', content: `先前对怀孕的认知到此为止：${summary}`, minutesPassed: wombClockMinutes, source: `birth:${wombClockMinutes}` });
+}
+
+/** 生下一胎之后还剩几胎；她以为的总数对不上时附注这是系统事实 */
+function describeStillInside(profile, left) {
+  const note = describeCountNote(profile, Math.max(2, (Number(profile.pregnant?.deliveredCount) || 0) + left));
+  return `，肚子里还有${left}胎${note ? `（${note}）` : ''}`;
+}
+
+/** 角色已知、已着床的胎儿数（不含还包在宿主里的） */
+function countKnownFetuses(profile) {
+  return getImplantedFetuses(profile).filter((fetus) => isFetusKnownToCharacter(fetus) && !(fetus.nestedInEmbryoId && !fetus.nestedReleased)).length;
+}
+
+/** 这份药当天服下、药效由生殖干预结算：同一件事不再当成胎儿照料加一次健康 */
+function hasSettledDrugFor(profile, content, today) {
+  return normalizeReproEffects(profile?.base?.reproEffects).some((item) => getStoryDayIndex(item.fromMinutes) === today
+    && ((item.name && content.includes(item.name)) || (item.effect === 'amnion' && content.includes('保胎'))));
+}
+
 function clearPregnancyState(profile) {
   delete profile.__routineCollect;
   const base = profile.base || {};
@@ -6646,6 +6670,8 @@ function applyChildbirthInternal(profile, female, isNatural) {
     return true;
   }
   const recoveryDays = settlePostpartumRecoveryDays(profile);
+  // 生完是她亲身经历的结束：旧的怀孕认知归档，不必等模型补
+  archiveBeliefAtBirth(profile);
   clearPregnancyState(profile);
   if (runtime) restorePregnancyPhysiology(profile, runtime);
   assignPostpartumRecoveryDays(profile, recoveryDays);
@@ -8228,10 +8254,6 @@ function noteObstructionEvent(profile, female, obstruction) {
 }
 
 /** 她知不知道自己怀孕：做过产检就算知道（与胎动提示同一个判断） */
-function knowsPregnancy(profile) {
-  return Boolean(profile?.pregnant?.prenatalCare);
-}
-
 // 同轮可能有多颗核。只描述新判定，偏侧未退让不代表完全堵塞。
 function describeCoreYield(decisions) {
   const rolled = decisions.filter(d => d.rolled);
@@ -12017,7 +12039,9 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, r
     const needsBefore = readSleepRefundSource(subject.profile);
     const advanced = applyTimeToCharacter(subject, tick).character;
     recordNeedGainAfterPass(advanced, needsBefore, tick.minutesBefore, tick.nowMinutes);
+    advanceBelief(advanced.profile, totalMinutes);
     chatState.characters[name] = advanced;
+    stageSpans[name] = tick.stageSpans;
   }
   transferProviderChildren(chatState);
   advanceSireAges(chatState, totalMinutes / 1440);
