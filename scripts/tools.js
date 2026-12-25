@@ -2389,21 +2389,40 @@ function pickInletIntruder(profile, stage, intents) {
   return candidates[0];
 }
 
-function advanceLaborFetalActivity(profile, tick, female) {
-  const stage = String(profile?.base?.stage || '');
-  const pregnant = profile.pregnant || {};
-  if (!LABOR_ACTIVITY_STAGES.includes(stage) || !Array.isArray(pregnant.fetuses) || pregnant.fetuses.length === 0) return;
+/**
+ * 产程中的每小时事件（胎动、换位、转正）：每小时先结算一次，再走这一小时的产程，和逐小时推进同一个顺序。
+ * 整批先跑完再推进产程的话，一次推很久时，第一胎娩出后才该发生的事会提早发生，结果跟着步长变。
+ * runUntil(minute) 跑完这一刻（含）以前还没跑的；minute 从这段产程跨度的开头算起。
+ */
+function createLaborHourEvents(profile, tick) {
   // 逐小时步进的上限：产程远短于一个月，超长跳跃只是不再线性增加胎动次数
   const MAX_HOURLY_STEPS = 24 * 30;
-  const iterations = Math.min(MAX_HOURLY_STEPS, Math.max(0, tick.passedHours));
-  if (iterations <= 0) return;
-  reconcileFetalDescent(profile);
+  const total = Math.min(MAX_HOURLY_STEPS, Math.max(0, tick.passedHours));
   const events = [];
-  for (let step = 0; step < iterations; step += 1) {
-    events.push(...stepLaborFetalActivity(profile, stage));
-    reconcileFetalDescent(profile);
-  }
-  appendFetalActivityNotice(profile, female, events);
+  let passed = 0;
+  // 入口竞争、孵化等照故事时钟判定：时钟跟着走到这一小时的终点，不提早拨到整次推进的终点
+  const end = Math.max(0, Number(tick.nowMinutes) || 0);
+  const setClock = (minute) => {
+    wombClockMinutes = Math.max(0, Math.min(end, end - tick.deltaMinutes + minute));
+    laborDayLag = Math.max(0, (Number(tick.prodromalMinutes) || 0) - minute) / 1440;
+  };
+  return {
+    total,
+    events,
+    get next() { return passed < total ? passed * 60 : Infinity; },
+    runUntil(minute) {
+      for (; passed < total && passed * 60 <= minute + 1e-6; passed += 1) {
+        setClock((passed + 1) * 60);
+        const stage = String(profile?.base?.stage || '');
+        if (!LABOR_ACTIVITY_STAGES.includes(stage) || !profile.pregnant?.fetuses?.length) continue;
+        reconcileFetalDescent(profile);
+        events.push(...stepLaborFetalActivity(profile, stage));
+        reconcileFetalDescent(profile);
+      }
+      // 每小时事件都跑完了：剩下不满一小时的零头走到推进的终点
+      if (passed >= total && minute + 1e-6 >= total * 60) setClock(Infinity);
+    },
+  };
 }
 
 /** 角色当下的精液容量，与子宫图同一套算法（见 semen_capacity.js） */
@@ -4975,6 +4994,17 @@ function addNutrition(profile, amount) {
   return amount;
 }
 
+/** 有效孕日逐小时累加会留下浮点尾数（272.9999999）；差一点点就到整天的归到整天 */
+function snapWholeDay(days) {
+  const whole = Math.round(days);
+  return Math.abs(days - whole) < 1e-7 ? whole : days;
+}
+
+/** 有效孕日落在第几孕周；尾数不会让已经跨过的那一周退回去、下一次推进再结算一遍 */
+function gestationWeekOf(days) {
+  return Math.floor(snapWholeDay(days) / 7);
+}
+
 /**
  * 周结算按孕周：有效孕日每跨过一个 7 的倍数结算一次（跨几个就结几次），所有物种同一把尺——
  * 孕速 10 的怪鸟一个日历周结算约 10 次，孕速 0.25 的龙约 4 周一次。
@@ -4986,7 +5016,7 @@ function syncFetalHealthWeeks(profile, isHere, startWeek = null, throughDay = Nu
   const pregnant = profile?.pregnant;
   if (!pregnant || typeof pregnant !== 'object') return;
   const eff = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0);
-  const week = Math.floor(throughDay / 7);
+  const week = gestationWeekOf(throughDay);
   const stored = Number(pregnant.healthSettledWeek);
   const from = Number.isInteger(stored) ? stored : Number.isInteger(startWeek) ? Math.min(startWeek, week) : week;
   pregnant.healthSettledWeek = week;
@@ -7479,7 +7509,7 @@ function harmLaborFetus(fetus, ratio, pregnant = null) {
   if (isShelledAtBirth(fetus) && !isHatchedInUtero(pregnant, fetus) && getOrganOfFetus(pregnant, fetus)?.kind !== 'placenta') {
     noteLaborComplication(fetus, 'shell_damaged');
     for (const organ of getShellOrgans(pregnant, fetus)) {
-      organ.integrity = Math.round(Math.max(shellFloor(getOwnDays(pregnant, fetus)), clampNumber(organ.integrity, 0, 1, 1) - ratio) * 1000) / 1000;
+      organ.integrity = roundLaborTally(Math.max(shellFloor(getOwnDays(pregnant, fetus)), clampNumber(organ.integrity, 0, 1, 1) - ratio));
     }
     return 0;
   }
@@ -7488,6 +7518,11 @@ function harmLaborFetus(fetus, ratio, pregnant = null) {
   const before = clampNumber(fetus.health, 0, FETAL_HEALTH_BASE, FETAL_HEALTH_BASE * 0.5);
   const after = Math.max(Math.min(before, floor), before - FETAL_HEALTH_BASE * ratio * scale);
   return addFetalHealth(fetus, after - before);
+}
+
+/** 产程里逐段累加的帐只去掉浮点尾数：取到两三位的话，推进切得越细、舍入次数越多，结果会跟着步长漂 */
+function roundLaborTally(value) {
+  return Math.round(value * 1e9) / 1e9;
 }
 
 /** 卡住的这段时间：前 2 小时每小时 2%，之后 4%（缺氧加重） */
@@ -7503,7 +7538,7 @@ function harmObstructedFetuses(pregnant, obstruction, hours) {
     const limit = LABOR_FETAL_HARM.obstructedLateAfterHours;
     const early = Math.max(0, Math.min(after, limit) - before);
     const late = Math.max(0, after - Math.max(before, limit));
-    record.obstructedHours = Math.round(after * 100) / 100;
+    record.obstructedHours = roundLaborTally(after);
     noteLaborComplication(fetus, obstruction.type);
     // 前置堵住的是宫颈口，不是挤压胎儿：1.7.0 不扣胎儿健康（出血与它的后果在 1.7.1）
     if (obstruction.type === 'placenta_previa') continue;
@@ -7517,7 +7552,7 @@ function harmProlongedDescent(fetus, hours, expectedHours, pregnant = null) {
   const record = getLaborRecord(fetus);
   const before = clampNumber(record.descentHours, 0, 9999, 0);
   const after = before + hours;
-  record.descentHours = Math.round(after * 100) / 100;
+  record.descentHours = roundLaborTally(after);
   const limit = expectedHours * LABOR_FETAL_HARM.prolongedFactor;
   const excess = Math.max(0, after - limit) - Math.max(0, before - limit);
   if (excess <= 0) return;
@@ -8049,7 +8084,7 @@ const INLET_TIE_VITALITY = 2;
 /** 现在这一轮的钥匙：阶段 × 妊娠小时 × 产程小时 */
 function getInletRoundKey(profile) {
   const pregnant = profile.pregnant || {};
-  return `${profile?.base?.stage || ''}:${Math.floor(clampNumber(pregnant.pregnantDays, 0, 99999, 0) * 24)}:${Math.floor(clampNumber(pregnant.effectiveLaborHours, 0, 99999, 0))}`;
+  return `${profile?.base?.stage || ''}:${Math.floor(clampNumber(pregnant.pregnantDays - laborDayLag, 0, 99999, 0) * 24 + 1e-6)}:${Math.floor(clampNumber(pregnant.effectiveLaborHours, 0, 99999, 0))}`;
 }
 
 function getInletPresentation(fetus, unit, pregnant) {
@@ -8065,8 +8100,8 @@ function getInletPresentation(fetus, unit, pregnant) {
 /** 一个竞争单位的入盆竞争力（同殼整颗：胎重取总和、健康与活动取平均）；depth 为先露端原排的深度倍率 */
 function getInletUnitStrength(profile, unit, leadId, depth = 1) {
   const pregnant = profile.pregnant || {};
-  const day = Math.floor(clampNumber(pregnant.pregnantDays, 0, 99999, 0));
-  const options = { storyDay: day, effectiveDays: Number(pregnant.effectivePregnantDays) || 0 };
+  const day = Math.floor(clampNumber(pregnant.pregnantDays - laborDayLag, 0, 99999, 0) + 1e-7);
+  const options = { storyDay: day, effectiveDays: (Number(pregnant.effectivePregnantDays) || 0) - laborDayLag * clampNumber(getGestationEffectiveSpeed(profile), 0, PRODROMAL_GESTATION_SPEED_MAX, 1) };
   const weight = unit.reduce((sum, fetus) => sum + clampNumber(fetus.weight, 0.33, 3, 1), 0);
   const health = unit.reduce((sum, fetus) => sum + clampNumber(fetus.health, 0, 100, 50), 0) / unit.length;
   const activity = unit.reduce((sum, fetus) => sum + getActivityFactor(getFetalDailyActivity(fetus, options)), 0) / unit.length;
@@ -8154,6 +8189,8 @@ function applyInletStalemate(profile, a, b) {
 
 /** 胎儿记忆与入盆僵持用的故事时钟（分钟）：时间推进与工具呼叫时更新 */
 let wombClockMinutes = 0;
+/** 产兆前驱推进到一半时，孕日已经先加到终点；这里记当下离终点还差几天，按小时判定的事照当时的孕日算 */
+let laborDayLag = 0;
 
 /** 胎囊已破的内胎解绑：保留当下的位置，之后与其他胎儿一样活动与竞争入口 */
 function releaseRupturedNestedFetuses(pregnant) {
@@ -8365,7 +8402,8 @@ function applyLaborAmnionWear(profile, female, options = {}) {
   }
 
   const drainBase = Math.max(1, clampNumber(pregnant.fetalEnergyDrain, 0, 9999, 1));
-  const multiplier = clampNumber(options.multiplier, 0.1, 10, 1);
+  // 磨损倍率就是这一段的时数换算，不设上下限：几分钟的零头不补到 0.1，一次推进很久也不封顶
+  const multiplier = clampNumber(options.multiplier, 0, 9999, 1);
   const sacs = stage === '第二产程' ? [presentingSac].filter(Boolean) : getAmnionSacs(pregnant);
   // 段内磨穿时点：先把孕液结清到那一刻（还没破），再破膜、一次涌出，之后的时间按破了的池算
   const window = options.window;
@@ -9285,7 +9323,10 @@ function processLabor(profile, tick, female) {
   // ×0 时产程停住，已有的进度与位置都不动
   const laborSpeed = getLaborSpeed(profile);
   let rawHours = tick.deltaDays * 24 * laborSpeed;
+  const hourEvents = createLaborHourEvents(profile, tick);
   if (rawHours <= 0) {
+    hourEvents.runUntil(Infinity);
+    if (hourEvents.events.length) appendFetalActivityNotice(profile, female, hourEvents.events);
     if (laborSpeed === 0) profile.notify = { ...notify, secondly: `${female}的分娩进程停住了，宫缩没有继续推进` };
     return false;
   }
@@ -9306,8 +9347,16 @@ function processLabor(profile, tick, female) {
   if (stage === '产兆前驱') {
     const initialHours = getProdromalInitialHours(profile);
     const leadWasEngaged = getProdromalLeadDescent(profile) >= DESCENT_INLET;
-    const remainingHours = clampNumber(pregnant.prodromalRemainingHours, 0, 9999, initialHours) - rawHours;
+    const hoursBefore = clampNumber(pregnant.prodromalRemainingHours, 0, 9999, initialHours);
+    const remainingHours = hoursBefore - rawHours;
+    // 前驱里的每小时事件逐个结算；正好落在前驱结束那一刻的算第一产程的
+    for (let at = (hourEvents.next / 60) * laborSpeed; at < Math.min(rawHours, hoursBefore) - 1e-9; at = (hourEvents.next / 60) * laborSpeed) {
+      pregnant.prodromalRemainingHours = hoursBefore - at;
+      if (at > 0) reconcileFetalDescent(profile);
+      hourEvents.runUntil(hourEvents.next);
+    }
     pregnant.prodromalRemainingHours = Math.max(0, remainingHours);
+    if (remainingHours > 1e-9) hourEvents.runUntil(Infinity);
     reconcileFetalDescent(profile);
     let engageNote = '';
     if (!leadWasEngaged && getProdromalLeadDescent(profile) >= DESCENT_INLET) {
@@ -9316,7 +9365,7 @@ function processLabor(profile, tick, female) {
       if (lead && visible.includes(lead) && getDescentStage(lead) >= DESCENT_INLET) engageNote = `；第${visible.indexOf(lead) + 1}胎入盆了`;
     }
     updateLaborPain(profile, stage, null, 1 - (Math.max(0, remainingHours) / initialHours));
-    if (remainingHours > 0) {
+    if (remainingHours > 1e-9) {
       notify.secondly = `${female}仍处于产兆前驱，距离正式产程约剩${Math.ceil(remainingHours / laborSpeed)}小时${engageNote}`;
       profile.notify = notify;
       return false;
@@ -9337,7 +9386,10 @@ function processLabor(profile, tick, female) {
     stage = '第一产程';
     rawHours = -remainingHours;
     noteCut(totalHours - rawHours);
-    if (rawHours <= 1e-9) return true;
+    if (rawHours <= 1e-9) {
+      hourEvents.runUntil(Infinity);
+      return true;
+    }
   }
 
   if (!LABOR_STAGES.includes(stage)) return false;
@@ -9349,11 +9401,15 @@ function processLabor(profile, tick, female) {
     if (!base.laborStallCued) noteNarrativeEvent(profile, `${female}的宫缩变弱、变稀，产程停住了`);
     base.laborStallCued = true;
   } else delete base.laborStallCued;
-  if (stall.hours >= rawHours - 1e-9) return enteredFirstStage;
+  if (stall.hours >= rawHours - 1e-9) {
+    hourEvents.runUntil(Infinity);
+    return enteredFirstStage;
+  }
   rawHours -= stall.hours;
 
   // 一次推进跨过多个产程阶段时，以剩余原始小时逐段消耗：每一段只给到当前阶段门槛所需的时间，
   // 完成该阶段的转移、磨损与阻塞检查后，把剩下的时间带进下一阶段。
+  // 每走一小时停一下结算每小时事件，再接着走同一阶段。
   // 宫缩微弱停滞与高宫压快速路径每次推进只在第一段判定一次。
   let remainingHours = rawHours;
   let stageChanged = enteredFirstStage;
@@ -9362,19 +9418,38 @@ function processLabor(profile, tick, female) {
   const segmentStart = totalHours - rawHours;
   // 每一段都会写通知；跨过多个阶段时接在前一段后面，出生、换阶段等讯息不被下一段的进度覆盖
   let carried = enteredFirstStage ? { firstly: profile.notify?.firstly, secondly: profile.notify?.secondly } : null;
-  for (let segment = 0; segment < 64 && remainingHours > 1e-9; segment += 1) {
+  let effortNote = '';
+  for (let segment = 0; segment < 64 + hourEvents.total * 2 && remainingHours > 1e-9; segment += 1) {
     if (!LABOR_STAGES.includes(String(base.stage || ''))) break;
-    const segmentHours = Math.min(remainingHours, getLaborSegmentHours(profile, libidoMultiplier));
-    markFluidSegmentStart(profile, (segmentStart + rawHours - remainingHours) / laborSpeed);
+    const elapsed = segmentStart + rawHours - remainingHours;
+    // 停滞占掉的那几小时也在这里补上
+    hourEvents.runUntil((elapsed / laborSpeed) * 60);
+    const phaseHours = Math.min(remainingHours, getLaborSegmentHours(profile, libidoMultiplier));
+    const segmentHours = Math.min(phaseHours, (hourEvents.next / 60) * laborSpeed - elapsed);
+    markFluidSegmentStart(profile, elapsed / laborSpeed);
     const eggsBefore = profile.hatchingEggs?.length || 0;
-    const result = processLaborSegment(profile, female, segmentHours, { firstSegment: segment === 0, libidoMultiplier, crossedHour: tick.passedHours >= 1 });
+    const secondlyBefore = profile.notify?.secondly;
+    const waitingBefore = pregnant.fetuses?.length || 0;
+    // 急产照原本整段判定、用掉整段时间，不因为中途有每小时事件就少算
+    const result = processLaborSegment(profile, female, segmentHours, { firstSegment: segment === 0, rushHours: phaseHours, libidoMultiplier, crossedHour: tick.passedHours >= 1, effortNote });
     remainingHours -= Number.isFinite(result.consumedHours) ? result.consumedHours : segmentHours;
+    effortNote = result.ongoing ? result.effortNote || '' : '';
+    // 生出一胎后，母体的分娩难度与负担立刻照剩下的胎数算，不等到下一次推进
+    if (pregnant.fetuses?.length > 0 && pregnant.fetuses.length < waitingBefore) {
+      applyPregnancyPhysiology(profile, profile.__runtimeRef);
+      updateFetalEnergyDrain(profile);
+    }
     noteCut(segmentStart + rawHours - remainingHours);
     // 一次推进可能连下几颗蛋，各自从娩出的那一刻开始孵
     for (const egg of (profile.hatchingEggs || []).slice(eggsBefore)) {
       startEggTiming(egg, laborStartMinute + ((segmentStart + rawHours - remainingHours) / laborSpeed) * 60);
     }
     stageChanged = stageChanged || result.stageChanged;
+    if (result.ongoing && remainingHours > 1e-9) {
+      // 只是停下来结算每小时事件，这个阶段还没完：进度通知留给接下来的那一段写
+      profile.notify = { ...(profile.notify || {}), secondly: secondlyBefore };
+      continue;
+    }
     if (carried) {
       const merged = { ...(profile.notify || {}) };
       for (const key of ['firstly', 'secondly']) {
@@ -9388,6 +9463,7 @@ function processLabor(profile, tick, female) {
     carried = { firstly: profile.notify?.firstly, secondly: profile.notify?.secondly };
     if (result.halt) break;
   }
+  hourEvents.runUntil(Infinity);
   if (stall.notice) {
     const text = String(profile.notify?.secondly || '').trim();
     profile.notify = { ...(profile.notify || {}), secondly: text ? `${stall.notice}；${text}` : stall.notice };
@@ -9450,7 +9526,8 @@ const LABOR_PRESSURE_PAIN_SCALE = 4;
 // 宫压达上限的快速通道（产程突然加速）：要先缓过来（疲劳 20 以下）才会触发；每跳一次急产耗力，疲劳 +30，
 // 所以不能连跳，中间一定要休息
 const PRECIPITOUS_FATIGUE_COST = 30;
-const PUSH_FATIGUE_STEP_HOURS = 5 / 60;
+// 过产道的难度途中会变时，多久重算一次：推进时间的最小单位
+const LABOR_LOAD_STEP_HOURS = 1 / 60;
 const PUSH_FATIGUE_PER_HOUR = 40;
 const PUSH_FATIGUE_EFFICIENT_LIMIT = 60;
 const PUSH_FATIGUE_MAX = 100;
@@ -9518,41 +9595,93 @@ function getLaborPressureRatio(profile) {
   return clampNumber(profile?.base?.uterinePressure, 0, cap, 0) / cap;
 }
 
+/** 用力疲劳由 0 累积到 fatigue，效率对疲劳的积分：60 以下全速，60→100 由 1 线性降到 0.2 */
+function pushEfficiencyArea(fatigue) {
+  const over = Math.max(0, fatigue - PUSH_FATIGUE_EFFICIENT_LIMIT);
+  return fatigue - (over * over * (1 - PUSH_MIN_EFFICIENCY)) / (2 * (PUSH_FATIGUE_MAX - PUSH_FATIGUE_EFFICIENT_LIMIT));
+}
+
+/** 从这个疲劳开始连推 hours 小时，折合多少小时的全速用力（逐刻积分，中途切开再接着算结果一样） */
+function getPushedHours(fatigue, fatigueRate, hours) {
+  if (!(fatigueRate > 0)) return hours * getPushEfficiency(fatigue);
+  const rising = Math.min(hours, (PUSH_FATIGUE_MAX - fatigue) / fatigueRate);
+  return (pushEfficiencyArea(fatigue + fatigueRate * rising) - pushEfficiencyArea(fatigue)) / fatigueRate
+    + (hours - rising) * getPushEfficiency(PUSH_FATIGUE_MAX);
+}
+
 /**
- * 推／休的一段时间：每 5 分钟累积或消退疲劳，算出这段的有效产程时数。
+ * 推／休的一段时间：累积或消退疲劳，算出这段的有效产程时数。
  * 走到门槛（neededEffective）就停，回传实际用掉的原始时数，剩下的交给下一阶段。
+ * live：过产道的难度在这段时间里会自己变（见 trackPassageLoad）。每走一小步先结清损伤，再用新的门槛与疲劳速度往下走。
  */
-function simulateLaborEffort(profile, rawHours, rate, neededEffective, mode = 'descent') {
+function simulateLaborEffort(profile, rawHours, rate, neededEffective, mode = 'descent', live = null) {
   const pregnant = profile.pregnant || {};
   const effort = getLaborEffort(pregnant, profile.base?.stage, pregnant.laborPhase);
-  const pushGain = mode === 'placenta' ? PLACENTA_PUSH_MULTIPLIER : 1;
-  const restGain = mode === 'descent' ? REST_PROGRESS_MULTIPLIER : 1;
-  const fatigueRate = effort === 'push' ? getPushFatigueRate(profile) : -getRestRecoveryRate(profile);
+  const pushing = effort === 'push';
+  const speed = rate * (pushing ? (mode === 'placenta' ? PLACENTA_PUSH_MULTIPLIER : 1) : (mode === 'descent' ? REST_PROGRESS_MULTIPLIER : 1));
   const before = getPushFatigue(pregnant);
+  let fatigueRate = pushing ? getPushFatigueRate(profile) : -getRestRecoveryRate(profile);
   let fatigue = before;
   let usedHours = 0;
   let gain = 0;
-  const target = Math.max(0, neededEffective) + 1e-6;
-  while (usedHours < rawHours - 1e-9) {
-    const step = Math.min(PUSH_FATIGUE_STEP_HOURS, rawHours - usedHours);
-    const stepRate = rate * (effort === 'push' ? pushGain * getPushEfficiency(fatigue) : restGain);
-    const stepGain = step * stepRate;
-    if (stepRate > 0 && gain + stepGain >= target) {
-      const part = (target - gain) / stepRate;
-      usedHours += part;
-      gain = target;
-      fatigue = clampNumber(fatigue + fatigueRate * part, 0, PUSH_FATIGUE_MAX, 0);
-      break;
+  let target = Math.max(0, neededEffective) + 1e-6;
+  const gainOver = (hours) => speed * (pushing ? getPushedHours(fatigue, fatigueRate, hours) : hours);
+  while (usedHours < rawHours - 1e-9 && gain < target) {
+    let step = Math.min(rawHours - usedHours, live ? live.nextStep() : Infinity);
+    const reached = gain + gainOver(step) >= target;
+    if (reached) {
+      // 进度随时间单调增加，二分找出刚好到门槛的时刻
+      let low = 0;
+      for (let i = 0; i < 48; i += 1) {
+        const middle = (low + step) / 2;
+        if (gain + gainOver(middle) >= target) step = middle;
+        else low = middle;
+      }
     }
-    gain += stepGain;
-    usedHours += step;
+    gain = reached ? target : gain + gainOver(step);
     fatigue = clampNumber(fatigue + fatigueRate * step, 0, PUSH_FATIGUE_MAX, 0);
+    live?.settle(step, usedHours);
+    usedHours += step;
+    if (reached) break;
+    if (live) {
+      target = Math.max(0, live.needed()) + 1e-6;
+      if (pushing) fatigueRate = getPushFatigueRate(profile);
+    }
   }
-  pregnant.pushFatigue = Math.round(fatigue * 10) / 10;
+  pregnant.pushFatigue = roundLaborTally(fatigue);
   let note = '';
-  if (effort === 'push' && before < PUSH_FATIGUE_EFFICIENT_LIMIT && fatigue >= PUSH_FATIGUE_EFFICIENT_LIMIT) note = '用力到力竭，推不动了，需要喘口气';
-  else if (effort === 'rest' && before > REST_RECOVERED_NOTICE && fatigue <= REST_RECOVERED_NOTICE) note = '缓过来了，可以再用力';
+  if (pushing && before < PUSH_FATIGUE_EFFICIENT_LIMIT && fatigue >= PUSH_FATIGUE_EFFICIENT_LIMIT) note = '用力到力竭，推不动了，需要喘口气';
+  else if (!pushing && before > REST_RECOVERED_NOTICE && fatigue <= REST_RECOVERED_NOTICE) note = '缓过来了，可以再用力';
   return { gain, usedHours, note };
+}
+
+/**
+ * 带壳的蛋下降拖长会扣壳，薄膜卵过产道时内膜一路在磨；两者都会让蛋变好过，门槛跟着降。
+ * 只在每次推进开头重算门槛的话，一次推很久就用旧门槛多走一段、多扣一段。改成照实际过程走：
+ * 还没变化时一步走到拖长的界线，开始变化之后以推进的最小单位（1 分钟）重算。
+ * 过产道的难度不会在途中变的胎儿回传 null，整段一次算完。
+ */
+function trackPassageLoad(profile, phase, fetus, startEffective, { harm, wear }) {
+  const pregnant = profile.pregnant || {};
+  if (!fetus || isOvoviviFetus(fetus) || getOrganOfFetus(pregnant, fetus)?.kind !== 'yolk' || isHatchedInUtero(pregnant, fetus)) return null;
+  const unit = getDeliveryUnit(pregnant.fetuses, fetus, pregnant);
+  const thinning = () => getEggPassageForm(getEggDetails(profile, unit)) !== 'shell' && clampNumber(fetus.amnionDurability, 0, 100, 0) > 0;
+  let threshold = resolveSecondPhaseHours(profile, phase);
+  return {
+    get threshold() { return threshold; },
+    needed: () => threshold - startEffective,
+    nextStep() {
+      if (thinning()) return LABOR_LOAD_STEP_HOURS;
+      if (phase !== '胎体下降') return Infinity;
+      const untilProlonged = threshold * LABOR_FETAL_HARM.prolongedFactor - clampNumber(getLaborRecord(fetus).descentHours, 0, 9999, 0);
+      return untilProlonged > 1e-9 ? untilProlonged : LABOR_LOAD_STEP_HOURS;
+    },
+    settle(hours, usedBefore) {
+      harm(hours, threshold);
+      wear(hours, usedBefore);
+      threshold = resolveSecondPhaseHours(profile, phase);
+    },
+  };
 }
 
 /** 第一产程与间歇期推是白费力气：只累积或消退疲劳，不改进度 */
@@ -9562,7 +9691,7 @@ function settleWastedLaborEffort(profile, rawHours) {
   const before = getPushFatigue(pregnant);
   const rate = effort === 'push' ? getPushFatigueRate(profile) : -getRestRecoveryRate(profile);
   const fatigue = clampNumber(before + rate * rawHours, 0, PUSH_FATIGUE_MAX, 0);
-  pregnant.pushFatigue = Math.round(fatigue * 10) / 10;
+  pregnant.pushFatigue = roundLaborTally(fatigue);
   if (effort === 'push' && before < PUSH_FATIGUE_EFFICIENT_LIMIT && fatigue >= PUSH_FATIGUE_EFFICIENT_LIMIT) return '白白用力到力竭，需要喘口气';
   if (effort === 'rest' && before > REST_RECOVERED_NOTICE && fatigue <= REST_RECOVERED_NOTICE) return '缓过来了';
   return '';
@@ -9623,10 +9752,10 @@ function getLaborSegmentHours(profile, libidoMultiplier) {
 }
 
 /**
- * 产程中的一段时间。回传 { stageChanged, halt }：halt 表示这段之后不该再继续消耗时间
- * （宫缩停滞、受阻、阶段内尚未走完、快速路径或产程结束）。
+ * 产程中的一段时间。回传 { stageChanged, halt, ongoing }：halt 表示这段之后不该再继续消耗时间
+ * （急产、刚发生肩难产或产程结束）；ongoing 表示时间用完了、还停在同一阶段（没走完或受阻），还有时间就接着走。
  */
-function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMultiplier, crossedHour = true }) {
+function processLaborSegment(profile, female, rawHours, { firstSegment, rushHours = rawHours, libidoMultiplier, crossedHour = true, effortNote: earlierNote = '' }) {
   const base = profile.base || {};
   const pregnant = profile.pregnant || {};
   const notify = profile.notify || {};
@@ -9644,6 +9773,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
   if (segmentFluidStart !== null) settleFluidAtLaborHours(profile, segmentFluidStart);
   const done = (stageChanged) => ({ stageChanged: Boolean(stageChanged), halt: true, consumedHours });
   const next = (stageChanged) => ({ stageChanged: Boolean(stageChanged), halt: false, consumedHours });
+  const ongoing = (effortNote = '') => ({ stageChanged: false, halt: false, ongoing: true, consumedHours, effortNote });
 
 
   const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
@@ -9659,7 +9789,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       : `${female}发生难产警示：${obstruction.message}，${OBSTRUCTION_ADVICE[obstruction.type] || ''}或使用 bsChildbirth 进行手术产`;
     noteObstructionEvent(profile, female, obstruction);
   } else delete base.obstructionCued;
-  const threshold = resolveLaborPhaseHours(profile, stage, phase, fetuses);
+  let threshold = resolveLaborPhaseHours(profile, stage, phase, fetuses);
 
   currentStageHours += rawHours;
   pregnant.laborHours = currentStageHours;
@@ -9673,13 +9803,13 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
     harmObstructedFetuses(pregnant, obstruction, rawHours);
     pregnant.effectiveLaborHours = obstruction.type === 'shoulder_dystocia' ? threshold : currentEffectiveHours;
     // 卡住时进度不动，但时间照样过：还在推就是对着卡住的胎儿白用力，歇着就消退
-    const stuckNote = settleWastedLaborEffort(profile, rawHours);
+    const stuckNote = settleWastedLaborEffort(profile, rawHours) || earlierNote;
     updateLaborPain(profile, stage, phase, pregnant.effectiveLaborHours / threshold, true);
     profile.notify = {
       ...notify,
       secondly: `${female}因${obstruction.message}，产程持续受阻${describeLaborEffort(pregnant, stage, phase, stuckNote)}`,
     };
-    return done(false);
+    return ongoing(stuckNote);
   }
 
   // 1.7.5：产后组织排出。清单空了直接进观察；队首 3 级硬卡（在场、真实分娩）时进度停住，时间、用力疲劳与休息照算
@@ -9691,15 +9821,13 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       return next(false);
     }
     if (head.blocked) {
-      const stuckNote = settleWastedLaborEffort(profile, rawHours);
+      const stuckNote = settleWastedLaborEffort(profile, rawHours) || earlierNote;
       noticeAfterbirthBlock(profile, female, head.item);
       updateLaborPain(profile, stage, phase, 0, true);
       profile.notify = { ...notify, secondly: `${female}的${describeHardRetention(head.item)}${describeLaborEffort(pregnant, stage, phase, stuckNote)}` };
-      return done(false);
+      return ongoing(stuckNote);
     }
   }
-
-  if (stage === '第二产程' && phase === '胎体下降') harmProlongedDescent(getPresentingFetus(pregnant), rawHours, threshold, pregnant);
 
   // 宫缩微弱的停滞只在真实分娩模式出现，改在每小时事件判定（见 settleHourlyLaborStall）。
   // 非真实模式宫压满的快速通道也跟着每小时事件：这次推进跨过整点才会突然加速，几分钟的推进不会一轮跳一个阶段
@@ -9709,9 +9837,13 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
   const rushLead = stage === '第一产程' ? (getPresentingFetus(pregnant) || pickDeepestFetus(getFreeFetuses(pregnant)))
     : stage === '第二产程' && phase !== '间歇期' ? presentingFetus : null;
   const smallRush = !fastTrack && firstSegment && crossedHour && rushLead && currentPressure >= pressureCap * 0.66
-    && rollFromTop(1 - (1 - getSmallPrecipitousChance(rushLead)) ** Math.max(1, rawHours));
+    && rollFromTop(1 - (1 - getSmallPrecipitousChance(rushLead)) ** Math.max(1, rushHours));
   if (fastTrack || smallRush) {
-    if (fastTrack) pregnant.pushFatigue = Math.round(clampNumber(getPushFatigue(pregnant) + PRECIPITOUS_FATIGUE_COST, 0, PUSH_FATIGUE_MAX, 0) * 10) / 10;
+    // 急产用掉整段时间，先露胎还在肚里时先结清
+    consumedHours = rushHours;
+    pregnant.laborHours = currentStageHours + rushHours - rawHours;
+    if (stage === '第二产程' && phase === '胎体下降') harmProlongedDescent(presentingFetus, rushHours, threshold, pregnant);
+    if (fastTrack) pregnant.pushFatigue = roundLaborTally(clampNumber(getPushFatigue(pregnant) + PRECIPITOUS_FATIGUE_COST, 0, PUSH_FATIGUE_MAX, 0));
     if (stage === '第一产程') {
       base.uterinePressure = pressureCap * 0.5;
       base.stage = '第二产程';
@@ -9796,25 +9928,38 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
 
   let effectiveHoursGain = baseEffectiveHours * getLaborProgressMultiplier(profile, stage, phase);
   let effortNote = '';
+  const fluidStart = getFluidSegmentStart(profile);
   const effortMode = getLaborEffortMode(stage, phase);
+  // 第二产程内膜照实际过去的时数磨；offset 是这一小段从本段的第几小时开始
+  const wearDuringBirth = (hours, offset = 0) => applyLaborAmnionWear(profile, female, {
+    multiplier: hours * 0.75, window: fluidStart === null ? null : { start: fluidStart + offset, hours },
+  });
+  // 只算实际花在下降上的时数，提前走完剩下的带进娩出
+  const harmDuringDescent = (hours, expected) => {
+    if (phase === '胎体下降') harmProlongedDescent(presentingFetus, hours, expected, pregnant);
+  };
+  const live = effortMode === 'descent'
+    ? trackPassageLoad(profile, phase, presentingFetus, currentEffectiveHours, { harm: harmDuringDescent, wear: wearDuringBirth }) : null;
   if (effortMode === 'wasted') effortNote = settleWastedLaborEffort(profile, rawHours);
   else if (effortMode) {
-    const effort = simulateLaborEffort(profile, rawHours, libidoMultiplier * getLaborProgressMultiplier(profile, stage, phase), threshold - currentEffectiveHours, effortMode);
+    const effort = simulateLaborEffort(profile, rawHours, libidoMultiplier * getLaborProgressMultiplier(profile, stage, phase), threshold - currentEffectiveHours, effortMode, live);
     effectiveHoursGain = effort.gain;
     effortNote = effort.note;
     consumedHours = effort.usedHours;
     currentStageHours += consumedHours - rawHours;
     pregnant.laborHours = currentStageHours;
+    if (live) threshold = live.threshold;
+    else harmDuringDescent(consumedHours, threshold);
   }
+  effortNote = effortNote || earlierNote;
   currentEffectiveHours += effectiveHoursGain;
   pregnant.effectiveLaborHours = currentEffectiveHours;
   updateLaborPain(profile, stage, phase, currentEffectiveHours / threshold, Boolean(obstruction));
 
-  const fluidStart = getFluidSegmentStart(profile);
   if (stage === '第一产程') {
     applyLaborAmnionWear(profile, female, { multiplier: rawHours * 0.35, window: fluidStart === null ? null : { start: fluidStart, hours: rawHours } });
   } else if (stage === '第二产程') {
-    applyLaborAmnionWear(profile, female, { multiplier: consumedHours * 0.75, window: fluidStart === null ? null : { start: fluidStart, hours: consumedHours } });
+    if (!live) wearDuringBirth(consumedHours);
   } else if (stage === '第三产程') {
     if (fluidStart !== null) settleFluidAtLaborHours(profile, fluidStart + consumedHours);
     applyLaborAmnionWear(profile, female, { forceRupture: true, silent: true, scope: 'all' });
@@ -9840,7 +9985,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, libidoMu
       }
     }
     profile.notify = notify;
-    return done(false);
+    return ongoing(effortNote);
   }
 
   if (stage === '第一产程') {
@@ -12186,6 +12331,7 @@ function applyTimeToCharacter(character, tick) {
 
   if (deltaDays <= 0) return { character: next, stageChanged: false, oldStage, newStage: stage };
   wombClockMinutes = Math.max(0, Number(tick.nowMinutes) || 0);
+  laborDayLag = 0;
   decayAssistPainBoost(profile, tick.deltaMinutes);
   decayReproPainBoost(profile, tick.deltaMinutes);
   dropInvalidBoons(profile);
@@ -12195,7 +12341,7 @@ function applyTimeToCharacter(character, tick) {
 
   // 胎儿健康的周结算起点：这一刻已在妊娠中才有意义；这一步才著床的从著床当下起算
   const healthStartWeek = isPregnancyStage(stage) || stage === '产兆前驱'
-    ? Math.floor(clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0) / 7) : null;
+    ? gestationWeekOf(clampNumber(profile.pregnant?.effectivePregnantDays, 0, 9999, 0)) : null;
   // 生殖时间线（共池＋事件积分）先把周期、孕程、受精与着床按真实边界推进到底，其他系统再按段结算
   const plan = processPooledConception(profile, tick, notify, next.name);
   beginNeedClock(profile, tick, needBefore, plan.spans);
@@ -12213,9 +12359,15 @@ function applyTimeToCharacter(character, tick) {
   // 在周结算之前回复，这一段时间里的守护才挡得住这次结算的见底检查
   if (isHere && (isPregnancyStage(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage))) applyFetalGuard(profile, tick);
   if (stage === '产兆前驱') {
-    pregnant.pregnantDays = clampNumber(pregnant.pregnantDays, 0, 9999, 0) + laborTick.deltaDays;
-    pregnant.effectivePregnantDays = clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0)
-      + laborTick.deltaDays * clampNumber(getGestationEffectiveSpeed(profile), 0, PRODROMAL_GESTATION_SPEED_MAX, 1);
+    // 前驱走完就进产程，孕日停在那一刻；多出来的时间不再加（和逐小时推进相同）
+    const laborSpeed = getLaborSpeed(profile);
+    laborTick.prodromalMinutes = laborSpeed > 0
+      ? Math.min(laborTick.deltaMinutes, clampNumber(pregnant.prodromalRemainingHours, 0, 9999, getProdromalInitialHours(profile)) / laborSpeed * 60)
+      : laborTick.deltaMinutes;
+    const prodromalDays = laborTick.prodromalMinutes / 1440;
+    pregnant.pregnantDays = snapWholeDay(clampNumber(pregnant.pregnantDays, 0, 9999, 0) + prodromalDays);
+    pregnant.effectivePregnantDays = snapWholeDay(clampNumber(pregnant.effectivePregnantDays, 0, 9999, 0)
+      + prodromalDays * clampNumber(getGestationEffectiveSpeed(profile), 0, PRODROMAL_GESTATION_SPEED_MAX, 1));
   }
   applyPooledPregnancyBatch(profile, tick, plan, next.runtime || {}, isHere, next.name, notify, healthStartWeek);
 
@@ -12277,13 +12429,11 @@ function applyTimeToCharacter(character, tick) {
     days = clampNumber(base.days, 0, 9999, 0);
     stageChanged = stageChanged || finished || stage !== oldStage;
   } else if (stage === '产兆前驱') {
-    advanceLaborFetalActivity(profile, laborTick, next.name);
     const laborChanged = processLabor(profile, laborTick, next.name);
     stage = String(base.stage || stage);
     days = clampNumber(base.days, 0, 9999, 0);
     stageChanged = stageChanged || laborChanged || stage !== oldStage;
   } else if (LABOR_STAGES.includes(stage)) {
-    advanceLaborFetalActivity(profile, laborTick, next.name);
     const laborChanged = processLabor(profile, laborTick, next.name);
     stage = String(base.stage || stage);
     days = clampNumber(base.days, 0, 9999, 0);
