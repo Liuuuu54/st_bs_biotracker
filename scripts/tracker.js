@@ -2321,13 +2321,19 @@ export function buildMainFlowCuePrompt(ctx, settings) {
   return buildMainFlowCueBlock(projectNarrativeCues(chatState, perspective), normalizeNarrativeStyle(settings?.narrativeStyle), { perspective, offscreenNames: listAbsentNames(chatState) });
 }
 
-function normalizeTrackerCall(call) {
+/** 有些模型不包 arguments，把参数直接写在 name 旁边：其余栏位就是参数 */
+function readFlatArguments(call) {
+  const { name, tool_name, tool, operation, id, type, function: _function, ...rest } = call;
+  return rest;
+}
+
+export function normalizeTrackerCall(call) {
   if (!call || typeof call !== 'object') return call;
   const functionCall = call.function && typeof call.function === 'object' ? call.function : null;
   return {
     ...call,
     name: String(call.name || call.tool_name || call.tool || call.operation || functionCall?.name || '').trim(),
-    arguments: call.arguments ?? call.args ?? call.parameters ?? call.params ?? functionCall?.arguments ?? {},
+    arguments: call.arguments ?? call.args ?? call.parameters ?? call.params ?? functionCall?.arguments ?? readFlatArguments(call),
   };
 }
 
