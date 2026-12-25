@@ -2984,7 +2984,11 @@ function getCalendarPeakTypes(ctx, settings) {
   for (const item of Object.values(chatState?.characters || {})) if (item?.profile?.base?.derivedType) types.add(String(item.profile.base.derivedType));
   for (const item of Object.values(chatState?.sires || {})) if (item?.derivedType) types.add(String(item.derivedType));
   return [...new Set([...types].map((type) => getBaseDerivedTypeName(type) || type))]
-    .filter((type) => Number(getDerivedTypeSireCycleProfile(type)?.sireCyclePeakDays) > 0);
+    // 照个人生日的不吃历法定锚（1.8.1）
+    .filter((type) => {
+      const profile = getDerivedTypeSireCycleProfile(type);
+      return Number(profile?.sireCyclePeakDays) > 0 && profile.sireCycleAnchor !== 'birthday';
+    });
 }
 
 /** 滞育醒来季列（1.6.4）：名录、已注册角色与精方档案里带必睡型沉睡之种的种族 */
@@ -3063,7 +3067,7 @@ function renderCalendarPeakRows(ctx, settings, stored = {}) {
   const months = getCalendarFormMonthNames();
   node.innerHTML = types.map((type) => {
     const profile = getDerivedTypeSireCycleProfile(type);
-    return renderCalendarAnchorRow('data-peak-type', type, `高峰约 ${profile.sireCyclePeakDays} 天、品质最高 ×${(1 + Number(profile.sireCycleAmplitude || 0)).toFixed(2)}`, stored?.[type], seasons, months);
+    return renderCalendarAnchorRow('data-peak-type', type, `${profile.sireCycleAmplitude < 0 ? '低谷' : '高峰'}约 ${profile.sireCyclePeakDays} 天、品质${profile.sireCycleAmplitude < 0 ? '最低' : '最高'} ×${(1 + Number(profile.sireCycleAmplitude || 0)).toFixed(2)}`, stored?.[type], seasons, months);
   }).join('');
 }
 
@@ -4358,10 +4362,12 @@ function renderDerivedTypeEditor(derivedType) {
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide"><span>Flux 描述</span><textarea id="bs-bt-derived-flux-definition" class="text_pole bs-bt-race-introduction-input">' + escapeHtml(flux.fluxDefinition || '') + '</textarea></label>' +
     '<label class="bs-bt-race-editor-field"><span>遗传速度</span><input id="bs-bt-derived-inheritance-speed" class="text_pole" type="number" min="0" step="0.01" value="' + escapeHtml(inheritance.inheritanceSpeed) + '" /></label>' +
     '<label class="bs-bt-race-editor-field" title="极性需求累积的快慢：1 是 48 小时从 0 到 100，越大越急。可填 0.05–5"><span>极性步调</span><input id="bs-bt-derived-flux-pace" class="text_pole" type="number" min="0.05" max="5" step="0.05" value="' + escapeHtml(flux.fluxPace ?? 1) + '" /></label>' +
-    '<label class="bs-bt-race-editor-field" title="精方精力周期的起伏：波峰品质 ×(1＋幅度)。填 0 没有周期，默认 0.1"><span>精力周期幅度</span><input id="bs-bt-derived-sire-cycle-amplitude" class="text_pole" type="number" min="0" max="3" step="0.05" value="' + escapeHtml(cycle.sireCycleAmplitude ?? 0.1) + '" /></label>' +
+    '<label class="bs-bt-race-editor-field" title="个人生日：每年以自己的生日为中心，要设历法并填年龄才生效"><span>精力周期定锚</span><select id="bs-bt-derived-sire-cycle-anchor" class="text_pole">'
+      + [['default', '各自周期／历法'], ['birthday', '个人生日']].map(([value, label]) => `<option value="${value}"${value === (cycle.sireCycleAnchor || 'default') ? ' selected' : ''}>${label}</option>`).join('') + '</select></label>' +
+    '<label class="bs-bt-race-editor-field" title="精方精力周期的起伏：波峰品质 ×(1＋幅度)。填 0 没有周期，默认 0.1；负值是峰期那几天变弱（最低 −0.8），峰期要大于 0"><span>精力周期幅度</span><input id="bs-bt-derived-sire-cycle-amplitude" class="text_pole" type="number" min="-0.8" max="3" step="0.05" value="' + escapeHtml(cycle.sireCycleAmplitude ?? 0.1) + '" /></label>' +
     '<label class="bs-bt-race-editor-field" title="填 0 是平滑起伏；填几天就平时持平，每轮只有这几天冲高（易感期、发情期）"><span>精力周期峰期（天）</span><input id="bs-bt-derived-sire-cycle-peak" class="text_pole" type="number" min="0" max="60" step="1" value="' + escapeHtml(cycle.sireCyclePeakDays ?? 0) + '" /></label>' +
     '<label class="bs-bt-race-editor-field bs-bt-race-editor-field-wide" title="精方冲到高峰时，摘要行写给模型的状态。留空就写通用的「正值精力高峰，精液浓稠量多」"><span>精力周期短叙述</span><textarea id="bs-bt-derived-sire-cycle-prompt" class="text_pole bs-bt-race-introduction-input" placeholder="例：正值易感期：信息素浓烈失控……">' + escapeHtml(cycle.sireCyclePrompt || '') + '</textarea></label>';
-  const fields = ['displayName', 'introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'fluxPace', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
+  const fields = ['displayName', 'introductionLine', 'fluxDefinition', 'inheritanceSpeed', 'fluxPace', 'sireCycleAnchor', 'sireCycleAmplitude', 'sireCyclePeakDays', 'sireCyclePrompt'];
   editor.querySelectorAll('label').forEach((label, index) => {
     const badge = document.createElement('span');
     badge.className = 'bs-bt-race-editor-badge';
@@ -4398,7 +4404,9 @@ function collectDerivedTypeEditorOverride(derivedType) {
   const amplitude = Number(document.getElementById('bs-bt-derived-sire-cycle-amplitude')?.value);
   const peakDays = Number(document.getElementById('bs-bt-derived-sire-cycle-peak')?.value);
   const cyclePrompt = String(document.getElementById('bs-bt-derived-sire-cycle-prompt')?.value ?? '').trim();
-  if (Number.isFinite(amplitude) && amplitude >= 0 && Math.abs(amplitude - (baseCycle.sireCycleAmplitude ?? 0.1)) > 0.0001) result.sireCycleAmplitude = amplitude;
+  const cycleAnchor = String(document.getElementById('bs-bt-derived-sire-cycle-anchor')?.value || 'default');
+  if (cycleAnchor !== (baseCycle.sireCycleAnchor || 'default')) result.sireCycleAnchor = cycleAnchor;
+  if (Number.isFinite(amplitude) && amplitude >= -0.8 && Math.abs(amplitude - (baseCycle.sireCycleAmplitude ?? 0.1)) > 0.0001) result.sireCycleAmplitude = amplitude;
   if (Number.isFinite(peakDays) && peakDays >= 0 && Math.abs(peakDays - (baseCycle.sireCyclePeakDays ?? 0)) > 0.0001) result.sireCyclePeakDays = peakDays;
   if (cyclePrompt !== String(baseCycle.sireCyclePrompt || '').trim()) result.sireCyclePrompt = cyclePrompt;
   return result;
@@ -4600,10 +4608,14 @@ function renderRaceEncyclopediaPage(ctx = null) {
   const inheritanceSpeed = Number(getDerivedTypeInheritanceProfile(selectedDerivedEncyclopedia)?.inheritanceSpeed);
   const fluxPace = Number(getDerivedTypeFluxProfile(selectedDerivedEncyclopedia)?.fluxPace) || 1;
   const sireCycle = getDerivedTypeSireCycleProfile(selectedDerivedEncyclopedia);
-  const sireCycleLine = !(sireCycle.sireCycleAmplitude > 0)
+  const cycleBirthday = sireCycle.sireCycleAnchor === 'birthday';
+  const cycleWeak = sireCycle.sireCycleAmplitude < 0;
+  // 平滑起伏没有变弱，负幅度没峰期等于没有周期
+  const cycleActive = sireCycle.sireCycleAmplitude > 0 || (cycleWeak && sireCycle.sireCyclePeakDays > 0);
+  const sireCycleLine = !cycleActive
     ? '无（品质恒定）'
     : sireCycle.sireCyclePeakDays > 0
-      ? `每轮约 ${sireCycle.sireCyclePeakDays} 天冲高，最高 ×${(1 + sireCycle.sireCycleAmplitude).toFixed(2)}`
+      ? `${cycleBirthday ? '每年以个人生日为中心' : '每轮'}约 ${sireCycle.sireCyclePeakDays} 天${cycleWeak ? '变弱，最低' : '冲高，最高'} ×${(1 + sireCycle.sireCycleAmplitude).toFixed(2)}${cycleBirthday ? '；设历法与年龄后生效' : ''}`
       : `平滑起伏 ±${Math.round(sireCycle.sireCycleAmplitude * 100)}%`;
   const derivedDisplay = getDerivedTypeDisplayName(selectedDerivedEncyclopedia);
   derivedOutputNode.innerHTML = renderSheetHtml({
@@ -4617,7 +4629,7 @@ function renderRaceEncyclopediaPage(ctx = null) {
         { label: '极性步调', value: `×${fluxPace}`, note: `没有解放时约 ${Math.round(480 / fluxPace) / 10} 小时从 0 偏到 100；照常生活约 ${Math.round(240 / fluxPace) / 10} 小时解放一次。` },
         { label: '代谢抵免', value: exemptions.length > 0 ? exemptions.join('、') : '无', note: exemptions.length > 0 ? '这些需求不会累积。' : '需求照原种族累积。' },
         { label: '遗传速度', value: Number.isFinite(inheritanceSpeed) ? `×${inheritanceSpeed}` : '未知', note: '孕期中衍生特征往孩子身上推进的快慢。' },
-        { label: '精方精力周期', value: sireCycle.sireCycleAmplitude > 0 ? (sireCycle.sireCyclePeakDays > 0 ? `每 ${sireCycle.sireCyclePeakDays} 天冲高` : '平滑起伏') : '无', note: `${sireCycleLine}${sireCycle.sireCyclePrompt && sireCycle.sireCycleAmplitude > 0 ? `；高峰时：${sireCycle.sireCyclePrompt}` : ''}` },
+        { label: '精方精力周期', value: cycleActive ? (cycleBirthday ? `生日前后${cycleWeak ? '变弱' : '变强'}` : sireCycle.sireCyclePeakDays > 0 ? `每轮 ${sireCycle.sireCyclePeakDays} 天${cycleWeak ? '变弱' : '冲高'}` : '平滑起伏') : '无', note: `${sireCycleLine}${sireCycle.sireCyclePrompt && cycleActive ? `；${cycleWeak ? '低谷' : '高峰'}时：${sireCycle.sireCyclePrompt}` : ''}` },
       ],
     }],
   });
@@ -10694,24 +10706,28 @@ function renderSireCycleSections(chatState, name) {
   const peakMode = state.cycleShape.peakDays > 0;
   const trend = state.cycle >= 1.3 ? '高峰' : state.cycle >= 1.03 ? '偏高' : state.cycle <= 0.97 ? '偏低' : '平稳';
   const amplitudePct = Math.round(state.cycleShape.amplitude * 100);
+  const weak = state.cycleShape.amplitude < 0;
+  const peakWord = weak ? '低谷' : '高峰';
   // 尖峰型（易感期这类）报倒数：还有几天进入高峰、高峰还剩几天
   const peakStart = (state.cycleDays - state.cycleShape.peakDays) / 2;
   const peakEnd = peakStart + state.cycleShape.peakDays;
   const peakNote = state.cycleDay >= peakStart && state.cycleDay < peakEnd
-    ? `高峰中·约 ${Math.max(1, Math.ceil(peakEnd - state.cycleDay))} 天后退`
-    : `约 ${Math.max(1, Math.ceil(((peakStart - state.cycleDay) % state.cycleDays + state.cycleDays) % state.cycleDays))} 天后高峰`;
+    ? `${peakWord}中·约 ${Math.max(1, Math.ceil(peakEnd - state.cycleDay))} 天后退`
+    : `约 ${Math.max(1, Math.ceil(((peakStart - state.cycleDay) % state.cycleDays + state.cycleDays) % state.cycleDays))} 天后${peakWord}`;
   gauges.push(gauge(
     '精力周期',
-    peakMode ? peakNote : amplitudePct > 0 ? `${trend}·第 ${Math.floor(state.cycleDay) + 1}／${Math.round(state.cycleDays)} 天` : '无精力周期·恒定',
+    peakMode ? peakNote : amplitudePct > 0 ? `${trend}·第 ${Math.floor(state.cycleDay) + 1}／${Math.round(state.cycleDays)} 天` : state.cycleBirthdayMissing ? '恒定·设历法与年龄后生效' : '无精力周期·恒定',
     `<div class="bs-bt-sire-wave">
         <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline points="${wave}" /></svg>
         <div class="bs-bt-sire-wave-dot" style="left:${pct(cyclePos)};top:${(toY(state.cycle) / 24 * 100).toFixed(1)}%;"></div>
       </div>`,
     peakMode
-      ? `${state.cycleAnchored ? `照历法每年一轮（${Math.round(state.cycleDays)} 天），从定好的那天起高峰，同型一起` : `这位约 ${Math.round(state.cycleDays)} 天一轮（照精子品质与经期倍率）`}；平时持平，中间约 ${state.cycleShape.peakDays} 天冲高，最高品质 ×${(1 + state.cycleShape.amplitude).toFixed(2)}（看衍生类型，百科可调）`
+      ? `${state.cycleBirthday ? `以这位的生日为中心，每年一轮（${Math.round(state.cycleDays)} 天）` : state.cycleAnchored ? `照历法每年一轮（${Math.round(state.cycleDays)} 天），从定好的那天起${peakWord}，同型一起` : `这位约 ${Math.round(state.cycleDays)} 天一轮（照精子品质与经期倍率）`}；平时持平，中间约 ${state.cycleShape.peakDays} 天${weak ? '变弱，最低' : '冲高，最高'}品质 ×${(1 + state.cycleShape.amplitude).toFixed(2)}（看衍生类型，百科可调）`
       : amplitudePct > 0
         ? `这位约 ${Math.round(state.cycleDays)} 天一轮（照精子品质与经期倍率），品质随之起伏约 ±${amplitudePct}%（看衍生类型，百科可调）`
-        : '这个衍生类型没有精力周期，品质恒定（百科可调）',
+        : state.cycleBirthdayMissing
+          ? `这个衍生类型照个人生日变化，还缺${state.cycleBirthdayMissing === 'calendar' ? '历法' : '这位的年龄'}，目前品质恒定`
+          : '这个衍生类型没有精力周期，品质恒定（百科可调）',
   ));
 
   // 存量：十格，射过之后精液变稀，标出品质掉了多少

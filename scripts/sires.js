@@ -5,8 +5,8 @@
 // 精方档案只留精方专属栏位（精子品质）；描述也放在卵方那份。
 import { descriptionListToObject, getStaleDescriptionFields, normalizeDescriptionList, parseDescriptionGuideFields } from './descriptions.js';
 import { clampIndividualBodySize, describeSwordOffset, normalizeSwordOffset } from './body_size.js';
-import { getBaseDerivedTypeName, getBaseRaceName, getBloodlineInfo, getDerivedTypeSireCycleProfile, getMergedRacePhysiologyProfile, getRaceCanalTexture, parseRaceDescriptor } from './race_config.js';
-import { getActiveCalendar, getBreedingAnchor, getDerivedPeakAnchor, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
+import { getBaseDerivedTypeName, getBaseRaceName, getBloodlineInfo, getDerivedTypeSireCycleProfile, getMergedRacePhysiologyProfile, getRaceCanalTexture, parseRaceDescriptor, SIRE_CYCLE_AMPLITUDE_MIN } from './race_config.js';
+import { averageYearDays, getActiveCalendar, getBreedingAnchor, getDerivedPeakAnchor, nextAnchorMinutes, previousAnchorMinutes, toLocalYears } from './calendar.js';
 import { normalizeReproductiveSettings } from './reproductive.js';
 import { getRaceSeasonShape, getSireSeasonPhase, hashPhase, hasSeasonOrigin, resolveSireSeasonOrigin } from './season_phase.js';
 import { DORMANCY_STAGE } from './stage_config.js';
@@ -69,13 +69,14 @@ export function getSireCycleBaseDays(spermQuality = 1) {
 /**
  * 精方周期在一轮里某一点的品质系数，fraction 是 0～1，波峰在正中间。
  * 峰期天数 0：平滑起伏，系数 ＝ (1＋幅度)^(−cos 2πf)，波峰 ×(1＋幅度)、波谷 ÷(1＋幅度)。
- * 峰期天数 > 0：平时为 1，只有正中间那几天按 cos² 冲高到 1＋幅度（易感期这类）。
+ * 峰期天数 > 0：平时为 1，只有正中间那几天按 cos² 冲高到 1＋幅度（易感期这类）；幅度为负就是那几天变弱（1.8.1）。
+ * 平滑起伏没有「变弱」可言，负幅度当 0。
  */
 export function getSpermCycleFactor(fraction, { amplitude = 0.1, peakDays = 0, cycleDays = SPERMATOGENESIS_DAYS } = {}) {
   const f = ((Number(fraction) % 1) + 1) % 1;
-  const a = Math.max(0, Number(amplitude) || 0);
+  const a = Math.max(SIRE_CYCLE_AMPLITUDE_MIN, Number(amplitude) || 0);
   const peak = Math.max(0, Number(peakDays) || 0);
-  if (!(peak > 0)) return (1 + a) ** (-Math.cos(2 * Math.PI * f));
+  if (!(peak > 0)) return (1 + Math.max(0, a)) ** (-Math.cos(2 * Math.PI * f));
   const distance = Math.abs(f - 0.5) * cycleDays;
   if (distance >= peak / 2) return 1;
   return 1 + a * Math.cos(Math.PI * distance / peak) ** 2;
@@ -118,6 +119,20 @@ function getAnchoredWindow(anchor, now) {
   const next = nextAnchorMinutes(calendar, anchor, now);
   if (previous === null || next === null || next <= previous) return null;
   return { elapsed: (now - previous) / MINUTES_PER_DAY, total: (next - previous) / MINUTES_PER_DAY, anchored: true };
+}
+
+/**
+ * 个人生日为锚的一年（1.8.1）：上一个生日起已过几天、一个当地年几天。age 是 ageAt 那一刻活过的地球年，
+ * 查别的时刻（月历往后翻）要补上差的时间。没有历法或没填年龄回传 { missing }。
+ */
+function getBirthdayWindow(age, ageAt, now) {
+  const calendar = getActiveCalendar();
+  if (!calendar) return { missing: 'calendar' };
+  const lived = readAge(age);
+  if (lived === null) return { missing: 'age' };
+  const local = toLocalYears(lived + (now - ageAt) / MINUTES_PER_DAY / 365, calendar);
+  const total = averageYearDays(calendar);
+  return { elapsed: (local - Math.floor(local + 1e-9)) * total, total };
 }
 
 /**
@@ -166,16 +181,20 @@ export function getSireQualityState(chatState, name, { minutesPassed = null } = 
   const cycleOrigin = hasSeasonOrigin(record) ? Number(record.seasonOrigin) : (Number(record.createdAt) || 0);
   const cycleProfile = getDerivedTypeSireCycleProfile(derivedType);
   // 衍生的精力高峰定锚（1.5.2）：有峰期的衍生，历法给它设了开始日，高峰改成每年从那天起（一年一轮，同型一起）
-  const peakWindow = cycleProfile.sireCyclePeakDays > 0 ? getAnchoredWindow(getDerivedPeakAnchor(calendar, getBaseDerivedTypeName(derivedType) || ''), now) : null;
-  const cycleDays = peakWindow ? peakWindow.total : getSireCycleBaseDays(record.spermQuality) * ratio;
-  // 波峰在一轮正中间：定锚时把开始日对到峰期的起点
-  const cycleElapsed = peakWindow
+  // 个人生日定锚（1.8.1）：各人各自一天，缺历法或年龄就恒定
+  const birthday = cycleProfile.sireCycleAnchor === 'birthday'
+    ? getBirthdayWindow(character ? character.profile?.base?.age : record.age, Number(chatState?.minutesPassed) || 0, now) : null;
+  const birthdayMissing = birthday?.missing || null;
+  const peakWindow = !birthday && cycleProfile.sireCyclePeakDays > 0 ? getAnchoredWindow(getDerivedPeakAnchor(calendar, getBaseDerivedTypeName(derivedType) || ''), now) : null;
+  const cycleDays = birthday?.total ? birthday.total : peakWindow ? peakWindow.total : getSireCycleBaseDays(record.spermQuality) * ratio;
+  // 波峰在一轮正中间：历法定锚把开始日对到峰期的起点，生日则对到正中间
+  const cycleElapsed = birthday?.total ? birthday.elapsed + cycleDays / 2 : peakWindow
     ? peakWindow.elapsed - cycleProfile.sireCyclePeakDays / 2 + cycleDays / 2
     : (now - cycleOrigin) / MINUTES_PER_DAY + hashPhase(key) * cycleDays;
   const cycleDay = ((cycleElapsed % cycleDays) + cycleDays) % cycleDays;
   const cycleShape = {
-    amplitude: cycleProfile.sireCycleAmplitude,
-    peakDays: cycleProfile.sireCyclePeakDays,
+    amplitude: birthdayMissing || (cycleProfile.sireCycleAmplitude < 0 && !(cycleProfile.sireCyclePeakDays > 0)) ? 0 : cycleProfile.sireCycleAmplitude,
+    peakDays: birthdayMissing ? 0 : cycleProfile.sireCyclePeakDays,
     cycleDays,
     prompt: cycleProfile.sireCyclePrompt,
   };
@@ -235,6 +254,9 @@ export function getSireQualityState(chatState, name, { minutesPassed = null } = 
     // 历法定锚：季节或精力高峰改成每年固定日期（画面说明用）
     seasonAnchored: Boolean(!character && season.anchored),
     cycleAnchored: Boolean(peakWindow),
+    // 生日定锚：生效中，或缺什么而没有生效（'calendar'／'age'）
+    cycleBirthday: Boolean(birthday?.total),
+    cycleBirthdayMissing: birthdayMissing,
     reserve,
     freshness,
     abstinence,
@@ -291,6 +313,10 @@ export function describeSireCondition(state) {
   const peakFloor = state.cycleShape?.peakDays > 0 ? 1 + amplitude * 0.5 : 1.3;
   if (amplitude > 0 && state.cycle >= Math.max(1.05, peakFloor)) {
     parts.push(String(state.cycleShape?.prompt || '').trim() || '正值精力高峰，精液浓稠量多');
+  }
+  // 变弱的那几天（1.8.1）：过了一半深度才写
+  if (amplitude < 0 && state.cycle <= Math.min(0.95, 1 + amplitude * 0.5)) {
+    parts.push(String(state.cycleShape?.prompt || '').trim() || '正值精力低谷，精液稀薄量少');
   }
   if (state.inSeason === true) parts.push('正值繁殖季');
   if (state.inSeason === false) parts.push('非繁殖季，精力较弱');

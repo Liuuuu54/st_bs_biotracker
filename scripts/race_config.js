@@ -2326,24 +2326,30 @@ export const DERIVED_TYPE_FLUX_PROFILES = Object.freeze({
 
 /**
  * 精方的精力周期（1.2.4）：精子品质随一轮约 64±7 天（照档案品质，1.5.1）× 经期倍率起伏。衍生类型决定形状与幅度：
- * - sireCycleAmplitude：波峰品质 ×(1＋幅度)；0 为没有周期、品质恒定
+ * - sireCycleAnchor（1.8.1）：'default' 照各自的周期或历法定的日子；'birthday' 以个人生日为中心，每个当地年一轮，
+ *   没有历法或没填年龄就品质恒定
+ * - sireCycleAmplitude：波峰品质 ×(1＋幅度)；0 为没有周期、品质恒定。负值是那几天变弱（最低 ×0.2），要有峰期天数才有效
  * - sireCyclePeakDays：0 为平滑起伏；填几天就是平时持平、每轮只有那几天冲高（易感期、发情期）
  * - sireCyclePrompt：冲到高峰时给模型的短叙述，使用者可改写成自己的设定
  * 没有衍生类型的精方用 DEFAULT_SIRE_CYCLE_PROFILE。
  */
 export const DEFAULT_SIRE_CYCLE_PROFILE = Object.freeze({ sireCycleAmplitude: 0.1, sireCyclePeakDays: 0, sireCyclePrompt: '' });
+export const SIRE_CYCLE_ANCHORS = Object.freeze(['default', 'birthday']);
+export const SIRE_CYCLE_AMPLITUDE_MIN = -0.8;
+export const SIRE_CYCLE_AMPLITUDE_MAX = 3;
+const birthdaySireCycle = (sireCycleAmplitude, sireCyclePrompt) => Object.freeze({ sireCycleAnchor: 'birthday', sireCycleAmplitude, sireCyclePeakDays: 3, sireCyclePrompt });
 const STEADY_SIRE_CYCLE = Object.freeze({ sireCycleAmplitude: 0, sireCyclePeakDays: 0, sireCyclePrompt: '' });
 export const DERIVED_TYPE_SIRE_CYCLE_PROFILES = Object.freeze({
   "修炼": DEFAULT_SIRE_CYCLE_PROFILE,
   "魔导": DEFAULT_SIRE_CYCLE_PROFILE,
   "妖怪": DEFAULT_SIRE_CYCLE_PROFILE,
-  // 没有生理节律：品质恒定
-  "神祇": STEADY_SIRE_CYCLE,
-  "不死": STEADY_SIRE_CYCLE,
+  // 没有生理节律：平时品质恒定，只有个人生日前后不同（1.8.1）
+  "神祇": birthdaySireCycle(0.5, "正值诞辰祭日：香火与祈愿汇聚，神威鼎盛、神性外溢，精力充沛，精液浓稠量多"),
+  "不死": birthdaySireCycle(-0.4, "正值生前的生辰：死气退散、回光转弱，生前的记忆与余温涌上来，精力低落，精液稀薄量少"),
   "血族": DEFAULT_SIRE_CYCLE_PROFILE,
   "星际": DEFAULT_SIRE_CYCLE_PROFILE,
   "机械": STEADY_SIRE_CYCLE,
-  "器灵": STEADY_SIRE_CYCLE,
+  "器灵": birthdaySireCycle(0.4, "正值铸成之日：灵体与本体器物共鸣最盛，灵力充盈，精力旺盛，精液浓稠量多"),
   "变异": DEFAULT_SIRE_CYCLE_PROFILE,
   // ABO 的易感期；哨兵／向导、Dom／Sub 的卡把幅度覆写成 0 即可
   "序列": Object.freeze({
@@ -2356,7 +2362,7 @@ export const DERIVED_TYPE_SIRE_CYCLE_PROFILES = Object.freeze({
     sireCyclePeakDays: 5,
     sireCyclePrompt: "正值发情期：兽性占上风，嗅觉敏锐、交配冲动亢进而难以克制，精液浓稠量多",
   }),
-  "咒缚": DEFAULT_SIRE_CYCLE_PROFILE,
+  "咒缚": birthdaySireCycle(0.6, "正值立约周年的诞辰：咒印发烫、咒力涌动，契约主的低语格外清晰，欲念亢进，精液浓稠量多"),
 });
 
 export const DERIVED_TYPE_METABOLISM_EXEMPTIONS = Object.freeze({
@@ -2419,10 +2425,11 @@ export function sanitizeDerivedTypeProfilePatch(profile) {
     const value = Number(profile.fluxPace);
     if (Number.isFinite(value) && value > 0) result.fluxPace = Math.max(FLUX_PACE_MIN, Math.min(FLUX_PACE_MAX, value));
   }
-  // 精力周期：幅度 0–3、峰期 0–60 天；短叙述可以存空字串（把内建的叙述拿掉）
+  if (SIRE_CYCLE_ANCHORS.includes(profile.sireCycleAnchor)) result.sireCycleAnchor = profile.sireCycleAnchor;
+  // 精力周期：幅度 −0.8–3（负值是变弱）、峰期 0–60 天；短叙述可以存空字串（把内建的叙述拿掉）
   if (Object.prototype.hasOwnProperty.call(profile, 'sireCycleAmplitude')) {
     const value = Number(profile.sireCycleAmplitude);
-    if (Number.isFinite(value)) result.sireCycleAmplitude = Math.max(0, Math.min(3, value));
+    if (Number.isFinite(value)) result.sireCycleAmplitude = Math.max(SIRE_CYCLE_AMPLITUDE_MIN, Math.min(SIRE_CYCLE_AMPLITUDE_MAX, value));
   }
   if (Object.prototype.hasOwnProperty.call(profile, 'sireCyclePeakDays')) {
     const value = Number(profile.sireCyclePeakDays);
@@ -2992,6 +2999,7 @@ export function getDerivedTypeSireCycleProfile(derivedType) {
   const builtin = (baseName && DERIVED_TYPE_SIRE_CYCLE_PROFILES[baseName]) || DEFAULT_SIRE_CYCLE_PROFILE;
   const override = (baseName && customDerivedTypeProfiles[baseName]) || {};
   return {
+    sireCycleAnchor: override.sireCycleAnchor ?? builtin.sireCycleAnchor ?? 'default',
     sireCycleAmplitude: override.sireCycleAmplitude ?? builtin.sireCycleAmplitude,
     sireCyclePeakDays: override.sireCyclePeakDays ?? builtin.sireCyclePeakDays,
     sireCyclePrompt: override.sireCyclePrompt ?? builtin.sireCyclePrompt,
