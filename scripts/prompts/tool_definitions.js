@@ -414,7 +414,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         channel: { type: 'string', enum: ['vaginal', 'anal', 'both'], description: '插入哪里：vaginal 产道（省略即是）、anal 肛门、both 双剑一根插产道一根插肛门（只给双剑的精方，精液各一半）。肛门是独立的一格：产道与肛门可以同时是两个人（3P），各自 insert／deposit／withdraw，肛门那边都给 channel=anal。泄殖腔（只有一个外口）与孕夫（肛门分娩，肛门就是产道）给 anal 也照产道算，只有一格。' },
         hasCondom: { type: 'boolean', description: '本次是否使用屏障式避孕（套子，或世界观中的等效手段，如羊肠套、魔法屏障）；只有剧情确实使用时才为 true，不得引入世界观没有的器具。insert 设置、deposit 可显式更新、省略沿用，withdraw 不结算。' },
         vigor: { type: 'string', enum: ['gentle', 'normal', 'rough'], description: '抽送的激烈程度：gentle 温和、normal 一般（省略即是）、rough 粗暴猛烈。insert 时给；中途变了就在 deposit／withdraw 给新的。剑明显比鞘大时，做得越久、越激烈越容易宫脱；肛门不算。' },
-        minutes: { type: 'number', minimum: 0, description: '只给 deposit／withdraw：从这次 insert 到现在实际抽送的总分钟数，照剧情估（停下来插着不动不算）。插着时用 bsPassedTime 推进过的由系统扣掉，不会重复算；省略就只算推进过的时间。' },
+        minutes: { type: 'number', minimum: 0, description: '只给 deposit／withdraw：从这次 insert 到现在实际抽送的总分钟数，照剧情估（停下来插着不动不算）。正文写到做了多久就一定要给；本轮的 bsPassedTime 排在 insert 之前或拔出之后时，不给就整段漏算。插着时用 bsPassedTime 推进过的由系统扣掉，多给不会重复算。' },
         amount: { type: 'number', description: 'insert／withdraw 必须为 0；deposit 必须为正数。' },
         maleBodySize: { type: 'number', description: '精方常态（人态）的个体体型，1–7 级（人类 4，可带小数，约 120 cm＝2.5、150 cm＝3.5、170 cm＝4、190 cm＝4.5、220 cm＝5、250 cm＝5.5、4 m＝6、6 m 以上＝7）。insert 时给出。精方是已注册角色时省略；种族为依个体（名单见追踪提示的 [体型参数] 段）或未收录的自订种族时必须按剧情填写，例如一人高的大蟑螂填 4；其余种族只在剧情写明对方比同族明显高大或矮小时填写。' },
         femaleAltForm: { type: 'boolean', description: '本次卵方以变化态进行（龙的真身、妖精以魔法变成人类大小、人鱼化出人腿等）；只有该种族有变化态、剧情确实变身时才为 true。insert 设置，deposit 沿用：射精当下的子宫容量按变化态体型算，变回常态后装不下的会在下次时间推进时流出。' },
