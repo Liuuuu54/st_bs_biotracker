@@ -6,7 +6,7 @@ import { VULVA_RACE_PRESETS } from './vulva_race_presets.js';
 import { getBaseRaceName, getCharacterOutletLayout, pickDominantRaceName } from './race_config.js';
 import { toTraditionalName } from './race_names.js';
 
-// 外缘装饰（分离开口、管状与泄殖腔都画）
+// 外缘装饰（分离开口、尿生殖共道、管状与泄殖腔都画）
 const EDGE_LOOK = Object.freeze({
   scales: '外缘一圈细鳞', feathers: '外缘一圈羽纹', wax: '外缘是蜡滴的边', seams: '外缘是球关节与金属接缝',
   metal: '外缘一圈细密的金属格', pixel: '外缘带着扫描线', shadow: '外缘是流动的影纹', ink: '外缘晕着墨色',

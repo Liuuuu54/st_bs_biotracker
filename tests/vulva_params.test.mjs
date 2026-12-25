@@ -6,7 +6,7 @@ import * as state from '../scripts/state.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
 import { VULVA_DEFAULTS } from '../scripts/vulva_render.js';
 import { VULVA_RACE_PRESETS } from '../scripts/vulva_race_presets.js';
-import { buildVulvaParams, buildWombAppearance, fitTierFromDiff, getLockKnot, getVulvaRacePreset, mixHex } from '../scripts/vulva_params.js';
+import { buildVulvaParams, buildWombAppearance, fitTierFromDiff, getHymenState, getLockKnot, getVulvaRacePreset, mixHex } from '../scripts/vulva_params.js';
 
 function setup(extra = {}) {
   const chat = state.createEmptyChatState();
@@ -18,17 +18,27 @@ function setup(extra = {}) {
 }
 const params = (chat, name = 'A') => buildVulvaParams(chat, name);
 
-test('种族预设有 151 族，简体、繁体、子项与混血都查得到', () => {
-  assert.equal(Object.keys(VULVA_RACE_PRESETS).length, 151);
+test('种族预设有 163 族，简体、繁体、子项与混血都查得到', () => {
+  assert.equal(Object.keys(VULVA_RACE_PRESETS).length, 163);
   assert.equal(getVulvaRacePreset('蛇人').layout, 'single');
   assert.equal(getVulvaRacePreset('鬣狗族').layout, 'tube');
+  assert.equal(getVulvaRacePreset('豕族').layout, 'urogenital');
+  assert.equal(getVulvaRacePreset('半人驼').layout, 'urogenital');
+  assert.equal(getVulvaRacePreset('伊斯之伟大种族'), getVulvaRacePreset('伊斯族'));
   assert.equal(getVulvaRacePreset('鬣狗族'), getVulvaRacePreset('鬣狗族-斑'));
   assert.equal(getVulvaRacePreset('1/4蛇人x3/4人类'), getVulvaRacePreset('人类'));
   assert.equal(getVulvaRacePreset('奇美拉')['cloacal-rim'], 'marsupial');
 });
 
-test('布局照外口布局：分离、泄殖腔、管状、阴茎分娩、肛门分娩', () => {
+test('布局照外口布局：分离、尿生殖共道、泄殖腔、管状、阴茎分娩、肛门分娩', () => {
   assert.equal(params(setup()).layout, 'human');
+  const uro = params(setup({ race: '豕族', analSemen: 5 }));
+  assert.equal(uro.layout, 'urogenital');
+  assert.equal(uro['anal-residue'], 'on', '尿生殖共道肛门独立，保留肛内残精显示');
+  assert.equal(getHymenState(setup({ race: '豕族' }).characters.A.profile), 'intact');
+  const uroFutaChat = setup({ race: '豕族' });
+  uroFutaChat.sires = { A: normalizeSireRecord({}) };
+  assert.deepEqual([params(uroFutaChat).layout, params(uroFutaChat)['human-sire']], ['urogenital', 'on']);
   assert.equal(params(setup({ race: '蛇人' })).layout, 'single');
   assert.equal(params(setup({ race: '鬣狗族' })).layout, 'tube');
   const penile = params(setup({ outletLayout: 'penile' }));

@@ -10669,7 +10669,7 @@ function completeBodyTransform(chatState, name, record) {
       // 剧情写明的：选到种族预设就不存
       if (record.outletLayout === getRaceOutletLayout(grown.race || '人类', grown.bloodline || null, null, null, grown)) delete grown.outletLayout;
       else grown.outletLayout = record.outletLayout;
-    } else if (grown && !grown.outletLayout && getRaceOutletLayout(grown.race || '人类', grown.bloodline || null, null, null, grown) === 'separate') grown.outletLayout = 'anal';
+    } else if (grown && !grown.outletLayout && ['separate', 'urogenital'].includes(getRaceOutletLayout(grown.race || '人类', grown.bloodline || null, null, null, grown))) grown.outletLayout = 'anal';
     logOn(chatState.characters[name]?.profile);
     logOn(chatState.sires[name]);
     pruneFutaSireRecord(chatState, name);

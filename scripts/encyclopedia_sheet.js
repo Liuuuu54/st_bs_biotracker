@@ -2,7 +2,7 @@
 import { buildGrowthChartSvg } from './growth_chart.js';
 import { buildRaceEncyclopediaView, getEmbryoTypeReferenceText } from './prompts/rules.js';
 import { raceIconSvg } from './race_icons.js';
-import { METABOLISM_TYPES, OUTLET_LAYOUT_LABELS, getRaceCanalTexture, getRaceDisplayName, getRaceOutletOptions, getRacePhysiologyProfile, getRaceSwordSuggestion } from './race_config.js';
+import { METABOLISM_TYPES, OUTLET_LAYOUT_LABELS, getBaseRaceName, getRaceCanalTexture, getRaceDisplayName, getRaceOutletOptions, getRacePhysiologyProfile, getRaceSwordSuggestion } from './race_config.js';
 import { describeOutletLook } from './outlet_look.js';
 import { describeSwordTraits } from './sires.js';
 import { getPouchDefault } from './belly_pouch.js';
@@ -61,13 +61,38 @@ export function renderSheetHtml({ title, icon = '', tags = [], introduction = ''
 // 外口布局写成百科的说法（这一族本来长什么样，不讲系统怎么用）
 const LAYOUT_LORE = Object.freeze({
   separate: '阴道、尿道与肛门各自分开，与人类相同。',
+  urogenital: '尿生殖共道：尿道与阴道共用一个非管状外口（无独立可见尿道口，体内可有尿道），肛门另外分开。',
   cloaca: '泄殖腔：排泄与生殖共用一个外口，没有独立的肛门。',
   tube: '产道末端延伸成一根管，交配与生产都经过管口；肛门另外分开。',
 });
 const VARIANT_LORE = Object.freeze({
   separate: '下身化为人形的个体，外口与人类一样分开。',
-  cloaca: '以鸟、爬虫或虫的真身示人时，外口是泄殖腔。',
-  tube: '带产卵管的个体，产道末端是一根管。',
+  urogenital: '保留兽类下半身或偏兽生理结构的个体，尿道与阴道可共用一个非管状外口、肛门独立。',
+  cloaca: '以鸟、爬虫、虫或异星真身示人时，外口是泄殖腔。',
+  tube: '带产卵管或管状末端的个体，产道末端是一根管。',
+});
+/** 百科全称对照（键名简短、百科标题保留完整称呼） */
+const ENCYCLOPEDIA_FULL_NAMES = Object.freeze({
+  伊斯族: '伊斯之伟大种族',
+});
+/** 1.7.6 通用变速的百科叙事范例（仅供参考，不写死专属触发门槛或切换时程） */
+export const SPEED_STATE_LORE_EXAMPLES = Object.freeze({
+  飞棍: {
+    title: '节律变速范例（参考）',
+    rows: [
+      { label: '母星强磁场', value: '预设步调（×1）', note: '高速自转母星的强磁场环境：依种族本底运作，孕期与需求节奏极促。' },
+      { label: '太空低磁／失磁', value: '参考：孕速 ×0.1～0.3／需求 ×0.3～0.5', note: '远离母星进入低磁或失磁境域时，生物钟失锁、代谢与孕速双双放缓；实际倍率由剧情与通用变速状态决定，不写死固定阈值。' },
+      { label: '磁环稳频／恢复', value: '参考：需求 ×0.7～1', note: '重返磁场或启用模拟磁环时节律回稳，常伴随主观时间错位感。' },
+    ],
+  },
+  蜂鸟: {
+    title: '节律变速范例（参考）',
+    rows: [
+      { label: '日间活跃', value: '预设步调（×1）', note: '维持高代谢种族本底，日间须频密摄取高糖花蜜与热能。' },
+      { label: '夜间／低能蛰伏', value: '参考：需求 ×0.15～0.3／孕速 ×0.4～0.7', note: '能量见底或入夜寒冷时可沉入低温低心率蛰伏节流；仅作剧情参考，不得仅因入夜强制触发。' },
+      { label: '晨起复温', value: '参考：需求 ×1.2～1.5', note: '苏醒复温期短暂耗能回升，补充温热花蜜后回到常规节律。' },
+    ],
+  },
 });
 
 /**
@@ -85,7 +110,13 @@ export function buildGenitalSection(race) {
     ...(look ? [{ label: '外观', value: `${look}。` }] : []),
     { label: '产道', value: texture ? texture.replace(/（.*）$/, '') : '血肉', note: texture ? `内壁是${texture.replace(/^[^（]*（|）$/g, '')}，不是湿热的肉壁。` : '内壁是柔软的肉褶。' },
     { label: '雄性', value: sword ? `${sword}。` : '与人类相仿。' },
-    ...(getPouchDefault(race) === 'on' ? [{ label: '育儿袋', value: '有', note: '雌性下腹有一道袋口，幼体出生后在袋里长大，到能离袋为止。' }] : []),
+    ...(getPouchDefault(race) === 'on' ? [{
+      label: '育儿袋',
+      value: '有',
+      note: getBaseRaceName(race) === '海马族'
+        ? '雄性下腹有一道育儿袋口，受精卵与幼体在袋里发育成长，到能离袋为止。'
+        : '下腹有一道袋口，幼体出生后在袋里长大，到能离袋为止。',
+    }] : []),
   ];
   return { title: '生殖器', rows };
 }
@@ -97,7 +128,8 @@ export function buildRaceTraitTags(race) {
   const profile = getRacePhysiologyProfile(race) || {};
   const tags = [];
   const layout = getRaceOutletOptions(race)[0];
-  if (layout === 'cloaca') tags.push('泄殖腔');
+  if (layout === 'urogenital') tags.push('尿生殖共道');
+  else if (layout === 'cloaca') tags.push('泄殖腔');
   else if (layout === 'tube') tags.push('管状外口');
   if (getPouchDefault(race) === 'on') tags.push('育儿袋');
   const texture = getRaceCanalTexture(race);
@@ -131,8 +163,10 @@ export function renderRaceSheetHtml(race) {
       ${lore.slice(1).map((line) => `<p>${escapeHtml(line.replace(/^-/, ''))}</p>`).join('')}
     </details>` : '';
   const displayName = getRaceDisplayName(race);
+  const fullName = ENCYCLOPEDIA_FULL_NAMES[race];
+  const speedExample = SPEED_STATE_LORE_EXAMPLES[race];
   return renderSheetHtml({
-    title: displayName !== race ? `${displayName}（原：${race}）` : race,
+    title: displayName !== race ? `${displayName}（原：${race}）` : fullName ? `${race}（${fullName}）` : race,
     icon: raceIconSvg({ race }),
     tags: [...view.tags, ...buildRaceTraitTags(race)],
     introduction: view.introduction,
@@ -141,7 +175,7 @@ export function renderRaceSheetHtml(race) {
       rows: section.rows.map((row) => (row.chart === 'growth'
         ? { ...row, chartHtml: `<div class="bs-bt-sheet-chart">${buildGrowthChartSvg(view.growthShape)}<small class="bs-bt-sheet-note">实线是这一族，虚线是人类型；横线是足月的胎量。</small></div>` }
         : row)),
-    })).concat([buildGenitalSection(race)]),
+    })).concat([buildGenitalSection(race), ...(speedExample ? [speedExample] : [])]),
     extra: loreHtml,
   });
 }

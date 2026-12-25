@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { TOOL_DEFINITIONS } from '../scripts/prompts/tool_definitions.js';
+import { OUTLET_LAYOUTS } from '../scripts/race_config.js';
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
 import { buildTrackerPayload } from '../scripts/tracker.js';
@@ -22,17 +24,50 @@ const base = (chat, name = 'A') => chat.characters[name].profile.base;
 const sperm = (chat, args) => applyToolCall(chat, { name: 'bsAddSperm', arguments: { female: 'A', male: '乙', race: '人类', amount: 0, ...args } });
 const vaginalTotal = (chat) => (base(chat).sperms || []).reduce((sum, source) => sum + (Number(source.value) || 0), 0);
 
-test('种族预设：分离 70、泄殖腔 65、管状 16；孕夫的两种没有种族预设', () => {
+test('种族预设：分离 57、尿生殖共道 18、泄殖腔 71、管状 17；孕夫的两种没有种族预设', () => {
   const counts = {};
   for (const race of ALL_BUILTIN_RACES) counts[getRaceOutletLayout(race)] = (counts[getRaceOutletLayout(race)] || 0) + 1;
-  assert.deepEqual(counts, { separate: 70, cloaca: 65, tube: 16 });
+  assert.deepEqual(counts, { separate: 57, urogenital: 18, cloaca: 71, tube: 17 });
+  assert.equal(getRaceOutletLayout('豕族'), 'urogenital', '母猪系默认非管状尿生殖共道');
+  assert.equal(getRaceOutletLayout('半人驼'), 'urogenital');
+  assert.equal(getRaceOutletLayout('米诺陶族'), 'urogenital');
+  assert.equal(getRaceOutletLayout('半人马'), 'urogenital');
+  assert.equal(getRaceOutletLayout('欧克'), 'separate', '欧克保留绿皮人形态，不误套猪系尿生殖共道');
+  assert.equal(getRaceOutletOptions('欧克').includes('urogenital'), false);
+  assert.deepEqual(getRaceOutletOptions('豕族'), ['urogenital', 'separate']);
   assert.equal(getRaceOutletLayout('奇美拉'), 'cloaca', '奇美拉系照袋鼠型');
   assert.equal(getRaceOutletLayout('鸟族'), 'cloaca');
   assert.equal(getRaceOutletLayout('鬣狗族'), 'tube');
+  assert.equal(getRaceOutletLayout('蜾捻族'), 'tube');
   assert.equal(getRaceOutletLayout('鳥族'), 'cloaca', '繁体也认得');
   assert.equal(getRaceOutletLayout('怪鸟类-鹰'), 'cloaca', '子项照基种族');
   assert.equal(getRaceOutletLayout('1/4鸟族x3/4人类'), 'separate', '混血取占比最大的那一族');
   assert.equal(getRaceOutletLayout('宝可梦'), 'separate', '名录外的当分离开口');
+});
+
+test('尿生殖共道：保留旧角色显式覆写、肛门独立不受孕、提示词送出文字', () => {
+  // 旧角色显式覆写 separate 必须保留，不被种族新预设覆盖
+  assert.equal(getCharacterOutletLayout({ race: '米诺陶族', outletLayout: 'separate' }), 'separate');
+  assert.equal(getCharacterOutletLayout({ race: '豕族' }), 'urogenital');
+  // 尿生殖共道肛门独立：肛交进 analPenetration，不进产道、不受孕、不破处
+  const sow = setup({ race: '豕族' });
+  const anal = sperm(sow, { action: 'insert', channel: 'anal' });
+  assert.equal(anal.applied, true, anal.message);
+  assert.equal(base(sow).analPenetration?.source, '乙');
+  sperm(sow, { action: 'deposit', amount: 15, channel: 'anal' });
+  assert.ok(Math.abs(vaginalTotal(sow) - 0.15) < 1e-9, '同分离开口：肛交只按 1% 渗漏，不照泄殖腔全额进产道');
+  assert.ok(Math.abs(base(sow).analSemen - 14.85) < 1e-9);
+  assert.equal(sow.characters.A.profile.experience.virginity ?? null, null);
+  // 提示词送出文字
+  base(sow).isHere = true;
+  const ctx = {
+    chatId: 'uro-chat', characters: [], chat: [{ name: '用户', is_user: true, mes: '……' }], name1: '用户', name2: 'A',
+    extensionSettings: { bs_biotracker: { enabled: true, genitalDetail: true, chatStates: { 'uro-chat': sow } } },
+    saveSettingsDebounced() {},
+  };
+  globalThis.SillyTavern = { getContext: () => ctx };
+  const sent = buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state;
+  assert.match(sent.A.profile.base.outletLayout, /尿生殖共道/);
 });
 
 test('角色覆写：有填照填、认不得的值不存', () => {
@@ -82,6 +117,25 @@ test('肛交射精不算破处（insert 与 deposit 都不算）', () => {
   sperm(chat, { action: 'insert', channel: 'anal' });
   sperm(chat, { action: 'deposit', amount: 10 });
   assert.equal(chat.characters.A.profile.experience.virginity ?? null, null);
+});
+
+test('尿生殖共道：转化工具列出六种布局，省略与明确指定分别处理', () => {
+  const schema = TOOL_DEFINITIONS.find(t => t.name === 'bsPhysiology').input_schema;
+  assert.deepEqual(schema.properties.outletLayout.enum, OUTLET_LAYOUTS);
+  for (const [race, options, expected] of [
+    ['豕族', {}, 'anal'],
+    ['豕族', { outletLayout: 'urogenital' }, 'urogenital'],
+    ['豕族', { outletLayout: 'separate' }, 'separate'],
+    ['欧克', { outletLayout: 'urogenital' }, null],
+  ]) {
+    const chat = setup();
+    chat.sires = { B: normalizeSireRecord({ race, age: 30 }) };
+    const result = applyToolCall(chat, { name: 'bsPhysiology', arguments: {
+      female: 'B', action: 'body', time: '今日', body: 'gainWomb', content: '转化', ...options,
+    } });
+    assert.equal(result.applied, expected !== null, result.message);
+    if (expected) assert.equal(getCharacterOutletLayout(base(chat, 'B')), expected);
+  }
 });
 
 test('纯精方长出子宫：分离开口的种族默认肛门分娩，泄殖腔种族照种族', () => {
@@ -213,6 +267,9 @@ test('百科的生殖器区块：外口、外观、产道、雄性、育儿袋�
   assert.match(rows('奇美拉')['外口'].note, /泄殖腔.*人形的个体/);
   assert.match(rows('奇美拉')['外观'].value, /短软褶/);
   assert.equal(rows('奇美拉')['育儿袋'].value, '有');
+  assert.equal(rows('摩羯')['育儿袋'].value, '有');
+  assert.equal(rows('海马族')['育儿袋'].value, '有');
+  assert.match(rows('海马族')['育儿袋'].note, /雄性下腹/);
   assert.equal('育儿袋' in rows('人类'), false, '没有袋就不列');
   assert.equal('外观' in rows('人类'), false, '跟人类一样就不列');
   assert.match(rows('宝石人')['产道'].note, /晶面/);

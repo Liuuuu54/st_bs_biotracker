@@ -653,7 +653,7 @@ export function createVulvaRenderer(canvas, options = {}) {
     return meatusY < clipBottom && (coverOpacity > .65 || meatusY < fadeAt) ? meatusY + 1 : null;
   }
 
-  function drawAnatomy(shape, pregnancy, libidoHeat, stretch, birthOpening, drawDisplacedTissue, sword, recovery, urine, inletPressure) {
+  function drawAnatomy(shape, pregnancy, libidoHeat, stretch, birthOpening, drawDisplacedTissue, sword, recovery, urine, inletPressure, urogenital = false) {
     const skin = fields.skin.value;
     const tone = fields.tone.value;
     const fullness = [0, 0, 1, 2][pregnancy] + libidoHeat + recovery * 2;
@@ -689,16 +689,21 @@ export function createVulvaRenderer(canvas, options = {}) {
       const foldWeight = Math.max(0, 1 - Math.abs(y - (shape === 'butterfly' ? 58 : 65)) / 29);
       const openingWeight = Math.max(0, 1 - Math.abs(y - 78) / (birthOpening ? 24 : 15));
       const spread = birthOpening ? birthOpening.width * .72 : stretch;
-      const pinch = sword ? 0 : urine.tighten * 1.7 * Math.max(0, 1 - Math.abs(y - 60) / 14);
+      const pinch = sword ? 0 : urine.tighten * 1.7 * Math.max(0, 1 - Math.abs(y - (urogenital ? 76 : 60)) / (urogenital ? 15 : 14));
         return [x + Math.sign(x - 48) * distance * (fold * foldWeight + spread * openingWeight - pinch), y];
       });
       polygon(color, surface);
       if (color === tissue) canalTexture(ctx, color, surface, .78);
     };
     const slit = shape === 'slit';
+    const openingCenterY = urogenital ? 76 : 79;
+    const uroTightenX = urogenital && !sword && !birthOpening ? 1 - .14 * urine.tighten : 1;
+    const uroTightenY = urogenital && !sword && !birthOpening ? 1 - .08 * urine.tighten : 1;
+    const openingScaleX = ((slit ? .63 : 1) + stretch / 6) * uroTightenX;
+    const openingScaleY = ((slit ? 1.14 : urogenital ? 1.12 : 1) + stretch / 18) * uroTightenY;
     const opening = (color, points) => polygon(color, points.map(([x, y]) => [
-      48 + (x - 48) * ((slit ? .63 : 1) + stretch / 6),
-      79 + (y - 79) * ((slit ? 1.14 : 1) + stretch / 18),
+      48 + (x - 48) * openingScaleX,
+      openingCenterY + (y - 79) * openingScaleY,
     ]));
   // Labia majora and their midline shadow.
   drawOuter(palette.cavityDeep, [[46, 14], [56, 15], [66, 21], [73, 32], [77, 48], [76, 67], [71, 83], [62, 98], [54, 105], [45, 107], [36, 102], [27, 91], [21, 77], [18, 62], [18, 45], [22, 32], [31, 21], [39, 16]]);
@@ -719,11 +724,11 @@ export function createVulvaRenderer(canvas, options = {}) {
   // The inner folds meet at the hood, with the glans visible below its edge.
   const clitoralY = 29 + Math.round(-27 * outerLength / 48);
   let drawSword;
-  let urineOutletY = 62;
+  let urineOutletY = urogenital ? null : 62;
   if (sword) {
     const vaginalTop = birthOpening
-      ? Math.max(65, birthOpening.centerY - birthOpening.depth - 4 * birthOpening.rimThickness)
-      : 69 - 10 * stretch / 18;
+      ? Math.max(urogenital ? 58 : 65, birthOpening.centerY - birthOpening.depth - 4 * birthOpening.rimThickness)
+      : (urogenital ? 66 : 69) - 10 * stretch / 18;
     const pouchWidth = scrotumVisible('futa') ? 1 + Math.max(0, outerWidth) * .013 : 0;
     drawSword = () => drawExternalShaft(clitoralY, libidoHeat, palette, pouchWidth, vaginalTop, sword, urine);
     if (sword.revealOpening) urineOutletY = drawSword();
@@ -755,15 +760,21 @@ export function createVulvaRenderer(canvas, options = {}) {
     [7, 7], [5, 0], [3, -4], [1, -5], [-2, -5], [-4, -3], [-6, 1], [-7, 7]]);
   clitoral(hoodLight, [[-9, 9], [-7, 0], [-5, -5], [-2, -8], [2, -8], [5, -6], [7, -1],
     [9, 9], [7, 6], [5, -1], [3, -5], [0, -6], [-2, -6], [-4, -3], [-6, 1], [-7, 6]]);
-  const urinaryOpening = (color, points) => polygon(color, points.map(([x, y]) => [
-    48 + (x - 48) * (1 - .30 * urine.tighten), 61 + (y - 61) * (1 - .32 * urine.tighten),
-  ]));
-  urinaryOpening(palette.wallLight, [[45, 59], [48, 57], [51, 59], [51, 63], [48, 65], [45, 63]]);
-  urinaryOpening(palette.cavityDeep, [[46, 60], [49, 59], [50, 61], [49, 63], [46, 62]]);
+  if (!urogenital) {
+    const urinaryOpening = (color, points) => polygon(color, points.map(([x, y]) => [
+      48 + (x - 48) * (1 - .30 * urine.tighten), 61 + (y - 61) * (1 - .32 * urine.tighten),
+    ]));
+    urinaryOpening(palette.wallLight, [[45, 59], [48, 57], [51, 59], [51, 63], [48, 65], [45, 63]]);
+    urinaryOpening(palette.cavityDeep, [[46, 60], [49, 59], [50, 61], [49, 63], [46, 62]]);
+  }
   }
   if (birthOpening) {
     drawDisplacedTissue?.();
-    drawBirthRim(birthOpening, tissue, palette.wallLight, 65, birthOpening.rimThickness, ctx, true);
+    drawBirthRim(birthOpening, tissue, palette.wallLight, urogenital ? 58 : 65, birthOpening.rimThickness, ctx, true);
+    if (urogenital) {
+      const birthUrineY = Math.min(112, birthOpening.centerY + birthOpening.depth + 1);
+      return urineOutletY !== null ? urineOutletY : birthUrineY;
+    }
     return urineOutletY;
   }
   const openingTone = mix(tissue, palette.wallLight, .74 * inletPressure);
@@ -771,8 +782,15 @@ export function createVulvaRenderer(canvas, options = {}) {
   opening(palette.cavityDeep, [[45, 74], [49, 73], [52, 76], [52, 81], [49, 86], [46, 85], [43, 80], [43, 77]]);
   opening(palette.cavity, [[45, 80], [47, 82], [50, 81], [49, 85], [46, 84]]);
   drawHymen(opening, tissue, palette);
-  drawDisplacedTissue?.();
+  const prolapsedOpening = drawDisplacedTissue?.();
   if (sword && !sword.revealOpening) urineOutletY = drawSword();
+  if (urogenital) {
+    const normalOpeningY = openingCenterY + 8 * openingScaleY;
+    const dynamicUrineY = prolapsedOpening
+      ? Math.min(112, prolapsedOpening.centerY + prolapsedOpening.depth)
+      : Math.min(112, normalOpeningY);
+    return urineOutletY !== null ? urineOutletY : dynamicUrineY;
+  }
   return urineOutletY;
   }
 
@@ -1100,6 +1118,7 @@ export function createVulvaRenderer(canvas, options = {}) {
 
   const birthOutletGeometry = {
     human: { centerY: 83, widthScale: 1, depthScale: 1, earlyStretch: 3, topLimit: 65 },
+    urogenital: { centerY: 79, widthScale: 1, depthScale: 1, earlyStretch: 3, topLimit: 58 },
     pouch: { centerY: 61, widthScale: 1.10, depthScale: .63, earlyStretch: 2 },
     anal: { centerY: 84, widthScale: 1, depthScale: 1, earlyStretch: 3, topLimit: 66 },
     tube: { centerY: 87, widthScale: .70, depthScale: 1.04, earlyStretch: 2 },
@@ -2636,7 +2655,10 @@ export function createVulvaRenderer(canvas, options = {}) {
 
 
   function previewLayout() {
-    return fields.layout.value === 'human' && fields['human-sire'].value === 'on' ? 'futa' : fields.layout.value;
+    const value = fields.layout.value;
+    if (value === 'human' && fields['human-sire'].value === 'on') return 'futa';
+    if (value === 'urogenital' && fields['human-sire'].value === 'on') return 'urogenital-futa';
+    return value;
   }
 
   const sheathMotion = { from: 0, to: 0, start: 0 };
@@ -2722,7 +2744,8 @@ export function createVulvaRenderer(canvas, options = {}) {
     const anal = layout === 'anal';
     const tubeMode = tube ? fields['sire-form'].value : 'off';
     const separateAnus = layout !== 'single' && layout !== 'pouch' && !anal;
-    const humanForm = layout === 'human' || layout === 'futa';
+    const urogenitalForm = layout === 'urogenital' || layout === 'urogenital-futa';
+    const humanForm = layout === 'human' || layout === 'futa' || urogenitalForm;
     const condition = laborCondition.value;
     const rapid = rapidLaborFrame(now, condition);
     const pregnancy = Number(fields.pregnancy.value);
@@ -2766,7 +2789,7 @@ export function createVulvaRenderer(canvas, options = {}) {
     const libidoHeat = Math.max(0, (Number(fields.libido.value) / 100 - .27) / .73);
     materialPhase = reducedMotion.matches ? 0 : Math.floor(now / 240);
     const singleShaft = singleShaftFrame(now, libidoHeat, descent);
-    const baseGeometry = birthOutletGeometry[humanForm ? 'human' : tube || anal || layout === 'pouch' ? layout : fields['outlet-shape'].value];
+    const baseGeometry = birthOutletGeometry[urogenitalForm ? 'urogenital' : humanForm ? 'human' : tube || anal || layout === 'pouch' ? layout : fields['outlet-shape'].value];
     const tubeProjection = tube ? 5 * Number(swordOffset.value) : 0;
     const tubeLift = Math.round((tubeMode === 'off' ? 15 : 19) * libidoHeat);
     const geometry = tube ? { ...baseGeometry, centerY: baseGeometry.centerY + tubeProjection } : baseGeometry;
@@ -2797,16 +2820,16 @@ export function createVulvaRenderer(canvas, options = {}) {
       birthOpening.width *= presentingPositions[position].width;
       birthOpening.depth *= presentingPositions[position].depth;
     }
-    if (birthOpening && prolapse !== null) birthOpening.centerY += [0, 0, 1, 5, 11][prolapse];
+    if (birthOpening && prolapse !== null) birthOpening.centerY += (urogenitalForm ? [0, 0, 1, 4, 8] : [0, 0, 1, 5, 11])[prolapse];
     if (birthOpening && tube) birthOpening.centerY = Math.min(98, birthOpening.centerY);
     if (birthOpening && prolapse === 4) birthOpening.depth = Math.min(birthOpening.depth, 114 - birthOpening.centerY);
     const advance = shoulderBlocked ? 0 : Math.round((descent === 3 ? 2 : 3) * push);
     const rimAdvance = Math.round(advance / 2);
     const rimThickness = [1, 1, 1.25, 1.5, 1.65][prolapse ?? 0];
-    if (birthOpening && (anal || tube)) {
-      const lowestRim = canvas.height - 3;
+    if (birthOpening && (anal || tube || urogenitalForm)) {
+      const lowestRim = urogenitalForm ? Math.floor(compactFrontClip * canvas.height / compactFrontHeight) - 2 : canvas.height - 3;
       birthOpening.depth = Math.min(birthOpening.depth,
-        Math.floor(lowestRim - birthOpening.centerY - rimAdvance - 2 * (shoulderBlocked ? 1 : push) - 4 * rimThickness));
+        Math.max(8, Math.floor(lowestRim - birthOpening.centerY - rimAdvance - 2 * (shoulderBlocked ? 1 : push) - 4 * rimThickness)));
     }
     const drop = birthOpening && dropProgress > 0
       ? dropProgress * Math.min(12, Math.max(0, 117 - birthOpening.centerY - birthOpening.depth - advance)) : 0;
@@ -2826,12 +2849,16 @@ export function createVulvaRenderer(canvas, options = {}) {
     const visualProlapse = hardPull > .35 ? Math.min(4, Math.max(2, (prolapse ?? 0) + 1)) : prolapse;
     if (visualProlapse > 0) {
       const displacedCenter = birthOpening ? Math.min(anal ? 93 : 96, birthOpening.centerY) : outlet.centerY;
-      drawDisplacedTissue = humanForm ? () => drawProlapseTissue(visualProlapse, stretch + hardPull * 2, movingRim)
-        : () => drawProlapseTissue(visualProlapse, stretch + hardPull * 2, movingRim, outlet.centerX,
-          displacedCenter, tube ? .63 : .72, anal ? needs.stool : undefined);
+      drawDisplacedTissue = urogenitalForm
+        ? () => drawProlapseTissue(visualProlapse, stretch + hardPull * 2, movingRim, 48,
+          birthOpening ? Math.min(82, birthOpening.centerY - 4) : 77,
+          birthOpening ? (visualProlapse >= 4 ? .86 : .94) : 1)
+        : humanForm ? () => drawProlapseTissue(visualProlapse, stretch + hardPull * 2, movingRim)
+          : () => drawProlapseTissue(visualProlapse, stretch + hardPull * 2, movingRim, outlet.centerX,
+            displacedCenter, tube ? .63 : .72, anal ? needs.stool : undefined);
     }
     let sword;
-    if (layout === 'futa') {
+    if (layout === 'futa' || layout === 'urogenital-futa') {
       const offset = Number(swordOffset.value);
       sword = {
         offset,
@@ -2843,7 +2870,7 @@ export function createVulvaRenderer(canvas, options = {}) {
     let urineOutletY;
     if (humanForm) {
       urineOutletY = drawAnatomy(fields.shape.value, pregnancy, libidoHeat, frontStretch, frontRim, drawDisplacedTissue,
-        sword, recovery, needs.urine, inletPressure);
+        sword, recovery, needs.urine, inletPressure, urogenitalForm);
     } else if (anal) {
       urineOutletY = drawAnalAnatomy(outlet, libidoHeat, frontStretch, frontRim, drawDisplacedTissue, recovery, needs, busyOpening, inletPressure, look);
     } else if (layout === 'pouch') {

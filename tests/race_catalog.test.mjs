@@ -372,3 +372,17 @@ test('百科族名覆盖（displayName）：显示与名录换名、工具反查
   assert.equal(getRaceDisplayName('啮齿族'), '啮齿族', '清除覆盖即还原');
   assert.equal(canonicalizeRaceName('斯卡文'), '斯卡文', '清除覆盖后不再反查');
 });
+
+test('1.7.6 百科与名录：163 族、尿生殖共道、伊斯族全称、飞棍蜂鸟变速范例与欧克去猪头', async () => {
+  const { renderRaceSheetHtml } = await import('../scripts/encyclopedia_sheet.js');
+  const { getRaceIntroductionLine } = await import('../scripts/race_config.js');
+  assert.doesNotMatch(getRaceIntroductionLine('欧克'), /猪|オーク/, '欧克简介不得残存猪头欧克');
+  const pigSheet = renderRaceSheetHtml('豕族');
+  assert.match(pigSheet, /尿生殖共道/);
+  assert.match(pigSheet, /尿道与阴道共用一个非管状外口/);
+  const yithSheet = renderRaceSheetHtml('伊斯族');
+  assert.match(yithSheet, /伊斯族（伊斯之伟大种族）/);
+  assert.match(yithSheet, /无性/);
+  assert.match(renderRaceSheetHtml('飞棍'), /节律变速范例（参考）[\s\S]*太空低磁／失磁/);
+  assert.match(renderRaceSheetHtml('蜂鸟'), /节律变速范例（参考）[\s\S]*夜间／低能蛰伏/);
+});

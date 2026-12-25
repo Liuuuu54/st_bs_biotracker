@@ -92,7 +92,7 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
   // 肛门造型不绑布局（1.6.0）：没选就是小型，孕夫的肛门产道也一样
   params['anus-shape'] = display.anusShape && display.anusShape !== 'auto' ? display.anusShape : 'small';
 
-  // 布局：外口布局（角色覆写＞种族）；扶她（同名精方档）在分离开口叠阴茎、管状变共管、泄殖腔是鞘内剑
+  // 布局：外口布局（角色覆写＞种族）；扶她（同名精方档）在分离开口／尿生殖共道叠阴茎、管状变共管、泄殖腔是鞘内剑
   const sire = chatState?.sires && Object.prototype.hasOwnProperty.call(chatState.sires, name) ? getSireRecord(chatState, name) : null;
   const layout = getCharacterOutletLayout(base);
   params['human-sire'] = 'off';
@@ -100,6 +100,9 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
   params['sire-form'] = 'off';
   if (layout === 'separate') {
     params.layout = 'human';
+    if (sire) params['human-sire'] = 'on';
+  } else if (layout === 'urogenital') {
+    params.layout = 'urogenital';
     if (sire) params['human-sire'] = 'on';
   } else if (layout === 'cloaca') {
     params.layout = 'single';
@@ -179,7 +182,7 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
   // 流出（会一直滴的那几种）：破水后羊水续流 ＞ 经血 ＞ 怀孕浸满 ＞ 灌满；一次性的（拔出、溢出、破水）由呼叫端照事件另播
   params.flow = getSteadyFlow(profile, options.womb);
   // 肛内残精：分开的肛门才看得到（泄殖腔、孕夫的肛门就是产道，照产道算）
-  params['anal-residue'] = Number(base.analSemen) >= 1 && ['human', 'tube'].includes(params.layout) ? 'on' : 'off';
+  params['anal-residue'] = Number(base.analSemen) >= 1 && ['human', 'urogenital', 'tube'].includes(params.layout) ? 'on' : 'off';
   return params;
 }
 
@@ -273,11 +276,11 @@ export function buildWombAppearance(character) {
 }
 
 /**
- * 处女膜（1.6.0）：分离开口、泄殖腔与管状都画（人外娘也有）；孕夫的两种（肛门、阴茎分娩）不画。
+ * 处女膜（1.6.0）：分离开口、尿生殖共道、泄殖腔与管状都画（人外娘也有）；孕夫的两种（肛门、阴茎分娩）不画。
  * experience.virginity 还是 null 就完整，有了初次对象就剩殘痕。回传 'intact'、'torn' 或 'none'。只是画面，没有机制。
  */
 export function getHymenState(profile) {
-  if (!['separate', 'cloaca', 'tube'].includes(getCharacterOutletLayout(profile?.base || {}))) return 'none';
+  if (!['separate', 'urogenital', 'cloaca', 'tube'].includes(getCharacterOutletLayout(profile?.base || {}))) return 'none';
   const first = profile?.experience?.virginity;
   return first === null || first === undefined || first === '' ? 'intact' : 'torn';
 }

@@ -26,9 +26,12 @@ function makeHost(name, race) {
   };
 }
 
-test('内建名录共 151 个物种，新增种族进入正确胚胎分组', () => {
-  assert.equal(ALL_BUILTIN_RACES.length, 151);
-  assert.equal(ALL_BUILTIN_RACES.filter((race) => race !== '人类').length, 150);
+test('内建名录共 163 个物种，新增种族进入正确胚胎分组', () => {
+  assert.equal(ALL_BUILTIN_RACES.length, 163);
+  assert.equal(ALL_BUILTIN_RACES.filter((race) => race !== '人类').length, 162);
+  const groupCounts = {};
+  for (const race of ALL_BUILTIN_RACES) groupCounts[getEmbryoTypeByRace(race)] = (groupCounts[getEmbryoTypeByRace(race)] || 0) + 1;
+  assert.deepEqual(groupCounts, { 胎生: 41, 卵生: 41, 卵胎生: 27, 胎转卵生: 27, 不定型: 27 });
   const expected = {
     卡玛佐兹: '胎生',
     乌尔萨: '胎生',
@@ -78,7 +81,19 @@ test('内建名录共 151 个物种，新增种族进入正确胚胎分组', () 
     高维体: '不定型',
     怪兽类: '胎生',
     怪鸟类: '卵生',
-    怪鱼类: '卵胎生',
+    怪鱼类: '卵生',
+    半人驼: '胎生',
+    狛犬: '胎生',
+    豕族: '胎生',
+    飞棍: '卵生',
+    蜂鸟: '卵生',
+    腔棘鱼: '卵胎生',
+    阳螺: '卵胎生',
+    蜾捻族: '卵胎生',
+    巴洛美兹: '胎转卵生',
+    摩羯: '胎转卵生',
+    伊斯族: '不定型',
+    廷达洛斯猎犬: '不定型',
     星繭族: '胎转卵生',
     夢魔: '不定型',
     西方龙: '胎转卵生',
@@ -153,11 +168,15 @@ test('内建名录共 151 个物种，新增种族进入正确胚胎分组', () 
     '东方龙应低产、难受精且低承载',
   );
   assert.equal(getRacePhysiologyProfile('白泽').breedTolerance, 0.4, '白泽承载耐受应提升至 0.4');
+  assert.equal(getRacePhysiologyProfile('伊斯族').genderRatio, -1, '伊斯族无性');
+  assert.equal(getRacePhysiologyProfile('狛犬').dormancyDays, 344, '狛犬一年一季（21+344=365）');
+  assert.equal(getRacePhysiologyProfile('豕族').gestationSpeciesSpeed, 2.45, '豕族约 114 天');
+  assert.equal(getRacePhysiologyProfile('腔棘鱼').gestationSpeciesSpeed, 0.15, '腔棘鱼约 5 年');
 });
 
-test('十八个雄核与十八个雌核种族配置完整', () => {
+test('十八个雄核与十九个雌核种族配置完整', () => {
   const paternal = ['哥布林', '深潜者', '海马族', '怪兽类', '怪鸟类', '怪鱼类', '拜亚基', '月兔族', '鸡蛇族', '沙虫族', '巨魔', '怪虫类', '怪爬虫类', '玛坦戈', '蜻蛉族', '陆行鸟', '禾灵', '镜灵'];
-  const maternal = ['媚魔', '夢魔', '图帕', '星繭族', '群居虫人', '梅杜莎', '华根蕴果', '核焰族', '爱那温', '赛壬', '炉蚜', '阿拉克涅', '斯库拉', '鬣狗族', '宁芙', '杜鹃族', '灯笼鱼族', '景天族'];
+  const maternal = ['媚魔', '夢魔', '图帕', '星繭族', '群居虫人', '梅杜莎', '华根蕴果', '核焰族', '爱那温', '赛壬', '炉蚜', '阿拉克涅', '斯库拉', '鬣狗族', '宁芙', '杜鹃族', '灯笼鱼族', '景天族', '蜾捻族'];
   for (const race of paternal) {
     assert.equal(getRaceInheritanceMode(race), RACE_INHERITANCE_MODES.PATERNAL, race);
   }
@@ -170,7 +189,7 @@ test('十八个雄核与十八个雌核种族配置完整', () => {
   );
   assert.equal(
     ALL_BUILTIN_RACES.filter((race) => getRaceInheritanceMode(race) === RACE_INHERITANCE_MODES.MATERNAL).length,
-    18,
+    19,
   );
 });
 

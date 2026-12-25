@@ -72,10 +72,8 @@ test('孕期不再压缩尿池（1.6.2）：宫压满时尿池仍是 150，孕�
   assert.equal(M(chat).excretionCap, 150);
 });
 
-test('孕期症状只落在合理的池：扩容没有尿池，快积没有便池', () => {
+test('孕期症状只落在合理的池：快积没有便池', () => {
   const profile = one('孕中期').characters.A.profile;
-  assert.ok(!getAvailablePregnancySymptomKeys(profile, 'expansion').includes('urine'));
-  assert.ok(getAvailablePregnancySymptomKeys(profile, 'expansion').includes('stool'));
   assert.ok(!getAvailablePregnancySymptomKeys(profile, 'acceleration').includes('stool'));
   assert.ok(getAvailablePregnancySymptomKeys(profile, 'blockage').includes('stool'));
 });
@@ -195,9 +193,9 @@ test('内置种族都有代谢型；分布照定稿表', () => {
     const type = getBuiltinRacePhysiologyProfile(race).metabolismType;
     counts[type] = (counts[type] || 0) + 1;
   }
-  assert.deepEqual(counts, { warm: 49, fast: 16, cold: 31, absorb: 15, spirit: 24, inert: 16 });
-  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).aquatic).length, 22);
-  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).solitary).length, 45);
+  assert.deepEqual(counts, { warm: 52, fast: 18, cold: 34, absorb: 16, spirit: 26, inert: 17 });
+  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).aquatic).length, 25);
+  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).solitary).length, 49);
 });
 
 test('冷血吃得慢、水栖渴得慢、独居伴意慢', () => {
@@ -262,7 +260,7 @@ test('孕期负担是基本速度的一部分：单胎约 +三成，不再叠成
   const chat = one('卵泡期', { food: 0, thirst: 0, sleep: 0 }, { race: '人类', bodySize: 4 });
   applyToolCall(chat, { name: 'bsDebugInjectPregnancy', arguments: { female: 'A', mode: 'normal', father: 'M', fetusCount: 1, equivalentDays: 270 } });
   const p = chat.characters.A.profile;
-  Object.assign(p.pregnant, { blockage: null, acceleration: null, expansion: null });
+  Object.assign(p.pregnant, { blockage: null, acceleration: null, boons: null });
   Object.assign(p.metabolism, { food: 0, thirst: 0, sleep: 0, urine: 0, stool: 0 });
   syncNeedTotals(p);
   const drain = p.pregnant.fetalEnergyDrain;
@@ -341,7 +339,7 @@ test('连锁不套快积：频尿时喝水加的尿意照原量，快积只管�
   const chat = one('孕早期', { urine: 0, thirst: 80 });
   const p = chat.characters.A.profile;
   p.pregnant.acceleration = { key: 'urine', severity: 0.5 };
-  Object.assign(p.pregnant, { blockage: null, expansion: null });
+  Object.assign(p.pregnant, { blockage: null, boons: null });
   adjust(chat, { thirst: 'significant_decrease' });
   // 渴降 60 → 尿 +30，不乘频尿的 1.5
   assert.ok(Math.abs(M(chat).urine - 30) < 0.01, `urine ${M(chat).urine}`);
@@ -392,7 +390,7 @@ test('怀孕的乳意跟着胎数（不看胎量），产乳体质再叠一份',
     applyToolCall(chat, { name: 'bsDebugInjectPregnancy', arguments: { female: 'A', mode: 'normal', father: 'M', fetusCount: count, equivalentDays: 250 } });
     const p = chat.characters.A.profile;
     p.immune = { ...(p.immune || {}), lactating };
-    Object.assign(p.pregnant, { blockage: null, acceleration: null, expansion: null });
+    Object.assign(p.pregnant, { blockage: null, acceleration: null, boons: null });
     p.metabolism.milk = 0;
     pass(chat, 5);
     return M(chat).milk;

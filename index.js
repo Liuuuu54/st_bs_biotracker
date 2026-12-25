@@ -86,9 +86,12 @@ import {
   validateCustomRaceName,
   validateDerivedTypeDisplayName,
   validateRaceDisplayName,
+  OUTLET_LAYOUTS,
   OUTLET_LAYOUT_LABELS,
   getCharacterOutletLayout,
+  getRaceOutletLayout,
   getRegistryOutletOptions,
+  normalizeOutletLayout,
 } from './scripts/race_config.js';
 import { clampIndividualBodySize, describeSheathOffset, describeSwordOffset, getAltFormBodySize, getSheathSize, getSwordSize, getUterusVolumeFactor, normalizeSheathOffset, normalizeSwordOffset, resolveBodySize } from './scripts/body_size.js';
 import { normalizeDescriptionList } from './scripts/descriptions.js';
@@ -8531,6 +8534,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
       ${sireCheatHtml}
     </div>
     ${renderBodyDebugSection(viewModel.debug?.body || {})}
+    ${renderOutletLayoutDebugSection(viewModel.debug?.outletLayout || {})}
     ${renderBirthdayDebugSection(viewModel.debug?.body || {})}
     ${renderDrugDebugSection(viewModel.debug?.drugs || {})}
     <div class="bs-bt-track-section" style="margin-top: 10px;">
@@ -8555,16 +8559,26 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
           </div>
         </div>
         <div class="bs-bt-track-debug-field">
-          <div class="bs-bt-track-debug-label">扩容：需求上限由 150 提高到 200</div>
+          <div class="bs-bt-track-debug-label">增益（需求慢积 ×0.7／耐痛 ×0.8）${boons.need ? `：剩 ${boons.needLeft.toFixed(1)} 天` : ''}</div>
           <div class="bs-bt-track-inline-action">
-            <select id="bs-bt-debug-expansion-select" class="text_pole">
-              ${expansionOptions}
+            <select id="bs-bt-debug-need-boon-select" class="text_pole">
+              ${needBoonOptions}
             </select>
-            <button type="button" class="menu_button bs-bt-inline-button" data-debug-action="set-expansion">应用扩容</button>
+            <button type="button" class="menu_button bs-bt-inline-button" data-debug-action="set-need-boon">应用增益</button>
+          </div>
+        </div>
+        <div class="bs-bt-track-debug-field">
+          <div class="bs-bt-track-debug-label">孕期光环（契合累积 ×1.25）${boons.halo ? `：剩 ${boons.haloLeft.toFixed(1)} 天` : ''}</div>
+          <div class="bs-bt-track-inline-action">
+            <select id="bs-bt-debug-halo-boon-select" class="text_pole">
+              <option value=""${boons.halo ? '' : ' selected'}>无</option>
+              <option value="halo"${boons.halo ? ' selected' : ''}>孕期光环</option>
+            </select>
+            <button type="button" class="menu_button bs-bt-inline-button" data-debug-action="set-halo-boon">应用光环</button>
           </div>
         </div>
       </fieldset>
-      <div class="bs-bt-track-debug-hint">阻塞、快积与扩容不能作用于同一需求；设置冲突项时会自动替换原症状。</div>
+      <div class="bs-bt-track-debug-hint">阻塞、快积与慢积不能作用于同一需求；设置冲突项时会自动替换原症状。增益持续 3～5 天，只在妊娠各期有效，下次推进时间时若照顾不好会提早结束。</div>
     </div>
     ${renderHoldingControl(viewModel.name, viewModel.overview?.holding)}
     ${renderIntimacySeedControl(viewModel.name, viewModel.debug?.intimacyPartners)}
@@ -8816,6 +8830,29 @@ function renderBodyDebugSection(body = {}) {
         <div class="bs-bt-track-inline-action"><button type="button" class="menu_button" data-debug-action="set-body">套用身材</button></div>
       </fieldset>
       <div class="bs-bt-track-debug-hint">改的是孕前基准，孕期与产后的变化系统照算、叠在上面；手动修改不受 bsGrowBody 的一年门槛限制，也不更新它的锚点${Number.isFinite(anchor) ? `（上次身材变化在 ${Math.round(anchor * 100) / 100} 岁）` : ''}。</div>
+    </div>`;
+}
+
+/** 调试页的外口布局覆盖（1.7.6）：可即时切换六种外口验证外阴画面与漏尿／宫脱／分娩联动 */
+function renderOutletLayoutDebugSection(outlet = {}) {
+  const preset = normalizeOutletLayout(outlet.preset) || 'separate';
+  const explicit = normalizeOutletLayout(outlet.explicit);
+  const current = normalizeOutletLayout(outlet.current) || preset;
+  const options = [
+    `<option value=""${explicit ? '' : ' selected'}>沿用种族预设（${escapeHtml(OUTLET_LAYOUT_LABELS[preset] || preset)}）</option>`,
+    ...OUTLET_LAYOUTS.map((layout) => `<option value="${layout}"${explicit === layout ? ' selected' : ''}>${escapeHtml(OUTLET_LAYOUT_LABELS[layout] || layout)}</option>`),
+  ].join('');
+  return `
+    <div class="bs-bt-track-section" style="margin-top: 10px;">
+      <div class="bs-bt-track-section-title">外口布局调试</div>
+      <fieldset class="bs-bt-track-debug-form">
+        <div class="bs-bt-track-debug-label">当前生效：${escapeHtml(OUTLET_LAYOUT_LABELS[current] || current)}${explicit ? '（已覆盖）' : '（种族预设）'}</div>
+        <div class="bs-bt-track-inline-action">
+          <select id="bs-bt-debug-outlet-layout" class="text_pole" aria-label="调试外口布局">${options}</select>
+          <button type="button" class="menu_button bs-bt-inline-button" data-debug-action="set-outlet-layout">套用布局</button>
+        </div>
+      </fieldset>
+      <div class="bs-bt-track-debug-hint">用于即时切换六种外口（含尿生殖共道）与测试外阴画面；选孕夫布局（阴茎／肛门分娩）若尚无同名精方档会自动建立。</div>
     </div>`;
 }
 
@@ -9144,6 +9181,44 @@ function bindBodyDebugControls(ctx, root) {
       applySelectedTrackBody(ctx, root);
     }),
   );
+  root.querySelectorAll('[data-debug-action="set-outlet-layout"]').forEach((node) =>
+    node.addEventListener('click', () => {
+      applySelectedTrackOutletLayout(ctx, root);
+    }),
+  );
+}
+
+function applySelectedTrackOutletLayout(ctx, root) {
+  if (!selectedTrackName) return;
+  const settings = getSettings(ctx);
+  const chatState = getChatState(ctx, settings);
+  const character = chatState.characters?.[selectedTrackName];
+  const base = character?.profile?.base;
+  if (!base) return;
+  const raw = String(root.querySelector('#bs-bt-debug-outlet-layout')?.value || '').trim();
+  const chosen = normalizeOutletLayout(raw);
+  const preset = getRaceOutletLayout(base.race || '人类', base.bloodline || null, null, null, base);
+  if (!chosen || chosen === preset) {
+    delete base.outletLayout;
+  } else {
+    base.outletLayout = chosen;
+    if (['penile', 'anal'].includes(chosen) && !getSireRecord(chatState, selectedTrackName)) {
+      chatState.sires = chatState.sires || {};
+      chatState.sires[selectedTrackName] = normalizeSireRecord({
+        race: base.race || '人类',
+        bloodline: base.bloodline || null,
+        age: base.age,
+        bodySize: base.bodySize,
+      });
+    }
+  }
+  recordChatStateSnapshot(ctx, chatState, { reason: 'debug_outlet_layout' });
+  saveSettings(ctx);
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  updateMainFlowPrompt(ctx);
+  const effective = getCharacterOutletLayout(base);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${selectedTrackName} 的外口布局已设为 ${OUTLET_LAYOUT_LABELS[effective] || effective}`);
 }
 
 function applySelectedTrackBody(ctx, root) {
