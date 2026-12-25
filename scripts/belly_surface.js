@@ -422,11 +422,11 @@ export function adjustDerivedSkin(hex, derivedType, flux = 0) {
  */
 export function buildBellySurfaceConfig({
   race = '人类', bloodline = null, tie = null, derivedType = null, flux = 0,
-  customSkin = null, theme = 'retro', wombWall = null, forceHumanNipple = false,
+  customSkin = null, theme = 'retro', wombWall = null, forceHumanNipple = false, realistic = false,
 } = {}) {
   const preset = getBellySurfacePreset(race, bloodline, tie);
   const derived = resolveDerivedBase(derivedType);
-  const mode = BELLY_THEME_MODES[theme] || 'half';
+  const mode = realistic ? 'full' : (BELLY_THEME_MODES[theme] || 'half');
   const baseSkin = isHex(customSkin) ? customSkin.toLowerCase() : (preset.skin || BELLY_SKIN_BASE);
   const skin = adjustDerivedSkin(baseSkin, derived, flux);
   // 若使用者手动覆写了肤色，有副色的种族按同一色偏柔和重算底盘，避免硬拼原种族色

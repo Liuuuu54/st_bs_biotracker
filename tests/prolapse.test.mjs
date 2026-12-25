@@ -275,17 +275,26 @@ test('宫脱开关：预设开；getSettings 同步；关着时工具与提示�
   const ctx = { chatId: 'prolapse-switch', chat: [], extensionSettings: {}, characters: [], getCurrentChatId() { return this.chatId; }, saveSettings() {}, saveSettingsDebounced() {} };
   const settings = state.getSettings(ctx);
   assert.equal(settings.prolapseEnabled, true);
-  const mentions = /宫脱|prolapse/;
+  assert.equal(settings.analProlapseEnabled, true);
+  const mentions = /宫脱|\bprolapse\b/;
   const text = () => JSON.stringify(getTrackerToolDefinitions(state.getSettings(ctx), {})) + buildTrackerSystemPrompt(settings.systemPrompt);
   for (const genitalDetail of [true, false]) {
-    Object.assign(settings, { genitalDetail, prolapseEnabled: true });
+    Object.assign(settings, { genitalDetail, prolapseEnabled: true, analProlapseEnabled: true });
     assert.match(text(), mentions);
+    // 仅关宫脱：提示词与工具不再提宫脱，脱肛仍可用
     settings.prolapseEnabled = false;
     assert.doesNotMatch(text(), mentions);
+    const careOnlyAnal = getTrackerToolDefinitions(settings, {}).find((tool) => tool.name === 'bsReproductiveCare').input_schema.properties;
+    assert.ok(careOnlyAnal.target.enum.includes('analProlapse') && !careOnlyAnal.target.enum.includes('prolapse') && 'hours' in careOnlyAnal);
+    // 两项都关：vigor、minutes、hours、reduce 一并隐藏
+    settings.analProlapseEnabled = false;
+    assert.doesNotMatch(text(), /宫脱|脱肛|prolapse|analProlapse/);
     const tools = getTrackerToolDefinitions(settings, {});
     const sperm = tools.find((tool) => tool.name === 'bsAddSperm').input_schema.properties;
     assert.equal('vigor' in sperm || 'minutes' in sperm, false);
     const care = tools.find((tool) => tool.name === 'bsReproductiveCare').input_schema.properties;
     assert.ok(care.operation.enum.includes('repair') && !care.operation.enum.includes('reduce') && !('hours' in care));
   }
+  Object.assign(settings, { prolapseEnabled: true, analProlapseEnabled: true });
+  state.getSettings(ctx);
 });

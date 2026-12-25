@@ -82,11 +82,11 @@ export function createBellyPalette({ skinBase = BELLY_SKIN_BASE, nippleBase = nu
 }
 
 /**
- * 半彩主题的肤色（1.4.3 起）：写实色表（含角色自订的肤色、乳头色）打上主题的色光——
- * 像隔着一片宫壁颜色的滤光片看：每个颜色的 RGB 各乘上宫壁颜色（最亮的通道当 1）的六成，再把明度还原成写实的。
- * 预设肤色会偏成主题色；冰蓝、苔绿这类奇幻肤色只是染上主题色，不会被转成别的颜色。
+ * 半彩主题的肤色（1.4.3 起，1.8.1 调低至 0.35）：写实色表（含角色自订的肤色、乳头色）打上主题的色光——
+ * 像隔着一片宫壁颜色的滤光片看：每个颜色的 RGB 各乘上宫壁颜色（最亮的通道当 1）的三成半，再把明度还原成写实的。
+ * 保留主题氛围的同时，让预设与自订／种族肤色依然好辨认。
  */
-const HALF_TINT = 0.6;
+const HALF_TINT = 0.35;
 export function halfTint(wall) {
   const w = hexToRgb(wall);
   const peak = Math.max(1, ...w);

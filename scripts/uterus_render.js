@@ -258,6 +258,16 @@ function rampPalette(hue) {
  *        iPhone 维持肉色的写实配色（只往代表色轻微偏）。给不出颜色时退回原本的深紫肉色配色
  */
 export function getUterusPalette(theme = {}) {
+  if (theme?.realistic === true) {
+    const themed = getUterusPalette({ ...theme, realistic: false });
+    return {
+      ...BASE_PALETTE,
+      bg: themed.bg,
+      void: themed.void,
+      tick: themed.tick,
+      frame: themed.frame || BASE_PALETTE.frame,
+    };
+  }
   if (THEME_WOMB_PALETTES[theme.name]) return themedPalette(THEME_WOMB_PALETTES[theme.name]);
   const hue = pickThemeHue(theme);
   if (hue && theme.name && theme.name !== 'iphone') return rampPalette(hue);

@@ -24,6 +24,7 @@ import { normalizeCouvade, syncCouvadeSwitch } from './couvade.js';
 import { normalizeBelief, normalizeLastExam } from './cognition.js';
 import { normalizeNarrativePerspective } from './perspective.js';
 import { setProlapseEnabled } from './prolapse.js';
+import { setAnalProlapseEnabled } from './anal_prolapse.js';
 import { assignMissingSireSeasonOrigins, startMissingSireReserveClocks } from './season_phase.js';
 import { normalizeFetalEventList, normalizeFetalHealthFields } from './fetal_health.js';
 import { createBodyBaseFields } from './maternal_body.js';
@@ -353,11 +354,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   narrativeStyle: '',
   // 孕体特写（身体侧面像素画）
   bellyCloseup: true,
+  // 身体与内视图保留原色（1.8.1）：开着时无论主题是单色还是半彩，孕体特写、外阴正面与子宫剖面都维持种族／自订原色，只留背景跟主题
+  keepOriginalColors: false,
   wardrobeSystemEnabled: true,
   skillSystemEnabled: true,
   pseudoPregnancyEnabled: true,
   // 宫脱（1.8.0 起可关）：关着时不累积、不显示，工具与提示词也不提
   prolapseEnabled: true,
+  // 脱肛（含痔疮与肛裂，1.8.1 独立开关）：关着时不累积、不显示，画面与提示词也不提
+  analProlapseEnabled: true,
   // 伴孕反应（1.7.6）：关掉就不抽、不呈现，含「比本人还严重」彩蛋
   couvadeEnabled: true,
   lukerMultiAgentManualOnly: true,
@@ -1477,7 +1482,12 @@ export function getSettings(ctx) {
     settings.apiProfiles = apiProfiles;
     shouldSave = true;
   }
-  for (const key of ['wardrobeSystemEnabled', 'skillSystemEnabled', 'pseudoPregnancyEnabled', 'couvadeEnabled', 'prolapseEnabled']) {
+  const keepOriginalColors = settings.keepOriginalColors === true;
+  if (settings.keepOriginalColors !== keepOriginalColors) {
+    settings.keepOriginalColors = keepOriginalColors;
+    shouldSave = true;
+  }
+  for (const key of ['wardrobeSystemEnabled', 'skillSystemEnabled', 'pseudoPregnancyEnabled', 'couvadeEnabled', 'prolapseEnabled', 'analProlapseEnabled']) {
     const enabled = settings[key] !== false;
     if (settings[key] !== enabled) {
       settings[key] = enabled;
@@ -1485,6 +1495,7 @@ export function getSettings(ctx) {
     }
   }
   setProlapseEnabled(settings.prolapseEnabled);
+  setAnalProlapseEnabled(settings.analProlapseEnabled);
   const lukerMultiAgentManualOnly = settings.lukerMultiAgentManualOnly !== false;
   if (settings.lukerMultiAgentManualOnly !== lukerMultiAgentManualOnly) {
     settings.lukerMultiAgentManualOnly = lukerMultiAgentManualOnly;

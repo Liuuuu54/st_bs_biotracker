@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
-import { addAnalFissure, addAnalProlapse, applyAnalProlapseTick, applyDeliveryAnalProlapse, describeAnalProlapse, getAnalHoldFactor, getAnalProlapseGrade, getAnalProlapseValue, getAnalPushStrain, getAnalStoolRetention, hasAnalFissure, listAnalSymptomBadges } from '../scripts/anal_prolapse.js';
+import { addAnalFissure, addAnalProlapse, applyAnalProlapseTick, applyDeliveryAnalProlapse, describeAnalProlapse, getAnalHoldFactor, getAnalProlapseGrade, getAnalProlapseValue, getAnalPushStrain, getAnalStoolRetention, hasAnalFissure, listAnalSymptomBadges, setAnalProlapseEnabled } from '../scripts/anal_prolapse.js';
 import { describeProlapse, setProlapseEnabled } from '../scripts/prolapse.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
 import { applyToolCall, getHoldMinutes, listActiveSymptomBadges } from '../scripts/tools.js';
 import { buildTrackerPayload, getTrackerToolDefinitions } from '../scripts/tracker.js';
 
 const REAL_RANDOM = Math.random;
-afterEach(() => { Math.random = REAL_RANDOM; setProlapseEnabled(true); });
+afterEach(() => { Math.random = REAL_RANDOM; setProlapseEnabled(true); setAnalProlapseEnabled(true); });
 const near = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a - b) <= tolerance, `${a} ≉ ${b}`);
 function setup(extra = {}, stage = '卵泡期') {
   const chat = state.createEmptyChatState();
@@ -196,12 +196,17 @@ test('处置：推回、托住、修复与拒绝', () => {
   assert.equal(getAnalProlapseGrade(P(chat)), 2, '休养中加倍');
 });
 
-test('关掉开关：不加重、不回复、没影响，数值留着', () => {
-  const p = profile({ analProlapse: 3 });
-  setProlapseEnabled(false);
+test('关掉脱肛开关：独立于宫脱；不加重、不回复、没影响，数值留着', () => {
+  const p = profile({ analProlapse: 3, prolapse: 2.2 });
+  setAnalProlapseEnabled(false);
   addAnalProlapse(p, 1);
   applyAnalProlapseTick(p, { hours: 240, now: 14400, constipation: 0.9 });
   assert.deepEqual([p.base.analProlapse, getAnalStoolRetention(p), getAnalHoldFactor(p), describeAnalProlapse(p)], [3, 0, 1, '']);
+  assert.match(describeProlapse(p), /II 度/, '只关脱肛不影响宫脱');
+  setAnalProlapseEnabled(true);
+  setProlapseEnabled(false);
+  assert.equal(getAnalProlapseGrade(p), 3, '只关宫脱不影响脱肛');
+  assert.match(describeAnalProlapse(p), /III 度/);
   setProlapseEnabled(true);
   assert.equal(getAnalProlapseGrade(p), 3);
 });
@@ -224,5 +229,10 @@ test('提示词与小标：只送文字，原始栏位不外流；离场也不�
   assert.equal(sent().analProlapseSupportUntil, undefined);
   const enums = (settings) => getTrackerToolDefinitions(settings, {}).find((tool) => tool.name === 'bsReproductiveCare').input_schema.properties.target.enum;
   assert.ok(enums({}).includes('analProlapse'));
-  assert.equal(enums({ prolapseEnabled: false }).includes('analProlapse'), false);
+  assert.equal(enums({ analProlapseEnabled: false }).includes('analProlapse'), false);
+  assert.ok(enums({ analProlapseEnabled: false }).includes('prolapse'));
+  assert.ok(enums({ prolapseEnabled: false }).includes('analProlapse'));
+  assert.equal(enums({ prolapseEnabled: false, analProlapseEnabled: false }).includes('analProlapse'), false);
+  const analOffText = JSON.stringify(getTrackerToolDefinitions({ genitalDetail: true, prolapseEnabled: true, analProlapseEnabled: false }, {}));
+  assert.doesNotMatch(analOffText, /脱肛|analProlapse/);
 });

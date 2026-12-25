@@ -136,8 +136,8 @@ import {
   listCouvadeBadges,
   setPregnancyBoon,
 } from './scripts/tools.js';
-import { isProlapseEnabled } from './scripts/prolapse.js';
-import { listAnalSymptomBadges } from './scripts/anal_prolapse.js';
+import { isProlapseEnabled, setProlapseEnabled } from './scripts/prolapse.js';
+import { isAnalProlapseEnabled, listAnalSymptomBadges, setAnalProlapseEnabled } from './scripts/anal_prolapse.js';
 import { getBoonConflictKeys } from './scripts/pregnancy_boons.js';
 import { renderGestationPanel, renderFluidDebug, renderAfterbirthDebug, readAfterbirthEdit, renderFetusGestationRows, renderOrganTab, buildOrganEntries, pickWombCardsTab, renderWombCardsTabs, isMilkFed } from './scripts/gestation_panel.js';
 import { getFluidRoundSummary } from './scripts/tools.js';
@@ -7244,11 +7244,11 @@ function setWombCardsOpen(host, open) {
 }
 
 /** 当下主题的萤幕、文字与边框色，子宫图的配色从这里调出来（深浅模式各自取） */
-function readWombThemeColors(themeName) {
+function readWombThemeColors(themeName, realistic = false) {
   const root = document.getElementById('bs-biotracker-settings');
   const style = root ? getComputedStyle(root) : null;
   const read = (name) => String(style?.getPropertyValue(name) || '').trim();
-  return { name: String(themeName || 'retro'), screen: read('--bsbt-lcd-bg'), text: read('--bsbt-lcd-text'), border: read('--bsbt-border-color') };
+  return { name: String(themeName || 'retro'), screen: read('--bsbt-lcd-bg'), text: read('--bsbt-lcd-text'), border: read('--bsbt-border-color'), realistic: Boolean(realistic) };
 }
 
 function drawWombThumb(node, emote = null) {
@@ -7439,7 +7439,8 @@ function mountBellyView(ctx, content, viewModel) {
   bellyAnimated = settings.wombAnimation !== false;
   // 特写的胎位与前壁胎盘照子宫图的位置（同一份 computeUterusLayout）；180 族表面材质与 13 衍生极性光晕依主题模式换算
   const closeup = viewModel.pregnancy?.closeup;
-  const themeColors = readWombThemeColors(settings.theme);
+  const keepOriginalColors = settings.keepOriginalColors === true;
+  const themeColors = readWombThemeColors(settings.theme, keepOriginalColors);
   const wombPalette = getUterusPalette(themeColors);
   const colors = viewModel.pregnancy?.displayColors || {};
   const surface = closeup
@@ -7452,6 +7453,7 @@ function mountBellyView(ctx, content, viewModel) {
       customSkin: colors.skinColor || null,
       theme: themeColors.name,
       wombWall: wombPalette.wall,
+      realistic: keepOriginalColors,
     })
     : null;
   bellyState = buildBellyCloseupState(closeup ? { ...closeup, surface, womb: viewModel.pregnancy?.womb || null } : null);
@@ -7477,7 +7479,7 @@ function mountBellyView(ctx, content, viewModel) {
   // 色表跟着主题：单色、半彩（照子宫图的专属配色）或全彩（写实肤色），分类见 belly_render.js 的 BELLY_THEME_MODES
   const effectiveSkin = surface?.skin || colors.skinColor || null;
   const paletteKey = JSON.stringify([themeColors, effectiveSkin, colors.nippleColor || null]);
-  if (paletteKey !== bellyPaletteKey) { bellyPaletteKey = paletteKey; bellyPalette = createBellyThemePalette(wombPalette, { theme: themeColors.name, skin: effectiveSkin, nipple: colors.nippleColor || null }); document.getElementById('bs-biotracker-settings')?.style.setProperty('--bsbt-gauge-color', getGaugeLabelColor(wombPalette.tick, wombPalette.bg)); bellyTick = hexToPixel(wombPalette.tick); bellyBackground = hexToPixel(bellyPalette.bg); }
+  if (paletteKey !== bellyPaletteKey) { bellyPaletteKey = paletteKey; bellyPalette = createBellyThemePalette(wombPalette, { theme: themeColors.name, realistic: keepOriginalColors, skin: effectiveSkin, nipple: colors.nippleColor || null }); document.getElementById('bs-biotracker-settings')?.style.setProperty('--bsbt-gauge-color', getGaugeLabelColor(wombPalette.tick, wombPalette.bg)); bellyTick = hexToPixel(wombPalette.tick); bellyBackground = hexToPixel(bellyPalette.bg); }
   const state = bellyState;
   loadBellyEngine().then((engine) => {
     if (state !== bellyState) return;   // 等资料的时候页面又重绘过
@@ -7506,14 +7508,14 @@ let wombArt = null;
 
 function vulvaThemeFor(themeColors) {
   const womb = getUterusPalette(themeColors);
-  return buildVulvaTheme(womb, { theme: themeColors.name, modes: BELLY_THEME_MODES, tint: halfTint(womb.wall), rampThemes: VULVA_RAMP_THEMES });
+  return buildVulvaTheme(womb, { theme: themeColors.name, modes: BELLY_THEME_MODES, tint: halfTint(womb.wall), rampThemes: VULVA_RAMP_THEMES, realistic: Boolean(themeColors?.realistic) });
 }
 
-/** 种族外观的颜色照主题换：单色主题卵巢用肉色、不叠色；半彩打色光；全彩照种族 */
+/** 种族外观的颜色照主题换：单色主题卵巢用肉色、不叠色；半彩打色光；全彩或开启保留原色照种族 */
 function themeWombAppearance(layout, themeColors) {
   const appearance = layout?.appearance;
   if (!appearance) return layout;
-  const mode = BELLY_THEME_MODES[themeColors.name] || 'half';
+  const mode = themeColors?.realistic ? 'full' : (BELLY_THEME_MODES[themeColors.name] || 'half');
   const recolor = (color) => (color ? vulvaThemeFor(themeColors).recolor({ skin: color }).skin : null);
   return {
     ...layout,
@@ -7602,8 +7604,9 @@ function mountVulvaView(ctx, host, viewModel, animated) {
   try {
     const chatState = getChatState(ctx, getSettings(ctx));
     // 配色跟主题走：与子宫图、孕体特写同一套（全彩、半彩、单色）
-    const theme = buildVulvaTheme(getUterusPalette(wombThemeColors), {
-      theme: wombThemeColors.name, modes: BELLY_THEME_MODES, tint: halfTint(getUterusPalette(wombThemeColors).wall), rampThemes: VULVA_RAMP_THEMES,
+    const wombForVulva = getUterusPalette(wombThemeColors);
+    const theme = buildVulvaTheme(wombForVulva, {
+      theme: wombThemeColors.name, modes: BELLY_THEME_MODES, tint: halfTint(wombForVulva.wall), rampThemes: VULVA_RAMP_THEMES, realistic: Boolean(wombThemeColors?.realistic),
     });
     vulvaRenderer.setPalette(theme.palette);
     vulvaRenderer.setLiquids(theme.liquids || {});
@@ -7635,7 +7638,7 @@ function mountWombView(ctx, content, viewModel) {
   const host = content.querySelector('[data-womb-host]');
   if (!host) return;
   const settings = getSettings(ctx);
-  const themeColors = readWombThemeColors(settings.theme);
+  const themeColors = readWombThemeColors(settings.theme, settings.keepOriginalColors === true);
   const theme = JSON.stringify(themeColors);
   const animated = settings.wombAnimation !== false;
   syncStaticMotionClass(animated);
@@ -8711,7 +8714,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
           <span class="bs-bt-track-debug-title">产乳体质</span>
           <span class="bs-bt-track-debug-state">${immune.lactating ? 'ON' : 'OFF'}</span>
         </button>
-        ${isProlapseEnabled() ? `<button type="button" class="bs-bt-track-debug-button${immune.prolapse ? ' is-active' : ''}" data-debug-immune="prolapse" title="宫脱免疫：宫压、产程、插入、剧情都不会让子宫脱垂，也不会脱肛、肛裂；已经有的照常回复">
+        ${(isProlapseEnabled() || isAnalProlapseEnabled()) ? `<button type="button" class="bs-bt-track-debug-button${immune.prolapse ? ' is-active' : ''}" data-debug-immune="prolapse" title="宫脱免疫：宫压、产程、插入、剧情都不会让子宫脱垂，也不会脱肛、肛裂；已经有的照常回复">
           <span class="bs-bt-track-debug-title">宫脱免疫</span>
           <span class="bs-bt-track-debug-state">${immune.prolapse ? 'ON' : 'OFF'}</span>
         </button>` : ''}
@@ -11127,7 +11130,8 @@ function renderFullStateAppearance(ctx, name, character) {
   if (!host) return;
   const colors = normalizeDisplay(character?.profile?.display);
   const settings = getSettings(ctx);
-  const themeColors = readWombThemeColors(settings.theme);
+  const keepOriginalColors = settings.keepOriginalColors === true;
+  const themeColors = readWombThemeColors(settings.theme, keepOriginalColors);
   const wombPalette = getUterusPalette(themeColors);
   const base = character?.profile?.base || {};
   const surfacePreview = buildBellySurfaceConfig({
@@ -11139,9 +11143,10 @@ function renderFullStateAppearance(ctx, name, character) {
     customSkin: colors.skinColor || null,
     theme: themeColors.name,
     wombWall: wombPalette.wall,
+    realistic: keepOriginalColors,
   });
-  const palette = createBellyThemePalette(wombPalette, { theme: themeColors.name, skin: surfacePreview.skin || colors.skinColor, nipple: colors.nippleColor });
-  const mono = BELLY_THEME_MODES[themeColors.name] === 'mono';
+  const palette = createBellyThemePalette(wombPalette, { theme: themeColors.name, realistic: keepOriginalColors, skin: surfacePreview.skin || colors.skinColor, nipple: colors.nippleColor });
+  const mono = !keepOriginalColors && BELLY_THEME_MODES[themeColors.name] === 'mono';
   const group = (key, title, presets) => {
     const current = colors[key];
     const chips = presets.map(({ color, label }) => {
@@ -11183,7 +11188,7 @@ function renderFullStateAppearance(ctx, name, character) {
       <div class="bs-bt-color-title">目前主题的实际颜色</div>
       <div class="bs-bt-color-strip">${strip(palette.skin)}<span class="bs-bt-color-gap"></span>${strip([...palette.areolaPale, ...palette.areolaDark])}</div>
     </div>
-    <div class="bs-bt-inline-status">只用于孕体特写与外阴分页的画面，不会送进提示词。颜色：全彩主题照所选颜色；半彩主题是所选颜色打上主题的色光（色相往主题色靠七成、明暗照所选）${mono ? '；目前是单色主题，整张一个色调，不套自订色' : '；单色主题不套自订色'}。乳晕、乳头怀孕时照常变深。</div>`;
+    <div class="bs-bt-inline-status">只用于孕体特写与外阴分页的画面，不会送进提示词。${keepOriginalColors ? '目前已开启「身体与内视图保留原色」，维持所选原色。' : `颜色：全彩主题照所选颜色；半彩主题是所选颜色打上柔和的主题色光（色相往主题色轻偏、明暗照所选）${mono ? '；目前是单色主题，整张一个色调，不套自订色（可在系统页开启「身体与内视图保留原色」）' : '；单色主题不套自订色'}。`}乳晕、乳头怀孕时照常变深。</div>`;
   host.querySelectorAll('button[data-display-key]').forEach((node) => node.addEventListener('click', () => setDisplayColor(ctx, name, node.dataset.displayKey, node.dataset.displayColor || null)));
   host.querySelectorAll('input[type="color"][data-display-key]').forEach((node) => node.addEventListener('change', () => setDisplayColor(ctx, name, node.dataset.displayKey, node.value)));
   host.querySelectorAll('input[data-display-scale]').forEach((node) => node.addEventListener('change', () => setDisplayColor(ctx, name, node.dataset.displayScale, Number(node.value))));
@@ -12797,11 +12802,13 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-narrative-density', normalizeNarrativeDensity(settings.narrativeDensity));
   setValue('bs-bt-narrative-style', normalizeNarrativeStyle(settings.narrativeStyle));
   setValue('bs-bt-belly-closeup', settings.bellyCloseup !== false);
+  setValue('bs-bt-keep-original-colors', settings.keepOriginalColors === true);
   setValue('bs-bt-couvade-enabled', settings.couvadeEnabled !== false);
   bellyCloseupEnabled = settings.bellyCloseup !== false;
   setValue('bs-bt-wardrobe-system-enabled', isWardrobeSystemEnabled(settings));
   setValue('bs-bt-pseudo-pregnancy-enabled', settings.pseudoPregnancyEnabled !== false);
   setValue('bs-bt-prolapse-enabled', settings.prolapseEnabled !== false);
+  setValue('bs-bt-anal-prolapse-enabled', settings.analProlapseEnabled !== false);
   setValue('bs-bt-skill-system-enabled', isSkillSystemEnabled(settings));
   applyExtensionSystemVisibility(settings);
   setValue('bs-bt-diary-recent-limit', settings.diaryRecentLimit);
@@ -13401,11 +13408,18 @@ function readSettingsFromForm(ctx) {
   settings.narrativeStyle = normalizeNarrativeStyle(document.getElementById('bs-bt-narrative-style')?.value);
   settings.bellyCloseup = document.getElementById('bs-bt-belly-closeup') ? Boolean(document.getElementById('bs-bt-belly-closeup').checked) : settings.bellyCloseup !== false;
   bellyCloseupEnabled = settings.bellyCloseup !== false;
+  const keepOriginalBefore = settings.keepOriginalColors === true;
+  settings.keepOriginalColors = document.getElementById('bs-bt-keep-original-colors') ? Boolean(document.getElementById('bs-bt-keep-original-colors').checked) : settings.keepOriginalColors === true;
   const couvadeBefore = settings.couvadeEnabled !== false;
   settings.couvadeEnabled = document.getElementById('bs-bt-couvade-enabled') ? Boolean(document.getElementById('bs-bt-couvade-enabled').checked) : settings.couvadeEnabled !== false;
   settings.wardrobeSystemEnabled = Boolean(document.getElementById('bs-bt-wardrobe-system-enabled')?.checked);
   settings.pseudoPregnancyEnabled = document.getElementById('bs-bt-pseudo-pregnancy-enabled')?.checked ?? (settings.pseudoPregnancyEnabled !== false);
+  const prolapseBefore = settings.prolapseEnabled !== false;
   settings.prolapseEnabled = document.getElementById('bs-bt-prolapse-enabled')?.checked ?? (settings.prolapseEnabled !== false);
+  const analProlapseBefore = settings.analProlapseEnabled !== false;
+  settings.analProlapseEnabled = document.getElementById('bs-bt-anal-prolapse-enabled')?.checked ?? (settings.analProlapseEnabled !== false);
+  setProlapseEnabled(settings.prolapseEnabled);
+  setAnalProlapseEnabled(settings.analProlapseEnabled);
   settings.skillSystemEnabled = Boolean(document.getElementById('bs-bt-skill-system-enabled')?.checked);
   settings.diaryRecentLimit = Math.max(0, Math.min(20, Math.floor(Number(getValue('bs-bt-diary-recent-limit')) || 0)));
   readRecordLimitControlsInto(settings);
@@ -13435,6 +13449,10 @@ function readSettingsFromForm(ctx) {
     // 读一次聊天状态就会套上开关：收掉等着送的伴孕提示，或从现在接着走
     getChatState(ctx, settings);
     renderStatusPanel(ctx);
+  }
+  if (keepOriginalBefore !== settings.keepOriginalColors || prolapseBefore !== settings.prolapseEnabled || analProlapseBefore !== settings.analProlapseEnabled) {
+    renderStatusPanel(ctx);
+    renderFullStatePage(ctx);
   }
   saveSettings(ctx);
   updateMainFlowPrompt(ctx);

@@ -1,10 +1,10 @@
 // 脱肛与肛裂（1.8.1）：宫脱（prolapse.js）的对称状态，只给肛门独立的外口。
 // 泄殖腔与肛门分娩的肛门就是产道，一个开口只有一条数值：那两种布局只算 base.prolapse，这里存着的原样留着、不动。
 // base.analProlapse 是 0–4 的小数，整数部分是分级（内痔本来就照脱出程度分四度，痔疮不另立数值）；
-// base.analFissureUntil 是肛裂愈合的故事分钟。开关与免疫都跟宫脱共用。
+// base.analFissureUntil 是肛裂愈合的故事分钟。免疫跟宫脱共用，系统页各有独立开关。
 // 来源：便秘时用力、第二产程用力与阴道娩出、剑太大的肛交与抽送、锁住硬拔、剧情。
 // 影响：II 度起与肛裂期间排便排不干净；III 度起憋不久。大便不会因此完全排不出来，排不干净也不会反过来加重（免得停不下来）。
-import { PROLAPSE_MAX, PROLAPSE_STRAIN, isProlapseEnabled } from './prolapse.js';
+import { PROLAPSE_MAX, PROLAPSE_STRAIN } from './prolapse.js';
 import { ANAL_BIRTH_CANAL_LAYOUTS, getCharacterOutletLayout } from './race_config.js';
 
 export const ANAL_PROLAPSE_LABELS = Object.freeze(['正常', 'I 度·肛内坠胀', 'II 度·用力时脱出', 'III 度·脱出后要推回', 'IV 度·脱出推不回去']);
@@ -28,11 +28,19 @@ const number = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 const round = (value) => Math.round(value * 1e6) / 1e6;
 const until = (profile, key, now) => now !== null && now !== undefined && number(profile?.base?.[key]) > now;
 
+let analProlapseEnabled = true;
+export function setAnalProlapseEnabled(enabled) {
+  analProlapseEnabled = enabled !== false;
+}
+export function isAnalProlapseEnabled() {
+  return analProlapseEnabled;
+}
+
 /** 肛门是不是独立的开口 */
 export function hasSeparateAnus(profile) {
   return Boolean(profile?.base) && !ANAL_BIRTH_CANAL_LAYOUTS.has(getCharacterOutletLayout(profile.base));
 }
-const active = (profile) => isProlapseEnabled() && hasSeparateAnus(profile);
+const active = (profile) => analProlapseEnabled && hasSeparateAnus(profile);
 
 export function getAnalProlapseValue(profile) {
   return active(profile) ? Math.min(PROLAPSE_MAX, Math.max(0, number(profile.base.analProlapse))) : 0;
@@ -74,7 +82,7 @@ export function getAnalPushStrain(profile, pushStrain, now) {
 
 /** 共用开口：便秘加进宫脱的量（未乘易脱系数）；当前宫脱已到上限就不加 */
 export function getSharedConstipationStrain(profile, { constipation = 0, hours = 0, value = 0 } = {}) {
-  if (!profile?.base || hasSeparateAnus(profile)) return 0;
+  if (!analProlapseEnabled || !profile?.base || hasSeparateAnus(profile)) return 0;
   return Math.min(Math.max(0, CONSTIPATION_CAP - value), CONSTIPATION_PER_DAY * SHARED_CONSTIPATION_FACTOR * constipation * hours / 24);
 }
 
@@ -129,7 +137,7 @@ export function isStoolPainful(profile, now = 0) {
 
 /** 剧情处理（bsReproductiveCare target=analProlapse），操作与宫脱相同；回传 { ok, message } */
 export function applyAnalProlapseAction(profile, action, { now = 0, hours } = {}) {
-  if (!isProlapseEnabled()) return { ok: false, message: '脱肛已在系统页关闭' };
+  if (!analProlapseEnabled) return { ok: false, message: '脱肛已在系统页关闭' };
   const before = getAnalProlapseValue(profile);
   const label = (value) => ANAL_PROLAPSE_LABELS[Math.floor(value)];
   if (PROLAPSE_STRAIN[action] !== undefined) {

@@ -218,7 +218,7 @@ const COLOR_PARAMS = ['skin', 'tone', 'anus-color', 'material-light'];
  * 子宫图的主题色表（getUterusPalette 的结果）→ 外阴图的基础色表与要改的颜色参数。
  * 回传 { palette, params(原参数) → 新参数, brush }；womb 没给就照预览的原色。
  */
-export function buildVulvaTheme(womb, { theme = '', modes = {}, tint = null, rampThemes = new Set() } = {}) {
+export function buildVulvaTheme(womb, { theme = '', modes = {}, tint = null, rampThemes = new Set(), realistic = false } = {}) {
   if (!womb) return { palette: { ...VULVA_BASE_PALETTE }, recolor: (params) => params, brush: null, liquids: null };
   // 液体（1.6.0）：经血、精液、羊水照子宫图同一个主题的液体色；尿滴单色照色带、半彩打色光
   const themedLiquids = (urine) => ({
@@ -227,7 +227,7 @@ export function buildVulvaTheme(womb, { theme = '', modes = {}, tint = null, ram
     water: [womb.water, womb.waterLight],
     urine,
   });
-  const mode = modes[theme] || 'half';
+  const mode = realistic ? 'full' : (modes[theme] || 'half');
   const frame = womb.tick || womb.frame || womb.void || VULVA_BASE_PALETTE.frame;
   if (mode === 'full') {
     return { palette: { ...VULVA_BASE_PALETTE, background: womb.bg, frame }, recolor: (params) => params, brush: null, liquids: null };

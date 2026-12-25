@@ -983,32 +983,68 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
     if (tool.name === 'bsPhysiology') return withAllowedPhysiology(tool, { derivedOff, bodyOff, outletOff: settings?.genitalDetail !== true });
     if (tool.name === 'bsReproductiveIntervention') return withAllowedEffects(tool, allowedEffects, settings?.pseudoPregnancyEnabled !== false);
     const shown = tool.name === 'bsAddSperm' && settings?.genitalDetail !== true ? withoutGenitalDetail(tool) : tool;
-    return settings?.prolapseEnabled === false ? withoutProlapse(shown) : shown;
+    const prolapseOff = settings?.prolapseEnabled === false;
+    const analOff = settings?.analProlapseEnabled === false;
+    return prolapseOff || analOff ? withoutProlapse(shown, { prolapseOff, analOff }) : shown;
   });
 }
 
-/** 宫脱关着（1.8.0）：处置工具不给 prolapse，bsAddSperm 不给只用来算宫脱的 vigor、minutes */
-function withoutProlapse(tool) {
+/** 宫脱／脱肛关着（1.8.0／1.8.1）：按开关分别拿掉处置目标与 bsAddSperm 的相关说明／参数 */
+function withoutProlapse(tool, { prolapseOff = true, analOff = true } = {}) {
   if (!['bsAddSperm', 'bsReproductiveCare'].includes(tool.name)) return tool;
   const properties = { ...(tool.input_schema?.properties || {}) };
   let description = String(tool.description || '');
   if (tool.name === 'bsAddSperm') {
-    delete properties.vigor;
-    delete properties.minutes;
-    if (properties.forced) properties.forced = { ...properties.forced, description: properties.forced.description.replace('（产道加重宫脱、肛门脱肛与撕裂）', '') };
-    description = description
-      .replace('肛交的剑太大算脱肛、不算宫脱，也不算破处。', '肛交不算破处。')
-      .replace(/；剑明显比鞘大时会加重宫脱[^。]*。/, '。');
+    if (prolapseOff && analOff) {
+      delete properties.vigor;
+      delete properties.minutes;
+    } else if (properties.vigor) {
+      properties.vigor = {
+        ...properties.vigor,
+        description: prolapseOff
+          ? properties.vigor.description.replace('剑明显比鞘大时，做得越久、越激烈越容易宫脱；肛门则是脱肛。', '剑明显比鞘大时，肛交做得越久、越激烈越容易脱肛。')
+          : properties.vigor.description.replace('；肛门则是脱肛', ''),
+      };
+    }
+    if (properties.forced) {
+      const forcedNote = prolapseOff && analOff ? '' : prolapseOff ? '（肛门脱肛与撕裂）' : '（产道加重宫脱）';
+      properties.forced = { ...properties.forced, description: properties.forced.description.replace('（产道加重宫脱、肛门脱肛与撕裂）', forcedNote) };
+    }
+    if (prolapseOff && analOff) {
+      description = description
+        .replace('肛交的剑太大算脱肛、不算宫脱，也不算破处。', '肛交不算破处。')
+        .replace(/；剑明显比鞘大时会加重宫脱[^。]*。/, '。');
+    } else if (prolapseOff) {
+      description = description
+        .replace('肛交的剑太大算脱肛、不算宫脱，也不算破处。', '肛交的剑太大算脱肛，也不算破处。')
+        .replace(/；剑明显比鞘大时会加重宫脱[^。]*。/, '；肛交剑明显比鞘大时会加重脱肛，抽送越久、越激烈（minutes、vigor）越重。');
+    } else if (analOff) {
+      description = description.replace('肛交的剑太大算脱肛、不算宫脱，也不算破处。', '肛交不算宫脱，也不算破处。');
+    }
   } else {
-    delete properties.hours;
-    const targets = Object.keys(CARE_OPERATIONS).filter((target) => !['prolapse', 'analProlapse'].includes(target));
+    const hidden = new Set([...(prolapseOff ? ['prolapse'] : []), ...(analOff ? ['analProlapse'] : [])]);
+    if (prolapseOff && analOff) {
+      delete properties.hours;
+    } else if (properties.hours) {
+      properties.hours = {
+        ...properties.hours,
+        description: prolapseOff
+          ? properties.hours.description.replace('prolapse、', '')
+          : properties.hours.description.replace('、analProlapse', ''),
+      };
+    }
+    const targets = Object.keys(CARE_OPERATIONS).filter((target) => !hidden.has(target));
     properties.target = { ...properties.target, enum: targets };
     properties.operation = { ...properties.operation, enum: [...new Set(targets.flatMap((target) => CARE_OPERATIONS[target]))] };
+    if (prolapseOff) description = description.replace(/prolapse 宫脱：[^。]*。/, '');
+    if (analOff) description = description.replace(/analProlapse 脱肛[^。]*。/, '');
+    const kept = ['prolapse', 'analProlapse'].filter((target) => !hidden.has(target));
+    const degreeList = ['policy', ...kept];
+    const fetusList = ['policy', 'cervix', ...kept];
+    const joinList = (items) => (items.length <= 1 ? items[0] : `${items.slice(0, -1).join('、')} 与 ${items[items.length - 1]}`);
     description = description
-      .replace(/prolapse 宫脱：[^。]*。/, '')
-      .replace(/analProlapse 脱肛[^。]*。/, '')
-      .replace('除 policy、prolapse 与 analProlapse 外', '除 policy 外')
-      .replace('policy、cervix、prolapse 与 analProlapse 不给', 'policy 与 cervix 不给');
+      .replace('除 policy、prolapse 与 analProlapse 外', `除 ${joinList(degreeList)} 外`)
+      .replace('policy、cervix、prolapse 与 analProlapse 不给', `${joinList(fetusList)} 不给`);
   }
   return { ...tool, description, input_schema: { ...tool.input_schema, properties } };
 }

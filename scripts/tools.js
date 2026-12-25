@@ -37,7 +37,7 @@ import { FIRST_PARTNER_UNKNOWN, advanceSireAges, consumeSireReserve, normalizeSi
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, takeThrustStrain, getProlapseValue, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getProlapseUrineRetention, getSwordProlapseStrain, isProlapseEnabled, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
-import { ANAL_FISSURE_DAYS, ANAL_FISSURE_DIFF, ANAL_PROLAPSE_LABELS, addAnalFissure, addAnalProlapse, applyAnalProlapseAction, applyAnalProlapseTick, applyDeliveryAnalProlapse, getAnalHoldFactor, getAnalProlapseGrade, getAnalPushStrain, getAnalStoolRetention, getSharedConstipationStrain, hasSeparateAnus, isStoolPainful } from './anal_prolapse.js';
+import { ANAL_FISSURE_DAYS, ANAL_FISSURE_DIFF, ANAL_PROLAPSE_LABELS, addAnalFissure, addAnalProlapse, applyAnalProlapseAction, applyAnalProlapseTick, applyDeliveryAnalProlapse, getAnalHoldFactor, getAnalProlapseGrade, getAnalPushStrain, getAnalStoolRetention, getSharedConstipationStrain, hasSeparateAnus, isAnalProlapseEnabled, isStoolPainful } from './anal_prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
 import { clampIndividualBodySize, describeBodySizeFit, getBodySizePaceFactor, normalizeSwordOffset, getAltFormBodySize, getBodySizeSigma, getBodySizeVolumeFactor, getUterusVolumeFactor, resolveBodySize, resolveConceptionWeightRatio } from './body_size.js';
@@ -8862,7 +8862,7 @@ function settleThrust(profile, female, thrust, now, { vaginal = true, anal = tru
 function strainAnalInsert(profile, female, diff, now) {
   const before = getAnalProlapseGrade(profile);
   addAnalProlapse(profile, getSwordProlapseStrain(diff), { now });
-  const torn = isProlapseEnabled() && Number(diff) >= ANAL_FISSURE_DIFF && addAnalFissure(profile, ANAL_FISSURE_DAYS.oversized, now);
+  const torn = isAnalProlapseEnabled() && Number(diff) >= ANAL_FISSURE_DIFF && addAnalFissure(profile, ANAL_FISSURE_DAYS.oversized, now);
   return [noteAnalWorsened({ base: profile.base, notify: {} }, female, before), torn ? `${female}的肛门被撑裂了一点` : ''].filter(Boolean).join('；');
 }
 
@@ -15602,6 +15602,7 @@ function applyReproductiveCare(chatState, args) {
     return applyCarePolicy(chatState, female, operation, skip);
   }
   const relabel = (result, from, to) => ({ ...result, message: String(result.message).replace(from, to) });
+  if (target === 'analProlapse' && !isAnalProlapseEnabled()) return skip('脱肛已在系统页关闭。');
   if (target === 'analProlapse' && hasSeparateAnus(chatState.characters[female].profile)) {
     if (args.hours !== undefined && args.hours !== null && !(Number(args.hours) > 0)) return skip('hours 要大于 0。');
     const next = cloneValue(chatState.characters[female]);
