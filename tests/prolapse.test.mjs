@@ -4,7 +4,7 @@ import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
-import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getPushProlapseStrain, getSwordProlapseStrain } from '../scripts/prolapse.js';
+import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getPushProlapseStrain, getSwordProlapseStrain, getThrustProlapseStrain } from '../scripts/prolapse.js';
 import { resolveLaborPhaseHours } from '../scripts/tools.js';
 
 const REAL_RANDOM = Math.random;
@@ -107,6 +107,8 @@ test('剑比鞘大：明显不合起每一场加一次，同一场重插不再�
   assert.equal(getSwordProlapseStrain(3), 0.3);
   assert.equal(getSwordProlapseStrain(4.2), 0.6);
   assert.equal(getSwordProlapseStrain(-3), 0);
+  // 抽送每小时：2.5 级起是插入那一下的一半
+  assert.deepEqual([-3, 1, 1.5, 2.4, 2.5, 3.9, 4, NaN].map(getThrustProlapseStrain), [0, 0, 0.1, 0.1, 0.15, 0.15, 0.3, 0]);
   const chat = setup();
   const insert = () => applyToolCall(chat, { name: 'bsAddSperm', arguments: { female: 'A', male: '巨人甲', action: 'insert', amount: 0, race: '人类', maleBodySize: 7 } });
   const first = insert();
@@ -135,7 +137,7 @@ function giantSex(args = {}) {
 test('剑太大时照抽送时长与激烈程度加重：推进时间与回报分钟数一样，不重复算', () => {
   const hourOf = (vigor) => { const s = giantSex(vigor ? { vigor } : {}); s.sperm('deposit', { minutes: 60 }); return s.gained(); };
   const one = hourOf();
-  near(one, 0.3); // 极不相称
+  near(one, 0.15); // 极不相称
   near(hourOf('rough'), one * 2);
   near(hourOf('gentle'), one / 2);
 
@@ -158,11 +160,11 @@ test('剑太大时照抽送时长与激烈程度加重：推进时间与回报�
 test('抽送：一次插入最多算 3 小时；中途变激烈只影响还没算的部分', () => {
   const long = giantSex({ vigor: 'gentle' });
   long.sperm('withdraw', { minutes: 2000 });
-  near(long.gained(), 0.45);
+  near(long.gained(), 0.225);
   const change = giantSex();
   change.pass(30);
   change.sperm('deposit', { minutes: 60, vigor: 'rough' });
-  near(change.gained(), 0.15 + 0.3);
+  near(change.gained(), 0.075 + 0.15);
 });
 
 test('抽送：体型相称、魔法消弭体型差、肛交与宫脱免疫都不加重', () => {
@@ -180,9 +182,9 @@ test('抽送：体型相称、魔法消弭体型差、肛交与宫脱免疫都�
 
 test('抽送加重跨过一级时写进提示', () => {
   const s = giantSex({ vigor: 'rough' });
-  assert.match(s.sperm('withdraw', { minutes: 120 }).message, /子宫下垂加重到/);
+  assert.match(s.sperm('withdraw', { minutes: 180 }).message, /子宫下垂加重到/);
   const t = giantSex({ vigor: 'rough' });
-  t.pass(120);
+  t.pass(180);
   assert.match(t.chat.characters.A.profile.notify.secondly, /子宫下垂加重到/);
 });
 

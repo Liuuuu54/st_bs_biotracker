@@ -20,6 +20,7 @@ const BIG_FETUS_STRAIN = 0.3;
 /** 剑锁住（1.6.0）还没消退就硬拔，往外拖一把，比照极不相称的剑 */
 export const FORCED_UNLOCK_STRAIN = 0.3;
 const SWORD_STRAIN = Object.freeze([[4, 0.6], [2.5, 0.3], [1.5, 0.1]]); // 剑比鞘大多少级 → 加多少：明显不合 0.1、极不相称 0.3、体型悬殊 0.6
+const THRUST_STRAIN = Object.freeze([[4, 0.3], [2.5, 0.15], [1.5, 0.1]]); // 同样的级差，抽送每小时加多少：2.5 级起是插入那一下的一半
 /** 激烈程度（bsAddSperm 的 vigor）→ 抽送加重的倍率 */
 export const THRUST_VIGOR = Object.freeze({ gentle: 0.5, normal: 1, rough: 2 });
 const THRUST_MAX_MINUTES = 180; // 一次插入最多算这么久，忘了拔出也不会一直加
@@ -143,19 +144,27 @@ export function applyDeliveryProlapse(profile, born, { now = null } = {}) {
 
 /** 插入时剑比鞘大（diff ＝ 剑 − 鞘，级）：明显不合起才加 */
 export function getSwordProlapseStrain(diff) {
+  return strainOf(SWORD_STRAIN, diff);
+}
+
+/** 抽送每小时加多少（未乘激烈程度与易脱系数） */
+export function getThrustProlapseStrain(diff) {
+  return strainOf(THRUST_STRAIN, diff);
+}
+
+function strainOf(table, diff) {
   const value = Number(diff);
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  return (SWORD_STRAIN.find(([min]) => value >= min) || [0, 0])[1];
+  return Number.isFinite(value) ? (table.find(([min]) => value >= min) || [0, 0])[1] : 0;
 }
 
 /**
- * 剑比鞘大时，抽送多久加重多少：每小时等于插入那一下的量（0.1／0.3／0.6）× 激烈程度。
+ * 剑比鞘大时，抽送多久加重多少：每小时 0.1／0.15／0.3（明显不合／极不相称／体型悬殊）× 激烈程度。
  * 已算过的分钟记在 base.penetrationFit.thrustMinutes（每次 insert 重新起算）：
  * passed 是刚推进的时间；total 是模型回报的「这次插入后总共多久」，只补还没算到的部分。
  */
 export function applyThrustProlapse(profile, { passed = 0, total = 0, vigor, now = 0 } = {}) {
   const fit = profile?.base?.penetrationFit;
-  const perHour = fit?.sizeBridge ? 0 : getSwordProlapseStrain(fit?.diff);
+  const perHour = fit?.sizeBridge ? 0 : getThrustProlapseStrain(fit?.diff);
   if (perHour <= 0) return 0;
   if (Object.hasOwn(THRUST_VIGOR, String(vigor))) fit.vigor = vigor;
   const counted = clamp(fit.thrustMinutes, 0, THRUST_MAX_MINUTES, 0);
