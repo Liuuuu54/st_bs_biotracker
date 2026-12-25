@@ -23,6 +23,19 @@ const describeRaces = (races) => races
 
 const WORLD_BASELINE_MAX = 1500;
 
+/** 这一胎的胚型（1.8.0）：短叙述不一定写到怀的是胎还是蛋，照实际的胎各给一句体感上的差别 */
+const EMBRYO_TYPE_BODY_HINTS = Object.freeze({
+  胎生: '胎生：活胎靠胎盘供养，腹中时有起伏、顶撞',
+  卵生: '卵生：腹中是蛋，壳逐渐成形，感受偏硬、偏沉',
+  卵胎生: '卵胎生：先在体内的卵膜里长，之后在宫内孵出，再以幼体娩出',
+  胎转卵生: '胎转卵生：前段像活胎，后段离壁裹壳、转成蛋',
+  不定型: '不定型：没有固定胎形，像团块或核在体内聚散、融合、牵引',
+});
+function describeEmbryoTypes(profile) {
+  const fetuses = Array.isArray(profile?.pregnant?.fetuses) ? profile.pregnant.fetuses : [];
+  return [...new Set(fetuses.map((fetus) => EMBRYO_TYPE_BODY_HINTS[fetus?.embryoType]).filter(Boolean))];
+}
+
 export function buildSymptomFlavorPayload(name, profile, { worldBaseline = '' } = {}) {
   const symptoms = listSymptomsToName(profile);
   const inventSomatic = needsSomaticBandPool(profile);
@@ -37,6 +50,7 @@ export function buildSymptomFlavorPayload(name, profile, { worldBaseline = '' } 
   const stageHint = band ? (SYMPTOM_STAGE_BAND_HINTS[band] || '') : '';
   const fetalRaces = hasPregnancySymptom ? getFetalRaceSet(profile) : [];
   const fetalIntro = describeRaces(fetalRaces.filter((item) => item !== race));
+  const embryoTypes = hasPregnancySymptom ? describeEmbryoTypes(profile) : [];
   const derivedType = String(base.derivedType || '').trim();
   const derivedIntro = derivedType ? getDerivedTypeIntroductionLine(derivedType) : '';
   const appearance = descriptionListToObject(profile?.descriptions?.normalDescription);
@@ -51,6 +65,7 @@ export function buildSymptomFlavorPayload(name, profile, { worldBaseline = '' } 
     ...(stage ? { stage } : {}),
     ...(stageHint ? { stage_hint: stageHint } : {}),
     ...(fetalRaces.length ? { fetus_races: fetalRaces, ...(fetalIntro.length ? { fetus_race_intro: fetalIntro } : {}) } : {}),
+    ...(embryoTypes.length ? { embryo_types: embryoTypes } : {}),
     ...(String(worldBaseline || '').trim() ? { world_baseline: String(worldBaseline).trim().slice(0, WORLD_BASELINE_MAX) } : {}),
     ...(derivedType ? { derived_type: derivedType, ...(derivedIntro ? { derived_intro: derivedIntro } : {}) } : {}),
     ...(Object.keys(appearance).length ? { appearance } : {}),

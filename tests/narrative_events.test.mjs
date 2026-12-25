@@ -940,3 +940,15 @@ test('1.6.7 non-realistic somaticBandPool: invents 3 species-native somatic symp
     globalThis.fetch = origFetch;
   }
 });
+
+test('症状风味送这一胎实际的胚型；只有经前症状时不送；没有的器官换成这一族的感受', () => {
+  const make = (types, extra = {}) => ({ base: { race: '太岁', stage: '孕晚期' }, pregnant: { fetuses: types.map((embryoType, i) => ({ embryoId: i + 1, race: '太岁', embryoType })), blockage: { key: 'food' }, ...extra } });
+  const payload = buildSymptomFlavorPayload('甲', make(['不定型', '不定型', '卵生']));
+  assert.equal(payload.embryo_types.length, 2, '同胚型只说一次');
+  assert.match(payload.embryo_types[0], /^不定型：/);
+  assert.match(payload.embryo_types[1], /^卵生：/);
+  const pms = make(['胎生'], { blockage: null });
+  pms.base = { ...pms.base, stage: '黄体期', pms: { key: 'cravings', keys: ['cravings'] } };
+  assert.equal(buildSymptomFlavorPayload('甲', pms)?.embryo_types, undefined);
+  assert.match(buildSymptomFlavorSystemPrompt(), /她没有的器官或构造/);
+});
