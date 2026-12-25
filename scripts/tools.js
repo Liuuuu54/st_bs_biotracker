@@ -8362,16 +8362,17 @@ function cueRupture(profile, sacs, gushes = []) {
  * 一次事件的磨损：total 是全部胎儿负担的合计，多胎挤在同一个子宫里，
  * 每个胎囊都承受这份总压力——下降最深的吃满，较高位的按深度比例递减，
  * 所以胎数越多、每个胎囊破得越快。floor 是这一阶段不准磨穿的下限（产程前为 1）。
+ * factorOf 是各囊自己的折扣（蛋壳保护），不影响其他囊分到的份量。
  * 回传这一次被磨破的胎囊。
  */
-function distributeAmnionWear(sacs, total, floor = -100, onRupture = null) {
+function distributeAmnionWear(sacs, total, floor = -100, onRupture = null, factorOf = () => 1) {
   const weights = sacs.map(getSacWearWeight);
   const deepest = Math.max(1, ...weights);
   const ruptures = [];
   sacs.forEach((sac, index) => {
     const current = getSacDurability(sac);
     if (current <= 0) return;
-    const wear = (total * weights[index]) / deepest;
+    const wear = (total * weights[index]) / deepest * factorOf(sac);
     const next = Math.max(floor, current - wear);
     // 1.7.5 第四阶段：磨损在这一段内线性累积，磨穿的囊记下在段内第几成磨穿，按先后逐囊破
     if (next <= 0) ruptures.push({ sac, next, fraction: wear > 0 ? clampNumber(current / wear, 0, 1, 1) : 1 });
@@ -8385,10 +8386,21 @@ function distributeAmnionWear(sacs, total, floor = -100, onRupture = null) {
   return ruptures.map((item) => item.sac);
 }
 
+/** 有蛋壳挡着的内膜，产程中按时间的磨损打几折（1.8.0） */
+export const SHELLED_LABOR_AMNION_WEAR = 0.5;
+
+/** 这一囊外面有没有实体蛋壳：整颗蛋（同壳一起）以硬壳形式过产道才算。薄膜卵、失壳、未转卵与普通羊膜都不算 */
+function hasShellAroundSac(profile, sac) {
+  const pregnant = profile.pregnant;
+  const [lead] = sac.members;
+  if (!isShelledAtBirth(lead) || getOrganOfFetus(pregnant, lead)?.kind !== 'yolk' || isHatchedInUtero(pregnant, lead)) return false;
+  return getEggPassageForm(getEggDetails(profile, getDeliveryUnit(pregnant.fetuses, lead, pregnant))) === 'shell';
+}
+
 /**
  * 产程中的羊膜磨损与强制破膜。
  * - forceRupture：scope='presenting' 只破先露普通胎囊（快速娩出），'all' 破全部普通胎囊（第三产程收尾）。
- * - 第一产程：总扣量按下降位置分给全部胎囊；第二产程只磨先露胎囊。
+ * - 第一产程：总扣量按下降位置分给全部胎囊；第二产程只磨先露胎囊。有蛋壳的囊只受一半。
  */
 function applyLaborAmnionWear(profile, female, options = {}) {
   const pregnant = profile.pregnant || {};
@@ -8412,7 +8424,7 @@ function applyLaborAmnionWear(profile, female, options = {}) {
     if (window) settleFluidAtLaborHours(profile, window.start + fraction * window.hours);
     setSacDurability(sac, next);
     gushes.push(...applyRuptureGush(profile, [sac], [1]));
-  });
+  }, (sac) => (hasShellAroundSac(profile, sac) ? SHELLED_LABOR_AMNION_WEAR : 1));
   // distributeAmnionWear 只回传这次由正值磨穿的囊
   cueRupture(profile, ruptured, gushes);
   releaseRupturedNestedFetuses(pregnant);
