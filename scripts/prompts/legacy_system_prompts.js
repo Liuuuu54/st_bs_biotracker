@@ -41,6 +41,7 @@ const LEGACY_SYSTEM_PROMPT_FINGERPRINTS = new Set([
   '1795:1y7zc2rq9on', // 2026-12-04 起
   '1819:14b0o32efa1', // 2026-12-06 起
   '1904:izz7317bgu', // 2026-12-18 起
+  '2465:1puttnryi58', // 1.7.6 起
 ]);
 const LEGACY_LENGTHS = new Set([...LEGACY_SYSTEM_PROMPT_FINGERPRINTS].map((entry) => Number(entry.split(':')[0])));
 

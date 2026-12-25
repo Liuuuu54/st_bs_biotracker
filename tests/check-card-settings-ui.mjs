@@ -153,6 +153,14 @@ try {
     await rpc('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
     const shot = await rpc('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(artifacts, host + '-card-mobile.png'), Buffer.from(shot.data, 'base64'));
+    // 药的可靠度（1.8.0）：窄屏放得下，填百分比存成 0～1，留空不存
+    await click('[data-encyclopedia-tab="drugs"]');
+    await set('#bs-bt-drug-list [data-drug-row] [data-drug-reliability]', '35');
+    await expect("(()=>{const head=document.querySelector('#bs-bt-drug-list [data-drug-row][open] .bs-bt-drug-row__head');const box=head.getBoundingClientRect();return box.width>0&&head.scrollWidth<=head.clientWidth+1&&[...head.children].every(n=>n.getBoundingClientRect().right<=box.right+1)&&head.querySelector('[data-drug-reliability]').clientWidth>=30})()", host + ': drug row fits 320px');
+    await evaluate("document.querySelector('#bs-bt-drug-list [data-drug-row][open]').scrollIntoView({block:'center'})");
+    writeFileSync(join(artifacts, host + '-drug-mobile.png'), Buffer.from((await rpc('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    await click('#bs-bt-drug-save');
+    await expect("(()=>{const drugs=__cardUiCtx.characters[0].data.extensions.bs_biotracker.drugCatalog;return drugs?.[0].reliability===0.35&&!('reliability' in drugs[1])})()", host + ': drug reliability saved');
     await click('#bs-bt-home-button');
     await click('[data-nav-view="theme"]');
     await click('[data-font-size-option="large"]');

@@ -81,7 +81,7 @@ export const DEFAULT_SYSTEM_PROMPT = [
   '如果对话明确发生了时间流逝，优先调用 bsPassedTime。',
   '如果只是活力、情压、性欲、宫压波动，使用 bsUpdateCharacterStatus。',
   '心理数值与主观认知由 bsRecordExperience（action=cognition）记录：用 belief 做局部更新（省略不变、null 清空），并在 psychology 给变化程度；没有独立的心理工具。',
-  '剧情出现生殖或产前检查（验孕、把脉、超声、法术探查、触诊等）时，用 bsReproductiveExam 记录本次检查经过与口头诊断（checkup）及 GM 客观对照（truth）；纯检查不掷骰、不自动改认知、不产生健康增益，角色被告知或相信另用 bsRecordExperience(action=cognition)。',
+  '剧情出现别人替她做的生殖或产前检查（把脉、超声、法术探查、触诊等；自己验孕不算）时，用 bsReproductiveExam 记录本次检查经过与口头诊断（checkup）及 GM 客观对照（truth）；纯检查不掷骰、不自动改认知、不产生健康增益，角色被告知或相信另用 bsRecordExperience(action=cognition)。',
   '血脉／衍生转化、身体转化（长出或失去阴茎／子宫）、胎儿性转与身体步调具名状态统一使用 bsPhysiology（action=derived / body / fetus / state），不要再用 bsRecordExperience。',
   '如果只是描述文字变化，使用 bsSetDescription。',
   '剧情中出现穿上、脱下、更衣、借穿、被脱除、淋湿更换、洗浴后重新着装等衣着变化时，必须用 bsChangeOutfit 同步当前穿着；只更新衣着描述文字而不换装是错误的。角色获得新长期衣物用 bsAddWardrobeItem，永久失去衣物用 bsChangeOutfit 的 discardItemIds。',
@@ -109,7 +109,7 @@ const EMERGENCY_LEVEL_TEXT = {
 };
 
 /**
- * 百科的套子可靠度与事后避孕成功率换成分级描述；0 是本世界没有这种手段，主流与追踪都要知道。
+ * 百科的套子可靠度、药物名录里避孕药与事后药的可靠度换成分级描述；0 是本世界没有这种手段，主流与追踪都要知道。
  * 成败一律由系统结算：主流知道「很不牢靠」后曾在同一轮自己写出滑脱、漏出，追踪再照正文改记没戴套，
  * 可靠度抽签根本没发生；所以主流要等下一轮的结果，追踪照实记戴套。
  */
@@ -121,7 +121,26 @@ function buildContraceptionBlock(levels, forTracker) {
   const emergency = levels.emergency === 'none'
     ? `- 事后避孕（避孕药，或药草、魔法等等效手段）：本世界不存在，剧情不得出现${forTracker ? '；不得调用 bsReproductiveIntervention effect=emergency' : ''}。`
     : EMERGENCY_LEVEL_TEXT[levels.emergency] ? `- 事后避孕（避孕药或世界观中的等效手段）：${EMERGENCY_LEVEL_TEXT[levels.emergency]}；越晚使用效果越差，着床后无效。${forTracker ? '' : '有没有效由系统结算，角色当下不会知道，正文不要写成已经确定。'}` : '';
-  return condom || emergency ? ['[本世界的避孕手段]', condom, emergency].filter(Boolean).join('\n') : '';
+  const pill = levels.pill === 'none'
+    ? `- 平日服用的避孕药（或药草、魔法等等效手段）：本世界不存在，剧情不得出现${forTracker ? '；不得调用 bsReproductiveIntervention effect=pill' : ''}。` : '';
+  return condom || emergency || pill ? ['[本世界的避孕手段]', condom, emergency, pill].filter(Boolean).join('\n') : '';
+}
+
+const SELF_TEST_TEXT = {
+  auto: '有没有照世界观判断，没有的世界不要写出来；有的话',
+  unreliable: '有，但不太准；',
+  reliable: '有，大致可靠；',
+};
+
+/** 自行验孕（1.8.0）：自己就能做的，与别人做的产检分开 */
+function buildSelfTestBlock(key, forTracker, results = null) {
+  if (key === 'none') return '[本世界的自行验孕]\n- 验孕棒、试纸，或自己能做的药草、法术检测：本世界不存在，剧情不得出现；只能靠身体变化，或找人诊察。';
+  if (!SELF_TEST_TEXT[key]) return '';
+  const lines = ['[本世界的自行验孕]', `- 验孕棒、试纸，或自己能做的药草、法术检测：${SELF_TEST_TEXT[key]}只看得出有没有怀孕，看不出胎数、孕周、父亲与健康，太早验会验不出来。`];
+  if (forTracker) lines.push('- 正文自己验了，用 bsRecordExperience action=cognition、method=test 照正文记她看到的结果与她信不信；这不是产检，不要用 bsReproductiveExam。');
+  else if (results) lines.push(`- 现在验会看到：${Object.entries(results).map(([name, result]) => `${name} ${result}`).join('；')}。只有剧情里真的动手验的那位才写出结果，没验的不要提。`);
+  else lines.push('- 结果由系统给：这一轮才刚拿出来验的，写到动手、等待为止，不要自己写出结果。');
+  return lines.join('\n');
 }
 
 /** 本轮 payload 里真的出现过的胎儿标签；没出现的标签不必浪费 token 去解释 */
@@ -222,7 +241,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- psyStress: 情压/精神压力。',
   '- vitalityLevel / psyStressLevel: 分别表示长期的基础体能与情绪反应强度，决定对应数值上限。当前体力与情压看 vitality / psyStress。',
   '- vitalityLevelText / psyStressLevelText: 系统附带的体质倾向说明。',
-  '- base.activeDrugs: 身上生效中的药（药名、效果·强度、还剩多久），到期自动消失。同一种效果只取最强的那笔、不叠加；不同效果并存；避孕药压住排卵时，促排卵多排的卵也一起被压住。剧情写到她停药，用 bsReproductiveIntervention 的 stop 提早结束那一笔；吃了解药一类的东西照名录用 cleanse。',
+  '- base.activeDrugs: 身上生效中的药（药名、效果·强度、还剩多久），到期自动消失。同一种效果只取最强的那笔、不叠加；不同效果并存；避孕药压住排卵时，促排卵多排的卵也一起被压住。剧情写到她停药，用 bsReproductiveIntervention 的 stop 提早结束那一笔；吃了解药一类的东西照名录用 cleanse。标「吃了没什么起色」的是体质不合、没有作用，照她感觉得到的写，不要当成有效。',
   '- base.fertility / base.cycleCondition（卵子品质的文字）：fertility 是天生的生育力（一般的不写），cycleCondition 是这一轮与平常不同之处与月经准不准；eggQuality／cycleEggQuality 是对应的数值（0.25–4，1 为一般），由系统按周期掷出，不要用工具改。',
   '',
   '[pregnant]',
@@ -764,6 +783,7 @@ export function buildTrackerSystemPrompt(basePrompt = '', descriptionGuides = nu
     buildWorldBaselineBlock(payload?.world_baseline_prompt),
     buildCalendarBlock(payload?.calendar_rules, true),
     buildContraceptionBlock(payload?.contraception_levels, true),
+    buildSelfTestBlock(payload?.self_test, true),
     metabolismGuide,
     // 名录只给名字：模型写 bsAddSperm.race 时需要词汇表，但每轮都发，不附辨识提示
     // 写实世界只有人类，不需要名录
@@ -1085,6 +1105,7 @@ export function buildMainFlowStatePrompt(payload = {}) {
     buildWorldBaselineBlock(payload?.world_baseline_prompt),
     buildCalendarBlock(payload?.calendar_note, false),
     buildContraceptionBlock(payload?.contraception_levels, false),
+    buildSelfTestBlock(payload?.self_test, false, payload?.self_test_results),
     buildMainFlowDrugBlock(payload),
     racePhysiologyPrompt,
     '<bs_biotracker>',

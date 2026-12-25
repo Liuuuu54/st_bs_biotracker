@@ -1,5 +1,6 @@
 // Shared reproductive data contracts. Beliefs never overwrite physiological facts.
 import { RECORD_LIMIT_DEFAULTS, normalizeRecordLimits, compactCognitionRecords } from './fetal_health.js';
+import { findMostReliableDrug, getDrugReliability } from './repro_effects.js';
 import { applyBeliefPatch, hasRealPregnancy, refreshCycleBelief, syncBeliefFathers, PSEUDO_KNOWN_DAYS } from './cognition.js';
 
 // experience（1.3.0）：让她心境改变的经历，不限于怀孕（性爱里的主导或被迫、看到别人的孩子、爱人的话、失去孩子的阴影），心理变化多半挂在这里
@@ -11,9 +12,10 @@ export const PRENATAL_CARE_KEYS = Object.freeze(['abusive', 'neglect', 'unaware'
 const PSY_SHIFT_PATTERN = /^(slight|significant|severe)_(increase|decrease)$/;
 export const REPRODUCTIVE_DEFAULTS = Object.freeze({
   condomCapacity: 50, condomReliability: 0.95,
-  emergencyEffectiveness: 0.8,
-  // 生殖药物（1.5.3）：避孕药可靠度、促排卵最多多排几颗、促分裂与促嵌合的最高倍率
-  pillReliability: 0.99, ovulationExtraEggsMax: 2, twinningMaxMultiplier: 3, chimeraMaxMultiplier: 5,
+  // 生殖药物（1.5.3）：促排卵最多多排几颗、促分裂与促嵌合的最高倍率；避孕药与事后药的成功率写在药物名录（1.8.0）
+  ovulationExtraEggsMax: 2, twinningMaxMultiplier: 3, chimeraMaxMultiplier: 5,
+  // 自行验孕（1.8.0）：-1 不指定、0 没有、1 不太准、2 可靠，见 self_test.js
+  selfTestLevel: -1,
   noticeBaseDays: 42, noticeMinDays: 28, noticeMaxDays: 280, noticeSpread: 0.6,
   noticeFetalWeight: 0.15, experienceCap: 10,
   noticeExperienceH: 0, noticeExperienceM: 0, noticeExperienceA: 0, noticeExperienceU: 0,
@@ -36,9 +38,10 @@ export function normalizeReproductiveSettings(value = {}) {
     const n = value[key];
     if (typeof n === 'number' && Number.isFinite(n)) result[key] = n;
   }
-  for (const key of ['condomReliability', 'emergencyEffectiveness', 'pillReliability', 'diapauseRate']) result[key] = Math.max(0, Math.min(1, result[key]));
+  for (const key of ['condomReliability', 'diapauseRate']) result[key] = Math.max(0, Math.min(1, result[key]));
   result.ovulationExtraEggsMax = Math.max(0, Math.min(9, Math.floor(result.ovulationExtraEggsMax)));
   for (const key of ['twinningMaxMultiplier', 'chimeraMaxMultiplier']) result[key] = Math.max(1, Math.min(50, result[key]));
+  result.selfTestLevel = Math.max(-1, Math.min(2, Math.round(result.selfTestLevel)));
   for (const key of ['condomCapacity', 'noticeFetalWeight']) result[key] = Math.max(0, result[key]);
   for (const key of ['noticeSpread', 'experienceCap']) result[key] = Math.max(0.001, result[key]);
   result.intimacyHalfLifeDays = Math.max(1, result.intimacyHalfLifeDays);
@@ -58,12 +61,18 @@ export function normalizeReproductiveSettings(value = {}) {
 }
 
 // 可靠度只给模型分级、不给数字：它要知道这个世界的套子牢不牢、有没有事后药，但不该自己去算成败。0 即本世界没有这种手段
-export function contraceptionLevels(value = {}) {
+// 避孕药与事后药看药物名录里最可靠的那一种，名录里没有就是本世界没有
+export function contraceptionLevels(value = {}, drugs = []) {
+  const rateOf = (effect) => {
+    const drug = findMostReliableDrug(drugs, effect);
+    return drug ? getDrugReliability(drug) : 0;
+  };
   const config = normalizeReproductiveSettings(value);
   const grade = (rate, [poor, unreliable]) => (rate <= 0 ? 'none' : rate >= 1 ? 'certain' : rate < poor ? 'poor' : rate < unreliable ? 'unreliable' : 'reliable');
   return {
     condom: grade(config.condomReliability, [0.5, 0.9]),
-    emergency: grade(config.emergencyEffectiveness, [0.4, 0.7]),
+    emergency: grade(rateOf('emergency'), [0.3, 0.6]),
+    pill: grade(rateOf('pill'), [0.3, 0.6]),
   };
 }
 

@@ -31,7 +31,7 @@ import { sanitizeFetusTagList } from './fetus_tags.js';
 import { DESCRIPTION_FIELDS, applyDescriptionPatch } from './descriptions.js';
 import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
-import { bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AUGMENT_PRESSURE, INDUCE_CHANCE, INDUCE_RIPEN, getInduceSealFactor, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
+import { findMostReliableDrug, getDrugReliability, needsConstitutionRoll, bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AUGMENT_PRESSURE, INDUCE_CHANCE, INDUCE_RIPEN, getInduceSealFactor, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
 import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
@@ -1077,7 +1077,7 @@ const IMPLANTATION_GESTATION_CAP_DAYS = FIRST_TRIMESTER_END_DAYS;
  * 1.8.0 卵生孕期减半后多数族会一起撞上 34，所以卵生母体最后四天改成平滑趋近上限，保留族间差异。
  * scale 是压缩比例，产科偏移（妊娠察觉用来扣掉的那段）按同一比例缩。
  */
-function getImplantationGestation(profile) {
+export function getImplantationGestation(profile) {
   const speed = clampNumber(getGestationEffectiveSpeed(profile), 0, GESTATION_SPEED_MAX, 1);
   const raw = (getImplantationDays(profile) + getObstetricPregnancyOffsetDays(profile)) * speed;
   const cap = IMPLANTATION_GESTATION_CAP_DAYS;
@@ -9943,10 +9943,12 @@ function applyEmergencyContraception(chatState, args) {
   if (!targets.length) return skip('无既有可处理接触，不建立长期保护。');
   if (fetuses.some((x) => x.contactIds?.length > 1 && !x.contactEmbryos?.length)) return skip('融合胚胎缺少构成来源，无法安全分离旧资料。');
   const next = cloneValue(character);
-  const config = normalizeReproductiveSettings(chatState.reproductiveSettings);
+  const drug = args?.drug || findMostReliableDrug(getActiveDrugCatalog(), 'emergency');
+  if (!drug) return skip('药物名录里没有事后避孕药，这个世界没有这种手段。');
+  const reliability = getDrugReliability(drug);
   const windowMinutes = getImplantationDays(profile) * 1440;
   const outcomes = targets.map((x) => {
-    const probability = config.emergencyEffectiveness * Math.max(0, 1 - (now - x.minutesPassed) / windowMinutes);
+    const probability = reliability * Math.max(0, 1 - (now - x.minutesPassed) / windowMinutes);
     return { contactId: x.id, probability, success: Math.random() < probability };
   });
   const succeeded = new Set(outcomes.filter((x) => x.success).map((x) => x.contactId));
@@ -9974,7 +9976,7 @@ function applyEmergencyContraception(chatState, args) {
 }
 
 function applyAbortion(chatState, args) {
-  if (args?.purpose === 'emergency') return applyEmergencyContraception(chatState, args);
+  if (args?.purpose === 'emergency') return applyEmergencyContraception(chatState, { female: args.female });
   if (args?.purpose !== undefined && !['termination', 'miscarriage'].includes(args.purpose)) return { applied: false, message: 'bsAbortion purpose 无效。' };
   const female = String(args?.female || '').trim();
   const force = Boolean(args?.force);
@@ -13932,6 +13934,25 @@ export function removeReproEffects(profile, match, nowMinutes = null) {
   return removed;
 }
 
+/**
+ * 这种药对这个人有没有效（1.8.0，看体质）：同一次怀孕、或同一轮周期里只掷一次，补吃也是同一个结果。
+ * 存的是抽到的数，不是成败，改了药的可靠度马上照新的算。纯精方没有周期，每 30 天重新看。
+ */
+function didDrugWork(holder, period, drug) {
+  const reliability = getDrugReliability(drug);
+  if (reliability >= 1) return true;
+  const stored = holder.drugResponses?.period === period ? holder.drugResponses.rolls : {};
+  const roll = Number.isFinite(stored?.[drug.name]) ? stored[drug.name] : Math.random();
+  holder.drugResponses = { period, rolls: { ...stored, [drug.name]: roll } };
+  return roll < reliability;
+}
+
+function getDrugResponsePeriod(profile, now) {
+  if (!profile) return `month:${Math.floor(now / 43200)}`;
+  const key = isTruePregnancyStage(profile.base?.stage) ? profile.pregnant?.pregnancyKey : '';
+  return key ? `pregnancy:${key}` : `cycle:${Number(profile.cognitionCycle) || 0}`;
+}
+
 function applyReproductiveIntervention(chatState, args) {
   const female = String(args?.female || '').trim();
   const character = chatState.characters?.[female];
@@ -13961,9 +13982,11 @@ function applyReproductiveIntervention(chatState, args) {
   let label = '';
   let entries = [];
   let drugDays = null;
+  let catalogDrug = null;
   if (drugName) {
     const drug = findDrug(catalog, drugName);
     if (drug) {
+      catalogDrug = drug;
       label = drug.name;
       entries = drug.effects;
       drugDays = drug.days || null;
@@ -13976,9 +13999,10 @@ function applyReproductiveIntervention(chatState, args) {
   if (!entries.length) {
     const effect = normalizeEffectKey(args?.effect);
     if (!effect) return skip(catalog.length ? '要填 drug（药物名录的药名）。' : '要填 effect。');
-    // 有药物名录时，药效只能照名录来；切换阶段与事后避孕不算药，照样可以直接给
+    // 有药物名录时，药效只能照名录来；切换阶段不算药，照样可以直接给。事后避孕没写药名就用名录里最可靠的那种
     if (catalog.length && !drugName && !['phase', 'emergency'].includes(effect)) return skip('有药物名录时要填 drug（名录里的药名），不能直接给 effect。');
-    if (REPRO_EFFECTS[effect].catalogOnly) return skip(`${REPRO_EFFECTS[effect].label}要在药物名录里定义成药才能用。`);
+    if (effect === 'emergency') catalogDrug = findMostReliableDrug(catalog, 'emergency');
+    if (REPRO_EFFECTS[effect].catalogOnly && !catalogDrug) return skip(`${REPRO_EFFECTS[effect].label}要在药物名录里定义成药才能用。`);
     entries = [{ effect, strength: normalizeStrength(args?.strength), ...(args?.stage ? { stage: String(args.stage).trim() } : {}) }];
   }
   const now = Math.max(0, Number(chatState.minutesPassed) || 0);
@@ -14000,6 +14024,15 @@ function applyReproductiveIntervention(chatState, args) {
   }
   const explicitMinutes = fromCatalog ? 0 : (Number(args?.days) || 0) * 1440 + (Number(args?.hours) || 0) * 60;
   const done = skipAmnion ? ['已进入产程，保胎效果无效'] : [];
+  let failed = false;
+  if (catalogDrug && entries.some((entry) => needsConstitutionRoll(entry.effect))) {
+    if (character) {
+      const next = cloneValue(character);
+      failed = !didDrugWork(next.profile.base, getDrugResponsePeriod(next.profile, now), catalogDrug);
+      chatState.characters[female] = next;
+    } else failed = !didDrugWork(sireRecord, getDrugResponsePeriod(null, now), catalogDrug);
+    if (failed) done.push('体质不合，这次没有作用（系统结算；同一次怀孕或同一轮周期里再吃也一样，角色只觉得没什么起色）');
+  }
   const minutesOf = (meta) => (explicitMinutes > 0 ? explicitMinutes : (Number(drugDays) || meta.days || 1) * 1440);
   for (const entry of entries) {
     const meta = REPRO_EFFECTS[entry.effect];
@@ -14013,9 +14046,10 @@ function applyReproductiveIntervention(chatState, args) {
         strength: normalizeStrength(entry.strength),
         fromMinutes: now,
         untilMinutes: now + minutes,
-        value: resolveEffectValue(entry.effect, entry.strength, world),
+        value: resolveEffectValue(entry.effect, entry.strength, world, getDrugReliability(catalogDrug)),
+        ...(failed && needsConstitutionRoll(entry.effect) ? { failed: true } : {}),
       }];
-      if (entry.effect === 'aphrodisiac') {
+      if (entry.effect === 'aphrodisiac' && !failed) {
         sireRecord.reserve = 1;
         sireRecord.reserveAt = now;
       }
@@ -14040,7 +14074,7 @@ function applyReproductiveIntervention(chatState, args) {
       continue;
     }
     if (entry.effect === 'emergency') {
-      const result = applyEmergencyContraception(chatState, { female });
+      const result = applyEmergencyContraception(chatState, { female, drug: catalogDrug });
       if (!result.applied) return skip(result.message.replace(/^bsAbortion emergency skipped: /, ''));
       done.push('事后避孕');
       continue;
@@ -14053,13 +14087,13 @@ function applyReproductiveIntervention(chatState, args) {
       continue;
     }
     if (entry.effect === 'abortifacient') {
-      const result = applyAbortifacient(chatState, female, normalizeStrength(entry.strength), label || meta.label);
+      const result = applyAbortifacient(chatState, female, normalizeStrength(entry.strength), label || meta.label, getDrugReliability(catalogDrug));
       if (!result.applied) return skip(result.message);
       done.push(result.summary);
       continue;
     }
     if (entry.effect === 'induce') {
-      const result = applyInduceDrug(chatState, female, normalizeStrength(entry.strength), label || meta.label);
+      const result = applyInduceDrug(chatState, female, normalizeStrength(entry.strength), label || meta.label, getDrugReliability(catalogDrug));
       if (!result.applied) return skip(result.message);
       done.push(result.summary);
       continue;
@@ -14073,9 +14107,14 @@ function applyReproductiveIntervention(chatState, args) {
       strength: normalizeStrength(entry.strength),
       fromMinutes: now,
       untilMinutes: now + minutes,
-      value: resolveEffectValue(entry.effect, entry.strength, world),
+      value: resolveEffectValue(entry.effect, entry.strength, world, getDrugReliability(catalogDrug)),
+      ...(failed && needsConstitutionRoll(entry.effect) ? { failed: true } : {}),
     };
     base.reproEffects = [...normalizeReproEffects(base.reproEffects, now), record];
+    if (record.failed) {
+      chatState.characters[female] = next;
+      continue;
+    }
     // 立即的作用：调经让这一轮规律；助孕拉高这一轮的卵；强效促排卵在卵泡期就直接催到排卵期
     if (entry.effect === 'regulate') base.cycleLengthFactor = 1;
     if (entry.effect === 'fertility') base.cycleEggQuality = normalizeEggQuality((base.cycleEggQuality ?? base.eggQuality ?? 1) * fertilityMultiplier(next.profile, now));
@@ -14096,6 +14135,7 @@ function applyReproductiveIntervention(chatState, args) {
     }
     done.push(`${meta.label}（${Math.round(minutes / 144) / 10} 天）`);
   }
+  if (failed && chatState.characters[female]) noteNarrativeEvent(chatState.characters[female].profile, `${female}服了${label}，好像没什么起色`);
   return { applied: true, message: `bsReproductiveIntervention applied to ${female}${label ? `（${label}）` : ''}: ${done.join('、')}.` };
 }
 
@@ -14109,7 +14149,7 @@ function abortifacientTermFactor(effectiveDays) {
  * 全部流掉＝人工终止（与 bsAbortion 同一条结算）；有没流掉的，就只拿掉流掉的，留下的扣健康，
  * 通知写成「像是流掉了」——她多半以为已经流产，交给认知纪录，系统不替她知道。
  */
-function applyAbortifacient(chatState, female, strength, label) {
+function applyAbortifacient(chatState, female, strength, label, reliability = 1) {
   const character = chatState.characters?.[female];
   const profile0 = character?.profile || {};
   const stage = String(profile0.base?.stage || '');
@@ -14118,7 +14158,7 @@ function applyAbortifacient(chatState, female, strength, label) {
   if (stage === WOMB_RETURN_STAGE) return fail('回归期没有可以流掉的胎儿；中断回归用 bsAbortion。');
   if (stage === '产兆前驱' || LABOR_STAGES.includes(stage)) return fail('已经在发动，堕胎药没有意义。');
   const implanted = getImplantedFetuses(profile0);
-  const dormantChance = ABORTIFACIENT_CHANCE[strength] ?? ABORTIFACIENT_CHANCE.normal;
+  const dormantChance = (ABORTIFACIENT_CHANCE[strength] ?? ABORTIFACIENT_CHANCE.normal) * reliability;
   if (!PREGNANCY_STAGES.includes(stage) || implanted.length === 0) {
     // 没有成立的妊娠、但宫里睡着胚胎（1.6.4）：药只作用在沉睡胚胎上
     if (getDormantEmbryos(profile0.base).length) {
@@ -14138,7 +14178,7 @@ function applyAbortifacient(chatState, female, strength, label) {
     noteNarrativeEvent(profile0, `${female}服下${label}，什么事也没发生`);
     return fail('miscarriage immune：受流产保护，药物无效。');
   }
-  const chance = (ABORTIFACIENT_CHANCE[strength] ?? ABORTIFACIENT_CHANCE.normal) * abortifacientTermFactor(profile0.pregnant?.effectivePregnantDays);
+  const chance = (ABORTIFACIENT_CHANCE[strength] ?? ABORTIFACIENT_CHANCE.normal) * abortifacientTermFactor(profile0.pregnant?.effectivePregnantDays) * reliability;
   // 套在宿主体内的内胎跟着宿主走，不另外掷
   const targets = implanted.filter((fetus) => !(fetus.nestedInEmbryoId && !fetus.nestedReleased));
   const expelled = new Set(targets.filter(() => Math.random() < chance).map((fetus) => Number(fetus.embryoId)));
@@ -14219,7 +14259,7 @@ function applyInduceAugment(chatState, female, strength, label) {
  * 成了就进入产兆前驱（未足月＝早产）；延产期也能用，等于看机率的引产。流产保护挡住未足月的早产。
  * 已在产兆前驱或第一、二产程时改为加强宫缩
  */
-function applyInduceDrug(chatState, female, strength, label) {
+function applyInduceDrug(chatState, female, strength, label, reliability = 1) {
   const character = chatState.characters?.[female];
   const stage = String(character?.profile?.base?.stage || '');
   const fail = (message) => ({ applied: false, message });
@@ -14241,7 +14281,7 @@ function applyInduceDrug(chatState, female, strength, label) {
   const sealBefore = getCervicalSeal(profile) ?? 100;
   const seal = Math.max(0, sealBefore - (INDUCE_RIPEN[strength] ?? INDUCE_RIPEN.normal));
   pregnant.cervicalSeal = seal;
-  const chance = (INDUCE_CHANCE[strength] ?? INDUCE_CHANCE.normal) * readiness * getInduceSealFactor(seal);
+  const chance = (INDUCE_CHANCE[strength] ?? INDUCE_CHANCE.normal) * readiness * getInduceSealFactor(seal) * reliability;
   if (Math.random() < chance) {
     enterProdromalStage(profile, female, stage, `${female}服下${label}后宫颈软了下来，宫缩渐渐规律，开始出现分娩前兆${stage === '孕晚期' ? '（还没足月）' : ''}`);
     chatState.characters[female] = next;

@@ -172,7 +172,9 @@ test('上限：同时最多睡 3 个，植入工具超过的部分不种', () =>
   assert.match(result.message, /2 skipped/);
 });
 
-test('事后避孕：沉睡胚胎跟一般胚胎同一个窗口，刚受精吃药冲得掉', () => {
+import { DEFAULT_DRUG_CATALOG, setDrugCatalogProvider } from '../scripts/repro_effects.js';
+const withDrugs = (run) => () => { setDrugCatalogProvider(() => DEFAULT_DRUG_CATALOG); try { run(); } finally { setDrugCatalogProvider(null); } };
+test('事后避孕：沉睡胚胎跟一般胚胎同一个窗口，刚受精吃药冲得掉', withDrugs(() => {
   const REAL = Math.random;
   try {
     const chatState = chatWith({ vitality: 5 });
@@ -183,9 +185,9 @@ test('事后避孕：沉睡胚胎跟一般胚胎同一个窗口，刚受精吃�
     assert.equal(result.applied, true, result.message);
     assert.ok(!P(chatState).base.dormantEmbryos, '窗口内吃药冲掉了');
   } finally { Math.random = REAL; }
-});
+}));
 
-test('事后避孕：过了原本的着床天数才吃，沉睡胚胎冲不掉', () => {
+test('事后避孕：过了原本的着床天数才吃，沉睡胚胎冲不掉', withDrugs(() => {
   const REAL = Math.random;
   try {
     const chatState = chatWith({ vitality: 5 });
@@ -198,7 +200,7 @@ test('事后避孕：过了原本的着床天数才吃，沉睡胚胎冲不掉',
     applyToolCall(chatState, { name: 'bsReproductiveIntervention', arguments: { female: '冒险者', effect: 'emergency' } });
     assert.equal(P(chatState).base.dormantEmbryos?.length, count, '睡稳了，事后药没用');
   } finally { Math.random = REAL; }
-});
+}));
 
 test('堕胎药：没怀孕时只冲沉睡胚胎；流产保护挡住', async () => {
   const { setDrugCatalogProvider } = await import('../scripts/repro_effects.js');

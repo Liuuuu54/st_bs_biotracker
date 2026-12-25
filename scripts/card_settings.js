@@ -8,11 +8,11 @@ import { normalizeSkillCatalog, registerSkillDefinition } from './skill_config.j
 import { getHostKind, getHostContext } from './host.js';
 import { SPECIAL_TOOLS, normalizeSpecialTools } from './world_mode.js';
 import { normalizeCalendar } from './calendar.js';
-import { normalizeDrugCatalog } from './repro_effects.js';
+import { moveContraceptiveRates, normalizeDrugCatalog } from './repro_effects.js';
 
 export const CARD_SETTINGS_KEY = 'bs_biotracker';
 export const CARD_SETTINGS_VERSION = 1;
-export const CARD_REPRODUCTIVE_FIELDS = Object.freeze(['condomCapacity', 'condomReliability', 'emergencyEffectiveness', 'intimacyHalfLifeDays', 'intimacyBaseline', 'intimacyDedupeHours', 'sireReserveHalfLifeHours', 'sireReserveDrain', 'fetalEventCap', 'fetalEventWindow', 'cognitionCap', 'cognitionWindow', 'recordPinCap']);
+export const CARD_REPRODUCTIVE_FIELDS = Object.freeze(['condomCapacity', 'condomReliability', 'ovulationExtraEggsMax', 'twinningMaxMultiplier', 'chimeraMaxMultiplier', 'selfTestLevel', 'diapauseRate', 'intimacyHalfLifeDays', 'intimacyBaseline', 'intimacyDedupeHours', 'sireReserveHalfLifeHours', 'sireReserveDrain', 'fetalEventCap', 'fetalEventWindow', 'cognitionCap', 'cognitionWindow', 'recordPinCap']);
 const UNSET_VALUE = '__@@UNSET@@__'; // Installed ST 1.19.0 / Luker 2.7.0 extensions.js.
 const writes = new Map();
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
@@ -102,6 +102,9 @@ export function sanitizeCardSettings(value) {
       if (typeof value.reproductiveSettings[key] === 'number' && Number.isFinite(value.reproductiveSettings[key])) patch[key] = normalized[key];
     }
     if (Object.keys(patch).length) result.reproductiveSettings = patch;
+    // 旧卡写的避孕成功率搬进这张卡的名录；卡上没有名录就以通用名录为底
+    const moved = moveContraceptiveRates(result.drugCatalog, { pill: value.reproductiveSettings.pillReliability, emergency: value.reproductiveSettings.emergencyEffectiveness });
+    if (moved) result.drugCatalog = moved;
   }
   if (object(value.skills)) {
     const catalog = [];

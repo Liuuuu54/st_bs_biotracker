@@ -11,13 +11,14 @@ import { SPEED_STATE_LORE_EXAMPLES } from './encyclopedia_sheet.js';
 import { describeBelief } from './cognition.js';
 import { listAbsentNames, normalizeNarrativePerspective, projectCharacterPayload, projectNarrativeCues } from './perspective.js';
 import { getDisabledSpecialToolNames, isRealisticWorld } from './world_mode.js';
-import { BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCatalog, hasCustomDrugCatalog, isEffectInCatalog } from './repro_effects.js';
+import { describeDrugReliability, BASIC_REPRO_EFFECTS, REPRO_EFFECTS, REPRO_EFFECT_KEYS, getActiveDrugCatalog, hasCustomDrugCatalog, isEffectInCatalog } from './repro_effects.js';
 import { describePhysiologyTool, describeReproductiveInterventionTool } from './prompts/tool_definitions.js';
 import { describeCycleCondition, describeFertility } from './egg_quality.js';
 import { describeReproEffects, fertilityMultiplier } from './repro_effects.js';
-import { describeBroodCrisis, describeFetusMemoriesForTracker } from './tools.js';
+import { getImplantationGestation, describeBroodCrisis, describeFetusMemoriesForTracker } from './tools.js';
 import { listPregnancyCompanions, listPregnancyViews, describePmsSymptoms, describePregnancySymptoms, getLibidoCap, getNarrativeNeedLevels, getUterinePressureCap, isNeedHeld, isSpermStoreOpen, listPendingRoutineEvents, withoutDiaryReminder } from './tools.js';
 import { syncCardSettings } from './card_settings.js';
+import { getSelfTestKey, getSelfTestResult, mentionsSelfTest } from './self_test.js';
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
@@ -1296,6 +1297,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   };
   // 生效中的药（1.5.4）：原始纪录（分钟戳）模型读不懂，改送「避孕药（避孕药·一般，剩 29 天）」这种文字
   delete profile.base.reproEffects;
+  delete profile.base.drugResponses;
   const activeDrugs = describeReproEffects(item.profile, minutesPassed);
   if (activeDrugs.length) profile.base.activeDrugs = activeDrugs;
   // 聚合 view 会继承 contact 元数据；pooled 提示词只取叙事字段，阻断历史/审计旁路。
@@ -2166,6 +2168,21 @@ async function repairMainflowSnapshotWorldInfo(ctx, settings, payload) {
   }
 }
 
+/**
+ * 剧情正在验孕时，才把在场的人各自会看到的结果给主线。
+ * 角色视角只给被点名的（或唯一在场的），免得顺带透露别人的怀孕。
+ */
+function projectSelfTests(ctx, characters, key, perspective) {
+  if (key === 'none') return {};
+  const text = (Array.isArray(ctx?.chat) ? ctx.chat : []).filter((message) => message && !message.is_system).slice(-2).map((message) => String(message.mes || '')).join('\n');
+  if (!mentionsSelfTest(text)) return {};
+  const detail = perspective !== 'character';
+  const present = Object.entries(characters).filter(([, item]) => item?.profile?.base?.isHere !== false && item?.profile?.base);
+  const shown = detail || present.length === 1 ? present : present.filter(([name]) => text.includes(name));
+  const results = Object.fromEntries(shown.map(([name, { profile }]) => [name, getSelfTestResult(profile, key, { detail, implantDay: getImplantationGestation(profile).days })]));
+  return Object.keys(results).length ? { self_test_results: results } : {};
+}
+
 export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexExclusive = null, settledBefore = null) {
   settings = syncCardSettings(ctx, settings);
   const currentCharacter = getCharacterCard(ctx);
@@ -2221,7 +2238,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
       const drugs = getActiveDrugCatalog().filter((drug) => drug.effects.every((entry) => allowed.includes(entry.effect)));
       if (!drugs.length) return {};
       return {
-        drug_catalog: drugs.map((drug) => ({ name: drug.name, description: drug.description })),
+        drug_catalog: drugs.map((drug) => ({ name: drug.name, description: [drug.description, describeDrugReliability(drug)].filter(Boolean).join(' 药效：') })),
         // 卡片或使用者自订的名录：主线也送药名，剧情才会用到这个世界的药
         ...(hasCustomDrugCatalog() ? { drug_catalog_custom: true } : {}),
       };
@@ -2235,7 +2252,8 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
       narrative_perspective: perspective,
       ...(cues.length ? { narrative_cues: cues } : {}),
     } : {}),
-    contraception_levels: contraceptionLevels(settings?.reproductiveSettings),
+    contraception_levels: contraceptionLevels(settings?.reproductiveSettings, getActiveDrugCatalog()),
+    self_test: getSelfTestKey(settings?.reproductiveSettings?.selfTestLevel ?? -1),
     ...(psychologyEnabled ? { breeding_psychology_enabled: true } : {}),
     wardrobe_enabled: isWardrobeSystemEnabled(settings),
     skill_enabled: isSkillSystemEnabled(settings),
@@ -2275,6 +2293,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     ...(getActiveCalendar() ? { calendar_note: describeCalendarForPrompt(getActiveCalendar(), Number(chatState.minutesPassed) || 0), calendar_today: describeCalendarToday(getActiveCalendar(), Number(chatState.minutesPassed) || 0) } : {}),
     recent_operation_results: (chatState.lastOperationLogs || []).filter((log) => (['bsAddSperm', 'bsAbortion'].includes(log.name) || (log.name === 'bsReproductiveIntervention' && String(log.message || '').includes('事后避孕'))) && Object.entries(existingState).some(([name, item]) => name === String(log.arguments?.female || '').trim() && item.profile?.base?.isHere !== false)).map(({ name, applied, message, arguments: args }) => ({ name, female: String(args?.female || '').trim(), applied, message })),
     recent_messages: recentMessages,
+    ...(forMainFlow ? projectSelfTests(ctx, existingState, getSelfTestKey(settings?.reproductiveSettings?.selfTestLevel ?? -1), perspective) : {}),
   };
   return forMainFlow && perspective === 'character' ? projectCharacterPayload(payload, chatState, { listSymptomTexts: listPerceivedSymptoms }) : payload;
 }

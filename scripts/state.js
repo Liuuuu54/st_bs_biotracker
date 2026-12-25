@@ -16,6 +16,7 @@ import { DORMANCY_STAGE, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES,
 import { normalizeNextSkillId, normalizeSkillCatalog, normalizeSkillHistory, normalizeSkillList, normalizeTalentList } from './skill_config.js';
 import { dropExpiredBoons, getBoonConflictKeys, normalizePregnancyBoons } from './pregnancy_boons.js';
 import { GESTATION_MODIFIER_MAX, LABOR_SPEED_MAX, NEED_SPEED_MAX, normalizeSpeedStates, normalizeTargetDays, resolveGestationSpeed } from './speed_states.js';
+import { moveContraceptiveRates } from './repro_effects.js';
 import { CHAT_STATE_SCHEMA_VERSION, assignPresetSkillBodies, getChatStateSchemaVersion, migrateCharacters, normalizeCharacterBloodlines, renameStoredRaces } from './state_migration.js';
 import { createEmptySires, normalizeSires, pruneFutaSireRecord } from './sires.js';
 import { normalizePregnancyViews } from './pregnancy_views.js';
@@ -1335,6 +1336,14 @@ export function getSettings(ctx) {
   let shouldSave = false;
   if (!root[MODULE_NAME]) root[MODULE_NAME] = cloneValue(DEFAULT_SETTINGS);
   const settings = root[MODULE_NAME];
+  // 1.8.0：避孕药与事后药的成功率从世界基准搬进药物名录，只搬一次
+  const repro = settings.reproductiveSettings;
+  if (repro && typeof repro === 'object' && ('pillReliability' in repro || 'emergencyEffectiveness' in repro)) {
+    const { pillReliability, emergencyEffectiveness, ...rest } = repro;
+    settings.drugCatalog = moveContraceptiveRates(settings.drugCatalog, { pill: pillReliability, emergency: emergencyEffectiveness });
+    settings.reproductiveSettings = rest;
+    shouldSave = true;
+  }
   const useHostChatStore = ['tauritavern', 'luker'].includes(getHostKind());
   if (useHostChatStore) {
     // TT/Luker 下 chatStates 与宿主 sidecar 绑定，属性描述符可能特殊（旧数据/宿主注入）。

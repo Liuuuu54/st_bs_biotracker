@@ -168,8 +168,9 @@ import { DISPLAY_NAVELS, DISPLAY_NAVEL_SIZES, DISPLAY_NIPPLE_PRESETS, DISPLAY_AN
 import { SEASON_HEATS, averageYearDays, birthdayOf, dateAt, earthAgeForBirthday, formatBirthday, formatCalendarDate, getActiveCalendar, legalAge, minutesAtDate, nextBirthdayMinutes, monthCount, monthDays, monthName, normalizeCalendar, randomBirthday, setCalendarProvider, toLocalYears } from './scripts/calendar.js';
 import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts/story_calendar.js';
 import { getEggQualityTier } from './scripts/egg_quality.js';
+import { SELF_TEST_LEVELS } from './scripts/self_test.js';
 import { countPouchedEggs, describeEggCare, describeEggStatus, getDisclosedFetusSex, hasEggTiming } from './scripts/egg_incubation.js';
-import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
+import { DEFAULT_DRUG_CATALOG, RELIABILITY_ONLY_EFFECTS, getDrugReliability, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
@@ -2077,7 +2078,7 @@ function addInitialCognitionRow() {
 
 function readReproductiveControls(settings) {
   const next = { ...normalizeReproductiveSettings(settings.reproductiveSettings) };
-  for (const key of REPRODUCTIVE_EDITOR_FIELDS.map(([fieldKey]) => fieldKey)) {
+  for (const key of [...REPRODUCTIVE_EDITOR_FIELDS.map(([fieldKey]) => fieldKey), 'selfTestLevel']) {
     const node = document.getElementById(`bs-bt-reproductive-${key}`);
     if (!node) continue;
     const value = Number(node.value);
@@ -2091,11 +2092,9 @@ function readReproductiveControls(settings) {
 const REPRODUCTIVE_EDITOR_FIELDS = Object.freeze([
   ['condomCapacity', '套子容量（与精液量同单位）', false],
   ['condomReliability', '套子可靠度（0～1）', true],
-  ['emergencyEffectiveness', '即时事后避孕成功率（0～1）', true],
-  ['pillReliability', '避孕药可靠度（0～1，生效期间压住排卵的机率）', true],
-  ['ovulationExtraEggsMax', '促排卵最多多排几颗（0～9）', false],
-  ['twinningMaxMultiplier', '促分裂最高倍率（同卵机率乘几倍，1～50）', false],
-  ['chimeraMaxMultiplier', '促嵌合最高倍率（融合机率乘几倍，1～50）', false],
+  ['ovulationExtraEggsMax', '世界上限：促排卵最多多排几颗（0～9）', false],
+  ['twinningMaxMultiplier', '世界上限：促分裂最高倍率（同卵机率乘几倍，1～50）', false],
+  ['chimeraMaxMultiplier', '世界上限：促嵌合最高倍率（融合机率乘几倍，1～50）', false],
   ['intimacyHalfLifeDays', '契合度半衰期（天）', false],
   ['intimacyBaseline', '契合度基准值（还不熟悉的身体，越大越难熟）', false],
   ['intimacyDedupeHours', '同一场插入的去重间隔（小时）', false],
@@ -2117,7 +2116,8 @@ function renderReproductiveControls(settings) {
   const node = document.getElementById('bs-bt-reproductive-controls');
   if (!node) return;
   const c = normalizeReproductiveSettings(settings.reproductiveSettings);
-  node.innerHTML = REPRODUCTIVE_EDITOR_FIELDS.map(([key, label, isRate]) => `<label><span class="bs-bt-reproductive-head"><span>${label}</span><span class="bs-bt-race-editor-badge">${escapeHtml(getEditorFieldSource('reproductiveSettings', undefined, key))}</span></span><input id="bs-bt-reproductive-${key}" class="text_pole" type="number" step="any" min="0"${isRate ? ' max="1"' : ''} value="${c[key]}" /></label>`).join('');
+  node.innerHTML = REPRODUCTIVE_EDITOR_FIELDS.map(([key, label, isRate]) => `<label><span class="bs-bt-reproductive-head"><span>${label}</span><span class="bs-bt-race-editor-badge">${escapeHtml(getEditorFieldSource('reproductiveSettings', undefined, key))}</span></span><input id="bs-bt-reproductive-${key}" class="text_pole" type="number" step="any" min="0"${isRate ? ' max="1"' : ''} value="${c[key]}" /></label>`).join('')
+    + `<label><span class="bs-bt-reproductive-head"><span>自行验孕（验孕棒、试纸或等效手段；与产检无关）</span><span class="bs-bt-race-editor-badge">${escapeHtml(getEditorFieldSource('reproductiveSettings', undefined, 'selfTestLevel'))}</span></span><select id="bs-bt-reproductive-selfTestLevel" class="text_pole">${SELF_TEST_LEVELS.map(([value, text]) => `<option value="${value}"${value === c.selfTestLevel ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
   node.dataset.initialized = 'true';
 }
 
@@ -3340,19 +3340,21 @@ const PHASE_STAGE_OPTIONS = ['卵泡期', '排卵期', '黄体期', '月经期',
 
 /** 药物列的摘要（折叠时那一行）：「月神露　助孕·强、促排卵｜7 天」 */
 function describeDrugSummary(drug = {}) {
-  const effects = (drug.effects || []).map((entry) => `${REPRO_EFFECTS[entry.effect]?.label || entry.effect}${entry.strength && entry.strength !== 'normal' ? `·${REPRO_STRENGTH_LABELS[entry.strength] || ''}` : ''}${entry.effect === 'phase' && entry.stage ? `（${entry.stage}）` : ''}`);
+  const effects = (drug.effects || []).map((entry) => `${REPRO_EFFECTS[entry.effect]?.label || entry.effect}${entry.strength && entry.strength !== 'normal' && !RELIABILITY_ONLY_EFFECTS.includes(entry.effect) ? `·${REPRO_STRENGTH_LABELS[entry.strength] || ''}` : ''}${entry.effect === 'phase' && entry.stage ? `（${entry.stage}）` : ''}`);
   const days = Number(drug.days) || 0;
   return {
     name: String(drug.name || '').trim() || '（未命名）',
-    detail: `${effects.length ? effects.join('、') : '还没选效果'}${days > 0 ? `｜${days} 天` : ''}`,
+    detail: `${effects.length ? effects.join('、') : '还没选效果'}${days > 0 ? `｜${days} 天` : ''}${effects.length && getDrugReliability(drug) < 1 ? `｜可靠度 ${Math.round(getDrugReliability(drug) * 1000) / 10}%` : ''}`,
   };
 }
 
 function readDrugRow(row) {
+  const reliability = String(row.querySelector('[data-drug-reliability]')?.value ?? '').trim();
   return {
     name: row.querySelector('[data-drug-name]')?.value || '',
     description: row.querySelector('[data-drug-description]')?.value || '',
     days: Number(row.querySelector('[data-drug-days]')?.value) || 0,
+    ...(reliability && Number.isFinite(Number(reliability)) ? { reliability: Math.max(0, Math.min(100, Number(reliability))) / 100 } : {}),
     effects: [...row.querySelectorAll('[data-drug-effect]')].filter((input) => input.checked).map((input) => {
       const effect = input.getAttribute('data-drug-effect');
       return { effect, strength: row.querySelector(`[data-drug-strength="${effect}"]`)?.value || 'normal', ...(effect === 'phase' ? { stage: row.querySelector('[data-drug-stage]')?.value || '月经期' } : {}) };
@@ -3369,7 +3371,7 @@ function renderDrugRow(drug = {}, { open = false } = {}) {
     const strength = entry?.strength || 'normal';
     return `<label class="bs-bt-drug-effect">
       <input type="checkbox" data-drug-effect="${key}"${entry ? ' checked' : ''} />${escapeHtml(REPRO_EFFECTS[key].label)}
-      <select class="text_pole" data-drug-strength="${key}">${REPRO_STRENGTHS.map((value) => `<option value="${value}"${value === strength ? ' selected' : ''}>${REPRO_STRENGTH_LABELS[value]}</option>`).join('')}</select>
+      ${RELIABILITY_ONLY_EFFECTS.includes(key) ? '' : `<select class="text_pole" data-drug-strength="${key}">${REPRO_STRENGTHS.map((value) => `<option value="${value}"${value === strength ? ' selected' : ''}>${REPRO_STRENGTH_LABELS[value]}</option>`).join('')}</select>`}
       ${key === 'phase' ? `<select class="text_pole" data-drug-stage>${PHASE_STAGE_OPTIONS.map((stage) => `<option value="${stage}"${stage === (entry?.stage || '月经期') ? ' selected' : ''}>${stage}</option>`).join('')}</select>` : ''}
     </label>`;
   }).join('');
@@ -3378,6 +3380,7 @@ function renderDrugRow(drug = {}, { open = false } = {}) {
     <div class="bs-bt-drug-row__head">
       <input class="text_pole" type="text" maxlength="24" data-drug-name placeholder="药名" value="${escapeHtml(drug.name || '')}" />
       <label class="bs-bt-drug-days"><input class="text_pole" type="number" min="0" max="365" step="0.25" data-drug-days value="${Number(drug.days) || 0}" />天</label>
+      <label class="bs-bt-drug-days" title="吃了有没有效（看体质）；避孕药与事后药就是成功率。留空：事后药 80%、避孕药 99%、其他 100%">可靠度<input class="text_pole" type="number" min="0" max="100" step="any" data-drug-reliability placeholder="预设" value="${drug.reliability === undefined ? '' : Math.round(drug.reliability * 1000) / 10}" />%</label>
       <button type="button" class="menu_button" data-drug-remove title="删除这种药">删除</button>
     </div>
     <textarea class="text_pole bs-bt-textarea" rows="2" maxlength="200" data-drug-description placeholder="给追踪模型看的说明：是什么、怎么用、代价">${escapeHtml(drug.description || '')}</textarea>

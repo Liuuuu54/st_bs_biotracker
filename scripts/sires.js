@@ -428,6 +428,8 @@ export function normalizeSireRecord(raw, minutesPassed = 0) {
     alwaysPeak: value.alwaysPeak === true,
     // 生效中的药（1.5.4，精方那侧：避孕、助孕、催情）；结构同卵方的 base.reproEffects，到期在读的时候滤掉
     reproEffects: normalizeReproEffects(value.reproEffects),
+    // 药对他有没有效（1.8.0），见 tools.js didDrugWork
+    ...(value.drugResponses && typeof value.drugResponses === 'object' ? { drugResponses: value.drugResponses } : {}),
     // 作弊：胎儿守护。这位精方在场时，他的胎儿健康慢慢回到平稳（见 isSireGuarding）；只有使用者在注册页能开
     fetalGuard: value.fetalGuard === true,
     // 剑的外形与锁住（1.6.0）：只存不是预设值的

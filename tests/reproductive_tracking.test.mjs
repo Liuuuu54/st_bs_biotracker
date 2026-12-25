@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { applyToolCall, ensureNaturalNoticeSample, TOOL_DEFINITIONS } from '../scripts/tools.js';
 import { applyRegistryResult, applyBreedingInferenceResult, applyRegistryChildToSire, inferPendingPsychology, runRegistryBreedingInference, runRegistry, buildRegistrySystemPrompt, buildBreedingInferenceSystemPrompt } from '../scripts/registry.js';
@@ -9,6 +9,10 @@ import { migrateCharacters } from '../scripts/state_migration.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { buildTrackerPayload, buildMainFlowPrompt } from '../scripts/tracker.js';
 import { normalizeReproductiveSettings, naturalNoticeDays, experienceFactor, experienceSnapshot, normalizeExperience } from '../scripts/reproductive.js';
+
+import { setDrugCatalogProvider } from '../scripts/repro_effects.js';
+const useSureEmergency = (reliability = 1) => setDrugCatalogProvider(() => [{ name: '事后药', effects: [{ effect: 'emergency' }], reliability }]);
+afterEach(() => setDrugCatalogProvider(null));
 
 function setup(stage = '卵泡期') {
   const s = state.createEmptyChatState();
@@ -137,7 +141,7 @@ test('condom boundaries preserve old residue and source retries never reroll or 
 
 test('emergency contraception blocks past contacts without removing residue or protecting new contacts', () => {
   const s = setup();
-  s.reproductiveSettings = { emergencyEffectiveness: 1 };
+  useSureEmergency();
   deposit(s, false);
   assert.equal(call(s, 'bsAbortion', { female: 'A', purpose: 'emergency' }, 'pill:1').applied, true);
   assert.equal(s.characters.A.profile.base.spermContacts[0].blocked, true);
@@ -150,7 +154,7 @@ test('emergency contraception blocks past contacts without removing residue or p
 
 test('emergency expiry fails; legacy missing contact timestamps and implanted pregnancies reject', () => {
   const s = setup();
-  s.reproductiveSettings = { emergencyEffectiveness: 1 };
+  useSureEmergency();
   deposit(s, false);
   s.minutesPassed = 6 * 1440;
   call(s, 'bsAbortion', { female: 'A', purpose: 'emergency' });
@@ -283,6 +287,7 @@ test('termination and miscarriage count separately; preimplantation attempts cou
 });
 
 test('partial emergency success removes only matching embryos and never rerolls a retried attempt', () => {
+  useSureEmergency(0.8);
   const s = setup();
   deposit(s, false); deposit(s, false);
   const contacts = s.characters.A.profile.base.spermContacts;
@@ -305,6 +310,7 @@ test('partial emergency success removes only matching embryos and never rerolls 
 });
 
 test('partial emergency success reconstructs the surviving chimera constituent', () => {
+  useSureEmergency(0.8);
   const s = setup(); deposit(s, false); deposit(s, false);
   const contacts = s.characters.A.profile.base.spermContacts;
   const parts = contacts.map((x, i) => ({ embryoId: i + 1, fathers: `父${i}`, race: '人类', contactIds: [x.id] }));
@@ -511,7 +517,8 @@ test('emergency window follows actual implantation duration and ignores the obso
   for (const [ratio, days] of [[1, 6], [2, 12], [0.5, 3]]) {
     const s = setup();
     s.characters.A.profile.bio.menstrualLengthRatio = ratio;
-    s.reproductiveSettings = { emergencyEffectiveness: 1, emergencyWindowMinutes: 1 };
+    useSureEmergency();
+    s.reproductiveSettings = { emergencyWindowMinutes: 1 };
     deposit(s, false);
     s.minutesPassed = days * 1440 / 2;
     call(s, 'bsAbortion', { female: 'A', purpose: 'emergency' });
@@ -526,7 +533,7 @@ test('emergency probability is zero at or beyond species implantation time', () 
   for (const elapsed of [3 * 1440, 3 * 1440 + 1]) {
     const s = setup();
     s.characters.A.profile.bio.menstrualLengthRatio = 0.5;
-    s.reproductiveSettings = { emergencyEffectiveness: 1 };
+    useSureEmergency();
     deposit(s, false);
     s.minutesPassed = elapsed;
     assert.equal(call(s, 'bsAbortion', { female: 'A', purpose: 'emergency' }).applied, true);

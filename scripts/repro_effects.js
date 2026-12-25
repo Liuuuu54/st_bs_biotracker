@@ -8,8 +8,8 @@
  */
 export const REPRO_EFFECTS = Object.freeze({
   phase: Object.freeze({ label: '切换阶段', instant: true, realistic: true }),
-  emergency: Object.freeze({ label: '事后避孕', instant: true, realistic: true }),
-  pill: Object.freeze({ label: '避孕药', days: 30, realistic: true }),
+  emergency: Object.freeze({ label: '事后避孕', instant: true, realistic: true, catalogOnly: true }),
+  pill: Object.freeze({ label: '避孕药', days: 30, realistic: true, catalogOnly: true }),
   regulate: Object.freeze({ label: '调经', days: 30, realistic: true }),
   ovulation: Object.freeze({ label: '促排卵', days: 3, realistic: true }),
   fertility: Object.freeze({ label: '助孕', days: 7, realistic: false, catalogOnly: true }),
@@ -174,6 +174,54 @@ export function normalizeEffectKey(value) {
   return byLabel || null;
 }
 
+// ---- 可靠度（1.8.0）----
+// 强度是有效时效果多大，可靠度是这个人吃了有没有效；写在每一种药上（0～1），复方整包只判一次。
+// 避孕药与事后药只有成败，强度没有意义，可靠度就是成功率；名录里没有就是这个世界没有。
+
+/** 只看可靠度、不看强度的效果 */
+export const RELIABILITY_ONLY_EFFECTS = Object.freeze(['pill', 'emergency']);
+/** 不照体质判定的：阶段与解药一定生效；避孕、事后、堕胎、催产各有自己的掷骰，可靠度乘进那一次 */
+const SELF_ROLLED_EFFECTS = new Set(['phase', 'cleanse', 'pill', 'emergency', 'abortifacient', 'induce']);
+export const needsConstitutionRoll = (effect) => !SELF_ROLLED_EFFECTS.has(effect);
+
+/** 没填可靠度时：事后药 80%、避孕药 99%（与 1.7.6 的世界基准预设相同），其他一定有效 */
+export function getDefaultReliability(effects = []) {
+  const has = (effect) => effects.some((entry) => entry?.effect === effect);
+  return has('emergency') ? 0.8 : has('pill') ? 0.99 : 1;
+}
+export function getDrugReliability(drug) {
+  return drug ? clamp(drug.reliability ?? NaN, 0, 1, getDefaultReliability(drug.effects)) : 1;
+}
+
+/** 给模型看的说法，不给数字 */
+export function describeDrugReliability(drug) {
+  const rate = getDrugReliability(drug);
+  if (rate >= 0.9) return '';
+  return rate >= 0.6 ? '多数人有效，不保证' : rate >= 0.3 ? '看体质，时灵时不灵' : '多半没用';
+}
+
+/** 名录里带这个效果、最可靠的那种药；没有回 null */
+export function findMostReliableDrug(catalog, effect) {
+  return normalizeDrugCatalog(catalog).filter((drug) => drug.effects.some((entry) => entry.effect === effect))
+    .sort((a, b) => getDrugReliability(b) - getDrugReliability(a))[0] || null;
+}
+
+/**
+ * 1.7.6 以前避孕药与事后药的成功率放在世界基准：改写进药上。基准 0 是本世界没有，从名录拿掉。
+ * 与预设相同就不动（没设名录的仍回 null，照用通用名录）。
+ */
+export function moveContraceptiveRates(catalog, rates = {}) {
+  const changed = Object.entries({ pill: 0.99, emergency: 0.8 }).filter(([effect, usual]) => Number.isFinite(rates[effect]) && clamp(rates[effect], 0, 1, usual) !== usual).map(([effect]) => effect);
+  if (!changed.length) return Array.isArray(catalog) ? catalog : null;
+  return normalizeDrugCatalog(catalog ?? DEFAULT_DRUG_CATALOG).flatMap((drug) => {
+    const effects = drug.effects.filter((entry) => !(changed.includes(entry.effect) && rates[entry.effect] <= 0));
+    if (!effects.length) return [];
+    // 复方看事后药优先，与没填时的预设同一个顺序
+    const hit = ['emergency', 'pill'].find((effect) => changed.includes(effect) && effects.some((entry) => entry.effect === effect));
+    return [{ ...drug, effects, ...(hit && drug.reliability === undefined ? { reliability: clamp(rates[hit], 0, 1, 1) } : {}) }];
+  });
+}
+
 /** 正在生效的效果清单（存档）：拿掉认不出来、已到期的 */
 export function normalizeReproEffects(list, nowMinutes = null) {
   if (!Array.isArray(list)) return [];
@@ -185,8 +233,10 @@ export function normalizeReproEffects(list, nowMinutes = null) {
       strength: normalizeStrength(item.strength),
       fromMinutes: Number(item.fromMinutes) || 0,
       untilMinutes: Number(item.untilMinutes) || 0,
-      // 套用当下照世界基准算好的数值：避孕药可靠度、多排几颗、促分裂／促嵌合倍率
+      // 套用当下算好的数值：避孕药可靠度、多排几颗、促分裂／促嵌合倍率
       value: Number.isFinite(Number(item.value)) ? Number(item.value) : null,
+      // 体质不合，这次吃了没有作用（1.8.0）：留着纪录让画面与剧情知道她在吃
+      ...(item.failed === true ? { failed: true } : {}),
     }))
     .filter((item) => item.effect && !REPRO_EFFECTS[item.effect].instant)
     .filter((item) => nowMinutes === null || item.untilMinutes > Number(nowMinutes));
@@ -194,7 +244,7 @@ export function normalizeReproEffects(list, nowMinutes = null) {
 
 /** 某种效果现在最强的那一笔；没有回传 null */
 export function getActiveReproEffect(profile, effect, nowMinutes = null) {
-  const list = normalizeReproEffects(profile?.base?.reproEffects, nowMinutes).filter((item) => item.effect === effect);
+  const list = normalizeReproEffects(profile?.base?.reproEffects, nowMinutes).filter((item) => item.effect === effect && !item.failed);
   if (!list.length) return null;
   const rank = { light: 0, normal: 1, strong: 2 };
   return list.sort((a, b) => rank[b.strength] - rank[a.strength])[0];
@@ -207,12 +257,12 @@ export function fertilityMultiplier(profile, nowMinutes = null) {
 }
 
 /**
- * 套用当下照强度与世界基准算出这笔效果的数值，存进效果里（引擎读时不必再看设定）：
+ * 套用当下照强度、世界上限与这种药的可靠度算出这笔效果的数值，存进效果里（引擎读时不必再看设定）：
  * 避孕药＝可靠度、促排卵＝多排几颗、促分裂与促嵌合＝机率倍率。其余回传 null。
  */
-export function resolveEffectValue(effect, strength, world = {}) {
+export function resolveEffectValue(effect, strength, world = {}, reliability = 0.99) {
   const level = normalizeStrength(strength);
-  if (effect === 'pill') return clamp(world.pillReliability, 0, 1, 0.99);
+  if (effect === 'pill') return clamp(reliability, 0, 1, 0.99);
   if (effect === 'ovulation') return Math.min(Math.max(0, Math.floor(Number(world.ovulationExtraEggsMax ?? 2))), STRENGTH_TABLE.ovulation[level]);
   if (effect === 'twinning') return Math.min(Math.max(1, Number(world.twinningMaxMultiplier ?? 3)), STRENGTH_TABLE.twinning[level]);
   if (effect === 'chimera') return Math.min(Math.max(1, Number(world.chimeraMaxMultiplier ?? 5)), STRENGTH_TABLE.chimera[level]);
@@ -287,7 +337,7 @@ export function describeReproEffects(profile, nowMinutes = 0) {
   return normalizeReproEffects(profile?.base?.reproEffects, nowMinutes).map((item) => {
     const left = Math.max(0, (item.untilMinutes - Number(nowMinutes)) / 1440);
     const leftText = left >= 1 ? `剩 ${Math.ceil(left)} 天` : `剩 ${Math.max(1, Math.ceil(left * 24))} 小时`;
-    const what = `${REPRO_EFFECTS[item.effect].label}·${REPRO_STRENGTH_LABELS[item.strength]}`;
+    const what = `${REPRO_EFFECTS[item.effect].label}${RELIABILITY_ONLY_EFFECTS.includes(item.effect) ? '' : `·${REPRO_STRENGTH_LABELS[item.strength]}`}${item.failed ? '，吃了没什么起色' : ''}`;
     return item.name && item.name !== REPRO_EFFECTS[item.effect].label ? `${item.name}（${what}，${leftText}）` : `${what}（${leftText}）`;
   });
 }
@@ -300,7 +350,7 @@ const DRUG_CATALOG_MAX = 60;
 const PHASE_STAGES = Object.freeze(['卵泡期', '排卵期', '黄体期', '月经期', '乏情期', '产后恢复', '假孕期']);
 
 /**
- * 名录：[{ name, description, effects: [{ effect, strength, stage? }], days }]。
+ * 名录：[{ name, description, effects: [{ effect, strength, stage? }], days, reliability? }]。reliability 没填就不存，照 getDefaultReliability。
  * 名称重复留第一个；认不出来的效果丢掉，没有效果的整项丢掉。
  */
 export function normalizeDrugCatalog(list) {
@@ -317,7 +367,7 @@ export function normalizeDrugCatalog(list) {
         if (!effect) return null;
         const stage = effect === 'phase' ? String(entry?.stage || '').trim() : '';
         if (effect === 'phase' && !PHASE_STAGES.includes(stage)) return null;
-        return { effect, strength: normalizeStrength(entry?.strength), ...(stage ? { stage } : {}) };
+        return { effect, strength: RELIABILITY_ONLY_EFFECTS.includes(effect) ? 'normal' : normalizeStrength(entry?.strength), ...(stage ? { stage } : {}) };
       })
       .filter(Boolean);
     if (!effects.length) continue;
@@ -327,6 +377,7 @@ export function normalizeDrugCatalog(list) {
       description: String(item.description || '').trim().slice(0, DRUG_DESCRIPTION_MAX),
       effects,
       days: clamp(item.days, 0, 365, 0),
+      ...(typeof item.reliability === 'number' && Number.isFinite(item.reliability) ? { reliability: Math.max(0, Math.min(1, item.reliability)) } : {}),
     });
     if (result.length >= DRUG_CATALOG_MAX) break;
   }

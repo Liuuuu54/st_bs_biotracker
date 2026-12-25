@@ -5,6 +5,7 @@ import { applyToolCall } from '../scripts/tools.js';
 import { enablePooledConception } from '../scripts/pooled_reproduction.js';
 import { calculateFertilizationPreview } from '../scripts/calculator.js';
 import { normalizeSireRecord } from '../scripts/sires.js';
+import { setDrugCatalogProvider } from '../scripts/repro_effects.js';
 
 const call = (chat, name, args) => applyToolCall(chat, { name, arguments: args });
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
@@ -88,12 +89,12 @@ test('pooled complete source exhaustion retains causal source for pending embryo
   call(chat, 'bsPassedTime', { day: 2 });
   const fetus = fetusOf(chat); assert.ok(fetus); near(residual(chat), 0);
   assert.ok(baseOf(chat).spermContacts.some((source) => fetus.contactIds.includes(source.id)));
-  chat.reproductiveSettings = { emergencyEffectiveness: 1 };
+  setDrugCatalogProvider(() => [{ name: '事后药', effects: [{ effect: 'emergency' }], reliability: 1 }]);
   const saved = Math.random; Math.random = () => 0;
   try {
     const result = call(chat, 'bsAbortion', { female: '母方', purpose: 'emergency' });
     assert.equal(result.applied, true); assert.equal(chat.characters['母方'].profile.pregnant.fetuses.length, 0);
-  } finally { Math.random = saved; }
+  } finally { Math.random = saved; setDrugCatalogProvider(null); }
 });
 test('pooled drain uses per-contact quality and preserves mass, unlike legacy floor rounding', () => {
   const chat = fixture({ eggs: 0 }); deposit(chat, 20, 'A'); deposit(chat, 20, 'B');

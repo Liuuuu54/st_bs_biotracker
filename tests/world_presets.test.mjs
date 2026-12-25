@@ -64,8 +64,8 @@ test('新增两组世界观预设：暗黑克系地城自救药薄弱、后启�
     assert.ok(eldritch.races.includes(race), `eldritch_dungeon 应包含 ${race}`);
   }
   const byName = Object.fromEntries(eldritch.drugs.map((d) => [d.name, d]));
-  assert.equal(byName['劣质防孕苦草'].effects[0].strength, 'light');
-  assert.equal(byName['稀释事后苦水'].effects[0].strength, 'light');
+  assert.equal(byName['劣质防孕苦草'].reliability < 0.9, true);
+  assert.equal(byName['稀释事后苦水'].reliability < 0.6, true);
   assert.equal(byName['残缺落胎毒汤'].effects[0].strength, 'light');
   assert.equal(byName['黑山羊丰饶圣乳'].effects[0].strength, 'strong');
   assert.equal(byName['巢穴固胎囊液'].effects[0].strength, 'strong');
@@ -81,7 +81,7 @@ test('新增两组世界观预设：暗黑克系地城自救药薄弱、后启�
   const westDrugs = Object.fromEntries(west.drugs.map((d) => [d.name, d]));
   assert.equal(westDrugs['神殿丰饶圣水'].effects[0].strength, 'strong');
   assert.equal(westDrugs['教会护胎圣膏'].effects[0].strength, 'strong');
-  assert.equal(westDrugs['女巫月光避孕茶'].effects[0].strength, 'light');
+  assert.equal(westDrugs['女巫月光避孕茶'].reliability < 0.9, true);
   assert.equal(westDrugs['暗巷落胎苦汤'].effects[0].strength, 'light');
 
   const realistic = getWorldPreset('realistic_modern');
@@ -100,13 +100,11 @@ test('新增两组世界观预设：暗黑克系地城自救药薄弱、后启�
   assert.deepEqual(historical.drugs, []);
   assert.equal(historical.reproductiveSettings.condomCapacity, 0);
   assert.equal(historical.reproductiveSettings.condomReliability, 0);
-  assert.equal(historical.reproductiveSettings.pillReliability, 0);
-  assert.equal(historical.reproductiveSettings.emergencyEffectiveness, 0);
   assert.equal(historical.reproductiveSettings.ovulationExtraEggsMax, 0);
   assert.deepEqual(applyDrugCatalogPreset([{ name: '旧药', description: '旧', effects: [{ effect: 'pill', strength: 'normal' }], days: 30 }], 'realistic_historical', { mode: 'replace' }), []);
 });
 
-test('套用生殖世界基准预设：只改 7 项世界科技与魔药上限，保留契合度、精方存量与滞育手感', () => {
+test('套用生殖世界基准预设：只改 6 项世界科技与魔药上限，保留契合度、精方存量与滞育手感', () => {
   const custom = {
     condomCapacity: 50,
     condomReliability: 0.95,
@@ -118,8 +116,7 @@ test('套用生殖世界基准预设：只改 7 项世界科技与魔药上限�
   };
   const eldritchRepro = applyReproductiveSettingsPreset(custom, 'eldritch_dungeon');
   assert.equal(eldritchRepro.condomReliability, 0.45);
-  assert.equal(eldritchRepro.emergencyEffectiveness, 0.35);
-  assert.equal(eldritchRepro.pillReliability, 0.6);
+  assert.ok(!('pillReliability' in eldritchRepro) && !('emergencyEffectiveness' in eldritchRepro), '避孕药与事后药写在药单');
   assert.equal(eldritchRepro.ovulationExtraEggsMax, 5);
   assert.equal(eldritchRepro.twinningMaxMultiplier, 8);
   assert.equal(eldritchRepro.chimeraMaxMultiplier, 10);

@@ -14,7 +14,7 @@ const GRADES = Object.freeze(['slight_increase', 'significant_increase', 'severe
 export const REPRO_EFFECT_TOOL_TEXT = Object.freeze({
   phase: 'phase 切换月经相关阶段（stage 只接受卵泡期、排卵期、黄体期、月经期、乏情期、产后恢复；外力催经、封印进乏情，或正文写她来月经了而状态不符时对齐；已有胎儿或受精进行中、真妊娠、回归期、产兆前驱、产程时会被拒绝）',
   emergency: 'emergency 事后避孕（仅着床前、处理服药前已有的接触；越晚越差、着床后无效；服药不等于成功，结果由系统结算，下一次叙事才提示）',
-  pill: 'pill 避孕药（女方抑制排卵；男方每次射精照可靠度让精液失去活性；照世界基准的可靠度）',
+  pill: 'pill 避孕药（女方抑制排卵；男方每次射精照可靠度让精液失去活性；可靠度照名录，不看强度）',
   regulate: 'regulate 调经（这一轮起周期规律）',
   ovulation: 'ovulation 促排卵（下一次排卵多排卵，strong 在卵泡期时直接催到排卵期）',
   fertility: 'fertility 助孕（女方受孕难度降低、这一轮卵子品质提高：更容易受精、着床更稳、胎儿起点更好，只在着床前有意义，保胎不是这个工具，走 bsFetalEvent；男方是强精：当下精子品质提高、剑暂时变大）',
@@ -36,7 +36,7 @@ export function describeReproductiveInterventionTool(allowed = Object.keys(REPRO
   return '生殖干预：剧情里吃了药、用了法术或外力改变生殖状态，或照正文对齐月经阶段时调用。只有世界观里存在、剧情确实使用了才调用，不得引入世界观没有的药或手段。'
     + '药不分男女：female 填谁吃的药，可以是已注册的卵方，也可以是精方档案的名字；避孕、助孕、催情对男方也有作用，其他效果只作用在女方，扶她两侧都套。'
     + 'stop=true 是停药：剧情写到她停了某种药，drug 填药名（或 effect 填效果）就提早结束那一笔；不算药，随时可用。'
-    + 'payload.drug_catalog 有列药时，drug 只能填名录里的药名，效果照名录（不必再给 effect）；直接切换阶段或事后避孕不受名录限制。其他效果只在名录为空时直接给 effect。'
+    + 'payload.drug_catalog 有列药时，drug 只能填名录里的药名，效果照名录（不必再给 effect）；直接切换阶段不受名录限制。其他效果只在名录为空时直接给 effect。药对她有没有效看体质，由系统结算：回传写没有作用时，照她觉得没什么起色写，不要重复调用。'
     + `\neffect：${keys.map((key) => REPRO_EFFECT_TOOL_TEXT[key]).join('；')}。`
     + (keys.includes('phase') && pseudoEnabled ? '剧情明确导致强制假孕时用 effect=phase、stage=假孕期，days 填 1～84 整天（默认 84，不填 hours），重复调用会重新计时。仅怀疑怀孕或伴孕不调用。' : '')
     + (keys.includes('phase') ? '结束已有假孕用 effect=phase、stage=月经期。' : '')
@@ -247,7 +247,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: 'bsRecordExperience',
     description: '记录单一角色的认知或更新长期关系/孩子。各 action 参数互斥，纪录跨周期长期保留。系统结果不等于角色知情；尚未结算的操作不得预写亲历结果，下一轮依实际结果与剧情补记。'
-      + '\ncognition：需 method、content，记角色感知、猜测、被告知或检查解读，也记她对生殖、性与母职的心境转变（附 psychology），允许错误与矛盾，不执行检查、不改真实胎父/胎数/孕程。content 一两句说清楚，约 100 字内，先写结论。她对怀孕、孕龄、胎数、胎儿、预产期、周期或避孕的看法变了，同一条附 belief。检查本身用 bsReproductiveExam，她听见并相信了结果才另记；养胎的整体态度用 bsReproductiveCare target=policy。'
+      + '\ncognition：需 method、content，记角色感知、猜测、被告知或检查解读，也记她对生殖、性与母职的心境转变（附 psychology），允许错误与矛盾，不执行检查、不改真实胎父/胎数/孕程。content 一两句说清楚，约 100 字内，先写结论。她对怀孕、孕龄、胎数、胎儿、预产期、周期或避孕的看法变了，同一条附 belief。别人做的检查本身用 bsReproductiveExam，她听见并相信了结果才另记；养胎的整体态度用 bsReproductiveCare target=policy。'
       + '她得知、怀疑或误会另一个人怀孕：female 写形成看法的那个人（纯精方也可以），subject 写被认为怀孕的那位，两人不必是伴侣；belief 只给 pregnancyBelief、gestationDays、fetusCount、dueDate、pregnancyHealth、fetuses，不给 psychology；不改 subject 自己的认知，也不会传给别人。'
       + '\ndate/breakup/marry/divorce：需 partner，一次一人，不连带修改其他关系。'
       + '\nchild：只改名，需已存在的 childIndex（从0起）及 name。'
@@ -259,7 +259,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         female: { type: 'string', minLength: 1 },
         action: { type: 'string', enum: ['cognition', 'date', 'breakup', 'marry', 'divorce', 'child', 'claim', 'companion'] },
         time: { type: 'string', minLength: 1 },
-        method: { type: 'string', enum: ['perception', 'guess', 'informed', 'test', 'prenatal', 'experience'], description: 'perception 亲历或身体自觉；guess 猜测或自行推算；informed 被他人告知；test 借助检测手段（验孕棒、药草、占卜、魔法等，只用世界观里已有的手段）；prenatal 由专业者诊察（医师、产婆、祭司、治疗师等）；experience 让她心境改变的经历，不限于怀孕（性爱里的主导或被迫、看到别人的孩子、爱人的话、失去孩子的阴影），心理变化多半记在这里。不得引入世界观没有的器具。' },
+        method: { type: 'string', enum: ['perception', 'guess', 'informed', 'test', 'prenatal', 'experience'], description: 'perception 亲历或身体自觉；guess 猜测或自行推算；informed 被他人告知；test 自己检测（验孕棒、药草、占卜、魔法等，只用世界观里已有的手段）；prenatal 由专业者诊察（医师、产婆、祭司、治疗师等）；experience 让她心境改变的经历，不限于怀孕（性爱里的主导或被迫、看到别人的孩子、爱人的话、失去孩子的阴影），心理变化多半记在这里。不得引入世界观没有的器具。' },
         content: { type: 'string', minLength: 1 }, partner: { type: 'string', minLength: 1 },
         childIndex: { type: 'integer', minimum: 0 }, fetusIndex: { type: 'integer', minimum: 0 }, name: { type: 'string', minLength: 1 },
         selectedFather: { type: ['string', 'null'], minLength: 1 },
@@ -316,7 +316,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsReproductiveExam',
-    description: '剧情里做了生殖或产前检查（验孕、把脉、触诊、超声、占卜、法术探查……，只用世界观里有的手段）时记一次，没怀孕、假孕也能用；只留最近一次。四项都要写成文字：checkup 写怎么检查、当场说了什么诊断，可以误诊、含糊或骗人；truth 照系统状态写实际情况给旁白对照（看不出的写看不出），不代表检查的人、她或任何人知道。检查不会改变身体，也不会改变她的想法：她听见、相信、怀疑结果，另用 bsRecordExperience cognition；检查时顺手做的治疗另用 bsFetalEvent、bsReproductiveCare 或 bsReproductiveIntervention。',
+    description: '剧情里由别人替她做了生殖或产前检查（把脉、触诊、超声、占卜、法术探查……，只用世界观里有的手段）时记一次，没怀孕、假孕也能用；只留最近一次。她自己验孕（验孕棒、试纸之类）不记这里，用 bsRecordExperience cognition 的 method=test。四项都要写成文字：checkup 写怎么检查、当场说了什么诊断，可以误诊、含糊或骗人；truth 照系统状态写实际情况给旁白对照（看不出的写看不出），不代表检查的人、她或任何人知道。检查不会改变身体，也不会改变她的想法：她听见、相信、怀疑结果，另用 bsRecordExperience cognition；检查时顺手做的治疗另用 bsFetalEvent、bsReproductiveCare 或 bsReproductiveIntervention。',
     input_schema: {
       type: 'object',
       properties: {

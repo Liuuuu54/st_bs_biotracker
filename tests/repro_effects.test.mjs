@@ -17,6 +17,7 @@ function setup(stage = '卵泡期', days = 0, extra = {}) {
   chat.characters.A = ch;
   return chat;
 }
+const PILL = { name: '避孕药', effects: [{ effect: 'pill' }], days: 10 };
 const act = (chat, args) => applyToolCall(chat, { name: 'bsReproductiveIntervention', arguments: { female: 'A', ...args } });
 const pass = (chat, day) => applyToolCall(chat, { name: 'bsPassedTime', arguments: { day } });
 const base = (chat) => chat.characters.A.profile.base;
@@ -24,7 +25,8 @@ const base = (chat) => chat.characters.A.profile.base;
 test('避孕药：生效期间排卵被压住；到期就拿掉', () => {
   Math.random = () => 0;
   const chat = setup('卵泡期', 8.5);
-  assert.equal(act(chat, { effect: 'pill', days: 10 }).applied, true);
+  setDrugCatalogProvider(() => [PILL]);
+  assert.equal(act(chat, { drug: '避孕药' }).applied, true);
   pass(chat, 1);
   assert.equal(base(chat).stage, '排卵期');
   assert.equal(base(chat).eggs, 0, '避孕药压住了这次排卵');
@@ -88,7 +90,8 @@ test('药物名录：照名录套效果；名录外的药名拒绝；名录空�
   assert.equal(act(chat, { drug: '不存在的药' }).applied, false);
   assert.equal(act(chat, { effect: 'pill' }).applied, false, '名录有药时要填 drug');
   setDrugCatalogProvider(null);
-  assert.equal(act(setup(), { drug: '剧情里的药', effect: 'pill' }).applied, true);
+  assert.equal(act(setup(), { drug: '剧情里的药', effect: 'regulate' }).applied, true);
+  assert.equal(act(setup(), { effect: 'pill' }).applied, false, '名录里没有避孕药就是这个世界没有');
   // 名录空着也不能凭空给奇幻效果
   const empty = act(setup(), { drug: '神秘药水', effect: 'twinning', strength: 'strong' });
   assert.equal(empty.applied, false);
@@ -102,8 +105,8 @@ test('可用效果：没设名录时奇幻效果不开放，名录里有才开�
   // 1.5.4 起通用名录多了春药（催情）与堕胎药；1.7.1 多了保胎（amnion）与体重药（gain、lose，现实有、不必名录带）
   assert.deepEqual(getAllowedReproEffects({}), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'amnion', 'aphrodisiac', 'abortifacient', 'gain', 'lose']);
   setDrugCatalogProvider(() => [{ name: '双生丹', effects: [{ effect: 'twinning', strength: 'normal' }] }]);
-  assert.deepEqual(getAllowedReproEffects({}), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'twinning', 'gain', 'lose']);
-  assert.deepEqual(getAllowedReproEffects({ realisticWorld: true }), ['phase', 'emergency', 'pill', 'regulate', 'ovulation', 'gain', 'lose'], '写实世界照样不给');
+  assert.deepEqual(getAllowedReproEffects({}), ['phase', 'regulate', 'ovulation', 'twinning', 'gain', 'lose']);
+  assert.deepEqual(getAllowedReproEffects({ realisticWorld: true }), ['phase', 'regulate', 'ovulation', 'gain', 'lose'], '写实世界照样不给');
 });
 
 test('名录正规化：认不出来的效果丢掉、没有效果的整项丢掉、名称重复留第一个、切换阶段要有阶段', () => {
@@ -257,8 +260,9 @@ test('固膜：孕期中羊膜每天修复、宫压磨损减轻；名录里有�
 test('停药（1.5.4）：照药名或效果提早结束那一笔；不算药，开关关着也能停', () => {
   Math.random = () => 0;
   const chat = setup('卵泡期', 2);
-  assert.equal(act(chat, { effect: 'pill' }).applied, true);
-  assert.equal(act(chat, { effect: 'regulate' }).applied, true);
+  setDrugCatalogProvider(() => [PILL, { name: '调经药', effects: [{ effect: 'regulate' }] }]);
+  assert.equal(act(chat, { drug: '避孕药' }).applied, true);
+  assert.equal(act(chat, { drug: '调经药' }).applied, true);
   const stopped = act(chat, { stop: true, effect: 'pill' });
   assert.equal(stopped.applied, true, stopped.message);
   assert.deepEqual(base(chat).reproEffects.map((item) => item.effect), ['regulate']);
@@ -294,10 +298,11 @@ test('提示词送生效中的药的文字，不送原始纪录（1.5.4）', asy
   ch.initialized = true;
   Object.assign(ch.profile.base, { stage: '卵泡期', age: 24 });
   chat.characters['甲'] = ch;
-  applyToolCall(chat, { name: 'bsReproductiveIntervention', arguments: { female: '甲', effect: 'pill' } });
+  setDrugCatalogProvider(() => [{ name: '避孕药', effects: [{ effect: 'pill' }], days: 30 }]);
+  applyToolCall(chat, { name: 'bsReproductiveIntervention', arguments: { female: '甲', drug: '避孕药' } });
   const tracked = buildTrackerPayload(ctx, settings, 'manual').existing_state['甲'].profile.base;
   assert.equal(tracked.reproEffects, undefined);
-  assert.deepEqual(tracked.activeDrugs, ['避孕药·一般（剩 30 天）']);
+  assert.deepEqual(tracked.activeDrugs, ['避孕药（剩 30 天）']);
   const narrated = JSON.parse(buildMainFlowPrompt(ctx, settings).match(/\[当前已注册角色状态\]\n(.+)/)[1].split('<\/').join('</'))['甲'].profile.base;
   assert.deepEqual(narrated.activeDrugs, tracked.activeDrugs);
   assert.equal(chat.characters['甲'].profile.base.reproEffects.length, 1, '不碰存档');
@@ -316,7 +321,8 @@ const sperm = (chat, action, amount = 0) => applyToolCall(chat, { name: 'bsAddSp
 
 test('男方避孕：女方栏位填精方名字；射精照可靠度失去活性（与事后避孕同一个标记）', () => {
   const chat = sireChat();
-  const result = actOn(chat, 'M', { effect: 'pill', days: 30 });
+  setDrugCatalogProvider(() => [PILL]);
+  const result = actOn(chat, 'M', { drug: '避孕药' });
   assert.equal(result.applied, true, result.message);
   assert.equal(chat.sires.M.reproEffects.length, 1);
   Math.random = () => 0;

@@ -8182,10 +8182,18 @@
 }
 
 #bs-biotracker-settings .bs-bt-drug-row__head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   align-items: center;
+}
+
+#bs-biotracker-settings .bs-bt-drug-row__head > [data-drug-name] {
+  flex: 1 1 100%;
+}
+
+#bs-biotracker-settings .bs-bt-drug-row__head > button {
+  margin-left: auto;
 }
 
 #bs-biotracker-settings .bs-bt-drug-row .text_pole,
