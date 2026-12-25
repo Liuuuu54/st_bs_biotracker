@@ -393,6 +393,7 @@ export function randomBirthday(cal, random = Math.random) {
  * 不让所有人的生日都落在注册那天。
  */
 export function registrationEarthAge(localAge, cal, nowMinutes = 0, { birthday = null, previousAge = null, random = Math.random } = {}) {
+  if (localAge == null || String(localAge).trim() === '') return null;
   const local = Number(localAge);
   if (!Number.isFinite(local) || local < 0) return null;
   const whole = Math.floor(local + 1e-9);

@@ -72,13 +72,14 @@ test('写实世界的注册提示拿掉血脉比例、衍生、伴生卵与非�
     assert.ok(fantasy.includes(marker), `奇幻世界应保留 ${marker}`);
     assert.equal(realistic.includes(marker), false, `写实世界不应出现 ${marker}`);
   }
-  assert.match(realistic, /- base\.age: 必填/, '写实世界一样要求年龄');
+  assert.match(realistic, /- base\.age: .*没有明确岁数填 null/, '写实世界同样保留未知年龄');
 });
 
-test('注册提示要求一定填写年龄', () => {
+test('注册提示允许年龄未知，JSON 模板与说明一致', () => {
   const prompt = buildRegistrySystemPrompt({}, {});
-  assert.match(prompt, /- base\.age: 必填，不得省略或填 null/);
-  assert.match(prompt, /可以省略字段或给 null（base\.age 除外）/);
+  assert.match(prompt, /- base\.age: .*没有明确岁数填 null，不按外貌推算/);
+  assert.match(prompt, /"base": \{\s*"age": null,/);
+  assert.doesNotMatch(prompt, /base\.age 除外/);
 });
 
 test('没有人在妊娠阶段时不送延产与手术分娩，流产（事后避孕）照送', () => {

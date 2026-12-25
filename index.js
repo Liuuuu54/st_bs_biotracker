@@ -8822,7 +8822,7 @@ function renderBodyDebugSection(body = {}) {
 /** 变量页的生日（1.5.3）：设了历法才有；法定岁数不动，只把生日挪到选的那天 */
 function renderBirthdayDebugSection(body = {}) {
   const calendar = getActiveCalendar();
-  const age = Number(body.age);
+  const age = Number(body.age ?? NaN);
   if (!calendar || !Number.isFinite(age)) return '';
   const current = birthdayOf(age, calendar, Number(body.nowMinutes) || 0);
   const label = formatBirthday(age, calendar, Number(body.nowMinutes) || 0);
@@ -9114,7 +9114,7 @@ function applySelectedTrackBirthday(ctx, node) {
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
   const base = chatState.characters?.[selectedTrackName]?.profile?.base;
-  const age = Number(base?.age);
+  const age = Number(base?.age ?? NaN);
   if (!base || !Number.isFinite(age)) return;
   const parts = birthdayPickerParts(node);
   const birthday = { month: Number(parts.month.value), day: Number(parts.day.value) };
@@ -11215,6 +11215,7 @@ function validateManualCharacterState(next, currentName) {
   for (const path of numericPaths) {
     let current = next;
     for (const key of path) current = current?.[key];
+    if (current === null && path[1] === 'base' && path[2] === 'age') continue;
     if (current !== undefined && (typeof current !== 'number' || !Number.isFinite(current))) errors.push(`${path.join('.')} 必须是有限数字。`);
   }
 
@@ -11748,7 +11749,7 @@ function renderStoryCalendarPage(ctx = getContextSafe()) {
   // 生日（1.5.3）：照活过的时间，每满一个当地年一次；只在设了历法时标
   const yearMinutes = averageYearDays(calendar) * 1440;
   const firstBirthday = new Map(people.map((name) => {
-    const age = Number(chatState.characters?.[name]?.profile?.base?.age);
+    const age = Number(chatState.characters?.[name]?.profile?.base?.age ?? NaN);
     return [name, calendar && Number.isFinite(age) ? nextBirthdayMinutes(age, calendar, now) : null];
   }));
   const isBirthdayOn = (name, dayStart) => {

@@ -765,7 +765,7 @@ function applyGrowSire(chatState, args, male) {
   const resolved = resolveSireBase(chatState, male);
   const age = Number(resolved?.base?.age);
   if (!Number.isFinite(age) || age <= 0) return skip('this sire has no recorded age; set it on the variables page first.');
-  if (!Number.isFinite(Number(record.bodyChangedAtAge))) record.bodyChangedAtAge = age;
+  if (record.bodyChangedAtAge == null || !Number.isFinite(Number(record.bodyChangedAtAge))) record.bodyChangedAtAge = age;
   const wait = getGrowthWaitYears({ age, bodyChangedAtAge: record.bodyChangedAtAge });
   if (wait > 1e-9) return skip(`no birthday has passed since the last change (age ${Math.round(age * 100) / 100}, last change at ${Math.round(Number(record.bodyChangedAtAge) * 100) / 100}); next birthday in about ${Math.ceil(wait * 365)} days.`);
   for (const key of ['vitalityLevel', 'psyStressLevel', 'build', 'bust', 'hip', 'eggQuality']) {
@@ -819,7 +819,8 @@ function applyGrowBody(chatState, args, sourceId = '') {
   const time = String(args?.time || '').trim();
   if (!reason || !time) return skip('reason and time are required.');
   const base = character.profile?.base || {};
-  if (!Number.isFinite(Number(base.bodyChangedAtAge))) base.bodyChangedAtAge = clampNumber(base.age, 0, 99999, 0);
+  if (base.age == null || base.age === '' || !Number.isFinite(Number(base.age))) return skip('no recorded age; set it on the variables page first.');
+  if (base.bodyChangedAtAge == null || !Number.isFinite(Number(base.bodyChangedAtAge))) base.bodyChangedAtAge = clampNumber(base.age, 0, 99999, 0);
   const wait = getGrowthWaitYears(base);
   if (wait > 1e-9) {
     return skip(`no birthday has passed since the last change (age ${Math.round(Number(base.age) * 100) / 100}, last change at ${Math.round(Number(base.bodyChangedAtAge) * 100) / 100}); next birthday in about ${Math.ceil(wait * 365)} days.`);
@@ -11692,7 +11693,8 @@ function applyTimeToCharacter(character, tick) {
   applyProlapseTimeTick(profile, tick, next.name);
   decayAnalSemen(base, Math.max(0, Number(tick?.passedHours) || 0));
 
-  base.age = clampNumber(base.age, 0, 99999, 15) + (deltaDays / 365);
+  base.age = base.age == null || String(base.age).trim() === '' || !Number.isFinite(Number(base.age))
+    ? null : clampNumber(base.age, 0, 99999, 0) + (deltaDays / 365);
   if (Array.isArray(profile.children) && profile.children.length > 0) {
     profile.children = profile.children.map((child) => ({
       ...child,

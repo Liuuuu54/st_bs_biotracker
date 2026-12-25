@@ -1732,9 +1732,9 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
           ?? sampleBodySize(getExpectedBodySize(effectiveRace, ancestry.bloodline, bodySizeParents), random),
         ...resolveRegistryBodyFields(sanitizedProfile.base || {}, base.profile.base || {}, !current?.initialized, random, { beast: mergedRaceProfile?.bodyPlan === 'beast' }),
         // 身材上次改变的年龄（bsGrowBody 的门槛）：第一次注册从注册时的年龄起算，重新注册保留
-        bodyChangedAtAge: current?.initialized && Number.isFinite(Number(base.profile.base?.bodyChangedAtAge))
+        bodyChangedAtAge: current?.initialized && base.profile.base?.bodyChangedAtAge != null && Number.isFinite(Number(base.profile.base.bodyChangedAtAge))
           ? Number(base.profile.base.bodyChangedAtAge)
-          : Number(sanitizedProfile.base?.age ?? base.profile.base.age) || 0,
+          : (sanitizedProfile.base?.age ?? base.profile.base.age ?? null),
         vitality: getVitalityInitByLevel(sanitizedProfile.base?.vitalityLevel ?? base.profile.base.vitalityLevel),
         // 卵子品质（1.5.3）：模型照角色卡判断；没写时，第一次注册照活力等级换算，重新注册保留原本的
         ...(() => {
@@ -2153,7 +2153,7 @@ export function pickPregnancyDiary(chatState, motherName, child) {
   const diary = chatState?.characters?.[motherName]?.profile?.diary;
   if (!Array.isArray(diary) || !diary.length || !child) return [];
   const now = Math.max(0, Number(chatState?.minutesPassed) || 0);
-  const age = Number(child.age);
+  const age = Number(child.age ?? NaN);
   if (!Number.isFinite(age) || age < 0) return [];
   const bornAt = now - age * MINUTES_PER_YEAR;
   if (bornAt < 0) return [];
@@ -2263,7 +2263,7 @@ function describeRegistryRelative(chatState, name, { race = null, bloodline = nu
       registered: 'egg',
       race: base.race || null,
       ...(base.derivedType ? { derivedType: base.derivedType } : {}),
-      age: Number.isFinite(Number(base.age)) ? Math.round(Number(base.age)) : null,
+      age: base.age != null && Number.isFinite(Number(base.age)) ? Math.round(Number(base.age)) : null,
       ...(base.bodySize ? { bodySize: base.bodySize } : {}),
       isHere: base.isHere !== false,
       descriptions: descriptions(character.profile.descriptions?.normalDescription),
@@ -2276,7 +2276,7 @@ function describeRegistryRelative(chatState, name, { race = null, bloodline = nu
       registered: 'sire',
       race: sire.race || null,
       ...(sire.derivedType ? { derivedType: sire.derivedType } : {}),
-      age: Number.isFinite(Number(sire.age)) ? Math.round(Number(sire.age)) : null,
+      age: sire.age != null && Number.isFinite(Number(sire.age)) ? Math.round(Number(sire.age)) : null,
       ...(sire.bodySize ? { bodySize: sire.bodySize } : {}),
       isHere: sire.isHere !== false,
       descriptions: descriptions(sire.descriptions?.normalDescription),
@@ -2496,7 +2496,7 @@ export async function runRegistry(ctx, options = {}) {
 
 [对话历法]
 - ${payload.calendar_note}
-- base.age 写这个世界的岁（整数，照角色卡）。角色卡或世界书写明生日时，base.birthday 给 { "month": 月份序号（从 1 起，照上面的历法）, "day": 日 }；没写就不要给。` : '');
+- base.age 已知时写这个世界的岁（照角色卡），未知填 null。角色卡或世界书写明生日时，base.birthday 给 { "month": 月份序号（从 1 起，照上面的历法）, "day": 日 }；没写就不要给。` : '');
   const systemPrompt = bundle && (diaryEnabled || bundleSkills || bundleOutfit)
     ? `${basePrompt}\n\n${buildRegistryBundlePrompt({
       includeDiary: diaryEnabled,

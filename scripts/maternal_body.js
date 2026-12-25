@@ -169,7 +169,7 @@ export function ensureBodyBaseFields(base, name = '', { force = false } = {}) {
   if (!base || typeof base !== 'object') return base;
   // force（v14→v15 迁移）：旧档载入时已先和新预设合并，栏位是中性预设值而不是缺栏位，
   // 所以倾向一律按名字重抽、锚点一律填当下年龄；体重、胸、臀维持预设
-  if ((force || !Number.isFinite(Number(base.bodyChangedAtAge))) && Number.isFinite(Number(base.age))) base.bodyChangedAtAge = Number(base.age);
+  if ((force || base.bodyChangedAtAge == null || !Number.isFinite(Number(base.bodyChangedAtAge))) && base.age != null && base.age !== '' && Number.isFinite(Number(base.age))) base.bodyChangedAtAge = Number(base.age);
   const traits = deterministicBodyTraits(name);
   for (const [key, value] of Object.entries(BODY_BASE_DEFAULTS)) {
     if (!Number.isFinite(Number(base[key]))) base[key] = value;
