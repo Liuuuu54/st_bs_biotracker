@@ -14,8 +14,13 @@ const area = (points) => {
 
 test('every built-in race and derived type has its own icon or frame', () => {
   const races = [...VIVIPAROUS_RACES, ...OVIPAROUS_RACES, ...OVOVIVIPAROUS_RACES, ...METOVIVIPAROUS_RACES, ...AMORPHOUS_RACES];
+  assert.equal(races.length, 180);
   assert.deepEqual([...RACE_ICON_NAMES].sort(), [...races].sort());
   assert.deepEqual([...DERIVED_FRAME_NAMES].sort(), [...DERIVED_TYPE_RACES].sort());
+  const stripHeader = (svg) => svg.replace(/<svg[^>]*><title>[^<]*<\/title>/, '');
+  const uniqueIcons = new Set(races.map((race) => stripHeader(raceIconSvg({ race }))));
+  assert.equal(uniqueIcons.size, races.length, 'every built-in race icon has unique geometry');
+  assert.notEqual(stripHeader(raceIconSvg({ race: '棘皮族' })), stripHeader(raceIconSvg({ race: '单卡拉比族' })));
 });
 
 test('a mixed race shows the icon of its largest share; ties go to the mother, then to the race written last (the mother in 父x母)', () => {

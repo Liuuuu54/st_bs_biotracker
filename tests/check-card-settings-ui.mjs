@@ -134,7 +134,7 @@ try {
     await click('#bs-bt-realistic-world');
     await expect("__cardUiCtx.characters[0].data.extensions.bs_biotracker.realisticWorld===false && !document.querySelector('#bs-bt-catalog-checklist').classList.contains('is-disabled')", host + ': realistic world off');
     await click('[data-encyclopedia-tab="race"]');
-    await expect("[...document.querySelectorAll('#bs-bt-race-select option')].some((option) => option.value==='人类') && document.querySelector('#bs-bt-race-count').textContent.startsWith('物种数量：163')", host + ': human in encyclopedia');
+    await expect("[...document.querySelectorAll('#bs-bt-race-select option')].some((option) => option.value==='人类') && document.querySelector('#bs-bt-race-count').textContent.startsWith('物种数量：180')", host + ': human in encyclopedia');
     await set('#bs-bt-race-select', '西方龙'); await click('#bs-bt-race-open-editor');
     await expect("document.querySelector('#bs-bt-race-introduction-line').value.startsWith('Western Dragon')", host + ': builtin introduction prefilled');
     await set('#bs-bt-race-field-breedTolerance', '4'); await click('#bs-bt-race-save-override');

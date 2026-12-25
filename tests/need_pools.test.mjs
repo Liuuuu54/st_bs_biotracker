@@ -193,9 +193,9 @@ test('内置种族都有代谢型；分布照定稿表', () => {
     const type = getBuiltinRacePhysiologyProfile(race).metabolismType;
     counts[type] = (counts[type] || 0) + 1;
   }
-  assert.deepEqual(counts, { warm: 52, fast: 18, cold: 34, absorb: 16, spirit: 26, inert: 17 });
-  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).aquatic).length, 25);
-  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).solitary).length, 49);
+  assert.deepEqual(counts, { warm: 57, fast: 21, cold: 38, absorb: 18, spirit: 28, inert: 18 });
+  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).aquatic).length, 31);
+  assert.equal(ALL_BUILTIN_RACES.filter((race) => getBuiltinRacePhysiologyProfile(race).solitary).length, 58);
 });
 
 test('冷血吃得慢、水栖渴得慢、独居伴意慢', () => {

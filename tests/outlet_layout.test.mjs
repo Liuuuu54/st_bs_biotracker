@@ -24,11 +24,19 @@ const base = (chat, name = 'A') => chat.characters[name].profile.base;
 const sperm = (chat, args) => applyToolCall(chat, { name: 'bsAddSperm', arguments: { female: 'A', male: '乙', race: '人类', amount: 0, ...args } });
 const vaginalTotal = (chat) => (base(chat).sperms || []).reduce((sum, source) => sum + (Number(source.value) || 0), 0);
 
-test('种族预设：分离 57、尿生殖共道 18、泄殖腔 71、管状 17；孕夫的两种没有种族预设', () => {
+test('种族预设：分离 62、尿生殖共道 20、泄殖腔 80、管状 18；孕夫的两种没有种族预设', () => {
   const counts = {};
   for (const race of ALL_BUILTIN_RACES) counts[getRaceOutletLayout(race)] = (counts[getRaceOutletLayout(race)] || 0) + 1;
-  assert.deepEqual(counts, { separate: 57, urogenital: 18, cloaca: 71, tube: 17 });
+  assert.deepEqual(counts, { separate: 62, urogenital: 20, cloaca: 80, tube: 18 });
   assert.equal(getRaceOutletLayout('豕族'), 'urogenital', '母猪系默认非管状尿生殖共道');
+  assert.equal(getRaceOutletLayout('河狸族'), 'urogenital');
+  assert.equal(getRaceOutletLayout('凯尔派'), 'urogenital');
+  assert.equal(getRaceOutletLayout('蚊族'), 'tube');
+  assert.equal(getRaceOutletLayout('冢雉族'), 'cloaca');
+  assert.equal(getRaceOutletLayout('足具虫族'), 'cloaca');
+  assert.equal(getRaceOutletOptions('沙番族').includes('urogenital'), true);
+  assert.equal(getRaceOutletOptions('独角兔').includes('urogenital'), true);
+  assert.equal(getRaceOutletOptions('八咫乌').includes('cloaca'), true);
   assert.equal(getRaceOutletLayout('半人驼'), 'urogenital');
   assert.equal(getRaceOutletLayout('米诺陶族'), 'urogenital');
   assert.equal(getRaceOutletLayout('半人马'), 'urogenital');

@@ -58,6 +58,7 @@ const BUILTIN_SPERM_STORAGE_DAYS = Object.freeze({
   炉蚜: 180, 阿拉克涅: 120, 百足氏: 60, 甲壳族: 60, 蝎罗氏: 120, 蜃族: 60,
   鲛人: 120, 灯笼鱼族: 3650, 蝾螈族: 90, 卡玛佐兹: 60, 媚魔: 30, 星繭族: 365,
   飞棍: 7, 蜂鸟: 7, 阳螺: 90, 蜾捻族: 60,
+  蚊族: 30, 足具虫族: 90, 蚯蚓族: 60, 冢雉族: 14, 本耶普: 60, 卡律布狄斯: 60, 八咫乌: 14,
 });
 export const SEASON_CYCLES_MAX = 99;
 export const FETAL_BULK_RATIO_MIN = 0.05;
@@ -420,7 +421,7 @@ const RACE_DEFINITIONS = Object.freeze({
   "啮齿族": {
     embryoType: "胎生",
     fetalGrowthShape: "peak",
-    introductionLine: "Rodent-folk，涵盖鼠、松鼠、仓鼠、海狸与水豚等啮齿目亚人，不限兽耳或毛绒画风；民间「老鼠娶亲」以鼠喻婚嫁多子，周期极短、无乏情，孕期短、产后很快又能再怀。",
+    introductionLine: "Rodent-folk，涵盖鼠、松鼠、仓鼠与水豚等啮齿目亚人（半水生筑坝的河狸归河狸族），不限兽耳或毛绒画风；民间「老鼠娶亲」以鼠喻婚嫁多子，周期极短、无乏情，孕期短、产后很快又能再怀。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 0.25, gestationSpeciesSpeed: 3, birthDifficulty: 0.4, breedTolerance: 3,
     impregnationDifficulty: 0.4, orgasmOvulationAmount: 3, identicalProbability: 10, genderRatio: 50,
@@ -502,6 +503,45 @@ const RACE_DEFINITIONS = Object.freeze({
     impregnationDifficulty: 0.6, orgasmOvulationAmount: 4, identicalProbability: 10, genderRatio: 50,
     companionEggsMean: 0, recoveryCoefficient: 0.3,
     bodySize: 5, bodySizeSd: 0.5, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "三目族": {
+    embryoType: "胎生",
+    introductionLine: "Triclops／Three-Eyed Folk，额生眉心第三眼的人形亚人，原型涵盖二郎神、眉间轮与三目灵族；松果体顶眼借光周期暗中调控孕程节奏，天生可内视宫腔、卵泡与孕液变化，孕期偏长而产后调理稳健。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 0.85, birthDifficulty: 1.1, breedTolerance: 1.1,
+    impregnationDifficulty: 1.6, orgasmOvulationAmount: 0, identicalProbability: 3, genderRatio: 50,
+    companionEggsMean: 0, recoveryCoefficient: 1.2,
+    bodySize: 4, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "翼人": {
+    embryoType: "胎生",
+    fetalGrowthShape: "late",
+    introductionLine: "Avariel／Winged Folk，背生双翼的六肢胎生亚人，骨架中空轻盈且体内具多组气囊，有别于下蛋的鸟族与胎转卵生的天使；孕早中期仍能轻巧滑翔，孕晚胎重剧增则显著拖累升力与平衡，常须停飞安胎。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1, dormancyDays: 90, seasonCycles: 3, gestationSpeciesSpeed: 1.15, birthDifficulty: 1.3, breedTolerance: 0.7,
+    impregnationDifficulty: 1.8, orgasmOvulationAmount: 0, identicalProbability: 2, genderRatio: 50,
+    companionEggsMean: 0, fetalBulkRatio: 0.85, recoveryCoefficient: 1.1,
+    bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "沙番族": {
+    embryoType: "胎生",
+    fetalGrowthShape: "early",
+    introductionLine: "Shaphan／Hyrax-folk，典出《圣经》岩穴隐藏者、揉合蹄兔与跳鼠特征的娇小岩漠亚人；虽体型小巧，生理却近于象与有蹄类，孕期反常地漫长、幼仔出生即睁眼善奔，极耐干旱且低耗节能。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.75, dormancyDays: 323, seasonCycles: 2, gestationSpeciesSpeed: 1.2, birthDifficulty: 1.4, breedTolerance: 1.8,
+    impregnationDifficulty: 1.1, orgasmOvulationAmount: 2, identicalProbability: 5, genderRatio: 50,
+    companionEggsMean: 0, fetalBulkRatio: 1.15, recoveryCoefficient: 0.7,
+    bodySize: 2, bodySizeSd: 0.3, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "河狸族": {
+    embryoType: "胎生",
+    fetalGrowthShape: "late",
+    introductionLine: "Beaver-folk／Castor，揉合河狸生态与中世纪圣兽寓言的半水生啮齿亚人，独立于速产的啮齿族；厚绒耐寒、擅筑坝封巢护幼，一年一季、一窝数仔，孕期宫颈闭合紧密以防冷水倒灌。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.75, dormancyDays: 323, seasonCycles: 2, gestationSpeciesSpeed: 2.6, birthDifficulty: 0.75, breedTolerance: 2.6,
+    impregnationDifficulty: 0.85, orgasmOvulationAmount: 2, identicalProbability: 8, genderRatio: 50,
+    companionEggsMean: 0, recoveryCoefficient: 0.45,
+    bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
   },
 
   "原兽族": {
@@ -714,7 +754,7 @@ const RACE_DEFINITIONS = Object.freeze({
   "甲壳族": {
     embryoType: "卵生",
     fetalGrowthShape: "even",
-    introductionLine: "Crustacean-folk，蟹虾一类的甲壳拟人。",
+    introductionLine: "Crustacean-folk，蟹、虾、龙虾与寄居蟹一类的十足目甲壳亚人，覆硬壳带螯足、腹下具抱卵瓣可护卵，一窝伴生卵甚多；等足目（大王具足虫、鼠妇）归足具虫族，固着藤壶归卡律布狄斯。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 1, dormancyDays: 281, seasonCycles: 3, gestationSpeciesSpeed: 1.6, birthDifficulty: 0.4, breedTolerance: 1,
     impregnationDifficulty: 2.5, orgasmOvulationAmount: 4, identicalProbability: 20, genderRatio: 50,
@@ -884,6 +924,45 @@ const RACE_DEFINITIONS = Object.freeze({
     companionEggsMean: 0, fetalBulkRatio: 1.45, recoveryCoefficient: 0.4,
     bodySize: 1, bodySizeSd: 0.3, altFormBodySize: null, bodyPlan: "humanoid",
   },
+  "蚊族": {
+    embryoType: "卵生",
+    introductionLine: "Mosquito-folk／Lilith-kin，莉莉丝眷属的魔蚊亚人，口器细长、薄翼轻盈，与别西卜系单胎卵胎生的蝇魔相对；须藉吸血催熟卵群，极速结卵后于水面产下成排卵筏，雌性占绝对多数，雄性仅吸花露。雌核遗传：后代随母族。",
+    inheritanceMode: "maternal",
+    menstrualLengthRatio: 0.25, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 20, birthDifficulty: 0.2, breedTolerance: 1.3,
+    impregnationDifficulty: 0.35, orgasmOvulationAmount: 6, identicalProbability: 0, genderRatio: 15,
+    companionEggsMean: 24, fetalBulkRatio: 0.3, recoveryCoefficient: 0.15,
+    bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "足具虫族": {
+    embryoType: "卵生",
+    fetalGrowthShape: "even",
+    introductionLine: "Isopod-folk，自甲壳族析出的等足目亚人，涵盖深海大王具足虫与陆生潮虫（鼠妇）；背覆节片硬甲、遇险可蜷身护腹，卵粒饱满且伴生卵远少于蟹虾，腹面生有覆卵板育儿囊，常以囊中液态环境随身护卵。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1.25, dormancyDays: 260, seasonCycles: 2, gestationSpeciesSpeed: 2, birthDifficulty: 0.65, breedTolerance: 1.6,
+    impregnationDifficulty: 2, orgasmOvulationAmount: 3, identicalProbability: 10, genderRatio: 50,
+    companionEggsMean: 4, recoveryCoefficient: 0.7,
+    bodySize: 3, bodySizeSd: 0.6, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "蚯蚓族": {
+    embryoType: "卵生",
+    fetalGrowthShape: "even",
+    introductionLine: "Earthworm-folk／Oligochaeta，寡毛纲环节亚人，肌肤柔润微湿、腰腹间生有一圈色泽较浅的生殖环带；雌雄同体、异体互授，受精卵并不经传统产道，而是由环带分泌黏液鞘褪离身躯凝作卵茧，留于湿土中孵化。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.5, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 5, birthDifficulty: 0.25, breedTolerance: 1.5,
+    impregnationDifficulty: 0.4, orgasmOvulationAmount: 4, identicalProbability: 10, genderRatio: null,
+    companionEggsMean: 6, fetalBulkRatio: 0.55, recoveryCoefficient: 0.25,
+    bodySize: 3, bodySizeSd: 0.5, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "冢雉族": {
+    embryoType: "卵生",
+    fetalGrowthShape: "late",
+    introductionLine: "Megapode-folk，原型为大洋洲丛冢雉与火山地热鸟的走禽亚人，不写作鸟族-雉；母体从不抱孵，将高蛋黄比的巨卵埋入腐叶发酵冢或火山热沙床，靠环境余温漫长孵化，雏鸟破壳即具飞羽独立奔行。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.75, dormancyDays: 218, seasonCycles: 7, gestationSpeciesSpeed: 3.2, birthDifficulty: 1.6, breedTolerance: 2,
+    impregnationDifficulty: 0.7, orgasmOvulationAmount: 1, identicalProbability: 3, genderRatio: 50,
+    companionEggsMean: 0, fetalBulkRatio: 1.5, recoveryCoefficient: 0.5,
+    bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+  },
   "人鱼": {
     embryoType: "卵胎生",
     introductionLine: "Mermaid，以鱼尾替代双足的美人鱼；可借魔法置换双足上陆。",
@@ -1040,7 +1119,7 @@ const RACE_DEFINITIONS = Object.freeze({
   },
   "棘皮族": {
     embryoType: "卵胎生",
-    introductionLine: "Echinoderm-folk，海参、海星一类的棘皮亚人，五辐对称、能断肢再生；部分在体腔里育幼。",
+    introductionLine: "Echinoderm-folk，海参、海胆与海百合等棘皮亚人，五辐对称、再生力强，部分于体腔内卵胎生育幼；魔化海星分支归单卡拉比族。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 1, gestationSpeciesSpeed: 0.8, birthDifficulty: 0.4, breedTolerance: 2,
     impregnationDifficulty: 1, orgasmOvulationAmount: 3, identicalProbability: 30, genderRatio: 50,
@@ -1155,6 +1234,35 @@ const RACE_DEFINITIONS = Object.freeze({
     impregnationDifficulty: 0.6, orgasmOvulationAmount: 2, identicalProbability: 30, genderRatio: 15,
     companionEggsMean: 8, recoveryCoefficient: 0.5,
     bodySize: 3, bodySizeSd: 0.4, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "本耶普": {
+    embryoType: "卵胎生",
+    fetalGrowthShape: "late",
+    introductionLine: "Bunyip，澳洲原住民传说中的淡水沼泽水兽亚人，覆着防水厚毛皮却具如蛇般修长的卵胎生腹腔，可在人形与沼泽水兽真身间转换；习于低温泥泽伏击，孕期偏长、寒季可延缓发育。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1, dormancyDays: 337, seasonCycles: 1, gestationSpeciesSpeed: 0.85, birthDifficulty: 1.3, breedTolerance: 2.2,
+    impregnationDifficulty: 1.5, orgasmOvulationAmount: 1, identicalProbability: 8, genderRatio: 50,
+    companionEggsMean: 0, recoveryCoefficient: 1.4,
+    bodySize: 5, bodySizeSd: 0.5, altFormBodySize: 6, bodyPlan: "humanoid",
+  },
+  "单卡拉比族": {
+    embryoType: "卵胎生",
+    introductionLine: "Decarabia-folk，自棘皮族析出的魔化海星亚人，原型源自五芒星魔神单卡拉比，体表缀有星芒纹路与幽光单眼；体内五道辐射状腔室可多点同步育幼，受创时甚至能断肢再生裹护卵幼，恢复力冠绝卵胎生。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 0.9, birthDifficulty: 0.45, breedTolerance: 2.6,
+    impregnationDifficulty: 1.4, orgasmOvulationAmount: 4, identicalProbability: 45, genderRatio: 50,
+    companionEggsMean: 5, recoveryCoefficient: 0.2,
+    bodySize: 4, bodySizeSd: 0.5, altFormBodySize: null, bodyPlan: "humanoid",
+  },
+  "卡律布狄斯": {
+    embryoType: "卵胎生",
+    fetalGrowthShape: "late",
+    introductionLine: "Charybdis，揉合希腊漩涡海怪与藤壶生态的固着海族，与斯库拉隔海峡相对；下身嵌于厚重石灰岩状固着甲壳中，借吸吐海流捕食，雌雄同体、于外套膜腔内卵胎生育幼，待大潮汐时集束喷排满腔幼体。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1, dormancyDays: 180, seasonCycles: 3, gestationSpeciesSpeed: 0.9, birthDifficulty: 0.7, breedTolerance: 3.2,
+    impregnationDifficulty: 0.8, orgasmOvulationAmount: 5, identicalProbability: 10, genderRatio: null,
+    companionEggsMean: 25, recoveryCoefficient: 0.9,
+    bodySize: 5, bodySizeSd: 0.6, altFormBodySize: 4, bodyPlan: "hybrid",
   },
   "西方龙": {
     embryoType: "胎转卵生",
@@ -1422,6 +1530,35 @@ const RACE_DEFINITIONS = Object.freeze({
     companionEggsMean: 0, recoveryCoefficient: 2.2,
     bodySize: 4, bodySizeSd: 0.4, altFormBodySize: 5, bodyPlan: "hybrid",
   },
+  "凯尔派": {
+    embryoType: "胎转卵生",
+    introductionLine: "Kelpie，苏格兰传说中的水鬼马妖灵，体表常覆湿黏水膜与藻色鬃发，可在人形与黑骏水马真身间转换；水陆双栖，孕前期以水膜裹胎，离壁后凝成如水草般富弹性的革质囊卵，较独角兽与天马更易产下。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.75, dormancyDays: 281, seasonCycles: 4, gestationSpeciesSpeed: 0.65, birthDifficulty: 1.8, breedTolerance: 2,
+    impregnationDifficulty: 2, orgasmOvulationAmount: 1, identicalProbability: 15, genderRatio: 50,
+    companionEggsMean: 0, recoveryCoefficient: 2.2,
+    bodySize: 4, bodySizeSd: 0.4, altFormBodySize: 5, bodyPlan: "humanoid",
+  },
+  "独角兔": {
+    embryoType: "胎转卵生",
+    fetalGrowthShape: "peak",
+    introductionLine: "Al-mi'raj，典出阿拉伯奇书、额生单根黑色螺旋角的幻兽兔亚人，北美鹿角兔可作子项变体（独角兔-鹿角兔）；身形娇小却性情悍勇，直生时如兔般轻快，离壁转卵时则分泌厚实角质凝成硬角卵，娩出远比直生吃力。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.65, dormancyDays: 165, seasonCycles: 3, gestationSpeciesSpeed: 1.3, birthDifficulty: 1.8, breedTolerance: 1.8,
+    impregnationDifficulty: 1.6, orgasmOvulationAmount: 2, identicalProbability: 12, genderRatio: 50,
+    companionEggsMean: 0, fetalBulkRatio: 0.7, recoveryCoefficient: 1.6,
+    bodySize: 2, bodySizeSd: 0.3, altFormBodySize: 1, bodyPlan: "humanoid",
+  },
+  "八咫乌": {
+    embryoType: "胎转卵生",
+    fetalGrowthShape: "late",
+    introductionLine: "Yatagarasu／Three-Legged Crow，融合三足金乌与日本引路神鸟八咫乌的太阳神禽，可在人形与三足巨鸦真身间转换；体内以核融辐射炉心供能而有别于凤凰的浴火重生，高温胎态离壁后凝成炽热日轮卵，耐压抗热而极难受孕。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1.25, dormancyDays: 30, seasonCycles: 1, gestationSpeciesSpeed: 0.45, birthDifficulty: 3.8, breedTolerance: 1.4,
+    impregnationDifficulty: 4, orgasmOvulationAmount: 0, identicalProbability: 2, genderRatio: 50,
+    companionEggsMean: 0, recoveryCoefficient: 2.5,
+    bodySize: 4, bodySizeSd: 0.4, altFormBodySize: 6, bodyPlan: "humanoid",
+  },
   "史萊姆": {
     embryoType: "不定型",
     introductionLine: "Slime，繁殖策略极多样：可无性分裂，可孕育任何种族之胎，亦可寄入异族子宫。与菌毒族不同：史莱姆是凝胶身躯，菌毒族是微生物的聚合。",
@@ -1684,6 +1821,35 @@ const RACE_DEFINITIONS = Object.freeze({
     companionEggsMean: 0, fetalBulkRatio: 0.65, recoveryCoefficient: 0.7,
     bodySize: null, bodySizeSd: null, altFormBodySize: null, bodyPlan: "any",
   },
+  "太岁": {
+    embryoType: "不定型",
+    introductionLine: "Taisui／Slime Mold，揉合肉灵芝传说与黏菌生态的多核原质团生命，形体可聚为柔润人形或铺展游动，无固定产道；借原质融合孕育并常分株同卵增殖，遇旱或逆境则脱水凝成休眠菌核，复水即能再生。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 0.5, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 1.2, birthDifficulty: 0.25, breedTolerance: 2.6,
+    impregnationDifficulty: 1.2, orgasmOvulationAmount: 3, identicalProbability: 65, genderRatio: null,
+    companionEggsMean: 4, recoveryCoefficient: 0.25,
+    bodySize: null, bodySizeSd: null, altFormBodySize: null, bodyPlan: "any",
+  },
+  "黑森幼体": {
+    embryoType: "不定型",
+    fetalGrowthShape: "peak",
+    introductionLine: "Dark Young，克苏鲁神话中黑山羊的眷属，如活体黑木般耸立的树状肉质祭坛，可收束化作高大诡异的人形；无常规妊娠边界，体内多点孢子囊与肉芽同时增殖，多胎承载力冠绝不定型。雌核遗传：由母体祭坛孕育的幼裔随母族。",
+    inheritanceMode: "maternal",
+    menstrualLengthRatio: 1, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 0.7, birthDifficulty: 1.6, breedTolerance: 4.2,
+    impregnationDifficulty: 0.4, orgasmOvulationAmount: 6, identicalProbability: 35, genderRatio: null,
+    companionEggsMean: 10, recoveryCoefficient: 0.6,
+    bodySize: 5, bodySizeSd: 0.6, altFormBodySize: 7, bodyPlan: "any",
+  },
+  "飞天水螅": {
+    embryoType: "不定型",
+    fetalGrowthShape: "valley",
+    introductionLine: "Flying Polyp，克苏鲁神话中与伊斯族为敌的古老异星存在，呈半物质气态、无骨骼，常于狂风尖啸中隐现；以声波与气压共振维系胚胎形态，无性且受孕艰难，受创或失压时可暂缓发育。",
+    inheritanceMode: "normal",
+    menstrualLengthRatio: 1.25, dormancyDays: 21, seasonCycles: 1, gestationSpeciesSpeed: 0.65, birthDifficulty: 0.7, breedTolerance: 2.2,
+    impregnationDifficulty: 4.5, orgasmOvulationAmount: 0, identicalProbability: 25, genderRatio: -1,
+    companionEggsMean: 0, fetalBulkRatio: 0.7, recoveryCoefficient: 1.2,
+    bodySize: null, bodySizeSd: null, altFormBodySize: null, bodyPlan: "any",
+  },
 });
 
 export const ALL_BUILTIN_RACES = Object.freeze(Object.keys(RACE_DEFINITIONS));
@@ -1708,8 +1874,9 @@ export const BUILTIN_RACE_DIAPAUSE = Object.freeze({
   卡玛佐兹: "condition", 袋兽族: "condition", 哥布林: "condition", 深潜者: "condition",
   怪兽类: "condition", 怪爬虫类: "condition", 绒虫族: "condition",
   灯笼鱼族: "condition", 景天族: "condition", 史萊姆: "condition",
-  菌毒族: "season", 巴洛美兹: "season",
+  菌毒族: "season", 巴洛美兹: "season", 本耶普: "season",
   蜾捻族: "condition", 伊斯族: "condition", 廷达洛斯猎犬: "condition",
+  太岁: "condition", 飞天水螅: "condition", 蚊族: "condition", 蚯蚓族: "condition",
 });
 export const RACE_METABOLISM_FIELD = "metabolismType";
 /** 水栖：一直泡在水里，渴慢下来（×0.3） */
@@ -1730,15 +1897,15 @@ export const METABOLISM_TYPE_KEYS = Object.freeze(Object.keys(METABOLISM_TYPES))
 export const METABOLISM_PACE_KEYS = Object.freeze(["food", "thirst", "urine", "stool", "sleep"]);
 /** 内置种族的代谢型：没列的是恒温 */
 const BUILTIN_METABOLISM_GROUPS = Object.freeze({
-  fast: ["鸟族", "怪鸟类", "夜枭", "啮齿族", "狗头人", "月兔", "镰鼬", "卡玛佐兹", "天狗", "鸡蛇族", "半身人", "蝇魔", "炉蚜", "蜻蛉族", "杜鹃族", "貔貅", "飞棍", "蜂鸟"],
-  cold: ["蜥蜴人", "怪爬虫类", "蛇人", "梅杜莎", "龟族", "蛙族", "蝾螈族", "河童", "鱼人", "人鱼", "鲛人", "怪鱼类", "斯库拉", "甲壳族", "海马族", "棘皮族", "群居虫人", "独居虫人", "怪虫类", "双生螳螂", "阿拉克涅", "百足氏", "蝎罗氏", "绒虫族", "星繭族", "宝箱怪", "沙虫族", "蜚蠊族", "蜃族", "灯笼鱼族", "避役族", "腔棘鱼", "阳螺", "蜾捻族"],
-  absorb: ["妖精", "怪植类", "爱那温", "怪蕈类", "玛坦戈", "华根蕴果", "禾灵", "景天族", "米戈", "史萊姆", "修格斯", "菌毒族", "海蛞蝓族", "水母族", "触手怪", "巴洛美兹"],
-  spirit: ["仙鹤", "穹鹏族", "西方龙", "海德拉", "东方龙", "羽蛇", "麒麟", "凤凰", "白泽", "帝江", "圣甲虫", "渊蛟族", "金蝉族", "卡邦克尔", "脉望", "天使", "恶魔", "宁芙", "夢貘", "图帕", "律灵", "媚魔", "夢魔", "眼魔", "摩羯", "伊斯族"],
-  inert: ["石像鬼", "烛灵", "人偶", "魔像", "墨灵", "宝石人", "奈米丛族", "元素灵", "灯神", "影魔", "活体铠甲", "核焰族", "电子幽灵", "镜灵", "反迷因体", "高维体", "廷达洛斯猎犬"],
+  fast: ["鸟族", "怪鸟类", "夜枭", "啮齿族", "狗头人", "月兔", "镰鼬", "卡玛佐兹", "天狗", "鸡蛇族", "半身人", "蝇魔", "炉蚜", "蜻蛉族", "杜鹃族", "貔貅", "飞棍", "蜂鸟", "翼人", "蚊族", "独角兔"],
+  cold: ["蜥蜴人", "怪爬虫类", "蛇人", "梅杜莎", "龟族", "蛙族", "蝾螈族", "河童", "鱼人", "人鱼", "鲛人", "怪鱼类", "斯库拉", "甲壳族", "海马族", "棘皮族", "群居虫人", "独居虫人", "怪虫类", "双生螳螂", "阿拉克涅", "百足氏", "蝎罗氏", "绒虫族", "星繭族", "宝箱怪", "沙虫族", "蜚蠊族", "蜃族", "灯笼鱼族", "避役族", "腔棘鱼", "阳螺", "蜾捻族", "足具虫族", "蚯蚓族", "本耶普", "卡律布狄斯"],
+  absorb: ["妖精", "怪植类", "爱那温", "怪蕈类", "玛坦戈", "华根蕴果", "禾灵", "景天族", "米戈", "史萊姆", "修格斯", "菌毒族", "海蛞蝓族", "水母族", "触手怪", "巴洛美兹", "太岁", "黑森幼体"],
+  spirit: ["仙鹤", "穹鹏族", "西方龙", "海德拉", "东方龙", "羽蛇", "麒麟", "凤凰", "白泽", "帝江", "圣甲虫", "渊蛟族", "金蝉族", "卡邦克尔", "脉望", "天使", "恶魔", "宁芙", "夢貘", "图帕", "律灵", "媚魔", "夢魔", "眼魔", "摩羯", "伊斯族", "单卡拉比族", "八咫乌"],
+  inert: ["石像鬼", "烛灵", "人偶", "魔像", "墨灵", "宝石人", "奈米丛族", "元素灵", "灯神", "影魔", "活体铠甲", "核焰族", "电子幽灵", "镜灵", "反迷因体", "高维体", "廷达洛斯猎犬", "飞天水螅"],
 });
 const BUILTIN_METABOLISM_TYPE = Object.freeze(Object.fromEntries(Object.entries(BUILTIN_METABOLISM_GROUPS).flatMap(([type, races]) => races.map((race) => [race, type]))));
-const BUILTIN_SOLITARY_RACES = Object.freeze(new Set(["原兽族", "独居虫人", "阿拉克涅", "蝎罗氏", "百足氏", "双生螳螂", "圣甲虫", "怪虫类", "蛇人", "梅杜莎", "龟族", "鸡蛇族", "怪爬虫类", "乌尔萨", "棘甲族", "蜻蛉族", "脉望", "杜鹃族", "蜃族", "灯笼鱼族", "避役族", "渊蛟族", "反迷因体", "高维体", "斯库拉", "西方龙", "海德拉", "沙虫族", "穹鹏族", "宝箱怪", "眼魔", "影魔", "灯神", "独角兽", "凤凰", "斯芬克斯", "鵺", "雪族", "夢貘", "石像鬼", "怪植类", "爱那温", "华根蕴果", "夜枭", "枭熊", "蜂鸟", "腔棘鱼", "蜾捻族", "廷达洛斯猎犬"]));
-const BUILTIN_AQUATIC_RACES = Object.freeze(new Set(["赛尔克族", "鲸豚族", "赛壬", "企鹅族", "蜻蛉族", "蛙族", "蝾螈族", "河童", "鱼人", "人鱼", "鲛人", "怪鱼类", "斯库拉", "甲壳族", "海马族", "棘皮族", "海蛞蝓族", "水母族", "蜃族", "灯笼鱼族", "渊蛟族", "宁芙", "腔棘鱼", "阳螺", "摩羯"]));
+const BUILTIN_SOLITARY_RACES = Object.freeze(new Set(["原兽族", "独居虫人", "阿拉克涅", "蝎罗氏", "百足氏", "双生螳螂", "圣甲虫", "怪虫类", "蛇人", "梅杜莎", "龟族", "鸡蛇族", "怪爬虫类", "乌尔萨", "棘甲族", "蜻蛉族", "脉望", "杜鹃族", "蜃族", "灯笼鱼族", "避役族", "渊蛟族", "反迷因体", "高维体", "斯库拉", "西方龙", "海德拉", "沙虫族", "穹鹏族", "宝箱怪", "眼魔", "影魔", "灯神", "独角兽", "凤凰", "斯芬克斯", "鵺", "雪族", "夢貘", "石像鬼", "怪植类", "爱那温", "华根蕴果", "夜枭", "枭熊", "蜂鸟", "腔棘鱼", "蜾捻族", "廷达洛斯猎犬", "太岁", "飞天水螅", "冢雉族", "本耶普", "单卡拉比族", "卡律布狄斯", "凯尔派", "独角兔", "八咫乌"]));
+const BUILTIN_AQUATIC_RACES = Object.freeze(new Set(["赛尔克族", "鲸豚族", "赛壬", "企鹅族", "蜻蛉族", "蛙族", "蝾螈族", "河童", "鱼人", "人鱼", "鲛人", "怪鱼类", "斯库拉", "甲壳族", "海马族", "棘皮族", "海蛞蝓族", "水母族", "蜃族", "灯笼鱼族", "渊蛟族", "宁芙", "腔棘鱼", "阳螺", "摩羯", "河狸族", "足具虫族", "本耶普", "单卡拉比族", "卡律布狄斯", "凯尔派"]));
 
 /**
  * 外口布局（1.6.0／1.7.6 扩充尿生殖共道）：产道从哪个口出来。只决定外阴画面、肛交算不算产道、提示词里的一句话，不改子宫与产道的形状（各族共用）。
@@ -1760,12 +1927,13 @@ const BUILTIN_OUTLET_LAYOUT_GROUPS = Object.freeze({
   urogenital: [
     // 非管状尿生殖共道（1.7.6）：非灵长类胎盘哺乳兽形、半人兽躯、有蹄类、大型食肉类、鳍足与鲸目、厚皮与贫齿类
     "怪兽类", "半人马", "半人鹿", "半人驼", "赛尔克族", "鲸豚族", "米诺陶族", "萨堤尔族", "豕族",
-    "乌尔萨", "洪兽族", "尼米亚族", "地狱犬", "夢貘", "棘甲族", "独角兽", "天马", "空鲸",
+    "乌尔萨", "洪兽族", "尼米亚族", "地狱犬", "夢貘", "棘甲族", "独角兽", "天马", "空鲸", "河狸族", "凯尔派",
   ],
   cloaca: ["袋兽族", "原兽族", "鸟族", "怪鸟类", "仙鹤", "夜枭", "鸡蛇族", "赛壬", "陆行鸟", "企鹅族", "杜鹃族", "飞棍", "蜂鸟", "沙虫族", "蜥蜴人", "怪爬虫类", "恐龙族", "怪蕈类", "海蛞蝓族", "龟族", "甲壳族", "宝箱怪", "阿拉克涅", "百足氏", "天狗", "深潜者", "拜亚基", "修格斯", "狗头人", "人鱼", "鱼人", "鲛人", "怪鱼类", "腔棘鱼", "阳螺", "斯库拉", "绒虫族", "蛇人", "蛙族", "蝾螈族", "眼魔", "水母族", "棘皮族", "河童", "梅杜莎", "蝎罗氏", "蜃族", "灯笼鱼族", "避役族", "帝江", "摩羯", "史萊姆", "菌毒族", "烛灵", "图帕", "奈米丛族", "元素灵", "影魔", "活体铠甲", "灰人", "反迷因体", "高维体", "廷达洛斯猎犬",
+    "太岁", "黑森幼体", "飞天水螅", "足具虫族", "蚯蚓族", "冢雉族", "本耶普", "单卡拉比族", "卡律布狄斯",
     // 奇美拉系 8 族（鸡蛇族已在上面）：下半身照有袋类的袋鼠型外口（使用者 2026-11-28／1.7.4 补貔貅）
     "奇美拉", "鵺", "狮鹫", "斯芬克斯", "白泽", "麒麟", "枭熊", "貔貅"],
-  tube: ["鬣狗族", "怪植类", "爱那温", "群居虫人", "怪虫类", "独居虫人", "双生螳螂", "蝇魔", "蜚蠊族", "触手怪", "米戈", "炉蚜", "海马族", "蜻蛉族", "脉望", "金蝉族", "蜾捻族"],
+  tube: ["鬣狗族", "怪植类", "爱那温", "群居虫人", "怪虫类", "独居虫人", "双生螳螂", "蝇魔", "蜚蠊族", "触手怪", "米戈", "炉蚜", "海马族", "蜻蛉族", "脉望", "金蝉族", "蜾捻族", "蚊族"],
 });
 const BUILTIN_OUTLET_LAYOUT = Object.freeze(Object.fromEntries(Object.entries(BUILTIN_OUTLET_LAYOUT_GROUPS).flatMap(([layout, races]) => races.map((race) => [race, layout]))));
 
@@ -1775,7 +1943,7 @@ const BUILTIN_OUTLET_LAYOUT = Object.freeze(Object.fromEntries(Object.entries(BU
  */
 const BUILTIN_CANAL_TEXTURE_GROUPS = Object.freeze({
   "叶脉（植物的叶脉与纤维）": ["怪植类", "爱那温", "华根蕴果", "禾灵", "景天族", "巴洛美兹"],
-  "菌褶（蕈伞下的菌褶）": ["怪蕈类", "玛坦戈", "菌毒族"],
+  "菌褶（蕈伞下的菌褶）": ["怪蕈类", "玛坦戈", "菌毒族", "黑森幼体"],
   "鳞衬（内壁衬着细鳞）": ["西方龙", "东方龙", "海德拉", "麒麟", "渊蛟族"],
   "晶面（矿物或镜面晶面，坚硬冰凉）": ["石像鬼", "魔像", "宝石人", "镜灵", "高维体"],
   "蜡滴（温热的蜡质）": ["烛灵"],
@@ -1783,7 +1951,7 @@ const BUILTIN_CANAL_TEXTURE_GROUPS = Object.freeze({
   "墨晕（晕开的墨色）": ["墨灵"],
   "金属格（细密的金属网格）": ["奈米丛族"],
   "像素（数据化的像素与扫描线）": ["电子幽灵"],
-  "影纹（流动的影子）": ["影魔", "反迷因体", "廷达洛斯猎犬"],
+  "影纹（流动的影子）": ["影魔", "反迷因体", "廷达洛斯猎犬", "飞天水螅"],
 });
 const BUILTIN_CANAL_TEXTURE = Object.freeze(Object.fromEntries(Object.entries(BUILTIN_CANAL_TEXTURE_GROUPS).flatMap(([texture, races]) => races.map((race) => [race, texture]))));
 
@@ -1805,8 +1973,8 @@ export function getRaceOutletLayout(race, bloodline = null, motherRace = null, m
  * 孕夫的两种外口由注册流程另行提供。此处只列种族选项，身体转化也使用这份列表。
  */
 const EXTRA_OUTLET_OPTIONS = Object.freeze({
-  urogenital: ["兽耳族", "妖狐", "貓又", "镰鼬", "化狸", "狛犬", "月兔", "卡玛佐兹", "巴洛美兹"],
-  cloaca: ["穹鹏族", "凤凰", "西方龙", "东方龙", "羽蛇", "海德拉", "渊蛟族", "群居虫人", "独居虫人", "怪虫类", "双生螳螂", "蜻蛉族", "伊斯族"],
+  urogenital: ["兽耳族", "妖狐", "貓又", "镰鼬", "化狸", "狛犬", "月兔", "卡玛佐兹", "巴洛美兹", "沙番族", "独角兔"],
+  cloaca: ["穹鹏族", "凤凰", "西方龙", "东方龙", "羽蛇", "海德拉", "渊蛟族", "群居虫人", "独居虫人", "怪虫类", "双生螳螂", "蜻蛉族", "伊斯族", "八咫乌"],
   tube: ["怪虫类", "独居虫人", "飞棍"],
 });
 export const REGISTRY_OUTLET_LAYOUTS = OUTLET_LAYOUTS;
@@ -1839,7 +2007,7 @@ const BUILTIN_SWORD_SUGGESTIONS = Object.freeze({
   地狱犬: { swordTip: "tapered", swordKnot: true, swordLock: true },
   狛犬: { swordTip: "tapered", swordKnot: true, swordLock: true },
   // 马科：喇叭头
-  半人马: { swordTip: "flared" }, 天马: { swordTip: "flared" }, 独角兽: { swordTip: "flared" },
+  半人马: { swordTip: "flared" }, 天马: { swordTip: "flared" }, 独角兽: { swordTip: "flared" }, 凯尔派: { swordTip: "flared" },
   // 鹿、牛、驼：细长尖锥
   半人鹿: { swordTip: "tapered" }, 半人驼: { swordTip: "tapered" }, 米诺陶族: { swordTip: "tapered" },
   // 猫科：冠下倒刺
@@ -1853,18 +2021,18 @@ const BUILTIN_SWORD_SUGGESTIONS = Object.freeze({
   // 龟、恐龙、鸟、鲸豚、鱼、两栖：睾丸在体内
   龟族: { swordScrotum: false }, 恐龙族: { swordScrotum: false }, 鸟族: { swordScrotum: false }, 怪鸟类: { swordScrotum: false },
   仙鹤: { swordScrotum: false }, 夜枭: { swordScrotum: false }, 天狗: { swordScrotum: false }, 赛壬: { swordScrotum: false },
-  陆行鸟: { swordScrotum: false }, 企鹅族: { swordScrotum: false }, 杜鹃族: { swordScrotum: false }, 蜂鸟: { swordScrotum: false }, 鲸豚族: { swordScrotum: false },
+  陆行鸟: { swordScrotum: false }, 企鹅族: { swordScrotum: false }, 杜鹃族: { swordScrotum: false }, 蜂鸟: { swordScrotum: false }, 冢雉族: { swordScrotum: false }, 八咫乌: { swordScrotum: false }, 鲸豚族: { swordScrotum: false },
   人鱼: { swordScrotum: false }, 鱼人: { swordScrotum: false }, 怪鱼类: { swordScrotum: false }, 腔棘鱼: { swordScrotum: false }, 摩羯: { swordScrotum: false }, 深潜者: { swordScrotum: false }, 灯笼鱼族: { swordScrotum: false },
-  蛙族: { swordScrotum: false }, 蝾螈族: { swordScrotum: false }, 河童: { swordScrotum: false },
+  蛙族: { swordScrotum: false }, 蝾螈族: { swordScrotum: false }, 河童: { swordScrotum: false }, 本耶普: { swordScrotum: false },
   // 龙：一节节的棱环，鳞下藏着
   西方龙: { swordShaft: "ridged", swordScrotum: false }, 东方龙: { swordShaft: "ridged", swordScrotum: false }, 海德拉: { swordShaft: "ridged", swordScrotum: false }, 渊蛟族: { swordShaft: "ridged", swordScrotum: false },
   // 触手：能弯、会自己动的尖剑
-  触手怪: { swordTip: "tapered", swordShaft: "tentacle", swordScrotum: false }, 斯库拉: { swordTip: "tapered", swordShaft: "tentacle", swordScrotum: false },
+  触手怪: { swordTip: "tapered", swordShaft: "tentacle", swordScrotum: false }, 斯库拉: { swordTip: "tapered", swordShaft: "tentacle", swordScrotum: false }, 卡律布狄斯: { swordTip: "tapered", swordShaft: "tentacle", swordScrotum: false },
   // 虫：分节的棱环
   群居虫人: { swordShaft: "ridged", swordScrotum: false }, 独居虫人: { swordShaft: "ridged", swordScrotum: false }, 怪虫类: { swordShaft: "ridged", swordScrotum: false },
   蜚蠊族: { swordShaft: "ridged", swordScrotum: false }, 蝇魔: { swordShaft: "ridged", swordScrotum: false }, 双生螳螂: { swordShaft: "ridged", swordScrotum: false },
   蜻蛉族: { swordShaft: "ridged", swordScrotum: false }, 脉望: { swordShaft: "ridged", swordScrotum: false }, 金蝉族: { swordShaft: "ridged", swordScrotum: false },
-  飞棍: { swordShaft: "ridged", swordScrotum: false }, 蜾捻族: { swordShaft: "ridged", swordScrotum: false },
+  飞棍: { swordShaft: "ridged", swordScrotum: false }, 蜾捻族: { swordShaft: "ridged", swordScrotum: false }, 蚊族: { swordShaft: "ridged", swordScrotum: false },
 });
 
 /** 种族的剑外形建议；混血取占比最大的那一族，没有建议回传空物件 */
