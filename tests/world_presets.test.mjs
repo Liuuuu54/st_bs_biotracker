@@ -1,15 +1,16 @@
-// 世界观预设快捷（1.7.4）：9 组世界观名录＋配套药单完整度与套用／追加逻辑。
+// 世界观预设快捷（1.7.4／180 族扩编）：13 组世界观名录＋配套药单完整度与套用／追加逻辑。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { ALL_BUILTIN_RACES, DERIVED_TYPE_RACES, RACE_CATALOG_SELECTION_VERSION } from '../scripts/race_config.js';
-import { normalizeDrugCatalog } from '../scripts/repro_effects.js';
+import { REPRO_EFFECTS, normalizeDrugCatalog } from '../scripts/repro_effects.js';
 import { sanitizeCardSettings } from '../scripts/card_settings.js';
-import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, getWorldPreset } from '../scripts/world_presets.js';
+import { PRESET_REPRODUCTIVE_KEYS, WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from '../scripts/world_presets.js';
 
-test('9 组世界观预设全部有效：种族、衍生与药单无拼写错误、无丢弃、无重复', () => {
-  assert.equal(WORLD_PRESETS.length, 9);
+test('13 组世界观预设全部有效：种族、衍生与药单无拼写错误、无丢弃、无重复，并完整覆盖 180 族', () => {
+  assert.equal(WORLD_PRESETS.length, 13);
+  const coveredRaces = new Set();
   const ids = new Set();
   const labels = new Set();
   for (const preset of WORLD_PRESETS) {
@@ -19,12 +20,27 @@ test('9 组世界观预设全部有效：种族、衍生与药单无拼写错误
     labels.add(preset.label);
     assert.ok(preset.summary.length > 0, `${preset.id} 应有说明`);
     assert.ok(preset.races.length > 0, `${preset.id} 应至少含 1 个种族`);
-    assert.ok(preset.derivedTypes.length > 0, `${preset.id} 应至少含 1 个衍生`);
-    assert.ok(preset.drugs.length >= 8, `${preset.id} 应有配套药单`);
+    if (preset.realisticWorld) {
+      assert.deepEqual(preset.races, ['人类']);
+      assert.deepEqual(preset.derivedTypes, []);
+      for (const drug of preset.drugs) {
+        for (const eff of drug.effects) {
+          assert.equal(REPRO_EFFECTS[eff.effect]?.realistic, true, `${preset.id} 药物 ${drug.name} 不应含非写实效果 ${eff.effect}`);
+        }
+      }
+    } else {
+      assert.ok(preset.derivedTypes.length > 0, `${preset.id} 应至少含 1 个衍生`);
+    }
+    if (preset.reproductiveDrugs) {
+      assert.ok(preset.drugs.length >= 8, `${preset.id} 应有配套药单`);
+    } else {
+      assert.equal(preset.drugs.length, 0, `${preset.id} 禁用生殖药物时应为空药单`);
+    }
     assert.equal(new Set(preset.races).size, preset.races.length, `${preset.id} 种族不重复`);
     assert.equal(new Set(preset.derivedTypes).size, preset.derivedTypes.length, `${preset.id} 衍生不重复`);
     for (const race of preset.races) {
       assert.ok(ALL_BUILTIN_RACES.includes(race), `${preset.id} 含未收录种族：${race}`);
+      coveredRaces.add(race);
     }
     for (const derived of preset.derivedTypes) {
       assert.ok(DERIVED_TYPE_RACES.includes(derived), `${preset.id} 含未收录衍生：${derived}`);
@@ -35,7 +51,90 @@ test('9 组世界观预设全部有效：种族、衍生与药单无拼写错误
       assert.equal(normalizedDrugs[i].name, preset.drugs[i].name, `${preset.id} 药名不应被截断`);
       assert.equal(normalizedDrugs[i].effects.length, preset.drugs[i].effects.length, `${preset.id} ${preset.drugs[i].name} 效果不应丢失`);
     }
+    assert.deepEqual(Object.keys(preset.reproductiveSettings), [...PRESET_REPRODUCTIVE_KEYS], `${preset.id} 应含完整的 7 项世界科技／魔药上限`);
   }
+  const missing = ALL_BUILTIN_RACES.filter((race) => !coveredRaces.has(race));
+  assert.deepEqual(missing, [], `仍有内置种族未被任何世界观预设覆盖：${missing.join('、')}`);
+});
+
+test('新增两组世界观预设：暗黑克系地城自救药薄弱、后启示录动物园无人类无怪X类无兽化', () => {
+  const eldritch = getWorldPreset('eldritch_dungeon');
+  assert.ok(eldritch);
+  for (const race of ['怪兽类', '怪鸟类', '怪鱼类', '怪爬虫类', '怪虫类', '怪植类', '怪蕈类', '黑森幼体', '飞天水螅', '伊斯族', '廷达洛斯猎犬']) {
+    assert.ok(eldritch.races.includes(race), `eldritch_dungeon 应包含 ${race}`);
+  }
+  const byName = Object.fromEntries(eldritch.drugs.map((d) => [d.name, d]));
+  assert.equal(byName['劣质防孕苦草'].effects[0].strength, 'light');
+  assert.equal(byName['稀释事后苦水'].effects[0].strength, 'light');
+  assert.equal(byName['残缺落胎毒汤'].effects[0].strength, 'light');
+  assert.equal(byName['黑山羊丰饶圣乳'].effects[0].strength, 'strong');
+  assert.equal(byName['巢穴固胎囊液'].effects[0].strength, 'strong');
+
+  const zoo = getWorldPreset('post_apoc_zoo');
+  assert.ok(zoo);
+  assert.equal(zoo.races.includes('人类'), false, '后启示录动物园不含人类');
+  assert.equal(zoo.races.some((r) => /^怪.+类$/.test(r)), false, '后启示录动物园不含怪X类');
+  assert.equal(zoo.derivedTypes.includes('兽化'), false, '无人类不需要兽化');
+  assert.ok(zoo.races.includes('河狸族') && zoo.races.includes('沙番族') && zoo.races.includes('冢雉族') && zoo.races.includes('本耶普'));
+
+  const west = getWorldPreset('western_fantasy');
+  const westDrugs = Object.fromEntries(west.drugs.map((d) => [d.name, d]));
+  assert.equal(westDrugs['神殿丰饶圣水'].effects[0].strength, 'strong');
+  assert.equal(westDrugs['教会护胎圣膏'].effects[0].strength, 'strong');
+  assert.equal(westDrugs['女巫月光避孕茶'].effects[0].strength, 'light');
+  assert.equal(westDrugs['暗巷落胎苦汤'].effects[0].strength, 'light');
+
+  const realistic = getWorldPreset('realistic_modern');
+  assert.ok(realistic);
+  assert.equal(WORLD_PRESETS[0].id, 'realistic_modern', '现代写实应置顶为第一项');
+  assert.equal(realistic.realisticWorld, true);
+  assert.equal(getWorldPreset('western_fantasy').realisticWorld, false);
+  assert.deepEqual(realistic.races, ['人类']);
+  assert.deepEqual(realistic.derivedTypes, []);
+
+  const historical = getWorldPreset('realistic_historical');
+  assert.ok(historical);
+  assert.equal(WORLD_PRESETS[1].id, 'realistic_historical', '古代写实／历史剧紧接现代写实之后');
+  assert.equal(historical.realisticWorld, true);
+  assert.equal(historical.reproductiveDrugs, false, '历史剧关闭生殖药物，民间偏方仅作迷信叙事');
+  assert.deepEqual(historical.drugs, []);
+  assert.equal(historical.reproductiveSettings.condomCapacity, 0);
+  assert.equal(historical.reproductiveSettings.condomReliability, 0);
+  assert.equal(historical.reproductiveSettings.pillReliability, 0);
+  assert.equal(historical.reproductiveSettings.emergencyEffectiveness, 0);
+  assert.equal(historical.reproductiveSettings.ovulationExtraEggsMax, 0);
+  assert.deepEqual(applyDrugCatalogPreset([{ name: '旧药', description: '旧', effects: [{ effect: 'pill', strength: 'normal' }], days: 30 }], 'realistic_historical', { mode: 'replace' }), []);
+});
+
+test('套用生殖世界基准预设：只改 7 项世界科技与魔药上限，保留契合度、精方存量与滞育手感', () => {
+  const custom = {
+    condomCapacity: 50,
+    condomReliability: 0.95,
+    intimacyHalfLifeDays: 180,
+    intimacyBaseline: 5,
+    sireReserveHalfLifeHours: 24,
+    sireReserveDrain: 0.25,
+    diapauseRate: 0.5,
+  };
+  const eldritchRepro = applyReproductiveSettingsPreset(custom, 'eldritch_dungeon');
+  assert.equal(eldritchRepro.condomReliability, 0.45);
+  assert.equal(eldritchRepro.emergencyEffectiveness, 0.35);
+  assert.equal(eldritchRepro.pillReliability, 0.6);
+  assert.equal(eldritchRepro.ovulationExtraEggsMax, 5);
+  assert.equal(eldritchRepro.twinningMaxMultiplier, 8);
+  assert.equal(eldritchRepro.chimeraMaxMultiplier, 10);
+  // 通用手感参数不被覆盖
+  assert.equal(eldritchRepro.intimacyHalfLifeDays, 180);
+  assert.equal(eldritchRepro.intimacyBaseline, 5);
+  assert.equal(eldritchRepro.sireReserveHalfLifeHours, 24);
+  assert.equal(eldritchRepro.sireReserveDrain, 0.25);
+  assert.equal(eldritchRepro.diapauseRate, 0.5);
+
+  const zooRepro = applyReproductiveSettingsPreset(custom, 'post_apoc_zoo');
+  assert.equal(zooRepro.condomCapacity, 0);
+  assert.equal(zooRepro.condomReliability, 0);
+  assert.equal(zooRepro.diapauseRate, 0.5);
+  assert.equal(applyReproductiveSettingsPreset(custom, 'nonexistent'), null);
 });
 
 test('套用与追加世界观名录预设：覆盖清掉旧项，追加保留现有勾选与自订物种并去重', () => {

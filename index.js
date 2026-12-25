@@ -170,7 +170,7 @@ import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts
 import { getEggQualityTier } from './scripts/egg_quality.js';
 import { countPouchedEggs, describeEggCare, getDisclosedFetusSex, getEggRemainingDays } from './scripts/egg_incubation.js';
 import { DEFAULT_DRUG_CATALOG, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
-import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, getWorldPreset } from './scripts/world_presets.js';
+import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
 import { getPsyStressInitByLevel, listSnapshotCharacterTimeline, normalizeNarrativeDensity, normalizeNarrativeStyle } from './scripts/state.js';
@@ -2802,8 +2802,13 @@ function updateWorldPresetHints() {
   const worldHint = document.getElementById('bs-bt-world-preset-hint');
   if (worldSelect instanceof HTMLSelectElement && worldHint) {
     const preset = getWorldPreset(worldSelect.value);
+    const repro = preset?.reproductiveSettings;
+    const condomText = !repro ? '' : (repro.condomReliability <= 0 ? '无保险套' : `套子可靠度 ${Math.round(repro.condomReliability * 100)}%`);
+    const drugLabel = !preset ? '' : (preset.drugs.length === 0 ? '无药单' : `${preset.drugs.length} 种药`);
     worldHint.textContent = preset
-      ? `${preset.summary}（${preset.races.length} 族＋${preset.derivedTypes.length} 衍生＋${preset.drugs.length} 种药）`
+      ? (preset.realisticWorld
+        ? `${preset.summary}（写实世界＋${drugLabel}｜${condomText}）`
+        : `${preset.summary}（${preset.races.length} 族＋${preset.derivedTypes.length} 衍生＋${drugLabel}｜${condomText}）`)
       : '';
   }
   const drugSelect = document.getElementById('bs-bt-drug-preset-select');
@@ -2811,7 +2816,9 @@ function updateWorldPresetHints() {
   if (drugSelect instanceof HTMLSelectElement && drugHint) {
     const preset = getWorldPreset(drugSelect.value);
     drugHint.textContent = preset
-      ? `${preset.summary}（含 ${preset.drugs.length} 种药：${preset.drugs.map((d) => d.name).join('、')}）`
+      ? (preset.drugs.length === 0
+        ? `${preset.summary}（空药单：无任何有效生殖药物）`
+        : `${preset.summary}（含 ${preset.drugs.length} 种药：${preset.drugs.map((d) => d.name).join('、')}）`)
       : '';
   }
 }
@@ -2825,8 +2832,10 @@ function renderWorldPresetSelects() {
       const option = document.createElement('option');
       option.value = preset.id;
       option.textContent = id === 'bs-bt-drug-preset-select'
-        ? `${preset.label}（${preset.drugs.length} 种药）`
-        : `${preset.label}（${preset.races.length} 族 / ${preset.derivedTypes.length} 衍生）`;
+        ? `${preset.label}（${preset.drugs.length === 0 ? '无药单' : `${preset.drugs.length} 种药`}）`
+        : (preset.realisticWorld
+          ? `${preset.label}（写实世界${preset.drugs.length === 0 ? '・无药' : ''}）`
+          : `${preset.label}（${preset.races.length} 族 / ${preset.derivedTypes.length} 衍生）`);
       select.appendChild(option);
     }
   }
@@ -2872,11 +2881,8 @@ function renderWorldModeControls(ctx, globalSettings, settings) {
   if (selectAll) selectAll.disabled = realistic;
   const clearAll = document.getElementById('bs-bt-race-catalog-clear-all');
   if (clearAll) clearAll.disabled = realistic;
-  const presetBar = document.getElementById('bs-bt-world-preset-bar');
-  if (presetBar) {
-    presetBar.classList.toggle('is-disabled', realistic);
-    presetBar.querySelectorAll('select, input, button').forEach((node) => { node.disabled = realistic; });
-  }
+  const appendPreset = document.getElementById('bs-bt-world-preset-append');
+  if (appendPreset) appendPreset.disabled = realistic;
   const source = document.getElementById('bs-bt-world-mode-source');
   if (source) source.textContent = `写实世界来源：${getSettingSource(ctx, globalSettings, 'realisticWorld')}；特殊工具来源：${getSettingSource(ctx, globalSettings, 'specialTools')}。${realistic ? '名录在写实世界下不会送出。' : ''}`;
 }
@@ -14198,6 +14204,7 @@ async function ensureModal(ctx) {
     const withDrugs = document.getElementById('bs-bt-world-preset-with-drugs');
     const syncDrugs = !(withDrugs instanceof HTMLInputElement) || withDrugs.checked;
     const patch = { raceCatalogSelection: nextSelection };
+    if (mode !== 'append') patch.realisticWorld = preset.realisticWorld === true;
     let drugCount = 0;
     if (syncDrugs) {
       const baseDrugs = Array.isArray(settings?.drugCatalog) ? settings.drugCatalog : DEFAULT_DRUG_CATALOG;
@@ -14207,10 +14214,21 @@ async function ensureModal(ctx) {
         drugCount = nextDrugs.length;
         drugEditorDirty = false;
       }
+      if (mode !== 'append') {
+        const nextRepro = applyReproductiveSettingsPreset(settings?.reproductiveSettings, preset.id);
+        if (nextRepro) patch.reproductiveSettings = nextRepro;
+        patch.specialTools = {
+          ...normalizeSpecialTools(settings?.specialTools),
+          reproductiveDrugs: preset.reproductiveDrugs !== false,
+        };
+      }
     }
     await saveEncyclopediaPatch(ctx, patch);
+    const drugToast = syncDrugs
+      ? `、${drugCount === 0 ? '无药单（禁用生殖药物）' : `${drugCount} 种药`}${mode !== 'append' ? '与避孕／魔药基准' : ''}`
+      : '';
     globalThis.toastr?.success?.(
-      `[BS BioTracker] 已${mode === 'append' ? '追加' : '套用'}「${preset.label}」：${nextSelection.races.length} 族、${nextSelection.derivedTypes.length} 衍生${syncDrugs ? `、${drugCount} 种药` : ''}。`,
+      `[BS BioTracker] 已${mode === 'append' ? '追加' : '套用'}「${preset.label}」：${preset.realisticWorld && mode !== 'append' ? '写实世界' : `${nextSelection.races.length} 族、${nextSelection.derivedTypes.length} 衍生`}${drugToast}。`,
     );
   });
   document.getElementById('bs-bt-world-preset-select')?.addEventListener('change', updateWorldPresetHints);
