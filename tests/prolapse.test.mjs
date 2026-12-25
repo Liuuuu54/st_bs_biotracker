@@ -4,7 +4,7 @@ import test, { afterEach } from 'node:test';
 
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
-import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getSwordProlapseStrain } from '../scripts/prolapse.js';
+import { applyDeliveryProlapse, applyProlapseTick, describeProlapse, getProlapseFirstStageFactor, getProlapseGrade, getProlapseUrineFactor, getPushProlapseStrain, getSwordProlapseStrain } from '../scripts/prolapse.js';
 import { resolveLaborPhaseHours } from '../scripts/tools.js';
 
 const REAL_RANDOM = Math.random;
@@ -31,17 +31,12 @@ test('单纯宫压高不会脱：满宫压撑一整天仍是 0', () => {
 
 test('第二产程用力：宫压 ≥ 66% 才加重，疲劳越高越快；没用力时回复', () => {
   const profile = (extra = {}) => ({ base: { stage: '第二产程', prolapse: 0, ...extra }, experience: {} });
-  const low = profile();
-  applyProlapseTick(low, { hours: 2, pressureRatio: 0.6, pushing: true });
-  assert.equal(low.base.prolapse, 0);
-  const high = profile();
-  applyProlapseTick(high, { hours: 2, pressureRatio: 1, pushing: true });
-  near(high.base.prolapse, 0.1, 1e-9);
-  const tired = profile();
-  applyProlapseTick(tired, { hours: 2, pressureRatio: 1, pushing: true, pushFatigue: 100 });
-  near(tired.base.prolapse, 0.2, 1e-9);
+  const push = (input) => { const p = profile(); applyProlapseTick(p, { hours: 0, strain: getPushProlapseStrain(input) }); return p.base.prolapse; };
+  assert.equal(push({ hours: 2, pressureRatio: 0.6 }), 0);
+  near(push({ hours: 2, pressureRatio: 1 }), 0.1, 1e-9);
+  near(push({ hours: 2, pressureRatio: 1, fatigueHours: 200 }), 0.2, 1e-9);
   const resting = profile({ prolapse: 1 });
-  applyProlapseTick(resting, { hours: 24, pressureRatio: 1, pushing: false });
+  applyProlapseTick(resting, { hours: 24 });
   near(resting.base.prolapse, 0.85, 1e-9);
 });
 

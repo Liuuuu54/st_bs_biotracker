@@ -1,5 +1,5 @@
 // 宫脱（1.6.0）。base.prolapse 是 0–4 的小数：整数部分是分级，小数是往下一级的进度。
-// 来源：第二产程在高宫压（≥ 66%）下用力、阴道娩出、剑比鞘大的插入、剧情（bsRecordExperience prolapse）。单纯宫压高不会脱。
+// 来源：第二产程在高宫压（≥ 66%）下实际用力（歇着不算，胎位越歪越伤）、阴道娩出、剑比鞘大的插入、剧情（bsRecordExperience prolapse）。单纯宫压高不会脱。
 // 回复：分级 III 以下每天自然回一点（臀部增长倾向越高越快、种族恢复系数越大越慢）；
 // III 以上要先推回（reduce），托住（support）期间来源减半、回复加倍、III 以上也能慢慢回；修复（repair）归零但要休养。
 // 孕中期起子宫大到卡在骨盆上方，分级最多显示 II，累积照算，生完才掉出来。
@@ -33,7 +33,8 @@ const clamp = (value, min, max, fallback = min) => {
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
 };
-const round = (value) => Math.round(value * 1000) / 1000;
+// 只清掉浮点尾数；舍入太粗的话，逐小时、逐几分钟推进会和一次推进差出一截
+const round = (value) => Math.round(value * 1e6) / 1e6;
 
 export function getProlapseValue(profile) {
   return clamp(profile?.base?.prolapse, 0, PROLAPSE_MAX, 0);
@@ -87,21 +88,29 @@ export function getProlapseHipFactor(profile) {
 }
 
 /**
- * 每次时间推进：第二产程在高宫压下用力会加重；没在用力的时间自然回复。
- * input：{ hours, now, pressureRatio, pushing, pushFatigue, recoveryCoefficient }
+ * 第二产程用力一段时间加重多少（未乘易脱系数）：0.05 × 宫压比例 ×（1 ＋ 疲劳／100）每小时，宫压未达门槛不算。
+ * fatigueHours 是疲劳对时间的积分（疲劳一直是 100、推 2 小时就是 200）。
+ */
+export function getPushProlapseStrain({ hours = 0, fatigueHours = 0, pressureRatio = 0 } = {}) {
+  const ratio = clamp(pressureRatio, 0, 1, 0);
+  if (ratio < PUSH_PRESSURE_THRESHOLD) return 0;
+  return PUSH_STRAIN_PER_HOUR * ratio * (Math.max(0, hours) + Math.max(0, fatigueHours) / 100);
+}
+
+/**
+ * 每次时间推进：先加上这段时间用力造成的加重，再算没在用力的时间自然回复多少。
+ * input：{ hours, now, strain, recoveryCoefficient }；hours 只含没在用力的时间，strain 是 getPushProlapseStrain 的合计，
+ * 已照用力当下的易脱系数乘过（一次推进可能已经生完、进了产后恢复，不能拿终点的系数去乘）。
  */
 export function applyProlapseTick(profile, input = {}) {
   const hours = Math.max(0, Number(input.hours) || 0);
-  if (!profile?.base || hours <= 0) return { crossed: null, recovered: 0 };
+  if (!profile?.base) return { crossed: null, recovered: 0 };
   const now = Math.max(0, Number(input.now) || 0);
-  const ratio = clamp(input.pressureRatio, 0, 1, 0);
-  const straining = Boolean(input.pushing) && ratio >= PUSH_PRESSURE_THRESHOLD;
-  const raw = straining ? PUSH_STRAIN_PER_HOUR * ratio * (1 + clamp(input.pushFatigue, 0, 100, 0) / 100) * hours : 0;
-  const result = addProlapse(profile, raw, { now });
+  const result = addProlapse(profile, input.strain, { now, scaled: false });
   let recovered = 0;
   const value = getProlapseValue(profile);
   const supported = supportActive(profile, now);
-  if (!input.pushing && value > 0 && (value < OUTSIDE || supported)) {
+  if (hours > 0 && value > 0 && (value < OUTSIDE || supported)) {
     const coefficient = Math.max(0.1, Number(input.recoveryCoefficient) || 1);
     const perDay = DAILY_RECOVERY * getProlapseHipFactor(profile) / coefficient * (supported ? 2 : 1);
     // 没托住时自然回复停在 III 以下，不会把外翻的自己缩回去

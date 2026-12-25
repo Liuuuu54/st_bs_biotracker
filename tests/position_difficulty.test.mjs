@@ -1,47 +1,48 @@
-// 胎位难度依胚型各自计算；1.1.3 曾把胎转卵生并入卵生那一段，却被前面胎转卵生的专属分支挡住、从未生效。
+// 1.8.0：各胚型共用一套胎位公式，只看身体长轴偏离产道几度；后果分到时间、疼痛、疲劳与宫脱。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { calculatePositionDifficulty } from '../scripts/tools.js';
+import { calculatePositionDifficulty, getLaborObstruction, getPositionSkew, POSITION_SKEW_EFFECTS } from '../scripts/tools.js';
 
-const at = (embryoType, angle) => calculatePositionDifficulty(angle, { embryoType, race: '人类' });
+const TYPES = ['胎生', '卵胎生', '卵生', '胎转卵生'];
+const skew = (embryoType, angle) => getPositionSkew(angle, { embryoType, race: '人类' });
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`);
 
-test('胎生：头位 1、臀位 1.5、横位 2、斜位 1.33', () => {
-  assert.deepEqual([0, 180, 90, 45].map((a) => at('胎生', a)), [1, 1.5, 2, 1.33]);
-});
-
-test('卵胎生：正头位 1、略偏 1.25，臀位与横位比胎生略重', () => {
-  assert.deepEqual([0, 10, 180, 170, 90, 80].map((a) => at('卵胎生', a)), [1, 1.25, 1.5, 1.75, 2, 2.25]);
-});
-
-test('卵生：头尾对称都是 1，只有横放较难', () => {
-  assert.deepEqual([0, 180, 90, 45].map((a) => at('卵生', a)), [1, 1, 1.5, 1.33]);
-});
-
-test('胎转卵生：头尾对称（头位、臀位 1、横位 1.5），偏离正位超过 5° 每度加 0.075，最高 2.25', () => {
-  assert.deepEqual([0, 3, 180, 357, 90, 270].map((a) => at('胎转卵生', a)), [1, 1, 1, 1, 1.5, 1.5]);
-  assert.equal(at('胎转卵生', 10), 1.375);
-  assert.equal(at('胎转卵生', 190), 1.375, '臀位一侧同样计算');
-  assert.equal(at('胎转卵生', 80), 1.875, '靠近横位时以横位为起点');
-  assert.equal(at('胎转卵生', 45), 2.25);
-  assert.ok(at('胎转卵生', 20) > at('卵生', 20), '比卵生更要求对准');
-});
-
-test('不定型：同一角度与种族得到固定值，落在 1 到 2 之间', () => {
-  const value = at('不定型', 33);
-  assert.equal(at('不定型', 33), value);
-  assert.ok(value >= 1 && value <= 2);
-});
-
-test('横位两侧对称：90° 与 270° 偏同样角度时难度相同（以前 270° 那侧整段偏移了 10°）', () => {
-  for (const embryoType of ['胎生', '卵胎生', '卵生', '胎转卵生']) {
-    for (const offset of [-15, -12, -8, -3, 0, 3, 8, 12, 15, 20]) {
-      assert.equal(at(embryoType, 90 + offset), at(embryoType, 270 + offset), `${embryoType} ${offset}°`);
-      assert.equal(at(embryoType, 90 + offset), at(embryoType, 90 - offset), `${embryoType} ±${offset}°`);
-    }
+test('四种胚型同一套：头朝下与尾朝下都算对正，偏 15° 内是 0，75° 起是 1，中间照比例', () => {
+  for (const type of TYPES) {
+    for (const angle of [0, 15, 165, 180, 195, 345, 360]) near(skew(type, angle), 0);
+    for (const angle of [75, 90, 105, 255, 270, 285]) near(skew(type, angle), 1);
+    for (const angle of [45, 135, 225, 315]) near(skew(type, angle), 0.5);
   }
-  assert.equal(at('卵胎生', 268), 2.0, '正横位 ±5° 内；以前给 2.25');
-  assert.equal(at('卵胎生', 280), 2.25, '略偏；以前给 2.0');
-  assert.equal(at('胎生', 260), 2.0, '以前算成斜位 1.33');
-  assert.equal(at('卵胎生', 290), 1.33, '偏 20° 已出横位范围，与 70° 一样是斜位');
+});
+
+test('越歪越难：从对正转到横放一路不会变轻', () => {
+  for (const type of TYPES) for (let angle = 1; angle <= 90; angle += 1) assert.ok(skew(type, angle) >= skew(type, angle - 1), `${type} ${angle}°`);
+});
+
+test('时间只小幅增加：对正 1.0、斜 45° 1.125、横放 1.25', () => {
+  for (const type of TYPES) [[0, 1], [180, 1], [45, 1.125], [90, 1.25]].forEach(([angle, expected]) => near(calculatePositionDifficulty(angle, { embryoType: type }), expected));
+  assert.equal(POSITION_SKEW_EFFECTS.time, 0.25);
+});
+
+test('不定型没有胎位难易，任何角度都是 1.0', () => {
+  for (let angle = 0; angle < 360; angle += 15) near(calculatePositionDifficulty(angle, { embryoType: '不定型', race: '史萊姆' }), 1);
+});
+
+test('真实分娩的横位卡住：胎生、卵胎生与锁定生胎的胎转卵生；蛋与不定型不卡', () => {
+  const blocked = (embryoType, extra, kind, angle = 90) => getLaborObstruction({
+    base: { stage: '第二产程', isHere: true, race: '人类' }, immune: { realisticLabor: true }, bio: {},
+    pregnant: {
+      effectivePregnantDays: 265, laborPhase: '胎体下降', presentingEmbryoId: 1,
+      fetuses: [{ embryoId: 1, embryoType, tendencyAngle: angle, weight: 1, health: 50, race: '人类', nutrientId: 1, conceivedAtDays: 0, ...extra }],
+      nutrients: [{ id: 1, kind, state: 'active', embryoIds: [1], integrity: 1, reserve: 1 }],
+    },
+  })?.type === 'transverse';
+  assert.equal(blocked('胎生', {}, 'placenta'), true);
+  assert.equal(blocked('卵胎生', {}, 'yolk'), true);
+  assert.equal(blocked('胎转卵生', { shellFate: 'live' }, 'placenta'), true);
+  assert.equal(blocked('胎转卵生', { shellFate: 'live' }, 'placenta', 45), false, '斜位不卡');
+  assert.equal(blocked('胎转卵生', { shellFate: 'egg' }, 'yolk'), false);
+  assert.equal(blocked('卵生', {}, 'yolk'), false);
+  assert.equal(blocked('不定型', {}, 'amorphous'), false);
 });

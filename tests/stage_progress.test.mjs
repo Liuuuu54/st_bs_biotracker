@@ -64,7 +64,7 @@ test('second labor stage shows the exact current phase, including fractional int
     p.pregnant.laborPhase=phase;near(getStageProgress(p).max,max);
   }
   p.pregnant.laborPhase='胎体下降';p.pregnant.fetuses[0].weight=1.5;p.pregnant.fetuses[0].tendencyAngle=180;
-  near(getStageProgress(p).max,2.7);
+  near(getStageProgress(p).max,1.8);p.pregnant.fetuses[0].tendencyAngle=90;near(getStageProgress(p).max,2.25);
   p.pregnant.fetuses=[];near(getStageProgress(p).max,1.2);
 });
 

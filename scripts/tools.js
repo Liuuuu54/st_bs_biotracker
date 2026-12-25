@@ -36,7 +36,7 @@ import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDat
 import { advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
-import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
+import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getSwordProlapseStrain, PROLAPSE_ACTIONS, PROLAPSE_LABELS } from './prolapse.js';
 import { BOON_PAIN_FACTOR, HALO_COMPANY_MINUTES, HALO_STAGE_CHANCE, NEED_BOON_KEYS, NEED_BOON_STAGE_CHANCE, getBoonCareFactor, getBoonConflictKeys, getHaloIntimacyFactor, getHaloTargets, BOON_NEED_FACTOR, BOON_STAGES, SLOW_NEED_KEYS, dropExpiredBoons, hasNeedBoon, isBoonStage, judgeBoonCare, rollBoonMinutes } from './pregnancy_boons.js';
 import { getCompatMultiplier, getIntimacyRanking, getSheathStretch, recordIntimacyInsert, recordIntimacySemen } from './intimacy.js';
 import { clampIndividualBodySize, describeBodySizeFit, getBodySizePaceFactor, normalizeSwordOffset, getAltFormBodySize, getBodySizeSigma, getBodySizeVolumeFactor, getUterusVolumeFactor, resolveBodySize, resolveConceptionWeightRatio } from './body_size.js';
@@ -2011,49 +2011,29 @@ function isTransversePosition(angle) {
 }
 
 
-export function calculatePositionDifficulty(angle, fetus) {
+/** 胎位不正的后果，歪到横放时的幅度；中间照歪斜程度按比例。时间只是次要的一项 */
+export const POSITION_SKEW_EFFECTS = Object.freeze({ time: 0.25, pain: 1.5, fatigue: 0.3, prolapse: 0.5 });
+
+/**
+ * 歪斜程度 0–1：身体长轴偏离产道几度，15° 以内是 0、75° 起是 1。头朝下与尾朝下一样算对正。
+ * 各胚型共用同一条（种族体形千差万别，头臀之分没有意义）；不定型没有胎位可言，固定 0。
+ */
+export function getPositionSkew(angle, fetus) {
+  if (fetus?.embryoType === '不定型') return 0;
   const normalized = wrapAngle(angle);
-  const embryoType = String(fetus?.embryoType || '胎生');
+  const deviation = Math.min(angleDistance(normalized, 0), angleDistance(normalized, 180));
+  return clampNumber((deviation - 15) / 60, 0, 1, 0);
+}
 
-  // 胎转卵生的蛋在体内还在合拢：与卵生一样头尾对称（头位、臀位 1.0、横位 1.5），
-  // 但必须对得很准，偏离最近的正位超过 5° 就每度加 0.075，最高 2.25。
-  // 卵生则只要不是横放就固定 1.33，两者刻意不同，不要并入卵生那一段
-  if (embryoType === '胎转卵生') {
-    const headTail = Math.min(angleDistance(normalized, 0), angleDistance(normalized, 180));
-    const side = Math.min(angleDistance(normalized, 90), angleDistance(normalized, 270));
-    const [baseDifficulty, deviation] = headTail <= side ? [1.0, headTail] : [1.5, side];
-    if (deviation <= 5) return baseDifficulty;
-    return Math.min(2.25, baseDifficulty + ((deviation - 5) * 0.075));
-  }
+/** 第二产程的时间倍率：对正 1.0、横放 1.25 */
+export function calculatePositionDifficulty(angle, fetus) {
+  return 1 + POSITION_SKEW_EFFECTS.time * getPositionSkew(angle, fetus);
+}
 
-  if (embryoType === '不定型') {
-    const race = String(fetus?.race || '人类');
-    const combinedSeed = Math.round(normalized * 1000) + race.charCodeAt(0) + race.charCodeAt(Math.max(0, race.length - 1));
-    const seededValue = ((combinedSeed * 1664525 + 1013904223) % 2147483648) / 2147483648;
-    return 1.0 + seededValue;
-  }
-
-  if (embryoType === '卵胎生') {
-    if ((normalized >= 0 && normalized <= 5) || (normalized >= 355 && normalized <= 360)) return 1.0;
-    if ((normalized >= 0 && normalized <= 15) || (normalized >= 345 && normalized <= 360)) return 1.25;
-    if (normalized >= 175 && normalized <= 185) return 1.5;
-    if (normalized >= 165 && normalized <= 195) return 1.75;
-    if (getTransverseDistance(normalized) <= 5) return 2.0;
-    if (getTransverseDistance(normalized) <= 15) return 2.25;
-    return 1.33;
-  }
-
-  if (embryoType === '卵生') {
-    if ((normalized >= 0 && normalized <= 15) || (normalized >= 345 && normalized <= 360)) return 1.0;
-    if (normalized >= 165 && normalized <= 195) return 1.0;
-    if (getTransverseDistance(normalized) <= 15) return 1.5;
-    return 1.33;
-  }
-
-  if ((normalized >= 0 && normalized <= 15) || (normalized >= 345 && normalized <= 360)) return 1.0;
-  if (normalized >= 165 && normalized <= 195) return 1.5;
-  if (getTransverseDistance(normalized) <= 15) return 2.0;
-  return 1.33;
+/** 先露胎的歪斜程度；没有先露胎时 0 */
+function getPresentingSkew(profile) {
+  const lead = getPresentingFetus(profile?.pregnant);
+  return lead ? getPositionSkew(Number.isFinite(Number(lead.tendencyAngle)) ? lead.tendencyAngle : 0, lead) : 0;
 }
 
 // ── 自然胎动 ─────────────────────────────────────────
@@ -6729,6 +6709,7 @@ function clearPregnancyState(profile) {
   pregnant.laborPain = 0;
   delete pregnant.pushFatigue;
   delete pregnant.laborEffort;
+  delete pregnant.laborEffortManual;
   pregnant.prodromalOriginStage = null;
   pregnant.prodromalRemainingHours = 0;
   pregnant.prodromalDelayProgressHours = 0;
@@ -7729,10 +7710,11 @@ function isRealisticLabor(profile) {
   return Boolean(profile?.immune?.realisticLabor);
 }
 
-/** 横位只对胎生与卵胎生构成硬阻塞；其余胚型的横位只影响难度（calculatePositionDifficulty） */
+/** 横位只对胎生、卵胎生与锁定生胎的胎转卵生构成硬阻塞；蛋与不定型不会卡住 */
 function isHardTransverse(fetus) {
   const embryoType = String(fetus?.embryoType || '胎生');
-  if (embryoType !== '胎生' && embryoType !== '卵胎生') return false;
+  const lockedLive = embryoType === '胎转卵生' && !isShelledAtBirth(fetus);
+  if (embryoType !== '胎生' && embryoType !== '卵胎生' && !lockedLive) return false;
   return isTransversePosition(Number.isFinite(Number(fetus?.tendencyAngle)) ? fetus.tendencyAngle : 0);
 }
 
@@ -8473,7 +8455,10 @@ function beginLaborPhase(pregnant, phase, birthNumber = 0) {
   // 推／休：进入这几个阶段时换成该阶段的预设（下降开始用力，其余先歇着）；疲劳一路带着，只靠休息消退。
   // 一次分娩从潜伏期开始，疲劳从零算（也盖掉旧版分娩结束时没清掉的值）
   const effortDefault = LABOR_EFFORT_PHASE_DEFAULTS[phase];
-  if (effortDefault) pregnant.laborEffort = effortDefault;
+  if (effortDefault) {
+    pregnant.laborEffort = effortDefault;
+    delete pregnant.laborEffortManual;
+  }
   if (phase === '潜伏期') pregnant.pushFatigue = 0;
 }
 
@@ -8756,20 +8741,19 @@ function noteProlapseWorsened(profile, female, before) {
   return text;
 }
 
-/** 时间推进：第二产程高宫压用力会加重，没在用力时自然回复；头三个月脱出外口会伤胎（prolapse.js） */
+/** 时间推进：第二产程高宫压下实际用力的时数会加重，没在用力时自然回复；头三个月脱出外口会伤胎（prolapse.js） */
 function applyProlapseTimeTick(profile, tick, female) {
   const hours = Math.max(0, Number(tick?.passedHours) || 0);
   if (hours <= 0 || !profile?.base) return;
   const before = getProlapseGrade(profile);
-  const stage = String(profile.base.stage || '');
-  const cap = Math.max(1, getUterinePressureCap(profile));
   const pregnant = profile.pregnant || {};
+  // 产程里实际用力的时数与加重量（notePushStrain）；其余时间自然回复
+  const pushed = profile.__pushStrain || { hours: 0, strain: 0, settledHours: 0 };
+  delete profile.__pushStrain;
   applyProlapseTick(profile, {
-    hours,
+    hours: Math.max(0, hours - pushed.settledHours - pushed.hours / Math.max(1e-6, getLaborSpeed(profile))),
     now: Number(tick.nowMinutes) || 0,
-    pressureRatio: clampNumber(profile.base.uterinePressure, 0, cap, 0) / cap,
-    pushing: stage === '第二产程' && pregnant.laborPhase !== '间歇期',
-    pushFatigue: getPushFatigue(pregnant),
+    strain: pushed.strain,
     recoveryCoefficient: getRecoveryCoefficientByRace(profile.base.race, profile.base.bloodline),
   });
   noteProlapseWorsened(profile, female, before);
@@ -9312,6 +9296,7 @@ function updateLaborPain(profile, stage, phase, progress = 0, obstruction = fals
     // 大胎下降与娩出更痛：2 倍胎重 +1、3 倍 +2，小胎稍微轻松
     const weight = getCanalLoad(profile);
     pain += clampNumber(weight - 1, -0.5, 2, 0);
+    pain += POSITION_SKEW_EFFECTS.pain * getPresentingSkew(profile);
     // 下降与娩出时停下来不用力稍微缓和，宫缩照样痛；其他阶段本来就是歇着，不减
     if (!pushingNow) pain -= 1;
   }
@@ -9439,6 +9424,8 @@ function processLabor(profile, tick, female) {
     const phaseHours = Math.min(remainingHours, getLaborSegmentHours(profile, libidoMultiplier));
     const segmentHours = Math.min(phaseHours, (hourEvents.next / 60) * laborSpeed - elapsed);
     markFluidSegmentStart(profile, elapsed / laborSpeed);
+    profile.__laborSegmentAt = (Number(tick.leadHours) || 0) + elapsed / laborSpeed;
+    profile.__laborSegmentNow = laborStartMinute + (elapsed / laborSpeed) * 60;
     const eggsBefore = profile.hatchingEggs?.length || 0;
     const secondlyBefore = profile.notify?.secondly;
     const waitingBefore = pregnant.fetuses?.length || 0;
@@ -9475,6 +9462,8 @@ function processLabor(profile, tick, female) {
     carried = { firstly: profile.notify?.firstly, secondly: profile.notify?.secondly };
     if (result.halt) break;
   }
+  delete profile.__laborSegmentAt;
+  delete profile.__laborSegmentNow;
   hourEvents.runUntil(Infinity);
   if (stall.notice) {
     const text = String(profile.notify?.secondly || '').trim();
@@ -9522,11 +9511,11 @@ function settleHourlyLaborStall(profile, female, tick, rawHours) {
 
 /**
  * 推／休：产妇自己用力或停下来喘口气，由追踪模型以 bsAssistFetalPosition 的 action=push／rest 切换，
- * 切换后维持到下次切换；系统不替角色扣活力，活力照剧情由模型自己增减。各阶段效果不同：
+ * 切换后维持到下次切换；没指定时，下降与娩出自动轮替（累到 60 就歇、退到 20 再推，卡住或宫缩停滞时先歇着）。系统不替角色扣活力，活力照剧情由模型自己增减。各阶段效果不同：
  * - 第二产程胎体下降与娩出（descent）：推时疲劳 60 以下全速，60→100 效率由 1 线性降到 0.2；休只靠宫缩，0.1 倍速。
  * - 第三产程娩出供养器官（placenta）：推 2 倍速（同样受疲劳效率影响）；休照常速度。
  * - 第一产程与间歇期（wasted）：宫口没开全、或下一胎还没开始下降，推是白费力气，只累积疲劳，进度照常。
- * 推每小时疲劳 +40 × 胎重^1.5（胎盘按胎重 1）；休每小时 −180 ×（1.5 − 情压比例），越冷静恢复越快。
+ * 推每小时疲劳 +40 × 胎重^1.5（胎盘按胎重 1）× 胎位（横放 1.3）；休每小时 −180 ×（1.5 − 情压比例），越冷静恢复越快。
  * 疲劳不随换阶段归零，第一产程白推的疲劳会带进第二产程；分娩结束才清掉。
  */
 const PUSH_PHASES = new Set(['胎体下降', '胎体娩出']);
@@ -9574,6 +9563,8 @@ function applyLaborEffortSwitch(character, female, effort, bySelf, skip) {
   const phase = String(profile.pregnant?.laborPhase || '');
   if (!getLaborEffortMode(stage, phase)) return skip(`${effort} only works during labor (第一产程、第二产程、第三产程的供养器官娩出; now ${stage || '(none)'}${phase ? ` ${phase}` : ''}).`);
   profile.pregnant.laborEffort = effort;
+  // 明确指定过就照指定的来，直到换成有预设的阶段
+  profile.pregnant.laborEffortManual = true;
   return { applied: true, message: `bsAssistFetalPosition ${effort} applied to ${female}: fatigue ${Math.round(getPushFatigue(profile.pregnant))}.` };
 }
 
@@ -9589,7 +9580,7 @@ function getPushEfficiency(fatigue) {
 
 function getPushFatigueRate(profile) {
   const weight = getCanalLoad(profile);
-  return PUSH_FATIGUE_PER_HOUR * (weight ** 1.5);
+  return PUSH_FATIGUE_PER_HOUR * (weight ** 1.5) * (1 + POSITION_SKEW_EFFECTS.fatigue * getPresentingSkew(profile));
 }
 
 function getRestRecoveryRate(profile) {
@@ -9599,6 +9590,33 @@ function getRestRecoveryRate(profile) {
   // 宫缩一阵接一阵、没有间隙时喘不过气：满宫压只剩一半，半宫压以下不打折
   const pressureFactor = Math.min(1, 1.5 - getLaborPressureRatio(profile));
   return REST_RECOVERY_PER_HOUR * (1.5 - stressRatio) * pressureFactor;
+}
+
+/** 下降与娩出时没有明确指定推或休：由系统轮替 */
+function isAutoLaborEffort(pregnant, stage, phase) {
+  return isPushingPhase(stage, phase) && !pregnant?.laborEffortManual;
+}
+
+/**
+ * 用力加重宫脱：照实际用力的时数逐段记，易脱系数用当下的（产次、托住、休养），推进结束时由 applyProlapseTimeTick 一次加上去（中途不舍入，切成几段都一样）。
+ * fatigueRate 是这段时间每小时累积的疲劳；疲劳封顶后维持 100。
+ */
+function notePushStrain(profile, hours, fatigue, fatigueRate) {
+  if (!(hours > 0)) return;
+  const rising = fatigueRate > 0 ? Math.min(hours, (PUSH_FATIGUE_MAX - fatigue) / fatigueRate) : 0;
+  const fatigueHours = (fatigue + (fatigueRate * rising) / 2) * rising + (fatigue + fatigueRate * rising) * (hours - rising);
+  const now = Number.isFinite(profile.__laborSegmentNow) ? profile.__laborSegmentNow : null;
+  const noted = profile.__pushStrain || { hours: 0, strain: 0, settledHours: 0 };
+  if (!profile.__pushStrain) {
+    // 这次推进里开始用力之前的时间先回复掉，不能拿去抵销后来才加重的量
+    noted.settledHours = Math.max(0, Number(profile.__laborSegmentAt) || 0);
+    applyProlapseTick(profile, { hours: noted.settledHours, now, recoveryCoefficient: getRecoveryCoefficientByRace(profile.base?.race, profile.base?.bloodline) });
+  }
+  noted.hours += hours;
+  noted.strain += getPushProlapseStrain({ hours, fatigueHours, pressureRatio: getLaborPressureRatio(profile) })
+    * (1 + POSITION_SKEW_EFFECTS.prolapse * getPresentingSkew(profile))
+    * getProlapseSusceptibility(profile, now);
+  profile.__pushStrain = noted;
 }
 
 /** 宫压占上限的比例（0–1） */
@@ -9624,22 +9642,35 @@ function getPushedHours(fatigue, fatigueRate, hours) {
 /**
  * 推／休的一段时间：累积或消退疲劳，算出这段的有效产程时数。
  * 走到门槛（neededEffective）就停，回传实际用掉的原始时数，剩下的交给下一阶段。
+ * 下降与娩出没指定推或休时自动轮替：疲劳到 60 就歇、退到 20 再推，切换点落在确切的时刻，与推进多久无关。
  * live：过产道的难度在这段时间里会自己变（见 trackPassageLoad）。每走一小步先结清损伤，再用新的门槛与疲劳速度往下走。
  */
 function simulateLaborEffort(profile, rawHours, rate, neededEffective, mode = 'descent', live = null) {
   const pregnant = profile.pregnant || {};
-  const effort = getLaborEffort(pregnant, profile.base?.stage, pregnant.laborPhase);
-  const pushing = effort === 'push';
-  const speed = rate * (pushing ? (mode === 'placenta' ? PLACENTA_PUSH_MULTIPLIER : 1) : (mode === 'descent' ? REST_PROGRESS_MULTIPLIER : 1));
+  const auto = isAutoLaborEffort(pregnant, profile.base?.stage, pregnant.laborPhase);
+  let pushing = getLaborEffort(pregnant, profile.base?.stage, pregnant.laborPhase) === 'push';
+  const speedOf = () => rate * (pushing ? (mode === 'placenta' ? PLACENTA_PUSH_MULTIPLIER : 1) : (mode === 'descent' ? REST_PROGRESS_MULTIPLIER : 1));
+  const fatigueRateOf = () => (pushing ? getPushFatigueRate(profile) : -getRestRecoveryRate(profile));
+  const startedPushing = pushing;
   const before = getPushFatigue(pregnant);
-  let fatigueRate = pushing ? getPushFatigueRate(profile) : -getRestRecoveryRate(profile);
+  let speed = speedOf();
+  let fatigueRate = fatigueRateOf();
+  let turns = 0;
   let fatigue = before;
   let usedHours = 0;
   let gain = 0;
   let target = Math.max(0, neededEffective) + 1e-6;
   const gainOver = (hours) => speed * (pushing ? getPushedHours(fatigue, fatigueRate, hours) : hours);
   while (usedHours < rawHours - 1e-9 && gain < target) {
-    let step = Math.min(rawHours - usedHours, live ? live.nextStep() : Infinity);
+    if (auto && (pushing ? fatigue >= PUSH_FATIGUE_EFFICIENT_LIMIT - 1e-6 : fatigue <= REST_RECOVERED_NOTICE + 1e-6)) {
+      pushing = !pushing;
+      turns += 1;
+      pregnant.laborEffort = pushing ? 'push' : 'rest';
+      speed = speedOf();
+      fatigueRate = fatigueRateOf();
+    }
+    const untilTurn = auto ? ((pushing ? PUSH_FATIGUE_EFFICIENT_LIMIT : REST_RECOVERED_NOTICE) - fatigue) / fatigueRate : Infinity;
+    let step = Math.min(rawHours - usedHours, live ? live.nextStep() : Infinity, untilTurn);
     const reached = gain + gainOver(step) >= target;
     if (reached) {
       // 进度随时间单调增加，二分找出刚好到门槛的时刻
@@ -9651,18 +9682,21 @@ function simulateLaborEffort(profile, rawHours, rate, neededEffective, mode = 'd
       }
     }
     gain = reached ? target : gain + gainOver(step);
+    if (pushing && mode === 'descent') notePushStrain(profile, step, fatigue, fatigueRate);
     fatigue = clampNumber(fatigue + fatigueRate * step, 0, PUSH_FATIGUE_MAX, 0);
     live?.settle(step, usedHours);
     usedHours += step;
     if (reached) break;
     if (live) {
       target = Math.max(0, live.needed()) + 1e-6;
-      if (pushing) fatigueRate = getPushFatigueRate(profile);
+      if (pushing) fatigueRate = fatigueRateOf();
     }
   }
   pregnant.pushFatigue = roundLaborTally(fatigue);
   let note = '';
-  if (pushing && before < PUSH_FATIGUE_EFFICIENT_LIMIT && fatigue >= PUSH_FATIGUE_EFFICIENT_LIMIT) note = '用力到力竭，推不动了，需要喘口气';
+  if (turns > 1) note = '累了就歇、缓过来再推';
+  else if (turns === 1) note = startedPushing ? '用力到力竭，推不动了，停下来喘口气' : '缓过来了，又开始用力';
+  else if (pushing && before < PUSH_FATIGUE_EFFICIENT_LIMIT && fatigue >= PUSH_FATIGUE_EFFICIENT_LIMIT) note = '用力到力竭，推不动了，需要喘口气';
   else if (!pushing && before > REST_RECOVERED_NOTICE && fatigue <= REST_RECOVERED_NOTICE) note = '缓过来了，可以再用力';
   return { gain, usedHours, note };
 }
@@ -9696,11 +9730,15 @@ function trackPassageLoad(profile, phase, fetus, startEffective, { harm, wear })
   };
 }
 
-/** 第一产程与间歇期推是白费力气：只累积或消退疲劳，不改进度 */
+/** 第一产程、间歇期，以及下降与娩出中卡住或宫缩停滞时，推是白费力气：只累积或消退疲劳，不改进度 */
 function settleWastedLaborEffort(profile, rawHours) {
   const pregnant = profile.pregnant || {};
-  const effort = getLaborEffort(pregnant, profile.base?.stage, pregnant.laborPhase);
+  const stage = String(profile.base?.stage || '');
+  // 卡住或没有宫缩时推不动：没指定就先歇着
+  if (isAutoLaborEffort(pregnant, stage, pregnant.laborPhase)) pregnant.laborEffort = 'rest';
+  const effort = getLaborEffort(pregnant, stage, pregnant.laborPhase);
   const before = getPushFatigue(pregnant);
+  if (effort === 'push' && isPushingPhase(stage, pregnant.laborPhase)) notePushStrain(profile, rawHours, before, getPushFatigueRate(profile));
   const rate = effort === 'push' ? getPushFatigueRate(profile) : -getRestRecoveryRate(profile);
   const fatigue = clampNumber(before + rate * rawHours, 0, PUSH_FATIGUE_MAX, 0);
   pregnant.pushFatigue = roundLaborTally(fatigue);
@@ -9853,6 +9891,7 @@ function processLaborSegment(profile, female, rawHours, { firstSegment, rushHour
   if (fastTrack || smallRush) {
     // 急产用掉整段时间，先露胎还在肚里时先结清
     consumedHours = rushHours;
+    if (isPushingPhase(stage, phase)) notePushStrain(profile, rushHours, getPushFatigue(pregnant), 0);
     pregnant.laborHours = currentStageHours + rushHours - rawHours;
     if (stage === '第二产程' && phase === '胎体下降') harmProlongedDescent(presentingFetus, rushHours, threshold, pregnant);
     if (fastTrack) pregnant.pushFatigue = roundLaborTally(clampNumber(getPushFatigue(pregnant) + PRECIPITOUS_FATIGUE_COST, 0, PUSH_FATIGUE_MAX, 0));
@@ -12363,6 +12402,8 @@ function applyTimeToCharacter(character, tick) {
   const pregnancyTick = pooledSpanTick(tick, plan.spans, next.runtime || {}, (value) => PREGNANCY_STAGES.includes(value));
   const laborTick = pooledSpanTick(tick, plan.spans, next.runtime || {},
     (value) => value === '产兆前驱' || LABOR_STAGES.includes(value));
+  // 这次推进里产程开始前过了几小时
+  laborTick.leadHours = Math.max(0, (Number(laborTick.nowMinutes) - laborTick.deltaMinutes - (Number(tick.nowMinutes) - tick.deltaMinutes)) / 60);
   days = Math.max(0, Number(base.days) || 0);
   enteredFollicular = plan.enteredFollicular;
   if (Array.isArray(pregnant.fetuses) && pregnant.fetuses.length > 0 && isPregnancyStage(stage)) {

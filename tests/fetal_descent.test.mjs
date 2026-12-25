@@ -323,6 +323,7 @@ test('真实模式的停滞跟着每小时事件判定：不到一个整点不�
     const chatState = laboringAt('胎体下降', [fetus(1, { descentStage: 1 })], { presentingEmbryoId: 1 });
     P(chatState).immune.realisticLabor = true;
     P(chatState).base.uterinePressure = 1;
+    effort(chatState, 'push'); // 一直推，两次只差在停滞
     passHours(chatState, hours);
     return P(chatState);
   };
@@ -352,7 +353,7 @@ test('推：胎越大疲劳累积越快（40 × 胎重^1.5 每小时）；活力
 
 test('疲劳 60 以上越推越没效果，100 时只剩 0.2；休息几乎不前进、疲劳消退', () => {
   Math.random = () => 0.99;
-  const gainWith = (pregnant) => { const chatState = pushing(1, pregnant); passHours(chatState, 0.05); return P(chatState).pregnant.effectiveLaborHours; };
+  const gainWith = (pregnant) => { const chatState = pushing(1, pregnant); effort(chatState, 'push'); passHours(chatState, 0.05); return P(chatState).pregnant.effectiveLaborHours; };
   const fresh = gainWith({ pushFatigue: 0 });
   const spent = gainWith({ pushFatigue: 100 });
   assert.ok(Math.abs(spent / fresh - 0.2) < 0.02, String(spent / fresh));
@@ -407,7 +408,7 @@ test('疼痛：大胎更痛，推到力竭再加、休息减一', () => {
   Math.random = () => 0.99;
   const painOf = (weight, pregnant = {}, rest = false) => {
     const chatState = pushing(weight, pregnant);
-    if (rest) effort(chatState, 'rest');
+    effort(chatState, rest ? 'rest' : 'push');
     passHours(chatState, 0.01);
     return P(chatState).pregnant.laborPain;
   };
