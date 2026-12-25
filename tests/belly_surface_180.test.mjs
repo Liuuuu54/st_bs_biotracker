@@ -255,7 +255,7 @@ test('ui-harness-roster builds and applies all 1.7.6 & 1.8.0 showcase seeds with
     assert.ok(chatState.characters[name], `Missing showcase character ${name}`);
     assert.ok(mod.ROSTER_NOTES[name], `Missing ROSTER_NOTES for ${name}`);
   }
-  assert.ok(chatState.characters['烬羽'].profile.hatchingEggs?.length === 2);
+  assert.ok(chatState.characters['烬羽'].profile.hatchingEggs?.length === 3);
   assert.ok(chatState.characters['潮甲'].profile.hatchingEggs?.length === 1);
   assert.ok(chatState.characters['霓羽'].profile.speedStates?.length >= 1);
   assert.ok(chatState.characters['林溪'].profile.speedStates?.length >= 1);

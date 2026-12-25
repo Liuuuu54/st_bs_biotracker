@@ -577,6 +577,16 @@ export function buildRoster() {
           care: { site: 'environment', holder: null, heat: null },
           members: [{ embryoId: 1302, race: '冢雉族', gender: '男', sexRoll: 62, health: 68, reserve: 0.7, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
         },
+        {
+          id: 'egg-megapode-3', birthPregnancy: 'preg-megapode-1', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 60, hatchDays: 84,
+          shellIntegrity: 0.02, membrane: 0, breach: true,
+          care: { site: 'environment', holder: null, heat: null },
+          members: [
+            { embryoId: 1303, race: '冢雉族', gender: '女', health: 52, reserve: 0.78, fathers: '凯', fatherRace: '人类', embryoType: '卵生' },
+            { embryoId: 1304, race: '冢雉族', gender: '男', health: 15, reserve: 0.3, rescue: { settledAt: 0, gained: 0 }, fathers: '凯', fatherRace: '人类', embryoType: '卵生' },
+          ],
+        },
       ],
       children: [
         kid({ id: 'mp-1', name: '早雏', gender: '女', race: '冢雉族', fathers: '凯', fatherRace: '人类', age: 0.01, birth: { frailDays: 18 } }),

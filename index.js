@@ -171,7 +171,7 @@ import { SEASON_HEATS, averageYearDays, birthdayOf, dateAt, earthAgeForBirthday,
 import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts/story_calendar.js';
 import { getEggQualityTier } from './scripts/egg_quality.js';
 import { SELF_TEST_LEVELS } from './scripts/self_test.js';
-import { countPouchedEggs, describeEggCare, describeEggStatus, getDisclosedFetusSex, hasEggTiming } from './scripts/egg_incubation.js';
+import { countPouchedEggs, describeEggCare, describeEggStatus, getDisclosedFetusSex, hasEggTiming, isHatchableEgg, listRescueStates } from './scripts/egg_incubation.js';
 import { DEFAULT_DRUG_CATALOG, RELIABILITY_ONLY_EFFECTS, getDrugReliability, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
@@ -6247,10 +6247,14 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       ],
       // 只取展示所需信息。整枚蛋保留一行，不并入已出生子女。
       hatchingEggs: (Array.isArray(profile.hatchingEggs) ? profile.hatchingEggs : []).map(egg => {
+        const now = Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0;
         const members = Array.isArray(egg?.members) ? egg.members : [];
         const races = [...new Set(members.map(member => String(member?.race || '').trim()).filter(Boolean))];
-        const status = describeEggStatus(egg, Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0);
-        return { count: members.length, races, timing: hasEggTiming(egg) ? `${describeEggCare(egg)} · ${status}` : status };
+        const status = describeEggStatus(egg, now);
+        const id = typeof egg?.id === 'string' && egg.id.trim() ? egg.id.trim() : null;
+        const breach = Boolean(egg?.breach && id && isHatchableEgg(egg) && hasEggTiming(egg));
+        const rescueStates = breach ? listRescueStates(egg, now) : [];
+        return { id, count: members.length, races, timing: hasEggTiming(egg) ? `${describeEggCare(egg)} · ${status}` : status, breach, rescueStates };
       }),
       children: Array.isArray(profile.children) ? profile.children.map((child) => ({
         ...child,
@@ -8001,6 +8005,22 @@ function renderTrackIntimacySection(viewModel) {
     </div>`;
 }
 
+function renderHatchingEggActions(egg) {
+  if (!egg?.breach || !egg.id || !Array.isArray(egg.rescueStates) || !egg.rescueStates.length) return '';
+  const multi = egg.rescueStates.length > 1;
+  const rows = egg.rescueStates.map((state) => {
+    const memberAttr = `data-egg-id="${escapeHtml(egg.id)}" data-egg-member="${escapeHtml(String(state.memberId))}"`;
+    const label = multi ? `<span class="bs-bt-egg-member-tag">${escapeHtml(`${state.memberId}号${state.inCare ? '（保育中）' : ''}`)}</span>` : '';
+    const rescueTitle = state.canLive ? `开始保育，约 ${state.daysLeft} 天可离壳` : '保育额度已不足，仍可尝试保育';
+    const rescueBtn = state.inCare
+      ? ''
+      : `<button type="button" class="menu_button bs-bt-egg-btn bs-bt-egg-btn--rescue" data-egg-action="rescue" ${memberAttr} title="${escapeHtml(rescueTitle)}">保育</button>`;
+    const declineBtn = `<button type="button" class="menu_button bs-bt-egg-btn bs-bt-egg-btn--decline" data-egg-action="decline" ${memberAttr} title="放弃这名未离壳的幼体（无法复原）">放弃</button>`;
+    return `<div class="bs-bt-egg-action-row">${label}${rescueBtn}${declineBtn}</div>`;
+  }).join('');
+  return `<div class="bs-bt-egg-actions">${rows}</div>`;
+}
+
 function renderHatchingEggs(eggs) {
   if (!eggs?.length) return '';
   const total = eggs.every(egg => egg.count) ? eggs.reduce((sum, egg) => sum + egg.count, 0) : 0;
@@ -8008,13 +8028,58 @@ function renderHatchingEggs(eggs) {
   return `<section class="bs-bt-track-section bs-bt-hatching-eggs" aria-label="待孵蛋">
     <div class="bs-bt-track-section-title">${renderTrackTitle('待孵蛋', badge)}</div>
     <div>每枚各自孵化，到期破壳</div>
-    <ol>${eggs.map(({count, races, timing}, i) => `<li>
+    <ol>${eggs.map((egg, i) => `<li>
       <span class="bs-bt-egg-index">第 ${i + 1} 枚</span>
-      <span>${escapeHtml(races.join('、') || '种族未记录')}</span>
-      <strong>${count > 1 ? '同壳 ' : ''}${count ? `${count} 胎` : '胎数未记录'}</strong>
-      <span class="bs-bt-egg-timing">${escapeHtml(timing)}</span>
+      <span>${escapeHtml(egg.races.join('、') || '种族未记录')}</span>
+      <strong>${egg.count > 1 ? '同壳 ' : ''}${egg.count ? `${egg.count} 胎` : '胎数未记录'}</strong>
+      <span class="bs-bt-egg-timing">${escapeHtml(egg.timing)}</span>
+      ${renderHatchingEggActions(egg)}
     </li>`).join('')}</ol>
+    <div class="bs-bt-egg-feedback" data-egg-feedback role="alert" hidden></div>
   </section>`;
+}
+
+function applyManualEggAction(ctx, { eggId, action, memberId = null, feedbackNode = null } = {}) {
+  const id = String(eggId || '').trim();
+  if (!id || !['rescue', 'decline'].includes(action)) return { applied: false, message: '无效的孵蛋操作。' };
+  const hasMember = Number.isInteger(memberId);
+  if (action === 'decline') {
+    const prompt = hasMember
+      ? `确定放弃 ${memberId}号幼体吗？放弃后无法复原。`
+      : '确定放弃这枚蛋里尚未离壳的幼体吗？放弃后无法复原。';
+    if (typeof globalThis.confirm !== 'function' || !globalThis.confirm(prompt)) {
+      return { applied: false, cancelled: true, message: '已取消放弃。' };
+    }
+  }
+  const settings = getSettings(ctx);
+  const chatState = getChatState(ctx, settings);
+  const args = {
+    eggIds: [id],
+    [action]: true,
+    ...(hasMember ? { memberIds: [memberId] } : {}),
+  };
+  const result = applyToolCall(chatState, { name: 'bsIncubateEgg', arguments: args });
+  if (!result?.applied) {
+    const reason = String(result?.message || '操作未生效').replace(/^bsIncubateEgg skipped:\s*/, '');
+    if (feedbackNode) {
+      feedbackNode.textContent = reason;
+      feedbackNode.hidden = false;
+    }
+    globalThis.toastr?.warning?.(reason, '[BS BioTracker]');
+    return result || { applied: false, message: reason };
+  }
+  if (feedbackNode) {
+    feedbackNode.textContent = '';
+    feedbackNode.hidden = true;
+  }
+  recordChatStateSnapshot(ctx, chatState, { reason: `manual_egg_${action}` });
+  saveSettings(ctx);
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  updateMainFlowPrompt(ctx);
+  const summary = String(result.message || '').replace(/^bsIncubateEgg applied:\s*/, '').replace(/\.$/, '');
+  globalThis.toastr?.success?.(`[BS BioTracker] ${summary || (action === 'rescue' ? '已开始保育' : '已放弃')}`);
+  return result;
 }
 
 function renderTrackExperience(viewModel) {
@@ -14027,6 +14092,20 @@ async function ensureModal(ctx) {
   document.getElementById('bs-bt-track-sire-back')?.addEventListener('click', () => setView('track-list'));
   // 卵方概览底部的「变量」：与精方单页一样跳到完整变量页（追踪页整段重绘，用委派）
   document.getElementById('bs-bt-track-content')?.addEventListener('click', (event) => {
+    const eggButton = event.target?.closest?.('[data-egg-action]');
+    if (eggButton) {
+      event.preventDefault();
+      const rawMember = eggButton.getAttribute('data-egg-member');
+      const parsedMember = rawMember !== null && rawMember !== '' ? Number(rawMember) : null;
+      const feedbackNode = eggButton.closest('.bs-bt-hatching-eggs')?.querySelector('[data-egg-feedback]') || null;
+      applyManualEggAction(ctx, {
+        eggId: eggButton.getAttribute('data-egg-id'),
+        action: eggButton.getAttribute('data-egg-action'),
+        memberId: Number.isInteger(parsedMember) ? parsedMember : null,
+        feedbackNode,
+      });
+      return;
+    }
     const button = event.target?.closest?.('[data-character-full-state]');
     if (button) showFullState(ctx, button.dataset.characterFullState);
     const sireButton = event.target?.closest?.('[data-fetus-sire]');
