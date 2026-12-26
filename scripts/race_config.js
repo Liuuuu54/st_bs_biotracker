@@ -1619,7 +1619,7 @@ const RACE_DEFINITIONS = Object.freeze({
   },
   "烧瓶小人": {
     embryoType: "不定型",
-    introductionLine: "Homunculus，人类造物之一，以炼金术在烧瓶中培育的血肉小人；无性，自然受孕极难，繁衍要把封着胚胎的特制烧瓶植入他族子宫代孕，分娩时产下烧瓶，小人随后破瓶而出。",
+    introductionLine: "Homunculus，人类造物之一，以炼金术在烧瓶中培育的血肉小人；无性，正统造法全程在瓶中完成，本不经怀孕。以他族子宫代替烧瓶、用肉身孕育反属异常：自然受孕极难，多须植入炼成的胚种，胎儿体外并无烧瓶，足月时直接产下小人。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 1, gestationSpeciesSpeed: 2, birthDifficulty: 1.5, breedTolerance: 1,
     impregnationDifficulty: 8, orgasmOvulationAmount: 0, identicalProbability: 0, genderRatio: -1,
