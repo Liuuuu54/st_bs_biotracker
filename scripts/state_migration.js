@@ -22,13 +22,16 @@ import { eggQualityFromVitalityLevel, normalizeEggQuality } from './egg_quality.
 import { enablePooledConception } from './pooled_reproduction.js';
 import { reconcileNourishment } from './nourishment.js';
 import { migrateGestationFluid } from './gestation_pools.js';
-import { createEggId, hasEggTiming, isHatchableEgg, isSexSetByHeat, startEggTiming } from './egg_incubation.js';
+import { createEggId, getEggCare, hasEggTiming, isHatchableEgg, isSexSetByHeat, settleLegacyEgg, startEggTiming } from './egg_incubation.js';
+import { getActiveCalendar } from './calendar.js';
+import { getDormantEmbryos } from './diapause.js';
+import { normalizeTransientOutfitItems, normalizeWardrobeItem } from './wardrobe_config.js';
 
 /**
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 27;
+export const CHAT_STATE_SCHEMA_VERSION = 28;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -255,6 +258,10 @@ const LEGACY_MENSTRUAL_RATIO_V10 = Object.freeze({
   麒麟: 1.75, 凤凰: 1.75, 白泽: 1.75, 米戈: 1.5, 深潜者: 1.5, 星繭族: 1.5, 灯神: 1.5, 梅杜莎: 1.5,
 });
 
+/** 旧表照旧名写；族表改名后也要查得到，所以一律用现在的正式名当键 */
+const byCurrentName = (table) => Object.freeze(Object.fromEntries(Object.entries(table).map(([race, value]) => [canonicalizeRaceName(race), value])));
+const LEGACY_MENSTRUAL_RATIO_BY_NAME = byCurrentName(LEGACY_MENSTRUAL_RATIO_V10);
+
 /** 按血统加权内置值；有成分不是内置物种（自订或未收录）就回 null，不动 */
 function weightedBuiltinValue(parts, valueOf) {
   if (parts.length === 0 || parts.some((part) => !RACE_PHYSIOLOGY_PROFILES[part.name])) return null;
@@ -274,8 +281,8 @@ function migrateCharacterV10ToV11(character) {
   const bio = profile.bio && typeof profile.bio === 'object' ? profile.bio : null;
   if (!bio) return;
   const parts = getWeightedRaceParts(base.race, base.bloodline);
-  if (!parts.some((part) => LEGACY_MENSTRUAL_RATIO_V10[part.name])) return;
-  const legacy = weightedBuiltinValue(parts, (name) => LEGACY_MENSTRUAL_RATIO_V10[name] ?? RACE_PHYSIOLOGY_PROFILES[name].menstrualLengthRatio);
+  if (!parts.some((part) => LEGACY_MENSTRUAL_RATIO_BY_NAME[part.name])) return;
+  const legacy = weightedBuiltinValue(parts, (name) => LEGACY_MENSTRUAL_RATIO_BY_NAME[name] ?? RACE_PHYSIOLOGY_PROFILES[name].menstrualLengthRatio);
   const nextRatio = weightedBuiltinValue(parts, (name) => RACE_PHYSIOLOGY_PROFILES[name].menstrualLengthRatio);
   const nextDormancy = weightedBuiltinValue(parts, (name) => Number(RACE_PHYSIOLOGY_PROFILES[name].dormancyDays) || 0);
   const nextSeasonCycles = weightedBuiltinValue(parts, (name) => Number(RACE_PHYSIOLOGY_PROFILES[name].seasonCycles) || 1);
@@ -516,15 +523,17 @@ export const V26_EGG_SPEEDS = Object.freeze({
   穹鹏族: 0.9, 怪鱼类: 4, 飞棍: 8, 蜂鸟: 3.5, 独居虫人: 4,
 });
 
+const V26_EGG_SPEED_BY_NAME = byCurrentName(V26_EGG_SPEEDS);
+
 /** 种族（含混血）在 1.8.0 前后的内置孕速；没有受调速影响的成分回 null。百科覆写过孕速的成分照覆写，不算受影响 */
 function getEggSpeedChange(race, bloodline) {
   let oldDays = 0, newDays = 0, total = 0, changed = false;
   for (const { name, weight } of getWeightedRaceParts(race, bloodline)) {
     const current = Number(getRacePhysiologyProfile(name)?.gestationSpeciesSpeed);
     if (!(current > 0)) continue;
-    const affected = Object.hasOwn(V26_EGG_SPEEDS, name) && getRacePhysiologyOverride(name)?.gestationSpeciesSpeed == null;
+    const affected = Object.hasOwn(V26_EGG_SPEED_BY_NAME, name) && getRacePhysiologyOverride(name)?.gestationSpeciesSpeed == null;
     changed ||= affected;
-    oldDays += weight / (affected ? V26_EGG_SPEEDS[name] : current);
+    oldDays += weight / (affected ? V26_EGG_SPEED_BY_NAME[name] : current);
     newDays += weight / current;
     total += weight;
   }
@@ -590,6 +599,33 @@ function migrateCharacterV26ToV27(character, { minutesPassed = 0 } = {}) {
   }
 }
 
+/**
+ * v27 → v28（1.8.2）：甲壳族→虾蟹族、蚊族→蚊魔，衣物换成藏肚／容身／保暖／掀解四维；
+ * 待孵蛋照旧的袋孵倍率与感温规则结清到这份存档的此刻，之后才套新规则；代孵的蛋不再自带冷热。
+ * 已经怀上的（含睡着的胚胎）性别照旧，体内感温只用在之后的新胎。
+ */
+function migrateCharacterV27ToV28(character, { minutesPassed = 0 } = {}) {
+  renameRacesDeep(character);
+  const profile = character?.profile;
+  if (!profile || typeof profile !== 'object') return;
+  for (const fetus of [...(Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : []), ...getDormantEmbryos(profile.base).map((item) => item.fetus)]) {
+    if (isSexSetByHeat(fetus)) fetus.sexFixed = true;
+  }
+  if (Array.isArray(profile.wardrobe?.items)) profile.wardrobe.items = profile.wardrobe.items.map((item) => normalizeWardrobeItem(item)).filter(Boolean);
+  if (Array.isArray(profile.outfit?.transientItems)) profile.outfit.transientItems = normalizeTransientOutfitItems(profile.outfit.transientItems);
+  if (!Array.isArray(profile.hatchingEggs)) return;
+  const now = Math.max(0, Math.round(Number(minutesPassed) || 0));
+  const calendar = getActiveCalendar();
+  profile.hatchingEggs = profile.hatchingEggs.map((egg) => {
+    if (!isHatchableEgg(egg) || !hasEggTiming(egg)) return egg;
+    // 照护时间从升级这一刻开始统计
+    const next = { ...settleLegacyEgg(egg, now, calendar), incubation: { caregivers: [], partial: true, sinceMinute: now } };
+    if (getEggCare(next).site !== 'environment') next.care = { ...next.care, heat: null };
+    next.members = next.members.map(({ incubation: _incubation, ...member }) => member);
+    return next;
+  });
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -624,6 +660,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   24: migrateCharacterV24ToV25,
   25: migrateCharacterV25ToV26,
   26: migrateCharacterV26ToV27,
+  27: migrateCharacterV27ToV28,
 });
 
 export function getChatStateSchemaVersion(chatState) {

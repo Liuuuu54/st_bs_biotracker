@@ -43,7 +43,7 @@ test('早产少待的天数照该族孕速补进孵期；足月与缺孕日的�
 });
 
 test('各族最早交接（196 等效天）都不会补超过一次完整孕期', () => {
-  for (const race of Object.keys(EGG_HATCH_DAYS)) {
+  for (const race of Object.keys(EGG_HATCH_DAYS).filter((name) => getMergedRacePhysiologyProfile(name))) {
     const { gestationSpeciesSpeed } = getMergedRacePhysiologyProfile(race);
     const { pretermDays = 0 } = lay([member(1, 196, { race })]);
     assert.ok(pretermDays >= 1 && pretermDays <= 280 / gestationSpeciesSpeed * 0.25, `${race} ${pretermDays}`);

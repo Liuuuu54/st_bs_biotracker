@@ -24,7 +24,8 @@ import { getSelfTestKey, getSelfTestResult, mentionsSelfTest } from './self_test
 import { contraceptionLevels, naturalNoticeDays, psychologySide } from './reproductive.js';
 import { buildSirePromptEntries, describeFirstPartner, describeSireSword, getGuardingSire, getSireRecord } from './sires.js';
 import { formatIntimacyPromptLine, getIntimacyRanking } from './intimacy.js';
-import { countPouchedEggs, describeEggCare, describeEggOutlook, getDisclosedFetusSex, getEggRemainingDays, hasEggTiming, listRescueStates, isHatchableEgg } from './egg_incubation.js';
+import { summarizeHatchingEggs, describeSecretMove, countPouchedEggs, describeEggCare, describeEggOutlook, getDisclosedFetusSex, getEggRemainingDays, hasEggTiming, listRescueStates, isHatchableEgg, getEggCare } from './egg_incubation.js';
+import { describeEnvHeat, getEnvHeatInfo } from './environment.js';
 import { TRACKER_SCOPE, projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
@@ -39,7 +40,7 @@ export { buildMovementCue } from './tools.js';
 import { getFetalGrowthLag, getFetalSizeTier } from './fetal_size.js';
 import { describeAfterbirthForPrompt, getGestationPools } from './tools.js';
 import { getFluidGrade } from './gestation_fluid.js';
-import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeBirthNote, describeFrailChild, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
+import { applyToolCallsResult, buildMovementCue, canFeelFetalMovement, describeOutfitClimate, describeBirthNote, describeFrailChild, describeFetusSupply, describeLaborRecord, describeReproductivePain, describeBackSide, describeFetalPosition, getBellySize, getCurrentBody, getFetusAmnionDurability, getLaborEffort, getLaborEffortMode, isFetusKnownToCharacter, TOOL_DEFINITIONS } from './tools.js';
 import { buildCognitionWindow, buildFetalEventWindow, describeFetalResilience, getPrenatalCareKey, PRENATAL_CARE_LEVELS, getFetalHarmFactor, getFetalHealthTier, labelFetalEventTarget } from './fetal_health.js';
 import {
   buildRecentMessages,
@@ -944,7 +945,7 @@ function hasAnyFetus(existingState = {}) {
   ));
 }
 
-/** 能用 bsIncubateEgg 指名的蛋 */
+/** 能用 bsIncubateEgg、bsTransferEgg 指名的蛋 */
 function listTrackedEggs(profile) {
   return (Array.isArray(profile?.hatchingEggs) ? profile.hatchingEggs : []).filter((egg) => egg?.id && isHatchableEgg(egg) && hasEggTiming(egg));
 }
@@ -961,7 +962,7 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
   // 胎位操作只对体内有胎儿的角色有意义；第三产程胎儿都生完了，仍要靠它推／休
   if (!hasAnyFetus(existingState) && !hasLaborEffortCharacter(existingState)) hiddenTools.add('bsAssistFetalPosition');
   if (!hasAnyFetus(existingState)) hiddenTools.add('bsFetalEvent');
-  if (!hasEggs) hiddenTools.add('bsIncubateEgg');
+  if (!hasEggs) for (const name of ['bsIncubateEgg', 'bsTransferEgg']) hiddenTools.add(name);
   if (!wardrobeEnabled) {
     hiddenTools.add('bsAddWardrobeItem');
     hiddenTools.add('bsChangeOutfit');
@@ -1630,7 +1631,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
       .map((entry) => {
         const narrative = buildNarrativeWardrobeItem(entry);
         return isWearFitWindowActive(base)
-          ? { ...narrative, masking: entry?.masking, support: entry?.support, capacity: entry?.capacity, convenience: entry?.convenience }
+          ? { ...narrative, masking: entry?.masking, capacity: entry?.capacity, warmth: entry?.warmth, access: entry?.access }
           : narrative;
       });
     profile.wardrobe.items = wardrobeItems.map(buildSlimWardrobeItem);
@@ -1681,7 +1682,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
     delete holder.pooledConception;
     if (typeof minute === 'number' && Number.isFinite(minute)) holder.pooledConception = { minute };
   }
-  if (Array.isArray(profile.children)) profile.children = profile.children.map(projectChildForPrompt);
+  if (Array.isArray(profile.children)) profile.children = profile.children.map((child) => projectChildForPrompt(child, item?.name));
   projectHatchingEggs(profile);
   // 身体步调（1.7.6）：只送文字；原始状态、计时零头与个体倍率不送。百科有节律范例的种族，另给追踪模型参考
   Object.assign(profile, getPromptFacingPhysiology(item?.profile, minutesPassed, forMainFlow));
@@ -1856,7 +1857,7 @@ const PROMPT_CHILD_FIELDS = Object.freeze([
   'name', 'gender', 'age', 'race', 'bloodline', 'derivedType', 'fathers', 'selectedFather', 'paternityClaims',
   'ovumFusion', 'provider', 'identicalGroup', 'tags', 'registeredAs',
 ]);
-function projectChildForPrompt(child) {
+function projectChildForPrompt(child, owner) {
   if (!child || typeof child !== 'object') return child;
   const view = {};
   for (const key of PROMPT_CHILD_FIELDS) if (child[key] !== undefined) view[key] = child[key];
@@ -1864,6 +1865,9 @@ function projectChildForPrompt(child) {
   if (birthNote) view.birthNote = birthNote;
   const frail = describeFrailChild(child);
   if (frail) view.frail = frail;
+  // 蛋被暗中移走、蛋主还不知道的孩子：全知视角照送并注明，角色视角整笔拿掉（perspective.js）
+  const secret = describeSecretMove(child.secrecy, owner);
+  if (secret) view.secret = `蛋${secret}`;
   return view;
 }
 
@@ -2046,7 +2050,24 @@ function trimPaternityClaims(view) {
   return view;
 }
 
-function buildTrackerStateView(existingState, settings = null, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', swordOf = () => '', forMainFlow = false, insertedFirstOf = () => undefined) {
+/** 身边的冷热与衣着条件（1.8.2）：只写客观事实，觉得冷热由模型照种族与个性写 */
+function projectClimate(view, chatState, name, wardrobeOn) {
+  delete view.envHeat;
+  delete view.envHeatUntilMinute;
+  const environment = describeEnvHeat(getEnvHeatInfo(chatState, name));
+  if (environment) view.environment = environment;
+  const { thermal, access } = describeOutfitClimate(chatState, name);
+  if (thermal.highBellyHeat && view.pregnant) view.pregnant.bellyHeat = '孕腹明显产热';
+  if (!wardrobeOn || !view.outfit || !thermal.known) return;
+  view.outfit.climate = [
+    `保暖${thermal.effectiveWarmth < 0.5 ? '很差' : thermal.effectiveWarmth < 2 ? '普通' : '足够'}`,
+    thermal.drafty ? '衣料撑开或敞着，漏风' : '',
+    `掀解${access.label}`,
+    access.hardToVent ? '天热时不易临时解扣散热' : '',
+  ].filter(Boolean).join('，');
+}
+
+function buildTrackerStateView(existingState, settings = null, minutesPassed = 0, reproductiveSettings = null, guardingSireOf = () => '', swordOf = () => '', forMainFlow = false, insertedFirstOf = () => undefined, chatState = { characters: existingState }) {
   const characterCount = Object.keys(existingState || {}).length;
   const diaryLimit = getDiaryRecentLimit(settings, characterCount);
   const wardrobeOn = isWardrobeSystemEnabled(settings);
@@ -2060,10 +2081,15 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
       const eggs = forMainFlow ? [] : listTrackedEggs(item?.profile);
       if (eggs.length) {
         view.profile.hatchingEggList = eggs.map((egg) => ({ id: egg.id, race: [...new Set(egg.members.map((member) => member.race))].join('、'),
-          care: describeEggCare(egg, name),
+          care: describeEggCare(egg, name, chatState.nests),
+          ...(getEggCare(egg).nestId ? { nestId: getEggCare(egg).nestId } : {}),
+          ...(egg.shellIntegrity < 1 ? { shell: `${Math.round(egg.shellIntegrity * 100)}%` } : {}),
+          ...(describeSecretMove(egg.secrecy, name) ? { secret: describeSecretMove(egg.secrecy, name) } : {}),
           ...(egg.breach ? { rescue: listRescueStates(egg, minutesPassed) } : { daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)), ...(egg.pretermDays > 0 ? { pretermExtraDays: egg.pretermDays } : {}) }),
           ...(describeEggOutlook(egg, minutesPassed) ? { risk: describeEggOutlook(egg, minutesPassed) } : {}) }));
       }
+      if (view?.profile?.hatchingEggs) view.profile.hatchingEggs = summarizeHatchingEggs(item?.profile?.hatchingEggs, name, chatState.nests);
+      if (view?.profile && view.offscreen !== true) projectClimate(view.profile, chatState, name, wardrobeOn);
       // 袋里的蛋照实际由谁带着，不看是谁生的
       if (view?.profile?.base && view.offscreen !== true) {
         const pouch = describePouch(getPouchView(item?.profile?.base, countPouchedEggs(existingState, name)));
@@ -2303,6 +2329,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     },
     forMainFlow,
     name => getSireRecord(chatState, name)?.virginity,
+    chatState,
   ), getActiveCalendar(), minutes);
   // 栏位顺序就是送出的顺序（1.5.4）：服务商的提示快取只认「从开头起完全相同」的那一段，
   // 所以同一个聊天里不变的放前面（工具定义、设定、角色卡），每轮会变的放最后（状态、今天、最近对话）

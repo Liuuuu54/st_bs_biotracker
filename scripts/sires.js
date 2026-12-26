@@ -12,6 +12,7 @@ import { getRaceSeasonShape, getSireSeasonPhase, hashPhase, hasSeasonOrigin, res
 import { DORMANCY_STAGE } from './stage_config.js';
 import { describeReproEffects, fertilityMultiplier, fertilitySwordBoost, normalizeReproEffects } from './repro_effects.js';
 import { describeDerivedTransform, normalizeDerivedTransformLog } from './derived_transform.js';
+import { describeEnvHeat, getEnvHeatInfo, normalizeEnvHeatFields } from './environment.js';
 import { canBodyHaveSkill, getTalentLabel, normalizeSkillList, normalizeTalentList, resolveSkillDefinition } from './skill_config.js';
 
 export const SIRE_SOURCES = Object.freeze(['manual', 'card', 'father', 'library']);
@@ -565,6 +566,8 @@ export function normalizeSireRecord(raw, minutesPassed = 0) {
       ? { childSource: { motherName: String(value.childSource.motherName).trim(), childIndex: Number(value.childSource.childIndex) } }
       : {}),
     createdAt: Math.max(0, Number(value.createdAt) || 0),
+    // 身边的冷热（1.8.2）：剧情设的局部环境与到期分钟；扶她记在卵方那份
+    ...normalizeEnvHeatFields(value),
     // 转化（1.5.1）：精方也能转化，结构同卵方的 base.transforming 与 profile.derivedTransforms
     ...(value.transforming && typeof value.transforming === 'object' && Number.isFinite(Number(value.transforming.untilMinutes))
       ? { transforming: { ...value.transforming } }
@@ -669,6 +672,8 @@ export function pruneFutaSireRecord(chatState, name) {
       marriageMates: normalizeMateList([...(experience.marriageMates || []), ...(sire.marriageMates || [])]),
     };
   }
+  // 局部环境也搬过去（1.8.2）；卵方那份已经有就以那份为准
+  if (profile && !profile.envHeat) Object.assign(profile, normalizeEnvHeatFields(sire));
   chatState.sires[key] = normalizeSireRecord({
     spermQuality: sire.spermQuality,
     // 插入方的初次留在精方档案：卵方的 virginity 是被插入的初次，处女膜画面读它
@@ -762,6 +767,8 @@ export function buildSirePromptEntries(chatState, { recentText = '', guide = '',
       // 只给追踪模型判断能不能用 bsGrowBody；主线拿掉
       ...(record.bodyChangedAtAge ? { bodyChangedAtAge: Math.round(record.bodyChangedAtAge * 100) / 100 } : {}),
       ...(record.bodySize ? { bodySize: record.bodySize } : {}),
+      // 身边的冷热（1.8.2）：只送剧情设定的，跟季节走的不重复
+      ...(record.isHere !== false && getEnvHeatInfo(chatState, name).envHeat ? { environment: describeEnvHeat(getEnvHeatInfo(chatState, name)) } : {}),
       ...(virility ? { virility } : {}),
       ...(condition ? { condition } : {}),
       // 经历与关系（1.8.1）：初次没记录就不送

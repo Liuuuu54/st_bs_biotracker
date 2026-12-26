@@ -195,7 +195,7 @@ test('body changes: the first look only records, later growth is told once per s
 
 test('body changes: unaware wording, new symptoms and clothes newly outgrown in one dimension', () => {
   const { chatState, profile } = pregnantChat({ days: 100, pregnant: { prenatalCare: null } });
-  profile().outfit = { mainItemId: 'x', pregFit: { gap: { masking: 2, support: 1, capacity: 3, convenience: 4 } } };
+  profile().outfit = { mainItemId: 'x', pregFit: { gap: { masking: 2, capacity: 3 } } };
   bodyCues(chatState);
   profile().outfit.pregFit.gap.capacity = -1;
   profile().pregnant.blockage = { key: 'food' };

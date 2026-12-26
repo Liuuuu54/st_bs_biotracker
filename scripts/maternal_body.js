@@ -471,7 +471,7 @@ export function getEffectiveShowingFactor(factor, effectivePregnantDays) {
   return round(clamp(factor, 0.6, 1.4, 1) * (1 - t) + t, 4);
 }
 
-/** 胸部孕期增量压承托：每长一个罩杯 −0.75，最多 −3（胸罩撑不住） */
+/** 胸部孕期增量撑紧内衣的程度：每长一个罩杯 0.75，最多 3 */
 export function getBustSupportPenalty(bustIncrement) {
   const cups = Math.max(0, Number(bustIncrement) || 0) / 10;
   return round(Math.min(3, 0.75 * cups), 2);

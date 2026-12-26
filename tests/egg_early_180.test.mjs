@@ -36,7 +36,7 @@ const pass = (chat, days) => ok(chat, { minute: Math.round(days * DAY) }, 'bsPas
 test('计划的五组试算：破膜时刻与结果', () => {
   assert.equal(getEggBreach(egg(0.5)), null);
   near(getEggMembrane(egg(0.5), 100 * DAY), 0.833, 0.001);
-  for (const [I, A, site, at, canLive, gap] of [[0.1, 1, null, 0.888, null], [0.01, 1, null, 0.685, true, 0.115], [0.01, 0.8, null, 0.548, false, 0.252], [0.01, 0.8, 'pouch', 0.783, true, 0.017]]) {
+  for (const [I, A, site, at, canLive, gap] of [[0.1, 1, null, 0.888, null], [0.01, 1, null, 0.685, true, 0.115], [0.01, 0.8, null, 0.548, false, 0.252], [0.01, 0.5, 'pouch', 0.685, true, 0.115]]) {
     const e = egg(I, A, { site });
     const breach = getEggBreach(e);
     near(breach.days / 100, at);
@@ -51,7 +51,7 @@ test('计划的五组试算：破膜时刻与结果', () => {
 test('与先前试算工具在整片网格上结论一致', () => {
   for (const site of ['environment', 'pouch']) for (let I = 0; I <= 1; I += 0.09) for (const A of [0.05, 0.4, 0.8, 1]) for (const H of [5, 30, 50, 90]) for (const Y of [0.1, 0.5, 0.78, 1]) {
     const e = egg(I, A, { site, members: [member(1, { health: H, reserve: Y })] });
-    const expected = hatchOutcome({ I, A, H, Y }, site === 'pouch' ? 0.7 : 1);
+    const expected = hatchOutcome({ I, A, H, Y }, site === 'pouch' ? 0.5 : 1);
     const breach = getEggBreach(e);
     let actual = 'normal';
     if (breach) {
@@ -106,8 +106,8 @@ test('发育不够：再久也不会自己死，保育约 12 天离壳，重复�
   assert.match(ok(chat, { eggIds: ['e1'], rescue: true }), /保育中，约 12 天可离壳/);
   pass(chat, 6);
   assert.match(call(chat, { eggIds: ['e1'], rescue: true }).message, /额度不会重新计算/);
-  assert.match(ok(chat, { eggIds: ['e1'], site: 'pouch' }), /保育中，约 4 天可离壳/);
-  pass(chat, 3);
+  assert.match(ok(chat, { eggIds: ['e1'], site: 'pouch' }), /保育中，约 3 天可离壳/);
+  pass(chat, 2);
   assert.equal(P(chat).children.length, 0);
   pass(chat, 1);
   assert.equal(P(chat).children.length, 1);

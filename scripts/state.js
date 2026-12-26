@@ -37,7 +37,9 @@ import {
   normalizeWardrobeItem,
   normalizeWardrobeItemId,
   sanitizeWearState,
+  WARDROBE_BELLY_DIMENSIONS,
 } from './wardrobe_config.js';
+import { exportNests, restoreNests } from './environment.js';
 import {
   buildScopedChatKey,
   canLoadHostWorldInfo,
@@ -468,13 +470,11 @@ function normalizePregFitState(value) {
   const totalsSource = value.totals && typeof value.totals === 'object' ? value.totals : null;
   const cap = Number(value.cap) === 15 ? 15 : 10;
   return {
-    ...(totalsSource ? { totals: Object.fromEntries(['masking', 'support', 'capacity', 'convenience'].map((key) => [key, Math.max(0, Math.min(15, Number(totalsSource[key]) || 0))])) } : {}),
+    ...(totalsSource ? { totals: Object.fromEntries(WARDROBE_BELLY_DIMENSIONS.map((key) => [key, Math.max(0, Math.min(15, Number(totalsSource[key]) || 0))])) } : {}),
     cap,
     gap: {
       masking: normalizeGap(gapSource.masking),
-      support: normalizeGap(gapSource.support),
       capacity: normalizeGap(gapSource.capacity),
-      convenience: normalizeGap(gapSource.convenience),
     },
   };
 }
@@ -1983,6 +1983,7 @@ export function getChatState(ctx, settings) {
     if (JSON.stringify(chatState.sires[name]) !== before) shouldSave = true;
   }
   if (backfillSireVirginity(chatState)) shouldSave = true;
+  if (chatState.nests !== undefined) restoreNests(chatState, chatState);
   const normalizedSkillCatalog = normalizeSkillCatalog(chatState.skillCatalog);
   if (JSON.stringify(chatState.skillCatalog || []) !== JSON.stringify(normalizedSkillCatalog)) shouldSave = true;
   chatState.skillCatalog = normalizedSkillCatalog;
@@ -2068,6 +2069,8 @@ function migrateChatStateSchema(chatState) {
   if (fromVersion < 23) renameStoredRaces(chatState.sires);
   // v23 → v24（三巨兽改名）：比蒙族→洪兽族、雷鸟→穹鹏族、利维亚桑族→渊蛟族
   if (fromVersion < 24) renameStoredRaces(chatState.sires);
+  // v27 → v28（1.8.2）：甲壳族→虾蟹族、蚊族→蚊魔
+  if (fromVersion < 28) renameStoredRaces(chatState.sires);
   // v16 → v17（1.4.2）：技能图鉴的内置预设补上适用身体
   if (fromVersion < 17) assignPresetSkillBodies(chatState.skillCatalog);
   // v11 → v12（1.2.4 精方周期）：剑偏移、存量由正规化补预设；季节起点对齐同族已注册者，没有就用名字杂凑
@@ -2092,6 +2095,7 @@ function migrateChatStateSchema(chatState) {
       if (fromVersion < 16 && payload.sires) renameStoredRaces(payload.sires);
       if (fromVersion < 23 && payload.sires) renameStoredRaces(payload.sires);
       if (fromVersion < 24 && payload.sires) renameStoredRaces(payload.sires);
+      if (fromVersion < 28 && payload.sires) renameStoredRaces(payload.sires);
       if (fromVersion < 17) assignPresetSkillBodies(payload.skillCatalog);
       const characters = unpackSnapshotCharacters(payload.characters, false, true);
       if (fromVersion < 12 && payload.sires) {
@@ -2117,7 +2121,8 @@ export function isChatStateEffectivelyEmpty(chatState) {
   const hasSnapshots = Array.isArray(chatState.snapshots) && chatState.snapshots.length > 0;
   const hasSceneSummary = Boolean(String(chatState.sceneSummary || '').trim());
   const hasMinutesPassed = Number(chatState.minutesPassed) > 0;
-  return !(hasCharacters || hasSkillCatalog || hasSkillBaseline || hasConsumedSkillIds || hasSnapshots || hasSceneSummary || hasMinutesPassed || chatState.cardSkillSeedApplied === true);
+  const hasNests = Array.isArray(chatState.nests) && chatState.nests.length > 0;
+  return !(hasNests || hasCharacters || hasSkillCatalog || hasSkillBaseline || hasConsumedSkillIds || hasSnapshots || hasSceneSummary || hasMinutesPassed || chatState.cardSkillSeedApplied === true);
 }
 
 export function inheritChatStateFromMatchingChat(ctx, settings) {
@@ -2869,6 +2874,7 @@ function exportChatStateSnapshotPayload(chatState) {
     lastRunAt: chatState.lastRunAt || 0,
     sceneSummary: chatState.sceneSummary || '',
     minutesPassed: chatState.minutesPassed || 0,
+    ...exportNests(chatState),
     characters: packSnapshotCharacters(chatState.characters),
     // 精方档案进快照，删楼回溯与卵方一样还原；转成普通物件才能做差异比对
     sires: cloneValue({ ...normalizeSires(chatState.sires, chatState.minutesPassed || 0) }),
@@ -3265,6 +3271,8 @@ export function restoreChatStateFromSnapshot(chatState, snapshot) {
   chatState.lastRunAt = payload.lastRunAt || 0;
   chatState.sceneSummary = payload.sceneSummary || '';
   chatState.minutesPassed = payload.minutesPassed || 0;
+  // 1.8.2 以前的快照没有巢穴
+  restoreNests(chatState, payload);
   if (payload.skillBaselinePrompt !== undefined) chatState.skillBaselinePrompt = String(payload.skillBaselinePrompt || '');
   if (payload.skillCatalog !== undefined) chatState.skillCatalog = normalizeSkillCatalog(payload.skillCatalog);
   if (payload.nextSkillId !== undefined) chatState.nextSkillId = normalizeNextSkillId(chatState.skillCatalog, payload.nextSkillId);

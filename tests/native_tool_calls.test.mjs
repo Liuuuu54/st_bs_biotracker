@@ -547,7 +547,7 @@ test('上游回「invalid argument」拒绝 tools 时，不退成丢掉工具定
 const REAL_SCHEMAS = Object.fromEntries(REAL_TOOL_DEFINITIONS.map((tool) => [tool.name, tool.input_schema]));
 const WARDROBE_TOOL = buildWardrobePrepSubmitTool(REAL_TOOL_DEFINITIONS);
 const OUTFIT_TOOL = buildStartingOutfitSubmitTool(REAL_TOOL_DEFINITIONS);
-const FIT = { masking: 'medium', support: 'normal', capacity: 'loose', convenience: 'normal' };
+const FIT = { masking: 'medium', capacity: 'loose', warmth: 'normal', access: 'normal' };
 
 function submitToolResponse(name, args) {
   return { choices: [{ message: { content: null, tool_calls: [

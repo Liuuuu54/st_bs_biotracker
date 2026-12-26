@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {OVIPAROUS_RACES,getBuiltinRacePhysiologyProfile,setRacePhysiologyOverrides} from '../scripts/race_config.js';
+import {OVIPAROUS_RACES,canonicalizeRaceName,getBuiltinRacePhysiologyProfile,setRacePhysiologyOverrides} from '../scripts/race_config.js';
 import {calculatePregnancyPhysiology} from '../scripts/maternal_body.js';
 import {migrateCharacters} from '../scripts/state_migration.js';
 import * as state from '../scripts/state.js';
@@ -9,9 +9,10 @@ import {V26_EGG_SPEEDS as speeds} from '../scripts/state_migration.js';
 const speed=fetuses=>calculatePregnancyPhysiology({race:'人类'},fetuses,{breedTolerance:1,birthDifficulty:1}).gestationSpeciesSpeed;
 
 test('41 卵生族新孕期减半，旧孕期与楼层快照保留原速',()=>{
-  // 1.8.0 新增的 4 族直接给定孕速，没有旧值可比
-  const added=['蚊族','足具虫族','蚯蚓族','冢雉族'];
-  assert.deepEqual([...OVIPAROUS_RACES].sort(),[...Object.keys(speeds),...added].sort());
+  // 1.8.0、1.8.2 新增的族直接给定孕速，没有旧值可比；旧表照旧名写，用现在的正式名比
+  const added=['蚊族','足具虫族','蚯蚓族','冢雉族'].map(canonicalizeRaceName);
+  const later=['树妖','蝗魔','不死民','鳄族','鲎族'];
+  assert.deepEqual([...OVIPAROUS_RACES].filter((race)=>!later.includes(race)).sort(),[...Object.keys(speeds).map(canonicalizeRaceName),...added].sort());
   const ctx={chatId:'v180',chat:[],extensionSettings:{},saveSettingsDebounced(){}};
   const settings=state.getSettings(ctx);
   const chat=state.createEmptyChatState();

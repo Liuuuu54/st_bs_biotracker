@@ -1,95 +1,117 @@
-export const WARDROBE_DIMENSIONS = Object.freeze(['masking', 'support', 'capacity', 'convenience']);
+// 衣着四维（1.8.2）：藏肚、容身两条量表对着孕肚看；保暖、掀解各自 0–4，另外算成「保暖与环境」「掀解」两个状态。
+export const WARDROBE_DIMENSIONS = Object.freeze(['masking', 'capacity', 'warmth', 'access']);
+/** 只有这两维跟孕肚大小比余裕（outfit.pregFit） */
+export const WARDROBE_BELLY_DIMENSIONS = Object.freeze(['masking', 'capacity']);
 
 export const WARDROBE_MAIN_LEVELS = Object.freeze({
   masking: Object.freeze({ very_low: 2, low: 4, medium: 6, high: 8 }),
-  support: Object.freeze({ none: 0, normal: 4, strong: 8 }),
   capacity: Object.freeze({ tight: 1, fitted: 3, stretch: 7, loose: 9 }),
-  convenience: Object.freeze({ inconvenient: 2, normal: 5, convenient: 8 }),
+  warmth: Object.freeze({ light: 1, normal: 2, warm: 3 }),
+  access: Object.freeze({ hard: 1, normal: 2, easy: 3 }),
 });
 
 export const WARDROBE_MAIN_LEVEL_LABELS = Object.freeze({
   masking: Object.freeze({ very_low: '極低', low: '低', medium: '中', high: '高' }),
-  support: Object.freeze({ none: '無', normal: '普通', strong: '強' }),
   capacity: Object.freeze({ tight: '緊繃', fitted: '合身', stretch: '彈性', loose: '寬鬆' }),
-  convenience: Object.freeze({ inconvenient: '不便', normal: '普通', convenient: '方便' }),
+  warmth: Object.freeze({ light: '輕薄', normal: '普通', warm: '保暖' }),
+  access: Object.freeze({ hard: '難解', normal: '普通', easy: '易解' }),
 });
 
 export const DEFAULT_MAIN_FIT_PROFILE = Object.freeze({
-  masking: 'medium', support: 'normal', capacity: 'fitted', convenience: 'normal',
+  masking: 'medium', capacity: 'fitted', warmth: 'normal', access: 'normal',
 });
 
 export const WARDROBE_ACCESSORY_CATEGORIES = Object.freeze([
-  'underwear', 'outerwear', 'footwear', 'headwear', 'ornament', 'support', 'other',
+  'underwear', 'outerwear', 'waist', 'footwear', 'headwear', 'ornament', 'other',
 ]);
 
 export const WARDROBE_ACCESSORY_CATEGORY_LABELS = Object.freeze({
-  underwear: '內衣', outerwear: '外搭', footwear: '鞋襪', headwear: '頭飾',
-  ornament: '飾品', support: '支撐用品', other: '其他',
+  underwear: '內衣', outerwear: '外搭', waist: '腰腹帶', footwear: '鞋襪', headwear: '頭飾',
+  ornament: '飾品', other: '其他',
 });
 
 export const WARDROBE_ACCESSORY_EFFECTS = Object.freeze({
-  masking_up: Object.freeze({ dimension: 'masking', amount: 2, label: '隱藏上升' }),
-  masking_down: Object.freeze({ dimension: 'masking', amount: -2, label: '隱藏下降' }),
-  support_up: Object.freeze({ dimension: 'support', amount: 2, label: '支撐上升' }),
-  support_down: Object.freeze({ dimension: 'support', amount: -2, label: '支撐下降' }),
+  masking_up: Object.freeze({ dimension: 'masking', amount: 2, label: '藏肚上升' }),
+  masking_down: Object.freeze({ dimension: 'masking', amount: -2, label: '藏肚下降' }),
   capacity_up: Object.freeze({ dimension: 'capacity', amount: 2, label: '容身上升' }),
   capacity_down: Object.freeze({ dimension: 'capacity', amount: -2, label: '容身下降' }),
-  convenience_up: Object.freeze({ dimension: 'convenience', amount: 2, label: '方便上升' }),
-  convenience_down: Object.freeze({ dimension: 'convenience', amount: -2, label: '方便下降' }),
+  warmth_up: Object.freeze({ dimension: 'warmth', amount: 1, label: '保暖上升' }),
+  warmth_down: Object.freeze({ dimension: 'warmth', amount: -1, label: '保暖下降' }),
+  access_up: Object.freeze({ dimension: 'access', amount: 1, label: '掀解上升' }),
+  access_down: Object.freeze({ dimension: 'access', amount: -1, label: '掀解下降' }),
 });
+
+// ---- 1.8.1 以前的旧栏位 ----
+// 存档、匯入、快照与还照旧格式写的模型都会带进来；这里接住，写出去一律新键。旧承托维度没有对应，直接略去。
+const LEGACY_CONVENIENCE_TO_ACCESS = Object.freeze({ inconvenient: 'hard', normal: 'normal', convenient: 'easy' });
+const LEGACY_EFFECTS = Object.freeze({ convenience_up: 'access_up', convenience_down: 'access_down' });
+const LEGACY_CATEGORIES = Object.freeze({ support: 'waist' });
 
 export const DEFAULT_WARDROBE_ITEM = Object.freeze({
   id: 0, name: '全裸', note: '未着衣物。', slot: 'main',
-  masking: 0, support: 0, capacity: 10, convenience: 10,
+  masking: 0, capacity: 10, warmth: 0, access: 3,
 });
 
 export function createDefaultWardrobeItem() { return { ...DEFAULT_WARDROBE_ITEM }; }
 
-function normalizeLevel(dimension, value, fallback) {
-  const levels = WARDROBE_MAIN_LEVELS[dimension];
+function readLevel(dimension, value) {
   const direct = String(value ?? '').trim();
-  if (Object.hasOwn(levels, direct)) return direct;
-  return fallback;
+  return Object.hasOwn(WARDROBE_MAIN_LEVELS[dimension], direct) ? direct : null;
+}
+
+const WARM_WORDS = /毛衣|毛呢|大衣|厚|羽[绒絨]|加[绒絨]|抓[绒絨]|棉[袄襖袍]|皮草|毛皮|皮裘|裘|冬[装裝衣]|雪地/;
+const LIGHT_WORDS = /薄|[纱紗]|背心|泳[衣装裝]|比基尼|吊[带帶]|蕾[丝絲]|透[视視明]|[凉涼]|夏[装裝衣季]|肚兜/;
+
+/** 没写保暖档位时照衣名与部件猜；两边的词都有（薄大衣、羽绒背心）就当普通 */
+function guessWarmth(value) {
+  const text = [value?.name, ...(Array.isArray(value?.parts) ? value.parts : [])].map((part) => String(part ?? '')).join(' ');
+  const warm = WARM_WORDS.test(text);
+  if (warm === LIGHT_WORDS.test(text)) return DEFAULT_MAIN_FIT_PROFILE.warmth;
+  return warm ? 'warm' : 'light';
 }
 
 function normalizeFitProfile(value) {
   const source = value?.fitProfile && typeof value.fitProfile === 'object' ? value.fitProfile : {};
+  const legacyAccess = String(source.convenience ?? '').trim();
   return {
-    masking: normalizeLevel('masking', source.masking, DEFAULT_MAIN_FIT_PROFILE.masking),
-    support: normalizeLevel('support', source.support, DEFAULT_MAIN_FIT_PROFILE.support),
-    capacity: normalizeLevel('capacity', source.capacity, DEFAULT_MAIN_FIT_PROFILE.capacity),
-    convenience: normalizeLevel('convenience', source.convenience, DEFAULT_MAIN_FIT_PROFILE.convenience),
+    masking: readLevel('masking', source.masking) || DEFAULT_MAIN_FIT_PROFILE.masking,
+    capacity: readLevel('capacity', source.capacity) || DEFAULT_MAIN_FIT_PROFILE.capacity,
+    warmth: readLevel('warmth', source.warmth) || guessWarmth(value),
+    access: readLevel('access', source.access)
+      || (Object.hasOwn(LEGACY_CONVENIENCE_TO_ACCESS, legacyAccess) ? LEGACY_CONVENIENCE_TO_ACCESS[legacyAccess] : DEFAULT_MAIN_FIT_PROFILE.access),
   };
 }
 
+/** 同一维度只留一个：新键优先于旧键换来的，其余先写的优先；换算与去重做完才套两项上限 */
 function normalizeAccessoryEffects(value) {
-  const source = Array.isArray(value?.effects) ? value.effects : [];
-  const effects = [];
-  const dimensions = new Set();
-  for (const raw of source) {
-    const effect = String(raw ?? '').trim();
-    const definition = WARDROBE_ACCESSORY_EFFECTS[effect];
-    if (!definition || dimensions.has(definition.dimension)) continue;
-    effects.push(effect);
-    dimensions.add(definition.dimension);
-    if (effects.length >= 2) break;
+  const picked = new Map();
+  for (const raw of Array.isArray(value?.effects) ? value.effects : []) {
+    const text = String(raw ?? '').trim();
+    const legacy = Object.hasOwn(LEGACY_EFFECTS, text);
+    const effect = legacy ? LEGACY_EFFECTS[text] : text;
+    if (!Object.hasOwn(WARDROBE_ACCESSORY_EFFECTS, effect)) continue;
+    const { dimension } = WARDROBE_ACCESSORY_EFFECTS[effect];
+    const existing = picked.get(dimension);
+    if (!existing || (existing.legacy && !legacy)) picked.set(dimension, { effect, legacy });
   }
-  return effects;
+  return [...picked.values()].slice(0, 2).map(({ effect }) => effect);
 }
 
 function getAccessoryCategory(value) {
   const category = String(value?.category ?? '').trim();
-  if (WARDROBE_ACCESSORY_CATEGORIES.includes(category)) return category;
-  return 'other';
+  if (Object.hasOwn(LEGACY_CATEGORIES, category)) return LEGACY_CATEGORIES[category];
+  return WARDROBE_ACCESSORY_CATEGORIES.includes(category) ? category : 'other';
 }
 
+const emptyMetrics = () => Object.fromEntries(WARDROBE_DIMENSIONS.map((key) => [key, 0]));
+
 export function getWardrobeItemMetrics(item) {
-  if (!item || typeof item !== 'object') return { masking: 0, support: 0, capacity: 0, convenience: 0 };
+  if (!item || typeof item !== 'object') return emptyMetrics();
   if (Number(item.id) === 0 && item.slot !== 'accessory') {
-    return { masking: 0, support: 0, capacity: 10, convenience: 10 };
+    return Object.fromEntries(WARDROBE_DIMENSIONS.map((key) => [key, DEFAULT_WARDROBE_ITEM[key]]));
   }
   if (item.slot === 'accessory') {
-    const metrics = { masking: 0, support: 0, capacity: 0, convenience: 0 };
+    const metrics = emptyMetrics();
     for (const effect of normalizeAccessoryEffects(item)) {
       const definition = WARDROBE_ACCESSORY_EFFECTS[effect];
       metrics[definition.dimension] += definition.amount;
@@ -117,11 +139,61 @@ export function sanitizeWearState(value, fallback = DEFAULT_WEAR_STATE) {
 }
 
 /**
- * 衣着四维的上限：平常加总夹在 10（三胎足月的孕肚大小）。穿着任一件「特制孕妇用品」
+ * 藏肚与容身的上限：平常加总夹在 10（三胎足月的孕肚大小）。穿着任一件「特制孕妇用品」
  * （maternity，例如孕肚托、魔法伸缩布料）时放宽到 15，叠得够高就压得住爆表的孕肚。
  */
 export const WARDROBE_DIMENSION_CAP = 10;
 export const WARDROBE_MATERNITY_CAP = 15;
+/** 保暖与掀解的上限，不受孕妇用品影响 */
+export const WARDROBE_CLIMATE_CAP = 4;
+
+// ---- 保暖、漏风与掀解 ----
+
+/** 撑开衣摆露肚、或衣服掀开敞开时，保暖漏掉多少算「漏风」；孕腹产热到多少算「高」 */
+const DRAFTY_MIN = 0.6;
+const HIGH_BELLY_HEAT = 0.6;
+const OPEN_WEAR_DRAFT = 0.8;
+const MAX_DRAFT = 1.5;
+/** 孕肚到这么大（约孕六七月），弯腰伸手解衣服就不顺 */
+const ACCESS_BELLY_SIZE = 6;
+export const WARDROBE_ACCESS_LABELS = Object.freeze(['困難', '不便', '普通', '易掀易解', '易掀易解']);
+
+const NEGATED_OPEN = /(?:未|[没沒]有?|不|[别別]|[无無])(?:[被曾再]|有)?(?:掀[起开開]?|撩[起开開]?|敞[开開]?|解(?:[开開]|[扣带帶])?|半[脱脫褪])/g;
+const OPEN_WORDS = /掀|撩|敞|解[扣开開了带帶]|[扣带帶][子扣]?.{0,2}解|半[脱脫褪]/;
+/** wearState 写的是掀起、撩起、敞开、解扣、半脱吗；「未解扣」之类的否定不算 */
+export function isWearOpened(wearState) {
+  return OPEN_WORDS.test(String(wearState ?? '').replace(NEGATED_OPEN, ' '));
+}
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const round3 = (value) => Math.round(value * 1000) / 1000;
+
+/**
+ * 保暖与掀解的派生值，只描述衣物与身体的客观条件；怕不怕冷、舒不舒服由模型照人物与种族写。
+ * items 是实际穿着（主服＋配件）；没有主服记录＝衣着未知（known:false）。
+ */
+export function describeClothing({ items = null, bellySize = 0, wearState = '' } = {}) {
+  const belly = Math.max(0, Number(bellySize) || 0);
+  const bellyHeat = round3(clamp(belly / 12, 0, 1.2));
+  const heatInfo = { bellyHeat, highBellyHeat: bellyHeat >= HIGH_BELLY_HEAT };
+  if (!Array.isArray(items) || !items.some((item) => item?.slot !== 'accessory')) {
+    return {
+      thermal: { known: false, clothWarmth: null, draftPenalty: null, effectiveWarmth: null, drafty: false, ...heatInfo },
+      access: { known: false, base: null, level: null, label: '未知' },
+    };
+  }
+  const sum = (key) => items.reduce((total, item) => total + (Number(item?.[key]) || 0), 0);
+  const cap = items.some((item) => item?.maternity === true) ? WARDROBE_MATERNITY_CAP : WARDROBE_DIMENSION_CAP;
+  const capacityGap = clamp(sum('capacity'), 0, cap) - belly;
+  const clothWarmth = clamp(sum('warmth'), 0, WARDROBE_CLIMATE_CAP);
+  const draftPenalty = Math.min(MAX_DRAFT, clothWarmth, clamp(-capacityGap / 4, 0, 1) + (isWearOpened(wearState) ? OPEN_WEAR_DRAFT : 0));
+  const base = clamp(sum('access'), 0, WARDROBE_CLIMATE_CAP);
+  const level = base < 3 && (belly >= ACCESS_BELLY_SIZE || capacityGap < 0) ? Math.max(0, base - 1) : base;
+  return {
+    thermal: { known: true, clothWarmth, draftPenalty: round3(draftPenalty), effectiveWarmth: round3(clothWarmth - draftPenalty), drafty: draftPenalty >= DRAFTY_MIN, ...heatInfo },
+    access: { known: true, base, level, label: WARDROBE_ACCESS_LABELS[level] },
+  };
+}
 
 export function normalizeWardrobeItem(value, { allowMissingId = false } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -139,7 +211,9 @@ export function normalizeWardrobeItem(value, { allowMissingId = false } = {}) {
   const semantic = slot === 'main'
     ? { fitProfile: normalizeFitProfile(value) }
     : { category: getAccessoryCategory(value), effects: normalizeAccessoryEffects(value) };
-  const item = { id, name, note, slot, ...(parts.length ? { parts } : {}), ...semantic, ...(value.maternity === true ? { maternity: true } : {}) };
+  const item = { id, name, note, slot, ...(parts.length ? { parts } : {}), ...semantic, ...(value.maternity === true ? { maternity: true } : {}),
+    // 服装像素覆层的外观设定：这里不解读，原样带着
+    ...(value.visual && typeof value.visual === 'object' ? { visual: structuredClone(value.visual) } : {}) };
   return { ...item, ...getWardrobeItemMetrics(item) };
 }
 

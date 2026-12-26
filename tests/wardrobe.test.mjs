@@ -56,13 +56,12 @@ test('normalizeWardrobeItem maps semantic main tiers and accessory effects', () 
   );
   assert.equal(missing.id, null);
   assert.equal(missing.category, 'outerwear');
-  assert.deepEqual(missing.effects, ['capacity_up', 'support_up']);
+  assert.deepEqual(missing.effects, ['capacity_up', 'masking_up'], '旧的承托效果丢掉后再套两项上限');
   assert.equal(missing.capacity, 2);
-  assert.equal(missing.support, 2);
-  assert.equal(missing.masking, 0, 'accessory keeps at most two semantic effects');
+  assert.equal('support' in missing, false);
 
   const main = normalizeWardrobeItem({ id: 5, name: '长裙', note: '', slot: 'main', fitProfile: { masking: 'high', support: 'strong', capacity: 'stretch', convenience: 'convenient' } });
-  assert.deepEqual(getWardrobeItemMetrics(main), { masking: 8, support: 8, capacity: 7, convenience: 8 });
+  assert.deepEqual(getWardrobeItemMetrics(main), { masking: 8, capacity: 7, warmth: 2, access: 3 });
   assert.equal(normalizeWardrobeItem({ id: '5', name: '错误 id', note: '', slot: 'main', fitProfile: {} }), null);
 });
 
@@ -70,7 +69,7 @@ test('wardrobe tool schemas expose only the semantic clothing contract', () => {
   const addProperties = TOOL_DEFINITIONS.find((tool) => tool.name === 'bsAddWardrobeItem').input_schema.properties.item.properties;
   const changeProperties = TOOL_DEFINITIONS.find((tool) => tool.name === 'bsChangeOutfit').input_schema.properties;
   assert.deepEqual(addProperties.id, { type: 'integer', minimum: 1 });
-  for (const field of ['masking', 'support', 'capacity', 'convenience', 'contour', 'unsupported', 'layer']) {
+  for (const field of ['masking', 'support', 'capacity', 'convenience', 'warmth', 'access', 'contour', 'unsupported', 'layer']) {
     assert.equal(Object.hasOwn(addProperties, field), false, field);
   }
   assert.equal(Object.hasOwn(changeProperties, 'temporaryItems'), false);
@@ -532,10 +531,7 @@ test('a maternity item lifts the outfit cap to 15 so stacked gear can hold a bur
   assert.equal(Number(getBellySize(chatState.characters.A.profile).toFixed(2)), 13);
   assert.ok(Object.values(plain.gap).every((gap) => gap < 0), '一般衣物叠再多也卡在 10');
   const special = wear(true);
-  // 承托另扣胸部孕期增量（五胎胸部长约 3 个罩杯，最多 −3），其余三维叠够就压得住
-  const { support, ...rest } = special.gap;
-  assert.ok(Object.values(rest).every((gap) => gap >= 0), `特制品叠够就压得住：${JSON.stringify(special.gap)}`);
-  assert.ok(support >= -3, `承托只差胸部那份：${support}`);
+  assert.ok(Object.values(special.gap).every((gap) => gap >= 0), `特制品叠够就压得住：${JSON.stringify(special.gap)}`);
   // 画面用：pregFit 带衣服总值与上限，一般 10、特制品 15
   assert.equal(plain.cap, 10);
   assert.equal(special.cap, 15);

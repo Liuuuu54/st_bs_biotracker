@@ -48,16 +48,16 @@ test('计划的双蛋案例：凛的两颗蛋交一颗给澄袋孵，袋孵的�
   const { chat } = setup();
   const [kept, given] = eggs(chat).map((egg) => egg.id);
   pass(chat, 11);
-  assert.match(ok(chat, { eggIds: [given], site: 'pouch', holder: '澄' }).message, /澄袋孵，约剩 60 天/);
+  assert.match(ok(chat, { eggIds: [given], site: 'pouch', holder: '澄' }).message, /澄袋孵，约剩 45 天/);
   assert.equal(countPouchedEggs(chat.characters, '澄'), 1);
-  assert.deepEqual(eggs(chat).map((egg) => Math.round(getEggRemainingDays(egg, chat.minutesPassed))), [90, 60]);
-  pass(chat, 59.9);
+  assert.deepEqual(eggs(chat).map((egg) => Math.round(getEggRemainingDays(egg, chat.minutesPassed))), [90, 45]);
+  pass(chat, 44.9);
   assert.equal(chat.characters.凛.profile.children.length, 0);
   pass(chat, 0.1);
   assert.equal(chat.characters.凛.profile.children.length, 1);
   assert.deepEqual(eggs(chat).map((egg) => egg.id), [kept]);
   assert.equal(chat.characters.澄.profile.children.length, 0);
-  pass(chat, 30);
+  pass(chat, 45);
   assert.equal(chat.characters.凛.profile.children.length, 2);
 });
 
@@ -70,21 +70,21 @@ test('反复交接不重算进度；逐日读档与跳时同一分钟破壳', ()
     assert.equal(call(chat, { eggIds: [id], site: 'pouch', holder: '澄' }).applied, false, '重复委托不动');
     go(10); ok(chat, { eggIds: [id], site: 'brood' });
     go(10); ok(chat, { eggIds: [id], site: 'environment', heat: 'hot' });
-    assert.ok(Math.abs(getEggIncubatedDays(eggs(chat)[0], chat.minutesPassed) - 35) < 1e-9);
+    assert.ok(Math.abs(getEggIncubatedDays(eggs(chat)[0], chat.minutesPassed) - 40) < 1e-9);
     return [getEggHatchMinute(eggs(chat)[0]) - chat.minutesPassed, eggs(chat)[0].heat];
   };
   const jump = run(10);
-  assert.equal(jump[0], 66 * DAY);
+  assert.equal(jump[0], 61 * DAY);
   assert.deepEqual(run(1), jump);
 });
 
-test('全程袋孵 101 天只要三分之二；抱孵与环境孵同速', () => {
+test('全程袋孵 101 天只要一半；抱孵与环境孵同速', () => {
   const { chat } = setup();
   const [a, b] = eggs(chat).map((egg) => egg.id);
   ok(chat, { eggIds: [a], site: 'pouch', holder: '澄' });
   ok(chat, { eggIds: [b], site: 'brood', holder: '澄' });
   const [pouched, brooded] = eggs(chat);
-  assert.ok(Math.abs(getEggRemainingDays(pouched, chat.minutesPassed) - 101 / 1.5) < 0.001);
+  assert.ok(Math.abs(getEggRemainingDays(pouched, chat.minutesPassed) - 101 / 2) < 0.001);
   assert.equal(getEggRemainingDays(brooded, chat.minutesPassed), 101);
 });
 
@@ -137,7 +137,7 @@ test('孵化者注销或失去育儿袋：先结清、退回环境孵、通知�
     pass(chat, 10);
     lose(chat);
     pass(chat, 10);
-    assert.deepEqual(eggs(chat).map((egg) => [egg.care.site, Math.round(getEggIncubatedDays(egg, chat.minutesPassed) * 1000) / 1000]), [['environment', 25], ['environment', 25]]);
+    assert.deepEqual(eggs(chat).map((egg) => [egg.care.site, Math.round(getEggIncubatedDays(egg, chat.minutesPassed) * 1000) / 1000]), [['environment', 30], ['environment', 30]]);
     const again = structuredClone(eggs(chat));
     reconcileEggCare(chat);
     assert.deepEqual(eggs(chat), again);
@@ -173,17 +173,18 @@ test('袋里的蛋照实际由谁带着；自己的幼体不会被代孵的蛋�
 test('提示词：有待孵蛋才给工具与编号；主线只写由谁孵', () => {
   const { chat, ctx, settings } = setup();
   const names = () => buildTrackerPayload(ctx, settings).available_tools.map((tool) => tool.name);
-  assert.ok(names().includes('bsIncubateEgg'));
+  assert.ok(names().includes('bsIncubateEgg') && names().includes('bsTransferEgg'));
   const [id] = eggs(chat).map((egg) => egg.id);
-  ok(chat, { eggIds: [id], site: 'pouch', holder: '澄', heat: 'cool' });
+  assert.match(call(chat, { eggIds: [id], site: 'pouch', holder: '澄', heat: 'cool' }).message, /envHeat/, '袋孵不再收蛋自己的冷热');
+  ok(chat, { eggIds: [id], site: 'pouch', holder: '澄' });
   chat.characters.凛.profile.base.isHere = false;
   const state = buildTrackerPayload(ctx, settings).existing_state;
-  assert.deepEqual(state.凛.profile.hatchingEggList[0], { id, race: '龟族', care: '澄袋孵，冷', daysLeft: 68 });
+  assert.deepEqual(state.凛.profile.hatchingEggList[0], { id, race: '龟族', care: '澄袋孵', shell: '90%', daysLeft: 51 });
   assert.match(state.澄.profile.base.pouch, /袋里有 1 颗蛋/);
   chat.characters.凛.profile.base.isHere = true;
   const main = buildMainFlowPrompt(ctx, settings);
-  assert.match(main, /待孵蛋2枚（1胎、1胎）；澄袋孵，冷1枚/);
+  assert.match(main, /待孵蛋2枚（1胎、1胎）；澄袋孵1枚/);
   assert.doesNotMatch(main, /hatchingEggList|egg-key/);
   delete chat.characters.凛.profile.hatchingEggs;
-  assert.ok(!names().includes('bsIncubateEgg'));
+  assert.ok(!names().includes('bsIncubateEgg') && !names().includes('bsTransferEgg'));
 });

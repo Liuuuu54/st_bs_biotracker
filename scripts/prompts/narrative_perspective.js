@@ -221,6 +221,8 @@ export function projectCharacterPerspectiveProfile(rawProfile, { offscreen = fal
   // 步调状态可能含秘密加护／诅咒名称与原因，角色视角不透出
   delete profile.physiology;
   delete profile.physiologyReference;
+  // 待孵蛋的去处与状况可能有她还不知道的
+  if (typeof profile.hatchingEggs === 'string' && profile.hatchingEggs.includes('暗中移动')) delete profile.hatchingEggs;
 
   profile.base = sanitizeCharacterBase(profile.base, rawProfile);
 
@@ -237,7 +239,7 @@ export function projectCharacterPerspectiveProfile(rawProfile, { offscreen = fal
     delete profile.metabolism;
     delete profile.pain;
     if (Array.isArray(profile.children)) {
-      profile.children = profile.children.map(sanitizeCharacterChild);
+      profile.children = profile.children.filter((child) => !child?.secret).map(sanitizeCharacterChild);
     }
     return profile;
   }
@@ -274,7 +276,7 @@ export function projectCharacterPerspectiveProfile(rawProfile, { offscreen = fal
 
   // 已出生子女剥离遗传真相 fathers 与隐藏标签，只留角色认知与公开宣称
   if (Array.isArray(profile.children)) {
-    profile.children = profile.children.map(sanitizeCharacterChild);
+    profile.children = profile.children.filter((child) => !child?.secret).map(sanitizeCharacterChild);
   }
 
   // 剥离可能导致真孕／假孕泄露的描述外键（保留 normalDescription 与已存在的 pregnantDescription，但仅在角色自认怀孕或有显怀时保留）

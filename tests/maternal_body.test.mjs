@@ -182,7 +182,7 @@ test('显怀系数：高挑、结实、丰腴、大胸较晚显怀，瘦小、�
   assert.equal(getBustSupportPenalty(80), 3, '最多 −3');
 });
 
-test('衣柜：显怀系数只改遮蔽，胸部增量只压承托，孕肚大小本身不变', () => {
+test('衣柜：显怀系数只改遮蔽，胸部增量不影响容身，孕肚大小本身不变', () => {
   const wardrobe = {
     wardrobe: { enabled: true, items: [{ id: 1, name: '连身裙', note: '', slot: 'main', masking: 8, support: 8, capacity: 8, convenience: 8 }] },
     outfit: { mainItemId: 1, accessoryItemIds: [], transientItems: [], wearState: '整齐', pregFit: null },
@@ -198,7 +198,8 @@ test('衣柜：显怀系数只改遮蔽，胸部增量只压承托，孕肚大�
   assert.ok(sturdy.gap.masking > average.gap.masking, '结实丰腴的人遮蔽余裕多');
   assert.equal(sturdy.gap.capacity, average.gap.capacity, '容身不受显怀系数影响');
   const busty = fit({ bustGain: 3 });
-  assert.ok(busty.gap.support < average.gap.support, '胸部长得多，承托先吃紧');
+  assert.equal(busty.gap.capacity, average.gap.capacity, '胸部增量不再另扣一项');
+  assert.deepEqual(Object.keys(busty.gap), ['masking', 'capacity']);
 });
 
 // ── 迁移、产前护理、假宫缩、追踪视角 ─────────────────────────
@@ -212,7 +213,7 @@ test('v14 → v15：补身材（按名字固定抽样，主档与快照一致）
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 27);
+  assert.equal(migrated.schemaVersion, 28);
   const base = migrated.characters.A.profile.base;
   const traits = deterministicBodyTraits('A');
   assert.deepEqual([base.build, base.bust, base.hip], [50, 40, 50]);
