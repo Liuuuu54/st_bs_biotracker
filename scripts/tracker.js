@@ -28,6 +28,7 @@ import { countPouchedEggs, describeEggCare, describeEggOutlook, getDisclosedFetu
 import { TRACKER_SCOPE, projectHatchingEggs, stripFetalInternals, buildMainFlowCueBlock, buildMainFlowStatePrompt, buildTrackerSystemPrompt, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, NATURAL_PREGNANCY_CUE, VITALITY_LEVEL_LABELS, PSY_STRESS_LEVEL_LABELS } from './prompts/rules.js';
 import { summarizePendingRecords } from './record_notes.js';
 import { nameHeldSymptoms } from './symptom_flavor.js';
+import { normalizeNextSkillId, normalizeSkillCatalog } from './skill_config.js';
 import { abortActiveApiRequests, callOpenAICompatible, isApiUserAbortError, resolveOverallDeadlineMs } from './api.js';
 import { toastApiFailure } from './api_log_view.js';
 import { classifyTailEdit, EDIT_GATE_BASELINE_MAX_CHARS, isEditGateConfigured, normalizeEditGateKeepFloors, requestEditGateDecision } from './edit_gate.js';
@@ -64,11 +65,14 @@ import {
   getRegisteredTargetNames,
   getSettings,
   getLatestMatchingSnapshot,
+  getSnapshotRoster,
+  isSnapshotBoundaryIntact,
   getWorldbookEntryDisplayName,
   hydrateChatStateFromHost,
   loadCharacterAdditionalWorldBooks,
   loadGlobalWorldBook,
   recordChatStateSnapshot,
+  removeChatStateSnapshots,
   restoreChatStateFromSnapshot,
   saveSettings,
   shouldTriggerForMessage,
@@ -2510,16 +2514,97 @@ function reconcileChatStateSnapshots(ctx, chatState, settings) {
   return { nextMessageIndex: floorIndex };
 }
 
+/** 已经含有这一楼分析结果的快照：追踪本身，以及在它之上重锚的 */
+const ANALYZED_SNAPSHOT_REASONS = Object.freeze(['tracker_pending_psychology', ...REPLACEMENT_ANCHOR_REASONS]);
+
+function isAnalyzedFloorSnapshot(snapshot, count) {
+  return Number(snapshot?.messageCount) === count && ANALYZED_SNAPSHOT_REASONS.includes(String(snapshot?.reason || ''));
+}
+
+/**
+ * 手动重跑尾楼的基准：这一楼第一次分析之前，最近的那份快照。
+ * 上一楼不一定有快照（关掉自动追踪、每隔几楼才追踪一次），所以往更早的找；
+ * 这一楼分析前另有注册或手动修改的，用改过之后的那份，才不会把它们一起退掉。
+ */
+function findManualReplayBase(ctx, chatState, count) {
+  const snapshots = Array.isArray(chatState?.snapshots) ? chatState.snapshots : [];
+  let baseIndex = -1;
+  for (let index = snapshots.length - 1; index >= 0; index -= 1) {
+    const floor = Number(snapshots[index]?.messageCount) || 0;
+    if (floor < count && isSnapshotBoundaryIntact(ctx, snapshots[index], floor)) {
+      baseIndex = index;
+      break;
+    }
+  }
+  for (let index = baseIndex + 1; index < snapshots.length; index += 1) {
+    if (Number(snapshots[index]?.messageCount) !== count || isAnalyzedFloorSnapshot(snapshots[index], count)) break;
+    baseIndex = index;
+  }
+  return snapshots[baseIndex] || null;
+}
+
+/**
+ * 这一楼分析过之后才注册的角色与精方：退回分析前的基准时那时还没有他们，要另外带过去。
+ * 取注册后、下一次分析前的状态，重复分析才不会叠加；注册后又注销的、由追踪模型变出来的（性别转变）都不带。
+ */
+function collectLateRegistrations(chatState, baseSnapshot, count) {
+  const snapshots = chatState.snapshots;
+  const baseIndex = snapshots.indexOf(baseSnapshot);
+  const late = { characters: {}, sires: {}, skillCatalog: [] };
+  if (!snapshots.slice(baseIndex + 1).some((item) => Number(item?.messageCount) === count && !isAnalyzedFloorSnapshot(item, count))) return late;
+  const base = getSnapshotRoster(chatState, baseIndex);
+  const settled = { characters: new Set(Object.keys(base.characters)), sires: new Set(Object.keys(base.sires)) };
+  for (let index = baseIndex + 1; index < snapshots.length; index += 1) {
+    if (Number(snapshots[index]?.messageCount) !== count) continue;
+    const analyzed = isAnalyzedFloorSnapshot(snapshots[index], count);
+    const roster = getSnapshotRoster(chatState, index);
+    for (const kind of ['characters', 'sires']) {
+      // 分析过后才出现在快照里的，或已经被下一次分析结算过的，到此为止
+      if (analyzed) Object.keys(roster[kind]).forEach((name) => settled[kind].add(name));
+      for (const [name, value] of Object.entries(roster[kind])) {
+        if (settled[kind].has(name) || !Object.prototype.hasOwnProperty.call(chatState[kind] || {}, name)) continue;
+        late[kind][name] = value;
+        if (kind !== 'characters') continue;
+        const skillIds = new Set((Array.isArray(value.profile?.skills) ? value.profile.skills : []).map((skill) => Number(skill?.skillId)));
+        late.skillCatalog.push(...roster.skillCatalog.filter((definition) => skillIds.has(definition.id)));
+      }
+    }
+  }
+  return late;
+}
+
 function prepareManualReplay(ctx, chatState, chatLength) {
   if (chatLength <= 0) {
     return { nextMessageIndex: 0 };
   }
-  const replayStart = Math.max(0, chatLength - 1);
-  const baseSnapshot = replayStart > 0 ? getLatestMatchingSnapshot(ctx, chatState, replayStart) : null;
+  const nextMessageIndex = chatLength - 1;
+  const baseSnapshot = findManualReplayBase(ctx, chatState, chatLength);
   if (baseSnapshot) {
+    const late = collectLateRegistrations(chatState, baseSnapshot, chatLength);
     restoreChatStateFromSnapshot(chatState, baseSnapshot);
+    Object.assign(chatState.characters, late.characters);
+    Object.assign(chatState.sires, late.sires);
+    chatState.skillCatalog = normalizeSkillCatalog([...(chatState.skillCatalog || []), ...late.skillCatalog]);
+    chatState.nextSkillId = normalizeNextSkillId(chatState.skillCatalog, chatState.nextSkillId);
+    return { nextMessageIndex };
   }
-  return { nextMessageIndex: replayStart };
+  // 没有基准可退：这一楼没分析过就照目前状态分析；分析过的再跑一次会把同一楼叠加上去，不能跑
+  const processed = String(chatState?.lastProcessedSignature || '');
+  const alreadyAnalyzed = (processed && processed === buildSignature(ctx, chatLength))
+    || (chatState?.snapshots || []).some((snapshot) => isAnalyzedFloorSnapshot(snapshot, chatLength));
+  return { nextMessageIndex, missingBase: Boolean(alreadyAnalyzed) };
+}
+
+/**
+ * 同一楼重复分析时只留第一份与最新一份追踪快照，免得一再重跑把分析前的基准挤出保留份数。
+ * 第一份要留着：它标出「这一楼从哪里开始分析过」。正文不同的（其他 swipe）与手动修改的都不动。
+ */
+function dropSupersededFloorSnapshots(ctx, chatState, count) {
+  const first = (chatState.snapshots || []).findIndex((snapshot) => isAnalyzedFloorSnapshot(snapshot, count));
+  if (first < 0) return;
+  removeChatStateSnapshots(chatState, (snapshot, index) => index > first
+    && isAnalyzedFloorSnapshot(snapshot, count)
+    && isSnapshotBoundaryIntact(ctx, snapshot, count));
 }
 
 /**
@@ -2772,6 +2857,7 @@ async function processTrackerMessage(ctx, settings, chatState, deps, reason, mes
   const branchKey = getChatKey(ctx);
   const acceptedSignature = silentReplacementDuringRun ? postCallSignature : attemptedSignature;
   chatState.lastProcessedSignature = acceptedSignature;
+  if (reason === 'manual') dropSupersededFloorSnapshots(ctx, chatState, messageIndex + 1);
   if (Object.values(chatState.characters || {}).some((item) => item.profile?.psychology?.pendingSide && item.profile?.base?.isHere !== false)) recordChatStateSnapshot(ctx, chatState, { messageCount: messageIndex + 1, reason: 'tracker_pending_psychology', ...getFloorAnchorFields(getHostChat(ctx)[messageIndex]) });
   await inferPendingPsychology(ctx, settings, chatState, () => getChatKey(ctx) === branchKey && buildSignature(ctx, messageIndex + 1) === acceptedSignature);
   // 纪录堆这一轮有条目并进摘要时，另发一次请求整理要点；要在记快照之前，结果才会跟着快照走
@@ -3018,8 +3104,12 @@ export async function runTracker(ctx, deps, reason = 'manual') {
   globalThis[RUN_RUNTIME_KEY] = runToken;
   markTrackerRunProgress();
   try {
-    const { nextMessageIndex } =
+    const { nextMessageIndex, missingBase = false } =
       reason === 'manual' ? prepareManualReplay(ctx, chatState, chat.length) : reconcileChatStateSnapshots(ctx, chatState, settings);
+    if (missingBase) {
+      globalThis.toastr?.warning?.('[BS BioTracker] 这一楼已经分析过，但找不到分析前的快照可以退回，再分析会重复叠加，所以没有执行。请等下一楼再分析，或在完整变量页手动修改');
+      return { skipped: true, reason: 'no_replay_base' };
+    }
     let processedCount = 0;
     let triggeredCount = 0;
     let discarded = false;

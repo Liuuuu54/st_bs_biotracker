@@ -2618,7 +2618,7 @@ export function buildBoundaryMessageSignature(ctx, messageCount) {
  * 但两种情况无从比对：旧快照没有这个栏位；TT 稀疏视图该位置尚未载入。
  * 这时维持原本只比 messageCount 的行为——宁可放行，也不要误判为失效而触发不必要的整段回放。
  */
-function isSnapshotBoundaryIntact(ctx, snapshot, messageCount) {
+export function isSnapshotBoundaryIntact(ctx, snapshot, messageCount) {
   const recorded = String(snapshot?.boundarySignature || '');
   if (!recorded) return true;
   const current = buildBoundaryMessageSignature(ctx, messageCount);
@@ -3070,6 +3070,27 @@ function trimChatStateSnapshots(chatState) {
   }
 }
 
+/**
+ * 移除符合条件的快照。快照可能只存「与前一份的差异」，所以被移除的后面那一份要先还原成完整快照。
+ */
+export function removeChatStateSnapshots(chatState, shouldRemove) {
+  const snapshots = Array.isArray(chatState?.snapshots) ? chatState.snapshots : [];
+  const removed = snapshots.map((snapshot, index) => Boolean(shouldRemove(snapshot, index)));
+  if (!removed.includes(true)) return;
+  const cache = new Map();
+  const kept = [];
+  snapshots.forEach((snapshot, index) => {
+    if (removed[index]) return;
+    if (!removed[index - 1] || snapshot?.snapshotMode !== 'patch') {
+      kept.push(snapshot);
+      return;
+    }
+    const { stateDelta: _delta, ...rest } = snapshot;
+    kept.push({ ...rest, snapshotMode: 'full', stateSnapshot: materializeSnapshotPayloadAt(snapshots, index, cache) });
+  });
+  chatState.snapshots = kept;
+}
+
 function findSnapshotIndex(chatState, snapshot) {
   const snapshots = Array.isArray(chatState?.snapshots) ? chatState.snapshots : [];
   if (!snapshot || typeof snapshot !== 'object') return -1;
@@ -3170,6 +3191,18 @@ export function listChatStateSnapshots(chatState) {
     reason: String(snapshot?.reason || 'state'),
     createdAt: Number(snapshot?.createdAt) || 0,
   })).reverse();
+}
+
+/** 某份快照当时的角色、精方与技能目录（复本） */
+export function getSnapshotRoster(chatState, index) {
+  const payload = materializeSnapshotPayloadAt(chatState?.snapshots, index);
+  const characters = unpackSnapshotCharacters(payload.characters);
+  dropExpiredEffects(characters, payload.minutesPassed);
+  return {
+    characters,
+    sires: { ...normalizeSires(payload.sires, payload.minutesPassed || 0) },
+    skillCatalog: normalizeSkillCatalog(payload.skillCatalog),
+  };
 }
 
 /** 某份快照当时某个角色的完整状态（复本）；那时还没有这个角色则回传 null */
