@@ -20,21 +20,28 @@ function setup(extra = {}) {
 }
 const params = (chat, name = 'A') => buildVulvaParams(chat, name);
 
-test('种族预设有 180 族，简体、繁体、子项与混血都查得到', () => {
-  assert.equal(Object.keys(VULVA_RACE_PRESETS).length, 180);
+test('种族预设有 199 族，简体、繁体、子项与混血都查得到', () => {
+  assert.equal(Object.keys(VULVA_RACE_PRESETS).length, 199);
   assert.equal(getVulvaRacePreset('蛇人').layout, 'single');
   assert.equal(getVulvaRacePreset('鬣狗族').layout, 'tube');
   assert.equal(getVulvaRacePreset('豕族').layout, 'urogenital');
   assert.equal(getVulvaRacePreset('半人驼').layout, 'urogenital');
   assert.equal(getVulvaRacePreset('河狸族').layout, 'urogenital');
   assert.equal(getVulvaRacePreset('凯尔派').layout, 'urogenital');
-  assert.equal(getVulvaRacePreset('蚊族').layout, 'tube');
+  assert.equal(getVulvaRacePreset('树懒族').layout, 'urogenital');
+  assert.equal(getVulvaRacePreset('蚊魔').layout, 'tube');
+  assert.equal(getVulvaRacePreset('蝗魔').layout, 'tube');
+  assert.equal(getVulvaRacePreset('鳄族').layout, 'single');
+  assert.equal(getVulvaRacePreset('鲎族').layout, 'single');
+  assert.equal(getVulvaRacePreset('虾蟹族').layout, 'single');
   assert.equal(getVulvaRacePreset('塚雉族'), getVulvaRacePreset('冢雉族'));
   assert.equal(getVulvaRacePreset('單卡拉比族'), getVulvaRacePreset('单卡拉比族'));
   assert.equal(getVulvaRacePreset('伊斯之伟大种族'), getVulvaRacePreset('伊斯族'));
   assert.equal(getVulvaRacePreset('鬣狗族'), getVulvaRacePreset('鬣狗族-斑'));
   assert.equal(getVulvaRacePreset('1/4蛇人x3/4人类'), getVulvaRacePreset('人类'));
   assert.equal(getVulvaRacePreset('奇美拉')['cloacal-rim'], 'marsupial');
+  assert.equal(getVulvaRacePreset('獬豸')['cloacal-rim'], 'marsupial');
+  assert.equal(getVulvaRacePreset('阿米特')['cloacal-rim'], 'marsupial');
 });
 
 test('布局照外口布局：分离、尿生殖共道、泄殖腔、管状、阴茎分娩、肛门分娩', () => {

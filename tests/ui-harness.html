@@ -15,7 +15,7 @@
 </head>
 <body>
 <div id="harness-info">
-  <b>BioTracker UI Harness</b>（mock 宿主，非真实 SillyTavern；含 1.7.6／1.8.0 新增功能与物种样本）。点击右下角悬浮球打开手机面板。使用者：旅人。
+  <b>BioTracker UI Harness</b>（mock 宿主，非真实 SillyTavern；含 1.7.6／1.8.0／1.8.2 新增 199 族、四维衣着与孵蛋巢穴样本）。点击右下角悬浮球打开手机面板。使用者：旅人。
   <div id="harness-links">
     <a href="/previews/belly-race-surface-preview.html">180 族孕肚／外阴／子宫三图预览</a>
     <a href="/previews/races-180/index.html">180 族图标总览</a>
@@ -23,7 +23,7 @@
     <a href="/tests/ui-harness.html?realistic=1">写实世界模式</a>
     <a href="/tests/ui-harness.html?progress=1">阶段进度矩阵</a>
   </div>
-  <details id="harness-roster"><summary>种子角色（一人一个主题，含 1.7.6／1.8.0 样本，展开查看）</summary><ul id="harness-roster-list"></ul></details>
+  <details id="harness-roster"><summary>种子角色（一人一个主题，含 1.7.6／1.8.0／1.8.2 样本，展开查看）</summary><ul id="harness-roster-list"></ul></details>
   <div id="harness-anim" style="margin-top:6px">动画台：
     <select id="harness-anim-who"></select>
     <select id="harness-anim-cue"></select>
@@ -54,6 +54,8 @@
     nextSkillId: roster.nextSkillId,
     characters: roster.characters,
     sires: roster.sires,
+    nests: roster.nests || [],
+    nextNestId: roster.nextNestId || 1,
     snapshots: [],
     lastOperationLogs: [],
   };

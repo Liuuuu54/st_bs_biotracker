@@ -32,7 +32,14 @@ test('每个内置种族与衍生类型的繁体、简体写法都对到规范�
 });
 
 test('旧名对到新名，保留装饰子项、衍生前缀与比例写法', () => {
-  assert.equal(Object.keys(RACE_RENAMES).length, 24);
+  assert.equal(Object.keys(RACE_RENAMES).length, 29);
+  assert.equal(canonicalizeRaceName('甲壳族'), '虾蟹族');
+  assert.equal(canonicalizeRaceName('甲殼族'), '虾蟹族');
+  assert.equal(canonicalizeRaceName('蚊族'), '蚊魔');
+  assert.equal(canonicalizeRaceName('涅法雷姆'), '聂法雷姆');
+  assert.equal(canonicalizeRaceName('奈非天'), '聂法雷姆');
+  assert.equal(canonicalizeRaceName('不死民'), '长生民');
+  assert.equal(canonicalizeRaceName('長生民'), '长生民');
   assert.equal(canonicalizeRaceName('伊斯之伟大种族'), '伊斯族');
   assert.equal(canonicalizeRaceName('伊斯之偉大種族'), '伊斯族');
   for (const [from, to] of Object.entries(RACE_RENAMES)) {

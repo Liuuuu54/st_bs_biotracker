@@ -2364,6 +2364,165 @@
   opacity: 0.75;
 }
 
+#bs-biotracker-settings .bs-bt-egg-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  line-height: 1.35;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text, currentColor) 28%, transparent);
+  background: color-mix(in srgb, var(--bsbt-lcd-text, currentColor) 7%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-egg-chip.is-alert {
+  font-weight: 700;
+  border-color: color-mix(in srgb, var(--bsbt-alert, #e2346c) 65%, var(--bsbt-lcd-text, currentColor));
+  background:
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--bsbt-lcd-text, currentColor) 14%, transparent) 0 2px,
+      transparent 2px 5px
+    ),
+    color-mix(in srgb, var(--bsbt-alert, #e2346c) 22%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-egg-chip.is-secret {
+  border-style: dashed;
+  font-weight: 700;
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text, currentColor) 22%, transparent);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage > summary {
+  cursor: pointer;
+  font-size: 0.86em;
+  font-weight: 700;
+  opacity: 0.86;
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage__body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--bsbt-lcd-text, currentColor) 24%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage__group {
+  display: grid;
+  gap: 5px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage__label {
+  font-size: 0.8em;
+  font-weight: 700;
+  opacity: 0.78;
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-select,
+#bs-biotracker-settings .bs-bt-egg-input {
+  flex: 1 1 110px;
+  min-width: 0;
+  font-size: 0.86em;
+  padding: 3px 6px;
+  margin: 0;
+}
+
+#bs-biotracker-settings .bs-bt-egg-secret-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.84em;
+  white-space: nowrap;
+}
+
+#bs-biotracker-settings .bs-bt-egg-aware-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-aware-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.84em;
+}
+
+#bs-biotracker-settings .bs-bt-nest-manager > summary {
+  cursor: pointer;
+}
+
+#bs-biotracker-settings .bs-bt-nest-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-nest-row {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text, currentColor) 22%, transparent);
+  border-radius: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-nest-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-nest-row__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-nest-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#bs-biotracker-settings .bs-bt-egg-manage .menu_button.bs-bt-egg-btn,
+#bs-biotracker-settings .bs-bt-nest-manager .menu_button.bs-bt-egg-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px 10px;
+  font-size: 0.86em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
 #bs-biotracker-settings .bs-bt-egg-actions {
   grid-column: 1 / -1;
   display: grid;
@@ -5627,6 +5786,133 @@
   font-size: 0.68em;
   opacity: 0.55;
   line-height: 1.3;
+}
+
+/* ── 衣着保暖与掀解两枚客观状态胶囊 + 环境温度切换（1.8.2）────────────
+   全依 var(--bsbt-lcd-text) 与斜纹警示推导，兼容全部 13 套主题。
+   手机窄屏自动单栏排布避免胶囊内断字，平板宽屏自动并排两栏。 */
+#bs-biotracker-settings .bs-bt-climate-capsules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#bs-biotracker-settings .bs-bt-climate-capsule {
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 22%, transparent);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 4%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-climate-capsule.has-alert {
+  border-color: color-mix(in srgb, var(--bsbt-alert, #e2346c) 55%, var(--bsbt-lcd-text));
+}
+
+#bs-biotracker-settings .bs-bt-climate-capsule__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 6px;
+}
+
+#bs-biotracker-settings .bs-bt-climate-capsule__title {
+  font-size: 0.74em;
+  color: color-mix(in srgb, var(--bsbt-lcd-text) 72%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-climate-capsule__value {
+  font-size: 0.86em;
+  font-weight: 800;
+}
+
+#bs-biotracker-settings .bs-bt-climate-capsule__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#bs-biotracker-settings .bs-bt-climate-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72em;
+  line-height: 1.35;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 26%, transparent);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 8%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-climate-chip.is-alert {
+  font-weight: 800;
+  border-color: color-mix(in srgb, var(--bsbt-alert, #e2346c) 65%, var(--bsbt-lcd-text));
+  background:
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--bsbt-lcd-text) 16%, transparent) 0 2px,
+      transparent 2px 5px
+    ),
+    color-mix(in srgb, var(--bsbt-alert, #e2346c) 24%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-env-heat-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+#bs-biotracker-settings .bs-bt-nest-device-group {
+  flex: 1 1 180px;
+}
+
+#bs-biotracker-settings .bs-bt-env-heat-btn {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 32%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 6%, transparent);
+  color: var(--bsbt-lcd-text);
+  font: inherit;
+  font-size: 0.8em;
+  padding: 4px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+#bs-biotracker-settings .bs-bt-env-heat-btn:hover {
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 14%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-env-heat-btn.is-active {
+  font-weight: 800;
+  border-color: var(--bsbt-lcd-text);
+  background: color-mix(in srgb, var(--bsbt-lcd-text) 24%, transparent);
+}
+
+#bs-biotracker-settings .bs-bt-env-heat-note {
+  margin-top: 5px;
+  font-size: 0.76em;
+  opacity: 0.72;
+}
+
+#bs-biotracker-settings .bs-bt-wardrobe-edit-dims {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+#bs-biotracker-settings .bs-bt-wardrobe-edit-effects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--bsbt-lcd-text) 24%, transparent);
+  border-radius: 6px;
 }
 
 #bs-biotracker-settings .bs-bt-wardrobe-summary {

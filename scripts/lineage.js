@@ -132,6 +132,8 @@ export function buildLineageGraph(chatState) {
       childNode.childId = child.id ?? null;
       if (child.prenatalSummary && typeof child.prenatalSummary === 'object') childNode.prenatalSummary = child.prenatalSummary;
       if (child.birth && typeof child.birth === 'object') childNode.birth = child.birth;
+      if (child.incubation && typeof child.incubation === 'object') childNode.incubation = child.incubation;
+      if (child.secrecy && typeof child.secrecy === 'object') childNode.secrecy = child.secrecy;
 
       // 孕中孕：母亲是同胎次的另一个孩子（宿主胎儿），承载者只是承载。
       // 这条边不能走名字——胎儿没有名字，靠出生时解析出来的 nestedInChildId 指过去。

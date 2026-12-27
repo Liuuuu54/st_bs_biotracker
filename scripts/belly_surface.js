@@ -197,7 +197,7 @@ export const BELLY_DERIVED_OVERLAYS = Object.freeze({
 });
 
 export const BELLY_SURFACE_PRESETS = Object.freeze({
-  // ── 胎生（45）──
+  // ── 胎生（50）──
   人类: { skin: '#efbba2', ventral: null, pattern: 'none', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'none' },
   精灵: { skin: '#e7b8b1', ventral: null, pattern: 'none', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'none' },
   卓尔: { skin: '#596676', ventral: null, pattern: 'none', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'none' },
@@ -243,8 +243,13 @@ export const BELLY_SURFACE_PRESETS = Object.freeze({
   翼人: { skin: '#ecd0be', ventral: '#f6ede6', pattern: 'ventral', marking: '#d6c4b8', zones: ['smooth', 'smooth', 'softFeathers'], flank: 'softFeathers', nipple: 'human', chestMark: 'bib', pubicMark: 'none' },
   沙番族: { skin: '#9e846c', ventral: '#dfd0bc', pattern: 'ventralWide', marking: '#6e5846', zones: ['fur', 'fur', 'denseFur'], flank: 'denseFur', nipple: 'multi', chestMark: 'bib', pubicMark: 'tuft' },
   河狸族: { skin: '#6e4d3a', ventral: '#b89578', pattern: 'ventral', marking: '#4a3224', zones: ['denseFur', 'denseFur', 'denseFur'], flank: 'denseFur', nipple: 'multi', chestMark: 'bib', pubicMark: 'tuft' },
+  独眼族: { skin: '#ddb298', ventral: null, pattern: 'none', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'none' },
+  阿修罗: { skin: '#c46c62', ventral: null, pattern: 'none', marking: '#e4b25c', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'gem', pubicMark: 'none' },
+  侏儒: { skin: '#ebc2aa', ventral: null, pattern: 'none', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'none' },
+  树懒族: { skin: '#8d8274', ventral: '#cfc6b4', pattern: 'ventral', marking: '#5d6b58', zones: ['denseFur', 'fur', 'denseFur'], flank: 'denseFur', nipple: 'teat', chestMark: 'bib', pubicMark: 'tuft' },
+  臭鼬族: { skin: '#38343c', ventral: '#f0eef2', pattern: 'stripes', marking: '#f0eef2', zones: ['fur', 'fur', 'denseFur'], flank: 'denseFur', nipple: 'multi', chestMark: 'bib', pubicMark: 'tuft' },
 
-  // ── 卵生（45）──
+  // ── 卵生（50）──
   原兽族: { skin: '#8f6b56', ventral: '#cca98c', pattern: 'ventral', zones: ['fur', 'fur', 'denseFur'], flank: 'denseFur', nipple: 'slit', chestMark: 'none', pubicMark: 'none' },
   鸟族: { skin: '#8f8d66', ventral: '#dcd2b4', pattern: 'ventral', zones: ['feathers', 'softFeathers', 'feathers'], flank: 'feathers', nipple: 'none', chestMark: 'bib', pubicMark: 'none' },
   怪鸟类: { skin: '#8c6f5a', ventral: '#d4bca2', pattern: 'ventral', zones: ['feathers', 'softFeathers', 'barredFeathers'], flank: 'barredFeathers', nipple: 'none', chestMark: 'bib', pubicMark: 'none' },
@@ -267,7 +272,7 @@ export const BELLY_SURFACE_PRESETS = Object.freeze({
   米戈: { skin: '#9b678c', ventral: '#d0a2be', pattern: 'ventral', zones: ['chitin', 'gills', 'chitin'], flank: 'chitin', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   海蛞蝓族: { skin: '#ae78a3', ventral: '#e6c2de', pattern: 'spots', marking: '#f0d88c', zones: ['slime', 'slime', 'slime'], flank: 'slime', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   龟族: { skin: '#6b7854', ventral: '#d8ce96', pattern: 'ventral', zones: ['plates', 'plates', 'scales'], flank: 'coarseScales', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
-  甲壳族: { skin: '#b35c50', ventral: '#e6c6a8', pattern: 'ventral', zones: ['polishedChitin', 'plates', 'chitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  虾蟹族: { skin: '#b35c50', ventral: '#e6c6a8', pattern: 'ventral', zones: ['polishedChitin', 'plates', 'chitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   宝箱怪: { skin: '#e6bda6', ventral: null, pattern: 'none', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'none' },
   阿拉克涅: { skin: '#ddd2dc', ventral: '#4f415d', pattern: 'none', zones: ['smooth', 'smooth', 'chitin'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'pelvisTransition' },
   百足氏: { skin: '#dfb8a8', ventral: '#9d594f', pattern: 'none', zones: ['smooth', 'smooth', 'polishedChitin'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'pelvisTransition' },
@@ -286,12 +291,17 @@ export const BELLY_SURFACE_PRESETS = Object.freeze({
   飞棍: { skin: '#94b5d4', ventral: '#d8ecfa', pattern: 'gradient', zones: ['slime', 'slime', 'smooth'], flank: 'slime', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   蜂鸟: { skin: '#5a9480', ventral: '#c86a92', pattern: 'chest', marking: '#d85c88', zones: ['softFeathers', 'softFeathers', 'feathers'], flank: 'feathers', nipple: 'none', chestMark: 'gorget', pubicMark: 'none' },
   独居虫人: { skin: '#746c54', ventral: '#c6c098', pattern: 'ventral', zones: ['chitin', 'bands', 'chitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
-  蚊族: { skin: '#523e4a', ventral: '#b85468', pattern: 'abdomen', marking: '#d8485c', zones: ['polishedChitin', 'bands', 'polishedChitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'pelvisTransition' },
+  蚊魔: { skin: '#523e4a', ventral: '#b85468', pattern: 'abdomen', marking: '#d8485c', zones: ['polishedChitin', 'bands', 'polishedChitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'pelvisTransition' },
   足具虫族: { skin: '#8d8a96', ventral: '#d8d2cc', pattern: 'stripes', marking: '#5c5966', zones: ['chitin', 'plates', 'plates'], flank: 'chitin', nipple: 'none', chestMark: 'none', pubicMark: 'pelvisTransition' },
   蚯蚓族: { skin: '#b8736c', ventral: '#e4afa4', pattern: 'saddle', marking: '#f0d0b8', zones: ['slime', 'bands', 'slime'], flank: 'slime', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   冢雉族: { skin: '#5c4a46', ventral: '#d49b6a', pattern: 'ventral', marking: '#d85a48', zones: ['softFeathers', 'softFeathers', 'barredFeathers'], flank: 'barredFeathers', nipple: 'none', chestMark: 'gorget', pubicMark: 'pelvisTransition' },
+  树妖: { skin: '#7c8c64', ventral: '#c4cfa0', pattern: 'veins', marking: '#546444', zones: ['bark', 'chitin', 'bark'], flank: 'bark', nipple: 'none', chestMark: 'none', pubicMark: 'pelvisTransition' },
+  蝗魔: { skin: '#4b4c38', ventral: '#d4b45a', pattern: 'stripes', marking: '#2d2b24', zones: ['polishedChitin', 'bands', 'chitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  长生民: { skin: '#4a4145', ventral: '#756a6c', pattern: 'saddle', marking: '#a8442f', zones: ['smooth', 'bands', 'smooth'], flank: 'smooth', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  鳄族: { skin: '#50644a', ventral: '#cfc898', pattern: 'ventral', marking: '#384634', zones: ['coarseScales', 'plates', 'coarseScales'], flank: 'coarseScales', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  鲎族: { skin: '#62707a', ventral: '#b8cedc', pattern: 'ventral', marking: '#4c88b8', zones: ['polishedChitin', 'plates', 'chitin'], flank: 'polishedChitin', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
 
-  // ── 卵胎生（30）──
+  // ── 卵胎生（33）──
   人鱼: { skin: '#e6c0b2', ventral: '#679ea4', pattern: 'none', zones: ['smooth', 'smooth', 'scales'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'pelvisTransition' },
   鱼人: { skin: '#5c8580', ventral: '#bcd6ca', pattern: 'ventral', zones: ['scales', 'scales', 'scales'], flank: 'coarseScales', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   鲛人: { skin: '#d8cdd0', ventral: '#748aa2', pattern: 'none', zones: ['smooth', 'smooth', 'scales'], flank: 'smooth', nipple: 'human', chestMark: 'none', pubicMark: 'pelvisTransition' },
@@ -322,8 +332,11 @@ export const BELLY_SURFACE_PRESETS = Object.freeze({
   本耶普: { skin: '#4c5c52', ventral: '#b8c2a6', pattern: 'ventral', marking: '#323e38', zones: ['denseFur', 'plates', 'plates'], flank: 'denseFur', nipple: 'teat', chestMark: 'none', pubicMark: 'pelvisTransition' },
   单卡拉比族: { skin: '#583e66', ventral: '#c996b8', pattern: 'spots', marking: '#f0cc68', zones: ['scales', 'scales', 'coarseScales'], flank: 'coarseScales', nipple: 'node', chestMark: 'gem', pubicMark: 'wombCrest' },
   卡律布狄斯: { skin: '#6d7a82', ventral: '#c8d4d8', pattern: 'marbled', marking: '#465864', zones: ['stone', 'plates', 'plates'], flank: 'stone', nipple: 'slit', chestMark: 'none', pubicMark: 'pelvisTransition' },
+  寄木族: { skin: '#869a6c', ventral: '#d8e4b6', pattern: 'veins', marking: '#d25864', zones: ['bark', 'smooth', 'chitin'], flank: 'bark', nipple: 'none', chestMark: 'gem', pubicMark: 'pelvisTransition' },
+  海蝶族: { skin: '#a4cce2', ventral: '#e4f4fc', pattern: 'gradient', marking: '#f2786c', zones: ['slime', 'slime', 'slime'], flank: 'slime', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  曼德拉草: { skin: '#9a7e64', ventral: '#d6c29e', pattern: 'veins', marking: '#5d8452', zones: ['bark', 'smooth', 'bark'], flank: 'bark', nipple: 'human', chestMark: 'none', pubicMark: 'pelvisTransition' },
 
-  // ── 胎转卵生（30）──
+  // ── 胎转卵生（33）──
   西方龙: { skin: '#8d4c46', ventral: '#e0ba8e', pattern: 'ventral', zones: ['scales', 'plates', 'coarseScales'], flank: 'coarseScales', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   东方龙: { skin: '#4f8c78', ventral: '#dad6a6', pattern: 'ventral', zones: ['scales', 'plates', 'scales'], flank: 'slantedScales', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   羽蛇: { skin: '#588c8a', ventral: '#daca8e', pattern: 'ventral', marking: '#2fa890', zones: ['feathers', 'plates', 'scales'], flank: 'feathers', nipple: 'none', chestMark: 'gorget', pubicMark: 'none' },
@@ -354,8 +367,11 @@ export const BELLY_SURFACE_PRESETS = Object.freeze({
   凯尔派: { skin: '#3c5458', ventral: '#8aaea8', pattern: 'veins', marking: '#58847a', zones: ['slime', 'slime', 'slime'], flank: 'slime', nipple: 'slit', chestMark: 'none', pubicMark: 'none' },
   独角兔: { skin: '#d4a85c', ventral: '#f6ead0', pattern: 'ventralWide', marking: '#40363e', zones: ['fur', 'fur', 'denseFur'], flank: 'denseFur', nipple: 'multi', chestMark: 'bib', pubicMark: 'tuft' },
   八咫乌: { skin: '#323442', ventral: '#e8a84c', pattern: 'gradient', marking: '#ffdf78', zones: ['feathers', 'softFeathers', 'feathers'], flank: 'feathers', nipple: 'none', chestMark: 'crescent', pubicMark: 'pelvisTransition' },
+  聂法雷姆: { skin: '#dfd0d4', ventral: null, pattern: 'none', marking: '#c898b0', zones: ['smooth', 'smooth', 'smooth'], flank: 'smooth', nipple: 'human', chestMark: 'crescent', pubicMark: 'wombCrest' },
+  獬豸: { skin: '#586274', ventral: '#d8dee8', pattern: 'ventral', marking: '#c4b47c', zones: ['fur', 'plates', 'denseFur'], flank: 'denseFur', nipple: 'teat', chestMark: 'bib', pubicMark: 'none' },
+  阿米特: { skin: '#6a6e54', ventral: '#d2c298', pattern: 'ventral', marking: '#8a5e44', zones: ['coarseScales', 'fur', 'stone'], flank: 'coarseScales', nipple: 'teat', chestMark: 'bib', pubicMark: 'tuft' },
 
-  // ── 不定型（30）──
+  // ── 不定型（33）──
   史萊姆: { skin: '#6bb892', ventral: '#aae4c0', pattern: 'abdomen', zones: ['slime', 'slime', 'slime'], flank: 'slime', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   菌毒族: { skin: '#858063', ventral: '#babe8e', pattern: 'spots', marking: '#626e42', zones: ['gills', 'gills', 'slime'], flank: 'gills', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   石像鬼: { skin: '#7b8492', ventral: '#aab2be', pattern: 'marbled', marking: '#505866', zones: ['stone', 'stone', 'stone'], flank: 'stone', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
@@ -386,6 +402,9 @@ export const BELLY_SURFACE_PRESETS = Object.freeze({
   太岁: { skin: '#c9a68a', ventral: '#f0dfc8', pattern: 'marbled', marking: '#9e7458', zones: ['wax', 'slime', 'wax'], flank: 'wax', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
   黑森幼体: { skin: '#3d453a', ventral: '#6d484d', pattern: 'veins', marking: '#98424c', zones: ['bark', 'gills', 'bark'], flank: 'bark', nipple: 'multi', chestMark: 'none', pubicMark: 'wombCrest' },
   飞天水螅: { skin: '#6e7f96', ventral: '#b8cde0', pattern: 'gradient', marking: '#d4eaf8', zones: ['shadow', 'shadow', 'shadow'], flank: 'shadow', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  幽魂: { skin: '#b8cce0', ventral: '#e8f2fa', pattern: 'gradient', marking: '#7c94b8', zones: ['shadow', 'shadow', 'shadow'], flank: 'shadow', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
+  星之彩: { skin: '#8c6ab4', ventral: '#d4b8ec', pattern: 'marbled', marking: '#6ce2d8', zones: ['crystal', 'slime', 'crystal'], flank: 'crystal', nipple: 'none', chestMark: 'gem', pubicMark: 'none' },
+  布妖: { skin: '#e2dcd4', ventral: '#f6f2ec', pattern: 'stripes', marking: '#b46268', zones: ['smooth', 'smooth', 'smooth'], flank: 'seams', nipple: 'none', chestMark: 'none', pubicMark: 'none' },
 });
 
 /** 解析衍生基名（例如 "序列-ABO" → "序列"，"修炼-金丹" → "修炼"） */

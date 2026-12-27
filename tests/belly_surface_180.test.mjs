@@ -40,8 +40,8 @@ function loadRealBellyPipeline() {
   return { layout, painter };
 }
 
-test('BELLY_SURFACE_PRESETS and VULVA_RACE_PRESETS cover all 180 built-in races with valid fields', () => {
-  assert.equal(ALL_BUILTIN_RACES.length, 180);
+test('BELLY_SURFACE_PRESETS and VULVA_RACE_PRESETS cover all 199 built-in races with valid fields', () => {
+  assert.equal(ALL_BUILTIN_RACES.length, 199);
   const presetKeys = Object.keys(BELLY_SURFACE_PRESETS);
   const missingBelly = ALL_BUILTIN_RACES.filter((r) => !Object.hasOwn(BELLY_SURFACE_PRESETS, r));
   const extraBelly = presetKeys.filter((r) => !ALL_BUILTIN_RACES.includes(r));
@@ -67,13 +67,15 @@ test('BELLY_SURFACE_PRESETS and VULVA_RACE_PRESETS cover all 180 built-in races 
   }
 });
 
-test('17 new 1.8.0 races have synced skin hexes between belly surface and vulva presets', () => {
-  const new180 = [
+test('new 1.8.0 and 1.8.2 races have synced skin hexes between belly surface and vulva presets', () => {
+  const newRaces = [
     '太岁', '黑森幼体', '飞天水螅', '三目族', '翼人', '沙番族', '河狸族',
-    '蚊族', '足具虫族', '蚯蚓族', '冢雉族', '本耶普', '单卡拉比族',
+    '蚊魔', '足具虫族', '蚯蚓族', '冢雉族', '本耶普', '单卡拉比族',
     '卡律布狄斯', '凯尔派', '独角兔', '八咫乌',
+    '独眼族', '阿修罗', '侏儒', '树懒族', '臭鼬族', '树妖', '蝗魔', '长生民', '鳄族', '鲎族',
+    '寄木族', '海蝶族', '曼德拉草', '聂法雷姆', '獬豸', '阿米特', '幽魂', '星之彩', '布妖',
   ];
-  for (const race of new180) {
+  for (const race of newRaces) {
     assert.equal(
       BELLY_SURFACE_PRESETS[race].skin.toLowerCase(),
       getVulvaRacePreset(race).skin.toLowerCase(),

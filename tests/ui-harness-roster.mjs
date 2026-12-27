@@ -66,7 +66,7 @@ export const HARNESS_CALENDAR = Object.freeze({
     宝石人: { month: 12, day: 1 }, 地狱犬: { month: 6, day: 6 }, 灯神: { month: 5, day: 5 }, 东方龙: { month: 2, day: 2 },
     独角兽: { month: 3, day: 21 }, 杜拉罕: { month: 9, day: 30 }, 夺心魔: { month: 9, day: 5 }, 恶魔: { month: 7, day: 20 },
     凤凰: { month: 6, day: 21 }, 龟族: { month: 5, day: 30 }, 海德拉: { month: 3, day: 5 }, 海马族: { month: 2, day: 25 },
-    华根蕴桃: { month: 3, day: 10 }, 化狸: { month: 9, day: 25 }, 甲壳族: { month: 6, day: 1 }, 鲛人: { month: 5, day: 10 },
+    华根蕴桃: { month: 3, day: 10 }, 化狸: { month: 9, day: 25 }, 虾蟹族: { month: 6, day: 1 }, 鲛人: { month: 5, day: 10 },
     精灵: { month: 2, day: 28 }, 巨人: { month: 11, day: 5 }, 卡玛佐兹: { month: 8, day: 20 }, 空鲸: { month: 8, day: 8 },
     穹鹏族: { month: 6, day: 12 }, 镰鼬: { month: 11, day: 20 }, 貓又: { month: 2, day: 5 }, 梅杜莎: { month: 3, day: 18 },
     米戈: { month: 8, day: 5 }, 米诺陶族: { month: 3, day: 30 }, 魔族: { month: 7, day: 25 }, 鸟族: { month: 3, day: 1 },
@@ -113,6 +113,9 @@ export const ROSTER_NOTES = {
   潮甲: '产后恢复｜1.8.0 足具虫族（叠片甲壳＋魔导正极电弧光晕）、育儿袋自动袋孵（袋内 1 枚待孵蛋鼓袋特写）',
   林溪: '孕中期｜1.8.0 河狸族（尿生殖共道 urogenital＋厚短毛多乳列＋修炼正极炁流光晕）、妊娠目标天数变速',
   玄曜: '孕晚期｜1.8.0 八咫乌（胎转卵生双胎、月轮胸斑＋黑羽腹背、妖怪正极妖焰光晕＋火焰卵巢子宫）',
+  泽鳞: '产后恢复｜1.8.2 鳄族（TSD 感温性别、环境温度偏热覆盖、命名巢穴控温设备、三级修壳、秘密换卵、族谱孵育摘要）',
+  阿米特: '孕晚期｜1.8.2 阿米特（新增预设育儿袋＋代孵袋内待孵蛋 1 枚、4D 衣着藏肚/合身量表与保暖/掀解胶囊）',
+  星澜: '卵泡期｜1.8.2 星之彩（不定型新族、非孕衣着保暖与掀解状态胶囊）',
 };
 
 export function buildRoster() {
@@ -635,6 +638,70 @@ export function buildRoster() {
         ],
       },
     })),
+    // 1.8.2：鳄族（TSD 感温性别、手动偏热环境、巢穴设备、修壳、秘密换卵、族谱孵育摘要）
+    泽鳞: female('泽鳞', {
+      bio: getRacePhysiologyProfile('鳄族'),
+      base: { stage: '产后恢复', days: 6, eggs: 0, age: 42, race: '鳄族', build: 58, bust: 54, hip: 64 },
+      envHeat: 'hot',
+      envHeatUntilMinute: 720,
+      descriptions: { normalDescription: desc([['外貌', '暗碧鳄鳞延至肩背，琥珀竖瞳沉静锐利'], ['神态', '守在暖砂巢边仔细察看蛋壳温度与裂纹']]) },
+      experience: { pregnantExperience: 2, naturalBirthExperience: 2 },
+      hatchingEggs: [
+        {
+          id: 'egg-croc-1', birthPregnancy: 'preg-croc-2', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 28, hatchDays: 80,
+          shellIntegrity: 0.78, membrane: 0.96,
+          repair: { day: 18, degree: 'significant' },
+          care: { site: 'environment', holder: null, heat: null, nestId: 'nest-1' },
+          members: [{ embryoId: 1701, race: '鳄族', gender: '未定', health: 90, reserve: 0.92, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+        },
+        {
+          id: 'egg-croc-2', birthPregnancy: 'preg-croc-2', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 26, hatchDays: 80,
+          shellIntegrity: 0.95, membrane: 0.98,
+          care: { site: 'pouch', holder: '阿米特', heat: null, nestId: null },
+          members: [{ embryoId: 1702, race: '鳄族', gender: '未定', health: 92, reserve: 0.94, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+        },
+        {
+          id: 'egg-croc-3', birthPregnancy: 'preg-croc-2', mode: 'natural',
+          laidAtMinute: 0, settledAtMinute: 0, incubatedDays: 20, hatchDays: 80,
+          shellIntegrity: 0.88, membrane: 0.94,
+          care: { site: 'environment', holder: null, heat: 'cool', nestId: 'nest-2' },
+          secrecy: { knownBy: ['索菲亚'], believed: { location: { type: 'nest', nestId: 'nest-1' }, care: { site: 'environment' } } },
+          members: [{ embryoId: 1703, race: '鳄族', gender: '未定', health: 86, reserve: 0.9, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+        },
+      ],
+      children: [
+        kid({
+          id: 'croc-c1', name: '青牙', gender: '女', race: '鳄族', fathers: '凯', fatherRace: '人类', age: 1,
+          incubation: {
+            caregivers: [{ name: '泽鳞', broodDays: 24.5, pouchDays: 0 }, { name: '阿米特', broodDays: 0, pouchDays: 12 }],
+            hatchedBy: '泽鳞',
+            partial: true,
+          },
+          secrecy: { knownBy: ['索菲亚'] },
+        }),
+      ],
+    }),
+    // 1.8.2：阿米特（胎转卵生＋新增预设育儿袋＋代孵袋内蛋＋4D 保暖/掀解状态）
+    阿米特: female('阿米特', merge(pregnancy('孕晚期', 24), {
+      bio: getRacePhysiologyProfile('阿米特'),
+      base: { age: 180, race: '阿米特', pouch: true, build: 62, bust: 60, hip: 68 },
+      envHeat: 'hot',
+      envHeatUntilMinute: 1440,
+      descriptions: { normalDescription: desc([['外貌', '鳄首狮鬃与厚实河马下腹，金饰腰带斜托着沉甸甸的孕腹与育儿袋'], ['神态', '护着袋里寄孵的鳄卵，眉间带着热气蒸腾的微汗']]) },
+      pregnant: {
+        fetuses: [
+          fetus({ embryoId: 1801, fathers: '凯', fatherRace: '人类', race: '阿米特', embryoType: '胎转卵生', gender: '女', weight: 1.18, affinity: 30, health: 94 }),
+        ],
+      },
+    })),
+    // 1.8.2：星之彩（不定型新族、非孕衣着保暖与掀解状态）
+    星澜: female('星澜', {
+      bio: getRacePhysiologyProfile('星之彩'),
+      base: { stage: '卵泡期', days: 4, eggs: 1, age: 120, race: '星之彩', build: 36, bust: 42, hip: 44 },
+      descriptions: { normalDescription: desc([['外貌', '半透明虹彩水母般的星辉躯壳，在暗处泛出难以名状的异色微光'], ['神态', '静静漂浮，折射着周遭温度的微妙起伏']]) },
+    }),
   };
 
   const sires = {
@@ -645,13 +712,18 @@ export function buildRoster() {
     海德: { race: '人鱼', derivedType: '不死', age: 300, isHere: false },
     泽塔: { race: '灰人', derivedType: '星际', age: 60, bodySize: 3, isHere: false },
     深渊之触: { race: '触手怪', age: 500, bodySize: 6, isHere: false, descriptions: { normalDescription: desc([['外貌', '一团缠绕的深色触手，中央有一只眼']]) } },
-    // 季节性纯精方（1.5.2）：兽耳族-狼一月二十五日进繁殖季（现在非繁殖季 ×0.6）；兽化的发情期定在一月十日（五天后高峰）
-    格雷: { race: '兽耳族-狼', derivedType: '兽化', age: 28, bodySize: 4.5, isHere: true, descriptions: { normalDescription: desc([['外貌', '高大的狼耳男人，颈后一道爪痕'], ['行动', '在角落里来回踱步']]) } },
+    // 季节性纯精方（1.5.2）+ 1.8.2 环境温度覆盖样例
+    格雷: { race: '兽耳族-狼', derivedType: '兽化', age: 28, bodySize: 4.5, isHere: true, envHeat: 'cool', envHeatUntilMinute: 960, descriptions: { normalDescription: desc([['外貌', '高大的狼耳男人，颈后一道爪痕'], ['行动', '在角落里来回踱步']]) } },
     // 扶她：同名也是卵方，种族等读卵方那份
     晴岚: { race: '妖狐', isHere: true, skills: [{ skillId: 6, level: 2, exp: 40 }], descriptions: { normalDescription: desc([['性器', '狐尾间藏着一根细长的']]) } },
   };
 
-  return { characters, sires, skillCatalog, nextSkillId: 8 };
+  const nests = [
+    { id: 'nest-1', name: '暖砂孵巢', device: { on: true, heat: 'hot' } },
+    { id: 'nest-2', name: '凉荫石窝', device: null },
+  ];
+
+  return { characters, sires, skillCatalog, nextSkillId: 8, nests, nextNestId: 3 };
 }
 
 /** 衣着、转化、回归、经历都走公开工具；失败就丢出来，免得静默留下半套样本 */
@@ -754,6 +826,32 @@ export function applyRosterTools(chatState) {
   call('bsIncubateEgg', { eggIds: ['egg-megapode-1'], site: 'environment', heat: 'hot' }, 'harness:v180:jinyu:heat');
   call('bsIncubateEgg', { eggIds: ['egg-megapode-2'], damage: 'significant' }, 'harness:v180:jinyu:dmg');
   call('bsPhysiology', { female: '林溪', action: 'state', time: '霜月十一日', content: '闭关吐纳以灵气温养双胎，将足月期稳住为一百二十天。', state: { name: '温养灵胎', duration: 'pregnancy', gestationDays: 120 } }, 'harness:v180:linxi:pace');
+
+  // 1.8.2：4D 衣着（含腰腹带 waist、保暖与掀解客观状态展示样本；兼容 v1.8.1 合入前与 v1.8.2 合入后）
+  wear('阿米特', [
+    { name: '织金厚礼袍', note: '沉重多层织锦长袍，高领密扣。', slot: 'main', fitProfile: { masking: 'high', support: 'normal', capacity: 'tight', convenience: 'inconvenient', warmth: 'warm', access: 'hard' } },
+    { name: '鳄鳞腰腹带', note: '雕纹金扣宽腰带。', slot: 'accessory', category: 'waist', effects: ['capacity_up', 'warmth_up'] },
+  ], { mainItemId: '织金厚礼袍', accessoryItemIds: ['鳄鳞腰腹带'], wearState: '整齐' });
+  wear('星澜', [
+    { name: '星纱轻裙', note: '半透明轻纱长裙，肩带一拉即解。', slot: 'main', fitProfile: { masking: 'low', support: 'none', capacity: 'loose', convenience: 'convenient', warmth: 'light', access: 'easy' } },
+  ], { mainItemId: '星纱轻裙', wearState: '敞开' });
+  // 合入前补上与引擎契约一致的派生展示快照（核心合入后会被 describeOutfitClimate 即时计算覆盖）
+  if (!chatState.characters['阿米特'].profile.outfit.thermal) {
+    chatState.characters['阿米特'].profile.outfit.thermal = {
+      known: true, heat: 'hot', source: 'override', clothWarmth: 4, draftPenalty: 0.8, effectiveWarmth: 3.2, bellyHeat: 0.76, drafty: true, highBellyHeat: true,
+    };
+    chatState.characters['阿米特'].profile.outfit.access = {
+      known: true, base: 1, level: 0, label: '困难', hardToVent: true,
+    };
+  }
+  if (!chatState.characters['星澜'].profile.outfit.thermal) {
+    chatState.characters['星澜'].profile.outfit.thermal = {
+      known: true, heat: 'mild', source: 'season', clothWarmth: 1, draftPenalty: 0.8, effectiveWarmth: 0.2, bellyHeat: 0, drafty: true, highBellyHeat: false,
+    };
+    chatState.characters['星澜'].profile.outfit.access = {
+      known: true, base: 3, level: 3, label: '易掀易解', hardToVent: false,
+    };
+  }
   return samples;
 }
 

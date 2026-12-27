@@ -138,7 +138,7 @@ test('v0.9.5 新增种族有完整参数并归入正确的繁殖分组', async (
   const { getRacePhysiologyProfile, getEmbryoTypeByRace } = await import('../scripts/race_config.js');
   const expected = {
     月兔族: '胎生', 狗头人: '卵生', 梅杜莎: '卵胎生',
-    修格斯: '卵生', 活体铠甲: '不定型', 伪人: '不定型',
+    修格斯: '不定型', 活体铠甲: '不定型', 伪人: '不定型',
   };
   for (const [race, embryoType] of Object.entries(expected)) {
     const profile = getRacePhysiologyProfile(race);
@@ -387,29 +387,64 @@ test('1.7.6 百科与名录：163 族、尿生殖共道、伊斯族全称、飞�
   assert.match(renderRaceSheetHtml('蜂鸟'), /节律变速范例（参考）[\s\S]*夜间／低能蛰伏/);
 });
 
-test('180 族扩编：新增 17 族参数、繁简对照、既有简介修订、无 hatchDays 与卵生孕速', async () => {
+test('199 族扩编：新增 19 族参数、两笔改名、繁简对照、既有简介修订与卵生孕速', async () => {
   const { ALL_BUILTIN_RACES, canonicalizeRaceName, getRaceIntroductionLine, getRacePhysiologyProfile } = await import('../scripts/race_config.js');
-  assert.equal(ALL_BUILTIN_RACES.length, 180);
+  const { BELLY_SURFACE_PRESETS } = await import('../scripts/belly_surface.js');
+  assert.equal(ALL_BUILTIN_RACES.length, 199);
+  assert.equal(new Set(ALL_BUILTIN_RACES).size, 199);
   const tradMap = {
     塚雉族: '冢雉族', 太歲: '太岁', 黑森幼體: '黑森幼体', 飛天水螅: '飞天水螅',
     足具蟲族: '足具虫族', 單卡拉比族: '单卡拉比族', 凱爾派: '凯尔派', 獨角兔: '独角兔', 八咫烏: '八咫乌',
+    蝦蟹族: '虾蟹族', 甲殼族: '虾蟹族', 蚊族: '蚊魔',
+    獨眼族: '独眼族', 阿修羅: '阿修罗', 樹懶族: '树懒族', 樹妖: '树妖',
+    鱷族: '鳄族', 鱟族: '鲎族', 聶法雷姆: '聂法雷姆', 涅法雷姆: '聂法雷姆', 奈非天: '聂法雷姆',
   };
   for (const [written, expected] of Object.entries(tradMap)) {
     assert.equal(canonicalizeRaceName(written), expected, written);
   }
   assert.doesNotMatch(getRaceIntroductionLine('啮齿族'), /海狸/, '啮齿族简介已移除海狸');
-  assert.match(getRaceIntroductionLine('啮齿族'), /河狸族/);
-  assert.match(getRaceIntroductionLine('甲壳族'), /足具虫族[\s\S]*卡律布狄斯/);
+  assert.match(getRaceIntroductionLine('啮齿族'), /河狸族[\s\S]*真盲缺目/);
+  assert.match(getRaceIntroductionLine('虾蟹族'), /足具虫族[\s\S]*卡律布狄斯/);
+  assert.match(getRaceIntroductionLine('足具虫族'), /虾蟹族近亲/);
   assert.match(getRaceIntroductionLine('棘皮族'), /单卡拉比族/);
-  // 4 个新增卵生族孕速直接按草案填入（不加倍），且不写 hatchDays
-  assert.equal(getRacePhysiologyProfile('蚊族').gestationSpeciesSpeed, 20);
+  assert.match(getRaceIntroductionLine('夜叉'), /阿修罗/);
+  assert.match(getRaceIntroductionLine('伊斯族'), /圆锥/);
+  assert.doesNotMatch(getRaceIntroductionLine('伊斯族'), /三脉|真身/);
+  assert.match(getRaceIntroductionLine('修格斯'), /海绵/);
+  assert.match(getRaceIntroductionLine('飞天水螅'), /管水母/);
+  for (const race of ['修格斯', '飞天水螅', '星之彩']) {
+    assert.match(getRaceIntroductionLine(race), /三脉/, `${race} 简介应含三脉`);
+    assert.doesNotMatch(getRaceIntroductionLine(race), /海绵构型的?伊斯族/, `${race} 不应再称伊斯族为海绵构型`);
+  }
+  assert.match(getRaceIntroductionLine('蚊魔'), /蝗魔/);
+  assert.match(getRaceIntroductionLine('蝇魔'), /蚊魔[\s\S]*蝗魔/);
+  assert.match(getRaceIntroductionLine('怪植类'), /怪植类-树妖/, '怪植类维持原样');
+  assert.match(getRaceIntroductionLine('本耶普'), /偏冷.*偏雌/);
+  assert.match(getRaceIntroductionLine('宝石人'), /偏冷偏雄.*偏热偏雌/);
+  // 蛙族改为 50 后，全表内建 genderRatio: null 共 23 族
+  assert.equal(getRacePhysiologyProfile('蛙族').genderRatio, 50);
+  const nullGenderRaces = ALL_BUILTIN_RACES.filter((race) => getRacePhysiologyProfile(race).genderRatio === null);
+  assert.equal(nullGenderRaces.length, 23, `genderRatio:null 应为 23 族，实际：${nullGenderRaces.join('、')}`);
+  // 既有与新增卵生孕速校验
+  assert.equal(getRacePhysiologyProfile('蚊魔').gestationSpeciesSpeed, 20);
   assert.equal(getRacePhysiologyProfile('足具虫族').gestationSpeciesSpeed, 2);
   assert.equal(getRacePhysiologyProfile('蚯蚓族').gestationSpeciesSpeed, 5);
   assert.equal(getRacePhysiologyProfile('冢雉族').gestationSpeciesSpeed, 3.2);
-  // 既有卵生族孕速在 1.8.0 加倍
-  assert.equal(getRacePhysiologyProfile('甲壳族').gestationSpeciesSpeed, 3.2);
+  assert.equal(getRacePhysiologyProfile('虾蟹族').gestationSpeciesSpeed, 3.2);
   assert.equal(getRacePhysiologyProfile('陆行鸟').gestationSpeciesSpeed, 3.2);
-  for (const race of ['蚊族', '足具虫族', '蚯蚓族', '冢雉族']) {
+  assert.equal(getRacePhysiologyProfile('树妖').gestationSpeciesSpeed, 5);
+  assert.equal(getRacePhysiologyProfile('蝗魔').gestationSpeciesSpeed, 12);
+  assert.equal(getRacePhysiologyProfile('长生民').gestationSpeciesSpeed, 6);
+  assert.equal(getRacePhysiologyProfile('鳄族').gestationSpeciesSpeed, 4);
+  assert.equal(getRacePhysiologyProfile('鲎族').gestationSpeciesSpeed, 3.5);
+  assert.equal(getRacePhysiologyProfile('修格斯').gestationSpeciesSpeed, 1);
+  assert.equal(getRacePhysiologyProfile('伊斯族').gestationSpeciesSpeed, 1.2);
+  // 199 族全部具孕肚表面材质预设
+  assert.equal(Object.keys(BELLY_SURFACE_PRESETS).length, 199);
+  for (const race of ALL_BUILTIN_RACES) {
+    assert.ok(BELLY_SURFACE_PRESETS[race], `${race} 应有孕肚表面预设`);
+  }
+  for (const race of ['蚊魔', '足具虫族', '蚯蚓族', '冢雉族', '树妖', '蝗魔', '长生民', '鳄族', '鲎族']) {
     assert.equal('hatchDays' in getRacePhysiologyProfile(race), false, `${race} 暂不写入 hatchDays`);
   }
 });

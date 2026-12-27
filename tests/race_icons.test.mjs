@@ -14,7 +14,7 @@ const area = (points) => {
 
 test('every built-in race and derived type has its own icon or frame', () => {
   const races = [...VIVIPAROUS_RACES, ...OVIPAROUS_RACES, ...OVOVIVIPAROUS_RACES, ...METOVIVIPAROUS_RACES, ...AMORPHOUS_RACES];
-  assert.equal(races.length, 180);
+  assert.equal(races.length, 199);
   assert.deepEqual([...RACE_ICON_NAMES].sort(), [...races].sort());
   assert.deepEqual([...DERIVED_FRAME_NAMES].sort(), [...DERIVED_TYPE_RACES].sort());
   const stripHeader = (svg) => svg.replace(/<svg[^>]*><title>[^<]*<\/title>/, '');

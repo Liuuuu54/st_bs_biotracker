@@ -7,6 +7,44 @@ import { describeOutletLook } from './outlet_look.js';
 import { describeSwordTraits } from './sires.js';
 import { getPouchDefault } from './belly_pouch.js';
 import { getRaceDiapauseMode } from './diapause.js';
+import * as eggApi from './egg_incubation.js';
+
+// v1.8.2 核心合入前只读桥接：egg_incubation.js 汇出 getThermalSexRule 后自动改走正式入口。
+const PRE_MERGE_TSD_FALLBACK = Object.freeze({
+  龟族: { mode: 'egg', cool: 30, hot: -30 },
+  冢雉族: { mode: 'egg', cool: 30, hot: -30 },
+  怪爬虫类: { mode: 'egg', cool: -30, hot: -30 },
+  蜥蜴人: { mode: 'egg', cool: -30, hot: -30 },
+  鳄族: { mode: 'egg', cool: -30, hot: -30 },
+  怪鱼类: { mode: 'egg', cool: -30, hot: 30 },
+  渊蛟族: { mode: 'womb', cool: -30, hot: -30 },
+  避役族: { mode: 'womb', cool: -30, hot: -30 },
+  鱼人: { mode: 'womb', cool: 0, hot: 30 },
+  人鱼: { mode: 'womb', cool: 0, hot: 30 },
+  鲛人: { mode: 'womb', cool: 0, hot: 30 },
+  蝾螈族: { mode: 'womb', cool: 0, hot: 30 },
+  蛙族: { mode: 'womb', cool: 0, hot: 30 },
+  河童: { mode: 'womb', cool: 0, hot: 30 },
+  本耶普: { mode: 'womb', cool: -15, hot: 0 },
+  宝石人: { mode: 'womb', cool: 15, hot: -15 },
+});
+
+function resolveThermalSexRule(race) {
+  if (typeof eggApi.getThermalSexRule === 'function') return eggApi.getThermalSexRule(race);
+  const base = getBaseRaceName(race);
+  return PRE_MERGE_TSD_FALLBACK[base] || null;
+}
+
+function formatThermalSexRow(rule) {
+  if (!rule) return null;
+  const place = rule.mode === 'womb' ? '孕中期子宫内感温' : '孵蛋中段感温';
+  const dir = (val) => (val > 0 ? `偏雄 +${Math.round(val)}%` : val < 0 ? `偏雌 ${Math.round(val)}%` : '无偏移');
+  return {
+    label: '感温性别',
+    value: rule.mode === 'womb' ? '胎内感温（TSD）' : '蛋内感温（TSD）',
+    note: `${place}决定性别：偏冷 ${dir(Number(rule.cool) || 0)}，偏热 ${dir(Number(rule.hot) || 0)}；感温结束前性别尚未决定。`,
+  };
+}
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -105,6 +143,7 @@ export function buildGenitalSection(race) {
   const look = describeOutletLook({ race });
   const texture = getRaceCanalTexture(race);
   const sword = describeSwordTraits(getRaceSwordSuggestion(race));
+  const thermalRow = formatThermalSexRow(resolveThermalSexRule(race));
   const rows = [
     { label: '外口', value: OUTLET_LAYOUT_LABELS[layout], note: [LAYOUT_LORE[layout], ...variants].join('') },
     ...(look ? [{ label: '外观', value: `${look}。` }] : []),
@@ -117,6 +156,7 @@ export function buildGenitalSection(race) {
         ? '雄性下腹有一道育儿袋口，受精卵与幼体在袋里发育成长，到能离袋为止。'
         : '下腹有一道袋口，幼体出生后在袋里长大，到能离袋为止。',
     }] : []),
+    ...(thermalRow ? [thermalRow] : []),
   ];
   return { title: '生殖器', rows };
 }
@@ -145,6 +185,7 @@ export function buildRaceTraitTags(race) {
   else if (profile.genderRatio === -1) tags.push('无性');
   else if (Number(profile.genderRatio) === 0) tags.push('全雌');
   else if (Number(profile.genderRatio) === 100) tags.push('全雄');
+  if (resolveThermalSexRule(race)) tags.push('感温性别');
   const size = Number(profile.bodySize);
   if (profile.bodySize === null || profile.bodySize === undefined) tags.push('体型可变');
   else if (Number.isFinite(size) && size >= 5.5) tags.push('大型');

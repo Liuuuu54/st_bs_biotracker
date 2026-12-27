@@ -8,7 +8,7 @@ import { REPRO_EFFECTS, normalizeDrugCatalog } from '../scripts/repro_effects.js
 import { sanitizeCardSettings } from '../scripts/card_settings.js';
 import { PRESET_REPRODUCTIVE_KEYS, WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from '../scripts/world_presets.js';
 
-test('13 组世界观预设全部有效：种族、衍生与药单无拼写错误、无丢弃、无重复，并完整覆盖 180 族', () => {
+test('13 组世界观预设全部有效：种族、衍生与药单无拼写错误、无丢弃、无重复，并完整覆盖 199 族', () => {
   assert.equal(WORLD_PRESETS.length, 13);
   const coveredRaces = new Set();
   const ids = new Set();
