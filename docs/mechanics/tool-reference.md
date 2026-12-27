@@ -11,7 +11,7 @@
 | 工具 | 參數 | 成功效果與拒絕條件 |
 | --- | --- | --- |
 | [`bsPassedTime`](../../scripts/tools.js) | `minute`、`hour`、`day`、`week`、`month`、`year`，至少一個正數。 | 單位相加，月=30 日、年=365 日（設了[對話曆法](settings-and-encyclopedia.md#對話曆法)時照曆法的月、年長度），推進**整個聊天所有角色**，並增加 `minutesPassed`。沒有正時間則拒絕；胎內回歸且承載者仍在的角色凍結。生殖（週期、受精、著床）以連續事件積分，回傳 `conceptionEvents`（`atMinute` 是真實時刻，`minute` 向上取整顯示），不要求整數分鐘、不設單次上限；其他系統照段批次處理，不承諾完整狀態拆時全等。時間零頭和各階段規則見[時間機制](cycles-and-conception.md#時間怎樣推進)及[精源與受精](cycles-and-conception.md#精源與受精)。 |
-| [`bsUpdateCharacterStatus`](../../scripts/tools.js) | 必填 `female`、`options`；可傳 `vitality`、`psyStress`、`libido`、`uterinePressure`，以及布林 `orgasm`。 | 四項都是**增減量**，受各自上限限制。`orgasm=true` 表示劇情中高潮：系統把性欲推到上限、走高潮排卵結算，結束後性欲歸零；冷卻中或不排卵的物種也歸零，不會停在上限。活力會連動代謝，性欲連動乳意，達上限時可能高潮排卵（額外排卵傾向的每一顆按當前活力占比排出；每週期黃體期前、黃體期各一次），宮壓可磨損羊膜並更新風險。空 `options` 在實作中仍會回報套用，但沒有數值變化。 |
+| [`bsUpdateCharacterStatus`](../../scripts/tools.js) | 必填 `female`、`options`；可傳 `vitality`、`psyStress`、`libido`、`uterinePressure`，以及布林 `orgasm`、冷熱 `envHeat`（1.8.2，`cool/mild/hot/season`）。精方改用 `male` 指名，只能給 `envHeat`。 | 四項都是**增減量**，受各自上限限制。`orgasm=true` 表示劇情中高潮：系統把性欲推到上限、走高潮排卵結算，結束後性欲歸零；冷卻中或不排卵的物種也歸零，不會停在上限。活力會連動代謝，性欲連動乳意，達上限時可能高潮排卵（額外排卵傾向的每一顆按當前活力占比排出；每週期黃體期前、黃體期各一次），宮壓可磨損羊膜並更新風險。空 `options` 在實作中仍會回報套用，但沒有數值變化。 |
 | [`bsSetCharacterPresence`](../../scripts/tools.js) | 必填 `female`、明示布林 `isPresent`。 | 寫入 `base.isHere`；離場後追蹤 payload 預設不送完整狀態，部分在場代謝略過。設回在場也會解除 `wombReturnHost` 凍結；省略布林值會拒絕。`female` 查不到卵方但有同名[精方檔案](registration.md#精方檔案)時改切精方的在場。 |
 | [`bsReproductiveIntervention`](../../scripts/tools.js) | 必填 `female`（已註冊的卵方，或精方檔案的名字）；`drug`（藥物名錄的藥名）或 `effect`（`phase/emergency/pill/regulate/ovulation/fertility/twinning/chimera/amnion/ovumBond/aphrodisiac/cleanse/abortifacient/induce/gain/lose`）；`stop: true` 是停藥，配 `drug`（藥名）或 `effect` 提早結束生效中的那一筆，不算藥、開關不擋，`phase` 另給 `stage`；可傳 `strength`（`light/normal/strong`，省略為 normal）與 `days` 或 `hours`。 | 1.5.3 起取代 `bsSetMenstrualPhases` 與 `bsAbortion` 的事後避孕。有藥單時按藥名給藥。可直接切換階段，單給 `effect=emergency` 會從藥單選最可靠的事後藥。藥單沒有對應效果就不能用避孕藥或事後藥，兩者不分強度；各效果見[藥物名錄](settings-and-encyclopedia.md#藥物名錄)。`phase` 只接受卵泡、排卵、黃體、月經、乏情、產後恢復、假孕，階段天數歸零並調整排卵冷卻（切到排卵期或乏情期重新允許高潮排卵，切到黃體期吃到黃體期那一次刷新），已有胚胎、受精進度、真妊娠、回歸期、產兆或產程時拒絕；`emergency` 的成功率見[生殖認知與避孕](reproductive-tracking.md)。`phase`、`emergency` 立即生效，持續效果存進服藥者的 `reproEffects` 到期為止。「生殖藥物」關掉時仍可切換階段、停藥及使用藥單已有的事後避孕；寫實世界不提供助孕、促分裂、促嵌合；`amnion` 為[保胎](pregnancy-and-labor.md#供給倍率與保胎)，寫實世界也可用。`gain`／`lose` 為[增重／減重](character-systems.md#身材與體重藥)，預設 30 天，推進時間時改變 `base.build`，孕期依母胎分配也會改變胎重。劇情寫到她服用減重藥時，即使她尚未察覺懷孕，也照常記用藥。胎歸冷凍期間拒絕。1.5.4 起藥不分男女：避孕、助孕（強精）、催情也作用在精方，其餘效果對精方沒有作用。 |
 
@@ -50,13 +50,25 @@
 | 參數 | 用法 |
 |---|---|
 | `eggIds` | 必填字串陣列，取自 `hatchingEggList[].id`。一批可含多顆，有一顆不合法整批不改。 |
-| `site`、`holder` | `environment` 不填人名。`brood`、`pouch` 可指定代孵者。換到新孵法未指定人名時由母體孵，同一孵法省略人名則保留原人選。取回時可明填母體姓名。 |
-| `heat` | `cool`、`mild`、`hot`，可單改冷熱。設定孵法或孵化者時不填冷熱就改跟季節，單記傷害或保育不會重設溫度。 |
+| `site`、`holder` | `environment` 不填人名。`brood`、`pouch` 可指定代孵者。換到新孵法未指定人名時由母體孵，同一孵法省略人名則保留原人選，所以換人接手一定要填，包括母體自己接回。剛產下的蛋已自動決定照護，劇情不同才改。明寫 `environment` 也表示把抱著或帶著的蛋原地放下。 |
+| `heat` | `cool`、`mild`、`hot`，只用於環境孵，可單改冷熱而不填 `site`。省略時跟隨巢穴設備或季節。抱孵、袋孵看孵化者身邊的冷熱，改用 `bsUpdateCharacterStatus` 的 `envHeat`。 |
+| `nestHeat` | 1.8.2。整個巢的控溫設備，`cool`、`mild`、`hot` 或 `off`。`eggIds` 給巢裡任一顆蛋，要單獨呼叫；重複寫明已成立的 `site=environment` 可以接受。 |
 | `damage` | 依新傷填 `slight`、`significant`、`severe` 或 `broken`。不能同時保育或放棄，先記傷再看破膜結果。腹中蛋的處置用 `bsReproductiveCare`。 |
+| `repair` | 1.8.2。已完成的修殼 `slight`、`significant` 或 `severe`，不能與 `damage` 同時給，內膜破了就不能用。 |
 | `rescue`、`decline` | 只供破膜後尚未離殼的成員使用，二者擇一填 `true`。放棄不能同時更換孵法。未決定就留待下一輪。 |
 | `memberIds` | 保育或放棄時可按 `rescue` 清單的 `memberId` 指定整數陣列，此時一次只選一顆蛋。省略時處理殼內全部成員。 |
 
 例如把蛋交給有育兒袋的阿澄代孵，先從當輪清單取得實際 ID，再填 `{"eggIds":["egg-1"],"site":"pouch","holder":"阿澄"}`。
+
+[`bsTransferEgg`](../../scripts/prompts/tool_definitions.js)（1.8.2）有兩種用法，一次只能選一種：`eggIds` 移動待孵蛋，`childIds` 移交[袋內育幼](pregnancy-and-labor.md#袋內育幼)的幼體。有一項不合法整批不動。蛋搬完一律變成環境孵，要有人孵或調溫再呼叫 `bsIncubateEgg`；幼體不需要。有待孵蛋，或有未到離袋日的幼體且有人能接手時，才提供這個工具。
+
+| 參數 | 用法 |
+|---|---|
+| `eggIds` | 移蛋時必填，同上。 |
+| `childIds` | 移交幼體時必填，取自 `pouchChildList[].id`。`destination` 固定為 `{"type":"pouch","name":"接手者"}`，接手者要有育兒袋。不能和 `exchangeEggIds`、`secret`、`actor` 同用。 |
+| `destination` | 必填。移蛋時直接寫地名，第一次出現會建成新巢，同名沿用；或用物件 `{"type":"nest","nestId":"nest-1"}`、`{"type":"carried","name":"人名"}`、`{"type":"unknown"}`。 |
+| `exchangeEggIds` | 只用於兩個巢互換，填原本在目的地、要換回來的蛋。 |
+| `secret`、`actor` | 瞞著蛋主時填 `true` 與動手的人。 |
 
 ## 代謝、心理與記錄
 

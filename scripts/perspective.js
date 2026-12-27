@@ -168,6 +168,8 @@ function listPerceptible(view, source, symptomTexts, names) {
   if (['产兆前驱', '第一产程', '第二产程', '第三产程'].includes(stage)) items.push('腹部一阵阵发紧、往下坠');
   if (stage === '产后恢复') items.push('身体虚，下身还有少量出血');
   const belly = String(view?.pregnant?.bellySize || '');
+  // 袋里有东西是她自己感觉得到的；那句话不写幼体是谁生的
+  if (String(view?.base?.pouch || '').includes('袋里有')) items.push(String(view.base.pouch).split('；').slice(1).join('；'));
   if (belly && belly !== '平坦') out.bellySize = belly === '足月大小' ? '又圆又大' : belly;
   if (view?.pregnant?.fetalMovementFelt === true) items.push('肚子里有时传来动静');
   const figure = dropNotes(view?.base?.figure);

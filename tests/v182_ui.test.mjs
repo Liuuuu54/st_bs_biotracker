@@ -137,7 +137,7 @@ test('v1.8.2 前端契约：衣柜四维、两条孕肚量表、保暖/掀解胶
   assert.match(indexSrc, /data-egg-repair="slight"/);
   assert.match(indexSrc, /data-egg-repair="significant"/);
   assert.match(indexSrc, /data-egg-repair="severe"/);
-  assert.match(indexSrc, /袋内待孵蛋/);
+  assert.match(indexSrc, /待孵蛋 \$\{eggs\} 枚/);
   assert.match(indexSrc, /eggApi\.getThermalPhase/);
   assert.match(indexSrc, /function describeChildIncubation\(/);
 
@@ -285,4 +285,14 @@ test('重画比对初始表单，忽略宿主追加属性，保留焦点和位�
   assert.equal(content.forms[1].reused, second);
   assert.equal(anchor.focused, true);
   assert.equal(box.scrollTop, 73);
+});
+
+test('照护摘要按故事时间显示天、小时和分钟，袋孵不重复加速', () => {
+  const render = new Function('escapeHtml', indexSrc.slice(indexSrc.indexOf('function formatEggCareDuration('),
+    indexSrc.indexOf('function renderHatchingEggManageDrawer(')) + 'return renderEggCareHistory;')(String);
+  const html = render({ incubation: { caregivers: [
+    { name: '甲', broodMinutes: 1501, pouchMinutes: 2880 }, { name: '乙', broodMinutes: 59, pouchMinutes: 60 },
+  ] } });
+  assert.match(html, /甲 · 抱孵 1 天 1 小时 1 分钟，袋孵 2 天/);
+  assert.match(html, /乙 · 抱孵 59 分钟，袋孵 1 小时/);
 });

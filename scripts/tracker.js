@@ -88,7 +88,8 @@ import {
 import { ANAL_BIRTH_CANAL_LAYOUTS, OUTLET_LAYOUT_LABELS, getMergedRacePhysiologyProfile, getCharacterOutletLayout, getDerivedTypeMetabolismExemptions, getRaceCanalTexture, pickDominantRaceName } from './race_config.js';
 import { describeOutletLook, describePouch } from './outlet_look.js';
 import { describeSpermStore } from './sperm_store.js';
-import { getPouchView } from './belly_pouch.js';
+import { getPouchView, hasPouch } from './belly_pouch.js';
+import { canPouchChild, describePouchProgress, summarizePouchedYoung } from './pouch_care.js';
 import { LABOR_STAGES, MENSTRUAL_STAGES, PREGNANCY_STAGES } from './stage_config.js';
 import { describeFetusPlacenta } from './nourishment.js';
 import { DESCRIPTION_FIELDS, descriptionListToObject, getStaleDescriptionFields } from './descriptions.js';
@@ -950,8 +951,20 @@ function listTrackedEggs(profile) {
   return (Array.isArray(profile?.hatchingEggs) ? profile.hatchingEggs : []).filter((egg) => egg?.id && isHatchableEgg(egg) && hasEggTiming(egg));
 }
 
-export function getTrackerToolDefinitions(settings, existingState = {}) {
+/** 有没有人的育儿袋能接手幼体 */
+function hasPouchCarer(existingState = {}, sires = {}) {
+  return [...Object.values(existingState || {}).map((item) => item?.profile?.base), ...Object.values(sires || {})].some((base) => base && hasPouch(base));
+}
+
+/** 能用 bsTransferEgg 的 childIds 指名的幼体；没有人有袋时不列 */
+function listTransferableChildren(profile, minute, pouchReady) {
+  return pouchReady && Array.isArray(profile?.children) ? profile.children.filter((child) => canPouchChild(child, minute)) : [];
+}
+
+export function getTrackerToolDefinitions(settings, existingState = {}, chatState = null) {
   const diaryEnabled = isDiarySystemEnabled(settings);
+  const pouchReady = hasPouchCarer(existingState, chatState?.sires);
+  const hasPouchChildren = Object.values(existingState || {}).some((item) => listTransferableChildren(item?.profile, Math.max(0, Number(chatState?.minutesPassed) || 0), pouchReady).length > 0);
   const hasEggs = Object.values(existingState || {}).some((item) => listTrackedEggs(item?.profile).length > 0);
   const wardrobeEnabled = isWardrobeSystemEnabled(settings);
   const skillEnabled = isSkillSystemEnabled(settings);
@@ -962,7 +975,9 @@ export function getTrackerToolDefinitions(settings, existingState = {}) {
   // 胎位操作只对体内有胎儿的角色有意义；第三产程胎儿都生完了，仍要靠它推／休
   if (!hasAnyFetus(existingState) && !hasLaborEffortCharacter(existingState)) hiddenTools.add('bsAssistFetalPosition');
   if (!hasAnyFetus(existingState)) hiddenTools.add('bsFetalEvent');
-  if (!hasEggs) for (const name of ['bsIncubateEgg', 'bsTransferEgg']) hiddenTools.add(name);
+  // 只有幼体可托付时留 bsTransferEgg；它不需要 bsIncubateEgg
+  if (!hasEggs) hiddenTools.add('bsIncubateEgg');
+  if (!hasEggs && !hasPouchChildren) hiddenTools.add('bsTransferEgg');
   if (!wardrobeEnabled) {
     hiddenTools.add('bsAddWardrobeItem');
     hiddenTools.add('bsChangeOutfit');
@@ -1423,7 +1438,6 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   const analText = describeAnalProlapse(item.profile, minutesPassed);
   if (analText) profile.base.analProlapse = analText;
   // 育儿袋（1.6.0）：原始栏位不送；有袋的那一句由 buildTrackerStateView 写（要看得到别人托付的蛋）
-  delete profile.base.pouchBrood;
   delete profile.base.pouch;
   // 储精囊（1.6.3）：有能力才送一句，原始栏位不送
   delete profile.base.spermStore;
@@ -1482,7 +1496,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
         : {}),
       fetuses: visibleFetuses.map((fetus) => {
         const {
-          embryoId: _embryoId, contactIds: _contactIds, contactMinutes: _contactMinutes, contactEmbryos: _contactEmbryos, fusionCheckedWith: _fusionCheckedWith, nutrition: _nutrition, amnionDurability: _amnion,
+          embryoId: _embryoId, fatherClues: _fatherClues, contactIds: _contactIds, contactMinutes: _contactMinutes, contactEmbryos: _contactEmbryos, fusionCheckedWith: _fusionCheckedWith, nutrition: _nutrition, amnionDurability: _amnion,
           // 健康只送文字刻度，数值与见底旗标不外露
           health: _health, healthWarned: _healthWarned, healthWarnedAt: _healthWarnedAt, healthCollapsed: _healthCollapsed, spermQuality: _spermQuality,
           // 位置只送紧凑的文字摘要（positionText）；数值、解绑与阻塞旗标不外露
@@ -1664,6 +1678,7 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   }
   delete profile.pregnant?.noticeSample;
   delete profile.pregnant?.experienceBeforePregnancy;
+  delete profile.pregnant?.fatherClues;
   // 认知纪录只送窗口：最近几条加钉选；更早的并成一行摘要（条数读生殖世界基准）
   const cognitionWindow = buildCognitionWindow(profile.cognitionRecords, profile.cognitionSummary, reproductiveSettings);
   profile.cognitionRecords = cognitionWindow.records.map(({ time, method, content, sequence, minutesPassed, storyDayIndex, pin }) =>
@@ -1865,6 +1880,7 @@ function projectChildForPrompt(child, owner) {
   if (birthNote) view.birthNote = birthNote;
   const frail = describeFrailChild(child);
   if (frail) view.frail = frail;
+  if (child.pouchCare?.holder) view.pouch = `在${child.pouchCare.holder}的育儿袋里`;
   // 蛋被暗中移走、蛋主还不知道的孩子：全知视角照送并注明，角色视角整笔拿掉（perspective.js）
   const secret = describeSecretMove(child.secrecy, owner);
   if (secret) view.secret = `蛋${secret}`;
@@ -2072,6 +2088,7 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
   const diaryLimit = getDiaryRecentLimit(settings, characterCount);
   const wardrobeOn = isWardrobeSystemEnabled(settings);
   const skillOn = isSkillSystemEnabled(settings);
+  const pouchReady = hasPouchCarer(existingState, chatState.sires);
   return Object.fromEntries(
     Object.entries(existingState).map(([name, item]) => {
       const view = item?.profile?.base?.isHere === false
@@ -2088,11 +2105,19 @@ function buildTrackerStateView(existingState, settings = null, minutesPassed = 0
           ...(egg.breach ? { rescue: listRescueStates(egg, minutesPassed) } : { daysLeft: Math.ceil(getEggRemainingDays(egg, minutesPassed)), ...(egg.pretermDays > 0 ? { pretermExtraDays: egg.pretermDays } : {}) }),
           ...(describeEggOutlook(egg, minutesPassed) ? { risk: describeEggOutlook(egg, minutesPassed) } : {}) }));
       }
+      // 可托付的幼体：编号给 bsTransferEgg 的 childIds 用；holder 是现在由谁放在袋里
+      const young = forMainFlow ? [] : listTransferableChildren(item?.profile, minutesPassed, pouchReady);
+      if (young.length) {
+        view.profile.pouchChildList = young.map((child) => ({ id: child.id, ...(child.name ? { name: child.name } : {}), gender: child.gender, race: child.race,
+          ageDays: Math.floor(describePouchProgress(child.pouchCare, minutesPassed).passed), holder: child.pouchCare.holder || '不在袋里', daysLeft: Math.ceil(describePouchProgress(child.pouchCare, minutesPassed).left) }));
+      }
       if (view?.profile?.hatchingEggs) view.profile.hatchingEggs = summarizeHatchingEggs(item?.profile?.hatchingEggs, name, chatState.nests);
       if (view?.profile && view.offscreen !== true) projectClimate(view.profile, chatState, name, wardrobeOn);
       // 袋里的蛋照实际由谁带着，不看是谁生的
       if (view?.profile?.base && view.offscreen !== true) {
-        const pouch = describePouch(getPouchView(item?.profile?.base, countPouchedEggs(existingState, name)));
+        const inPouch = summarizePouchedYoung(existingState, name, minutesPassed);
+        const pouchView = getPouchView(item?.profile?.base, countPouchedEggs(existingState, name), inPouch);
+        const pouch = describePouch(pouchView && { ...pouchView, names: inPouch?.names });
         if (pouch) view.profile.base.pouch = pouch;
       }
       if (!diaryLimit && view?.profile?.notify) view.profile.notify = withoutDiaryReminder(view.profile.notify);
@@ -2340,7 +2365,7 @@ export function buildTrackerPayload(ctx, settings, reason = 'manual', endIndexEx
     [TRACKER_SCOPE]: forMainFlow ? null : describeTrackerScope(existingState),
     chat_id: getChatSignatureKey(ctx),
     // ── 同一个聊天里不变 ──
-    available_tools: getTrackerToolDefinitions(settings, existingState),
+    available_tools: getTrackerToolDefinitions(settings, existingState, chatState),
     diary_enabled: diaryEnabled,
     race_catalog_selection: settings?.raceCatalogSelection || null,
     realistic_world: isRealisticWorld(settings),

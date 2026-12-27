@@ -741,18 +741,20 @@ export const TOOL_DEFINITIONS = Object.freeze([
       + 'destination：具名地点直接写地名（如「温泉石洞」，第一次出现会自动建成巢，同名的沿用）；已知巢用 {"type":"nest","nestId":"nest-1"}；有人随身带着用 {"type":"carried","name":"人名"}；去向不明用 {"type":"unknown"}。'
       + 'exchangeEggIds 只用在两个巢互换：eggIds 都来自同一个巢、搬去 destination 那个巢，exchangeEggIds 是原本在那里、要换回来的蛋。'
       + '瞒着蛋主做的给 secret=true 与 actor（动手的人）：蛋主没发现之前，角色视角不会提到。'
-      + 'eggIds 照 hatchingEggList 的 id，一次可以给多颗；有一颗不成立就整批不动。',
+      + 'eggIds 照 hatchingEggList 的 id，一次可以给多颗；有一颗不成立就整批不动。'
+      + 'childIds 是另一种用法，和 eggIds 二择一：剧情明确把已出生的幼体托付、转交给有育儿袋的人放进袋里，或由生母接回时用，照 pouchChildList 的 id，destination 固定写 {"type":"pouch","name":"接手者"}，不给 exchangeEggIds、actor、secret。抱一下、探望、暂时离开、把头探出袋口都不算；没命名又分不清是哪一个就不要调用。离袋日从出生算，换人不会重算，也不用再调用 bsIncubateEgg。',
     input_schema: {
       type: 'object',
       properties: {
         eggIds: { type: 'array', items: { type: 'string' }, minItems: 1 },
+        childIds: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
         destination: {
           anyOf: [
             { type: 'string', minLength: 1 },
             {
               type: 'object',
               properties: {
-                type: { type: 'string', enum: ['nest', 'carried', 'unknown'] },
+                type: { type: 'string', enum: ['nest', 'carried', 'unknown', 'pouch'] },
                 nestId: { type: 'string' },
                 name: { type: 'string' },
               },
@@ -765,7 +767,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         actor: { type: 'string' },
         secret: { type: 'boolean' },
       },
-      required: ['eggIds', 'destination'],
+      required: ['destination'],
       additionalProperties: false,
     },
   },

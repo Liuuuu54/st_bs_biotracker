@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { ALL_BUILTIN_RACES } from '../scripts/race_config.js';
 import { fileURLToPath } from 'node:url';
 
 import { createBellyAnimator } from '../scripts/belly_anim.js';
@@ -28,17 +29,24 @@ test('种族预设：袋兽族、虾蟹族、足具虫族、海马族、摩羯�
   assert.equal('pouch' in normalizeDisplay({ pouch: 'on' }), false, '育儿袋不在外观子页');
 });
 
-test('袋里的幼体只在产后恢复期；格式不对或不在产后恢复就清掉', () => {
-  const brood = { count: 2, kind: 'egg' };
-  assert.deepEqual(getPouchView({ race: '奇美拉', stage: '产后恢复', pouchBrood: brood }).brood, brood);
-  assert.equal(getPouchView({ race: '奇美拉', stage: '卵泡期', pouchBrood: brood }).brood, null);
-  const ch = state.createDefaultFemaleState('A');
-  Object.assign(ch.profile.base, { stage: '产后恢复', pouchBrood: brood });
-  state.normalizeCharacterPsychologyState(ch);
-  assert.deepEqual(ch.profile.base.pouchBrood, brood);
-  ch.profile.base.stage = '卵泡期';
-  state.normalizeCharacterPsychologyState(ch);
-  assert.equal(ch.profile.base.pouchBrood, undefined);
+test('1.8.2 新增 11 个有袋主族，保留个体覆写，不为特定子项开例外', () => {
+  assert.equal(ALL_BUILTIN_RACES.filter(r => getPouchDefault(r) === 'on').length, 28);
+  for (const race of '阳螺 太岁 奈米丛族 史萊姆 修格斯 黑森幼体 单卡拉比族 飞天水螅 寄木族 景天族 宝箱怪'.split(' ')) {
+    assert.equal(getPouchDefault(race), 'on', race);
+    assert.equal(getPouchView({ race }, 1).brood.kind, 'egg', race);
+    assert.equal(getPouchView({ race, pouch: false }, 1), null, race);
+  }
+  for (const race of ['原兽族-针鼹', '蛙族-有袋蛙', '棘皮族']) assert.equal(getPouchDefault(race), 'off', race);
+});
+
+test('袋里画什么照实际带着的幼体、团块与蛋，不看自己是不是产后恢复', () => {
+  const young = (count, blobs = 0) => ({ count, blobs, progress: 0.25 });
+  for (const stage of ['产后恢复', '卵泡期', '孕中期']) {
+    assert.deepEqual(getPouchView({ race: '奇美拉', stage }, 0, young(2)), { brood: { count: 2, kind: 'fetus', progress: 0.25 } });
+    assert.deepEqual(getPouchView({ race: '奇美拉', stage }, 3, young(0, 1)), { brood: { count: 1, kind: 'blob', progress: 0.25 }, eggs: 3 });
+    assert.deepEqual(getPouchView({ race: '奇美拉', stage }, 1, young(1, 2)), { brood: { count: 1, kind: 'fetus', progress: 0.25, blobs: 2 }, eggs: 1 });
+    assert.deepEqual(getPouchView({ race: '奇美拉', stage }), { brood: null });
+  }
 });
 
 test('袋口：中心对齐胯部、不被妊娠纹截断；空袋又怀孕时开在孕肚上', () => {

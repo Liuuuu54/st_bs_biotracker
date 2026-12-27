@@ -133,6 +133,7 @@ export function buildLineageGraph(chatState) {
       if (child.prenatalSummary && typeof child.prenatalSummary === 'object') childNode.prenatalSummary = child.prenatalSummary;
       if (child.birth && typeof child.birth === 'object') childNode.birth = child.birth;
       if (child.incubation && typeof child.incubation === 'object') childNode.incubation = child.incubation;
+      if (child.pouchCare && typeof child.pouchCare === 'object') childNode.pouchCare = child.pouchCare;
       if (child.secrecy && typeof child.secrecy === 'object') childNode.secrecy = child.secrecy;
 
       // 孕中孕：母亲是同胎次的另一个孩子（宿主胎儿），承载者只是承载。

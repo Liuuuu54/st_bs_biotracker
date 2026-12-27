@@ -21,7 +21,13 @@ const rgba = (hex) => { const [r, g, b] = hexToRgb(hex); return ((255 << 24) | (
 // 菌毒族：分裂出来的子聚落太小、独立不了，先在下腹的生物膜囊里长大（使用者 2026-11-28）；
 // 海马族：雄性下腹具育儿袋孕育后代；摩羯：耐深水寒潮，腹下育儿袋护持幼裔或星海灵卵（使用者 2026-12-23 确认）；
 // 足具虫族：腹面生有覆卵板育儿囊，以液态环境随身护卵
-export const POUCH_DEFAULT_RACES = Object.freeze(new Set(['袋兽族', '虾蟹族', '足具虫族', '海马族', '摩羯', '奇美拉', '鵺', '狮鹫', '斯芬克斯', '白泽', '麒麟', '枭熊', '貔貅', '獬豸', '阿米特', '帝江', '菌毒族']));
+// 1.8.2：按主族统一设定，育幼囊、凝胶腔与维护舱共用育儿袋功能。
+export const POUCH_DEFAULT_RACES = Object.freeze(new Set([
+  '袋兽族', '虾蟹族', '足具虫族', '海马族', '摩羯', '奇美拉', '鵺', '狮鹫', '斯芬克斯',
+  '白泽', '麒麟', '枭熊', '貔貅', '獬豸', '阿米特', '帝江', '菌毒族',
+  '阳螺', '太岁', '奈米丛族', '史萊姆', '修格斯', '黑森幼体',
+  '单卡拉比族', '飞天水螅', '寄木族', '景天族', '宝箱怪',
+]));
 
 /** 种族预设有没有育儿袋（混血取占比最大的那一族，子项照基种族） */
 export function getPouchDefault(race, bloodline = null, tie = null) {
@@ -35,21 +41,20 @@ export function hasPouch(base = {}) {
 }
 
 /**
- * 特写要不要画育儿袋、袋里有什么。只有产后恢复期、这次有活产（base.pouchBrood）时袋里有幼体。没有袋回传 null。
- * 1.8.0：给了 eggs（袋里实际的蛋数，见 countPouchedEggs）就照它，不看产后的 pouchBrood 是不是蛋；替别人孵、恢复期外也算。
+ * 特写要不要画育儿袋、袋里有什么。没有袋回传 null。
+ * 袋里的东西照实际由谁带着算，不看这个人自己的阶段：eggs 是袋孵的蛋数（countPouchedEggs），
+ * young 是育幼中的幼体与团块（summarizePouchedYoung）。有幼体时画幼体，只有团块画团块，都没有才画蛋。
  */
-export function getPouchView(base = {}, eggs = null) {
+export function getPouchView(base = {}, eggs = 0, young = null) {
   if (!hasPouch(base)) return null;
-  const brood = base.stage === '产后恢复' && base.pouchBrood && Number(base.pouchBrood.count) >= 1
-    ? { count: Math.round(Number(base.pouchBrood.count)), kind: ['fetus', 'egg', 'blob'].includes(base.pouchBrood.kind) ? base.pouchBrood.kind : 'fetus' }
-    : null;
-  if (eggs === null) return { brood };
-  if (brood && brood.kind !== 'egg') return eggs > 0 ? { brood, eggs } : { brood };
-  return { brood: eggs > 0 ? { count: eggs, kind: 'egg' } : null };
+  const fetuses = young?.count || 0;
+  const blobs = young?.blobs || 0;
+  if (!fetuses && !blobs) return { brood: eggs > 0 ? { count: eggs, kind: 'egg' } : null };
+  return { brood: { count: fetuses || blobs, kind: fetuses ? 'fetus' : 'blob', progress: young.progress, ...(fetuses && blobs ? { blobs } : {}) }, ...(eggs > 0 ? { eggs } : {}) };
 }
 
 // 袋里的东西撑成几胎的孕肚：胎、蛋照数量（最多 3），不定型算 2
-const broodCount = (brood) => (brood.kind === 'blob' ? 2 : clamp(brood.count, 1, 3));
+const broodCount = (brood) => (brood.kind === 'blob' ? 2 : clamp(brood.count + (brood.blobs ? 2 : 0), 1, 3));
 
 /**
  * 换掉动画器的静止画面：回传 { rest, layers, pouch }。

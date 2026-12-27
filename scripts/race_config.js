@@ -2069,6 +2069,9 @@ export const BUILTIN_RACE_DIAPAUSE = Object.freeze({
   太岁: "condition", 飞天水螅: "condition", 蚊魔: "condition", 蚯蚓族: "condition",
   臭鼬族: "season", 树妖: "condition", 蝗魔: "condition", 长生民: "condition",
   寄木族: "season", 海蝶族: "condition", 星之彩: "condition", 布妖: "condition",
+  // 1.8.2 按 155 族盘点补上
+  鲛人: "season", 枭熊: "season", 米戈: "season", 龟族: "season", 避役族: "season", 独居虫人: "season",
+  啮齿族: "condition", 修格斯: "condition",
 });
 export const RACE_METABOLISM_FIELD = "metabolismType";
 /** 水栖：一直泡在水里，渴慢下来（×0.3） */

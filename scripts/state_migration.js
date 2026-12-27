@@ -1,3 +1,4 @@
+import { adoptLegacyPouchCare } from './pouch_care.js';
 import { getPresetSkillBody } from './skill_config.js';
 import { normalizeFetalHealthFields } from './fetal_health.js';
 import { normalizeDisplay } from './display_colors.js';
@@ -668,6 +669,7 @@ function migrateCharacterV27ToV28(character, { minutesPassed = 0 } = {}) {
   }
   if (Array.isArray(profile.wardrobe?.items)) profile.wardrobe.items = profile.wardrobe.items.map((item) => normalizeWardrobeItem(item)).filter(Boolean);
   if (Array.isArray(profile.outfit?.transientItems)) profile.outfit.transientItems = normalizeTransientOutfitItems(profile.outfit.transientItems);
+  adoptLegacyPouchCare(character, character.name, minutesPassed);
   if (!Array.isArray(profile.hatchingEggs)) return;
   const now = Math.max(0, Math.round(Number(minutesPassed) || 0));
   const calendar = getActiveCalendar();

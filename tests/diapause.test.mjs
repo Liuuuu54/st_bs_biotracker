@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { ALL_BUILTIN_RACES, BUILTIN_RACE_DIAPAUSE, computePostpartumRecoveryDays, getRecoveryCoefficientByRace } from '../scripts/race_config.js';
+import { POUCH_DEFAULT_RACES } from '../scripts/belly_pouch.js';
+import { summarizePouchedYoung } from '../scripts/pouch_care.js';
 import * as state from '../scripts/state.js';
 import { applyToolCall } from '../scripts/tools.js';
 import { findSeed, forceEggsToConceive, setPoolSeed } from './conception_helpers.mjs';
@@ -450,4 +453,44 @@ test('百科把精方种族改成没有沉睡之种：受精后胚胎照常着�
       setRacePhysiologyOverrides({});
     }
   });
+});
+
+test('1.8.2 全族滞育：逐族核对模式与触发分支，旧键不留在内置表', () => {
+  const season = '乌尔萨 赛尔克族 半人鹿 巨魔 雪族 镰鼬 棘甲族 臭鼬族 怪植类 怪虫类 沙虫族 蜻蛉族 怪蕈类 玛坦戈 禾灵 怪鱼类 本耶普 寄木族 金蝉族 巴洛美兹 菌毒族 鲛人 枭熊 米戈 龟族 避役族 独居虫人'.split(' ');
+  const condition = '怪兽类 袋兽族 哥布林 卡玛佐兹 怪爬虫类 深潜者 伊斯族 蚊魔 蚯蚓族 树妖 蝗魔 长生民 绒虫族 灯笼鱼族 蜾捻族 海蝶族 景天族 史萊姆 廷达洛斯猎犬 太岁 飞天水螅 星之彩 布妖 啮齿族 修格斯'.split(' ');
+  assert.equal(new Set(ALL_BUILTIN_RACES).size, 199);
+  assert.deepEqual([season.length, condition.length], [27, 25]);
+  for (const race of ['兽耳族', '鱼人']) assert.equal(getRaceDiapauseMode(race), null, race);
+  assert.deepEqual(Object.keys(BUILTIN_RACE_DIAPAUSE).sort(), [...season, ...condition].sort());
+  for (const race of ALL_BUILTIN_RACES) {
+    const mode = getRaceDiapauseMode(race);
+    assert.equal(mode, season.includes(race) ? 'season' : condition.includes(race) ? 'condition' : null, race);
+    const args = { mode, conceivedMinute: 0, random: () => 0.5 };
+    assert.equal(Boolean(planDiapause(args)), mode === 'season', race);
+    assert.equal(Boolean(planDiapause({ ...args, poorConditions: ['虚弱'] })), Boolean(mode), race);
+  }
+  assert.deepEqual([...POUCH_DEFAULT_RACES].filter(getRaceDiapauseMode).sort(), ['袋兽族', '菌毒族', '太岁', '史萊姆', '飞天水螅', '寄木族', '景天族', '枭熊', '修格斯'].sort());
+});
+
+test('袋兽族袋里有幼体：睡胚照产后恢复顺延，恢复结束就可以着床，与幼体何时离袋无关', (t) => {
+  t.mock.method(Math, 'random', () => 0.5);
+  const race = '袋兽族';
+  const recoveryDays = computePostpartumRecoveryDays({ recoveryCoefficient: getRecoveryCoefficientByRace(race) });
+  assert.equal(recoveryDays, 168);
+  const chat = chatWith({ race, stage: '产后恢复', days: 166, eggs: 0 });
+  // 这一胎早产，比母体的恢复期晚 30 天离袋
+  chat.characters[Object.keys(chat.characters)[0]].profile.children = [{ id: 'joey', race, age: 0, pouchCare: { bornMinute: -136 * 1440, days: 168, kind: 'fetus', bearer: 'X', holder: Object.keys(chat.characters)[0], settledAt: 0, caregivers: [] } }];
+  const inPouch = () => summarizePouchedYoung(chat.characters, Object.keys(chat.characters)[0], chat.minutesPassed)?.count || 0;
+  P(chat).bio.recoveryDays = recoveryDays;
+  const fetus = { fathers: '父', fatherRace: race, race, embryoType: '胎生', weight: 1, tags: [] };
+  P(chat).base.dormantEmbryos = [{ mode: 'condition', conceivedMinute: 0, wakeMinute: 60, father: '父', sireRace: race, spermAmount: 30, fetus }];
+  pass(chat, 1);
+  assert.equal(inPouch(), 1);
+  assert.equal(P(chat).base.dormantEmbryos[0].postponed, true);
+  pass(chat, 2);
+  assert.equal(inPouch(), 1);
+  assert.equal(P(chat).base.dormantEmbryos?.length || 0, 0);
+  const awakened = P(chat).pregnant.fetuses.find(f => f.diapause?.mode === 'condition');
+  assert.ok(awakened);
+  assert.ok(awakened.diapause.wokeMinute >= 2 * 1440);
 });

@@ -239,7 +239,8 @@ test('精量：系统照档案倍率乘 amount，提示词写成一句；一般�
 });
 
 test('提示词：外口的样子与育儿袋（含袋里的幼体）有才送，原始栏位不送', () => {
-  const chat = setup({ race: '奇美拉', stage: '产后恢复', pouchBrood: { count: 2, kind: 'fetus' }, isHere: true });
+  const chat = setup({ race: '奇美拉', stage: '产后恢复', days: 3, pouchBrood: { count: 2, kind: 'fetus' }, isHere: true });
+  chat.characters.A.profile.children = ['a', 'b'].map((id) => ({ id, name: null, race: '奇美拉', gender: '女', fathers: '乙', age: 3 / 365, birth: { mode: 'natural' } }));
   chat.characters.B = state.createDefaultFemaleState('B');
   chat.characters.B.initialized = true;
   Object.assign(chat.characters.B.profile.base, { stage: '卵泡期', days: 0, race: '人类', bodySize: 4, isHere: true });
@@ -253,6 +254,7 @@ test('提示词：外口的样子与育儿袋（含袋里的幼体）有才送�
   assert.match(sent.A.profile.base.outletLook, /短软褶/);
   assert.match(sent.A.profile.base.pouch, /没有肚脐.*2 个幼体/);
   assert.equal('pouchBrood' in sent.A.profile.base, false);
+  assert.equal(JSON.stringify(sent.A.profile.children).includes('pouchCare'), false);
   assert.equal('outletLook' in sent.B.profile.base, false);
   assert.equal('pouch' in sent.B.profile.base, false);
 });

@@ -152,8 +152,10 @@ const summary = () => run(async () => {
 const eggsOf = (state, owner) => Object.entries(state.eggs).filter(([, item]) => item.owner === owner);
 
 function mother(name, race, over = {}) {
-  const item = carrier(name, 275, [fetus(1, { race, fatherRace: race, fathers: '岳', embryoType: '卵生', gender: '女', health: 80 })], { race });
+  const item = carrier(name, 275, [fetus(1, { race, fatherRace: race, fathers: '岳', fatherClues: ['岳'], embryoType: '卵生', gender: '女', health: 80 })], { race });
   Object.assign(getOrganOfFetus(item.profile.pregnant, item.profile.pregnant.fetuses[0]), { reserve: 0.9, integrity: 1 });
+  // 1.8.2 起派孵只看认定与受孕当时的线索（fatherClues）：她只跟岳亲密过
+  item.profile.intimacy = { 岳: { count: 1, effective: 1, lastMinutes: 0, lastInsertMinutes: 0 } };
   return Object.assign(item, over);
 }
 const yue = { 岳: { name: '岳', race: '企鹅族', isHere: true, age: 28 } };

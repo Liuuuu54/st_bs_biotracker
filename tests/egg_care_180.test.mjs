@@ -163,10 +163,8 @@ test('甲壳族有袋时产后自己袋孵，关掉育儿袋照常环境孵；�
 });
 
 test('袋里的蛋照实际由谁带着；自己的幼体不会被代孵的蛋盖掉', () => {
-  const young = { race: '袋兽族', stage: '产后恢复', pouchBrood: { count: 1, kind: 'fetus' } };
-  assert.deepEqual(getPouchView(young, 2), { brood: young.pouchBrood, eggs: 2 });
+  assert.deepEqual(getPouchView({ race: '袋兽族' }, 2, { count: 1, blobs: 0, progress: 0 }), { brood: { count: 1, kind: 'fetus', progress: 0 }, eggs: 2 });
   assert.deepEqual(getPouchView({ pouch: true, stage: '卵泡期' }, 2), { brood: { count: 2, kind: 'egg' } });
-  assert.deepEqual(getPouchView({ race: '奇美拉', stage: '产后恢复', pouchBrood: { count: 2, kind: 'egg' } }, 0), { brood: null });
   assert.equal(getPouchView({ pouch: false }, 2), null);
 });
 

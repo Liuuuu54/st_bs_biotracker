@@ -17,6 +17,7 @@ import { normalizeNextSkillId, normalizeSkillCatalog, normalizeSkillHistory, nor
 import { dropExpiredBoons, getBoonConflictKeys, normalizePregnancyBoons } from './pregnancy_boons.js';
 import { GESTATION_MODIFIER_MAX, LABOR_SPEED_MAX, NEED_SPEED_MAX, normalizeSpeedStates, normalizeTargetDays, resolveGestationSpeed } from './speed_states.js';
 import { moveContraceptiveRates } from './repro_effects.js';
+import { adoptLegacyPouchCare } from './pouch_care.js';
 import { CHAT_STATE_SCHEMA_VERSION, assignPresetSkillBodies, getChatStateSchemaVersion, migrateCharacters, normalizeCharacterBloodlines, renameStoredRaces } from './state_migration.js';
 import { backfillSireVirginity, createEmptySires, normalizeSires, pruneFutaSireRecord } from './sires.js';
 import { normalizePregnancyViews } from './pregnancy_views.js';
@@ -638,12 +639,6 @@ export function normalizeCharacterPsychologyState(characterState) {
   // 育儿袋（1.6.0）：注册时决定的布林，没填照种族
   if (characterState.profile.base.pouch !== undefined && typeof characterState.profile.base.pouch !== 'boolean') {
     delete characterState.profile.base.pouch;
-  }
-  // 育儿袋里的幼体（1.6.0）：只在产后恢复期留着，格式不对就不存
-  const pouchBrood = characterState.profile.base.pouchBrood;
-  if (pouchBrood !== undefined && !(characterState.profile.base.stage === '产后恢复' && pouchBrood && typeof pouchBrood === 'object'
-    && Number(pouchBrood.count) >= 1 && ['fetus', 'egg', 'blob'].includes(pouchBrood.kind))) {
-    delete characterState.profile.base.pouchBrood;
   }
   // 肛门那一格（1.6.0）：肛门分开的布局才有；开发中用过的 penetrationChannel=anal（产道那一格插着肛门）搬过来
   const pbase = characterState.profile.base;
@@ -2024,7 +2019,8 @@ export function getChatState(ctx, settings) {
   }
   const characters = chatState.characters;
   if (characters && typeof characters === 'object') {
-    for (const item of Object.values(characters)) {
+    for (const [name, item] of Object.entries(characters)) {
+      adoptLegacyPouchCare(item, name, chatState.minutesPassed);
       normalizeCharacterPsychologyState(item);
       if (item?.profile && !Array.isArray(item.profile.diary)) item.profile.diary = [];
     }
