@@ -10,11 +10,13 @@ import { callOpenAICompatible } from '../scripts/api.js';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const PROXY_DISABLED_KEY = '__bs_biotracker_host_proxy_disabled__';
+const TOKEN_KEY = '__bs_biotracker_host_csrf_token__';
 
 afterEach(() => {
   if (ORIGINAL_FETCH === undefined) delete globalThis.fetch;
   else globalThis.fetch = ORIGINAL_FETCH;
   delete globalThis[PROXY_DISABLED_KEY];
+  delete globalThis[TOKEN_KEY];
   delete globalThis.window;
   delete globalThis.document;
   delete globalThis.location;
@@ -70,4 +72,62 @@ test('宿主代理回 403 CSRF 后，同一 session 不再重复打代理', asyn
   assert.equal(hits.proxy, 1, `代理只该被撞一次，实际 ${hits.proxy} 次`);
   assert.equal(hits.direct, 5, '其余请求应直接走直连');
   assert.equal(globalThis[PROXY_DISABLED_KEY], true, '应标记本 session 停用代理');
+});
+
+// 真实酒馆的全域 SillyTavern 只有 libs 与 getContext，getRequestHeaders 在 context 里。
+function installRealHostShape(getToken) {
+  installBrowserLikeRuntime();
+  globalThis.SillyTavern = {
+    libs: {},
+    getContext: () => ({
+      getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': getToken() }),
+    }),
+  };
+}
+
+function installCsrfHost(validToken) {
+  const hits = { sent: [], refresh: 0, direct: 0 };
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target === '/csrf-token') {
+      hits.refresh += 1;
+      return { ok: true, status: 200, async json() { return { token: validToken }; } };
+    }
+    if (target.includes('/api/backends/chat-completions/generate')) {
+      const token = options.headers?.['X-CSRF-Token'];
+      hits.sent.push(token);
+      if (token !== validToken) {
+        return { ok: false, status: 403, async text() { return 'ForbiddenError: Invalid CSRF token.'; } };
+      }
+    } else {
+      hits.direct += 1;
+    }
+    return {
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify({ choices: [{ message: { content: JSON.stringify({ tool_calls: [] }) } }] });
+      },
+    };
+  };
+  return hits;
+}
+
+test('真实宿主的 token 在 getContext() 里：代理请求第一次就带上', async () => {
+  delete globalThis[TOKEN_KEY];
+  installRealHostShape(() => 'good');
+  const hits = installCsrfHost('good');
+  await callOpenAICompatible(makeSettings(), { recent_messages: [] }, 'sys');
+  assert.deepEqual(hits.sent, ['good']);
+  assert.equal(hits.direct, 0, '不该退回直连');
+});
+
+test('真实宿主的 token 过期：重新领一次后走代理，不退回直连', async () => {
+  delete globalThis[TOKEN_KEY];
+  installRealHostShape(() => 'stale');
+  const hits = installCsrfHost('good');
+  await callOpenAICompatible(makeSettings(), { recent_messages: [] }, 'sys');
+  assert.deepEqual(hits.sent, ['stale', 'good']);
+  assert.equal(hits.refresh, 1);
+  assert.equal(hits.direct, 0);
 });

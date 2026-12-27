@@ -262,7 +262,9 @@ function isCrossOriginUrl(url) {
 function getHostProxyHeaders(extraHeaders = {}) {
   const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   try {
-    const hostHeaders = globalThis.SillyTavern?.getRequestHeaders?.()
+    // 酒馆的全域 SillyTavern 只有 libs 与 getContext，getRequestHeaders 在 context 里；后两个是其他宿主的写法
+    const hostHeaders = globalThis.SillyTavern?.getContext?.()?.getRequestHeaders?.()
+      || globalThis.SillyTavern?.getRequestHeaders?.()
       || globalThis.getRequestHeaders?.()
       || null;
     if (hostHeaders && typeof hostHeaders === 'object') {

@@ -5,7 +5,7 @@ import {
   getBodyProgress, getBulkDrive, getEarlyBodyRamp, getBustSupportPenalty, getDrainBiasFactor, getEffectiveShowingFactor, getFetalGainAllocationFactor,
   getFetalLossAllocationFactor, getFetusDemand, getShowingFactor, shiftCareTarget, splitPregnancyEndIncrements,
 } from './maternal_body.js';
-import { getPregnancyBelief, describeBeliefNote, describeCountNote, suspectsPregnancy, advanceBelief, markBeliefStale, archivePregnancyBelief, syncBeliefFathers, recordReproductiveExam, getPseudoPregnancyChance, drawPseudoDuration } from './cognition.js';
+import { getPregnancyBelief, getPregnancyView, describeBeliefNote, describeCountNote, suspectsPregnancy, advanceBelief, markBeliefStale, archivePregnancyBelief, syncBeliefFathers, recordReproductiveExam, getPseudoPregnancyChance, drawPseudoDuration } from './cognition.js';
 import { pushCognitionRecord, recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, syncPsychologyLifecycle, psychologySide, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
 import { GESTATION_STAGES, getEmptyLining, getPressureLevel, getProfileSemenCapacity } from './semen_capacity.js';
 import { drainSpermPool } from './sperm_pool.js';
@@ -14,7 +14,7 @@ import { SPERM_STORE_AUTO_SHARE, SPERM_STORE_LEAK_RATE_BOOST, SPERM_STORE_OVULAT
 import { depositPooledSource, enablePooledConception, invalidatePooledSegment, projectPooledSperms } from './pooled_reproduction.js';
 import { advancePooledTimeline } from './pooled_timeline.js';
 import { getStageProgress } from './stage_progress.js';
-import { collectCouvadeCue, describeCouvadeBonds, flushHeldCouvadeCue, getHeldCouvade, isCouvadeOn, isCouvadePartnerRegistered, listCouvadeReactions, setCouvadeBond, setCouvadeFlavor, settleCouvade } from './couvade.js';
+import { collectCouvadeCue, describeCouvadeBonds, flushHeldCouvadeCue, getHeldCouvade, isCouvadeOn, isCouvadePartnerHere, isCouvadePartnerRegistered, listCouvadeReactions, setCouvadeBond, setCouvadeFlavor, settleCouvade } from './couvade.js';
 import { advancePregnancyViews, listPregnancyViewRows, recordPregnancyView, settlePregnancyViews, syncViewWithKnows } from './pregnancy_views.js';
 import { syncCardSettings } from './card_settings.js';
 import { getHostChat } from './host.js';
@@ -182,7 +182,7 @@ import {
 import { hasPouch } from './belly_pouch.js';
 import { clearExpiredEnvHeat, findNest, findNestsByName, getEggEnv, getEggLocation, getEnvHeat, getEnvHeatInfo, getEnvRecord, getSeasonHeat, listAllEggs, nextShieldSample, nextThermalCut, normalizeNests, normalizeNextNestId, writeEnvHeat } from './environment.js';
 import { isSexSetByHeat, accrueThermalSex, getCarrierThermalProtection, getEggHatchMinute, getNestHeat, isEggHeatSensitive, mergeCaregivers, repairEgg, resolveThermalSex, startThermalSex, EGG_REPAIR, EGG_REPAIR_LABELS } from './egg_incubation.js';
-import { getEarlyHatchToll, getFrailDaysLeft, EGG_DAMAGE, EGG_DAMAGE_LABELS, damageEgg, describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, isSelfPouchRace, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
+import { getEarlyHatchToll, getFrailDaysLeft, EGG_DAMAGE, EGG_DAMAGE_LABELS, damageEgg, describeEggOutlook, describeEggStatus, resolveEgg, startRescue, EGG_SITES, accrueEggHeat, assignSexRoll, createEggId, describeEggCare, getEggCare, getEggHabit, settleEgg, getDisclosedFetusSex, resolveHatchSex, hasEggTiming, isHatchableEgg, startEggTiming } from './egg_incubation.js';
 import { planOrganSpan, commitCoreSpan, commitConversions, placentaSupply } from './nourishment_span.js';
 import { getOrganStorageModifiers, getStorageModifiers } from './placenta_conversion.js';
 import { getMaternalActivity, getCoreConversionFactor, calculateAmorphousLaborSignal,
@@ -7033,6 +7033,40 @@ function getHolderProblem(chatState, name, site) {
   return site === 'pouch' && !hasPouch(base) ? `${name}没有育儿袋` : '';
 }
 
+/** 精方接手会不会说破他还不知道、或被瞒着的事：她认定的是别人，或明写过他没有相信她怀孕 */
+function wouldExposeFather(chatState, owner, father, egg) {
+  const claimed = egg.members.some(({ childRecord }) => (childRecord?.selectedFather ? childRecord.selectedFather !== father : childRecord?.paternityClaims?.length > 0));
+  if (claimed) return true;
+  const sameBirth = (record) => record && (!record.preg || record.preg === egg.birthPregnancy);
+  const view = getPregnancyView(chatState, father, owner);
+  const belief = sameBirth(view) ? getPregnancyBelief(view) : null;
+  if (belief) return belief !== 'convinced';
+  return (chatState.couvade?.pairs || []).some((pair) => pair.partner === father && pair.carrier === owner && sameBirth(pair) && pair.knows === false);
+}
+
+/** 这枚蛋能接手的精方：全壳同一位、已登记、与产蛋者都在场、能照护、不会泄密；没有回 null */
+function findBroodingSire(chatState, owner, egg) {
+  const names = uniqueNonEmptyStrings(egg.members.flatMap((member) => { const sources = getFetusFatherSources(member); return sources.length ? sources : ['未知']; }));
+  const [father] = names;
+  if (names.length !== 1 || father === owner || !isCouvadePartnerHere(chatState, owner) || !isCouvadePartnerHere(chatState, father)) return null;
+  return getHolderProblem(chatState, father, 'brood') || wouldExposeFather(chatState, owner, father, egg) ? null : father;
+}
+
+/** 刚产下的蛋照产蛋者的习性决定第一次照护，只做一次；从产下那一分钟起算。之后放下、交接、读档都不会再派 */
+function assignNewEggCare(chatState, owner, profile) {
+  if (!Array.isArray(profile?.hatchingEggs) || !profile.hatchingEggs.some((egg) => egg?.newlyLaid)) return;
+  const habit = getEggHabit(profile.base?.race, profile.base?.bloodline, profile.base);
+  profile.hatchingEggs = profile.hatchingEggs.map((egg) => {
+    if (!egg?.newlyLaid) return egg;
+    const { newlyLaid: _newlyLaid, ...laid } = egg;
+    const site = habit === 'pouch' ? 'pouch' : habit === 'sire' || habit === 'brood' ? 'brood' : 'environment';
+    if (site === 'environment' || laid.care) return laid;
+    const father = habit === 'sire' ? findBroodingSire(chatState, owner, laid) : null;
+    if (!father && (getWombReturnHost({ profile }) || (site === 'pouch' && !hasPouch(profile.base)))) return laid;
+    return withEggCare(laid, { site, holder: father, heat: null }, { shield: shieldFromProfile(father ? chatState.characters?.[father]?.profile : profile) });
+  });
+}
+
 /** 孵蛋的人不在了或失去育儿袋：结清到当下，退回环境孵并通知，蛋不会丢 */
 export function reconcileEggCare(chatState) {
   releaseEggCare(chatState, (holder, site) => getHolderProblem(chatState, holder, site));
@@ -7074,7 +7108,10 @@ function applyIncubateEgg(chatState, args) {
   if (damage && !Object.hasOwn(EGG_DAMAGE, damage)) return skip(`damage 必须是 ${Object.keys(EGG_DAMAGE).join('、')}。`);
   if (repair && !Object.hasOwn(EGG_REPAIR, repair)) return skip(`repair 必须是 ${Object.keys(EGG_REPAIR).join('、')}。`);
   if (given('nestHeat')) {
-    if (caring || rescue || decline || damage || repair || given('memberIds')) return skip('nestHeat 调整整个巢的设备，要单独调用。');
+    // 蛋本来就在巢里环境孵时，顺手重写一次 site=environment 只是复述，不算另外换照护
+    const restated = args.site === 'environment' && !given('heat') && !given('holder')
+      && (findPendingEggs(chatState, ids).eggs || []).every(({ egg }) => getEggCare(egg).site === 'environment');
+    if ((caring && !restated) || rescue || decline || damage || repair || given('memberIds')) return skip('nestHeat 调整整个巢的设备，要单独调用。');
     return applyNestHeat(chatState, ids, args.nestHeat, skip);
   }
   if (!caring && !rescue && !decline && !damage && !repair) return skip('site、holder、heat、nestHeat、damage、repair、rescue、decline 至少给一项。');
@@ -7118,7 +7155,9 @@ function applyIncubateEgg(chatState, args) {
     if (problem) return skip(`${problem}，不能${EGG_SITES[site].label}。`);
     if (site !== 'environment' && given('heat')) return skip(`${EGG_SITES[site].label}的冷热看孵化者身边的环境，用 bsUpdateCharacterStatus 的 envHeat；heat 只给环境孵。`);
     const care = { site, holder: holder === owner ? null : holder, heat: given('heat') ? args.heat : null, nestId: site === 'environment' ? before.nestId : null };
-    if (['site', 'holder', 'heat'].some((key) => care[key] !== before[key]) || targets?.size || hurts) plans.set(id, { owner, care, targets, hurts });
+    // 明写放在环境里：还有人带着的就是原地放下；只调冷热（没给 site）的照旧带着
+    const putDown = given('site') && site === 'environment' && before.site === 'environment' && egg.location?.type === 'carried';
+    if (putDown || ['site', 'holder', 'heat'].some((key) => care[key] !== before[key]) || targets?.size || hurts) plans.set(id, { owner, care, targets, hurts, putDown });
   }
   if (!plans.size) return skip(damage ? '今天已经记过一样或更重的伤，不重复扣。' : repair ? '今天已经修过同级或更高级，或外壳本来就完整，不重复补。' : rescue ? '已经在保育了，额度不会重新计算。' : '这些蛋已经是这样孵了。');
   const calendar = getActiveCalendar();
@@ -7132,7 +7171,7 @@ function applyIncubateEgg(chatState, args) {
       let moved = settleEgg(egg, now, calendar, getEggEnv(chatState, owner, egg));
       const shellBefore = Number.isFinite(moved.shellIntegrity) ? moved.shellIntegrity : 1;
       if (plan.hurts) moved = damage ? damageEgg(moved, damage, now) : repairEgg(moved, repair, now);
-      if (plan.care) moved = withEggCare(moved, plan.care, { keepPlace: getEggCare(egg).site === 'environment' && plan.care.site === 'environment', shield: getCarrierShield(chatState, plan.care.holder || owner) });
+      if (plan.care) moved = withEggCare(moved, plan.care, { keepPlace: !plan.putDown && getEggCare(egg).site === 'environment' && plan.care.site === 'environment', shield: getCarrierShield(chatState, plan.care.holder || owner) });
       if (decline) {
         const given = moved.members.filter((member) => plan.targets.has(member.embryoId));
         lost.push(...given.map((member) => ({ egg, member, at: now, progress: (moved.incubatedDays + (member.rescue?.gained || 0)) / egg.hatchDays })));
@@ -7168,8 +7207,8 @@ function withEggCare(egg, care, { keepPlace = false, location = null, shield = n
 }
 
 /** 孵化者此刻的衣物替蛋挡掉多少冷；只有精方档案或衣着未知的用原本的五成 */
-function getCarrierShield(chatState, name) {
-  const profile = chatState.characters?.[name]?.profile;
+const getCarrierShield = (chatState, name) => shieldFromProfile(chatState.characters?.[name]?.profile);
+function shieldFromProfile(profile) {
   return getCarrierThermalProtection(profile ? describeOutfitCondition(profile).thermal.effectiveWarmth : null);
 }
 
@@ -7481,7 +7520,7 @@ function appendChildrenFromFetuses(profile, fetuses, { mode = 'natural', firstOr
     egg.id = createEggId(egg, birthPregnancy || createChildId());
     egg.membrane = egg.amnionDurability / 100;
     for (const member of egg.members) assignSexRoll(member, fetuses.find((item) => item.embryoId === member.embryoId), egg.id, birthPregnancy);
-    if (isSelfPouchRace(profile.base?.race, profile.base?.bloodline) && hasPouch(profile.base)) egg.care = { site: 'pouch', holder: null, heat: null };
+    egg.newlyLaid = true; // 初始照护要看精方与在场，由 assignNewEggCare 决定一次后拿掉
     // 产程中娩出的，processLabor 随后改记成实际娩出的那一分钟
     profile.hatchingEggs.push(startEggTiming(egg, wombClockMinutes));
     for (const member of fetus.hatchHandoff.members) pending.set(member.embryoId, member);
@@ -13133,6 +13172,7 @@ function applyTimeToCharacter(character, tick) {
     // 同一 tick 写下的提示（异期胎揭晓、难产警示）不能被阶段提示盖掉；已含阶段提示就不重复
     firstly: stageChanged ? mergeStageNotice(`${next.name}进入了${stage}`, notify.firstly || currentNotify.firstly) : currentNotify.firstly || '',
   };
+  tick.assignEggCare?.(next.name, profile);
   hatchDueEggs(profile, next.name, Number(tick.nowMinutes) || 0, tick.eggEnvOf);
   // 照周期来的月经（1.6.7）：从周期里的其他阶段进月经期才算；流产转成的月经在 applyFetalHealthCrisis 另给
   if (stage === '月经期' && oldStage !== '月经期' && MENSTRUAL_STAGES.includes(oldStage)) noteNarrativeEvent(profile, `${next.name}的月经来了`);
@@ -13424,6 +13464,7 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, r
     tick.pooledEvents = pooledEvents;
     tick.minutesBefore = Math.max(0, Number(chatState.minutesPassed) || 0);
     tick.eggEnvOf = eggEnvOf;
+    tick.assignEggCare = (owner, ownProfile) => assignNewEggCare(chatState, owner, ownProfile);
     tick.envHeat = getEnvHeat(chatState, name);
     tick.onDerivedTransformed = (who, type) => syncSireDerivedType(chatState, who, type);
     tick.onBodyTransformDue = (who, record) => dueBodyTransforms.push([who, record]);
@@ -16162,6 +16203,7 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
   if (!timed) accrueAllEggs(chatState);
   const shieldsBefore = timed ? null : readCarrierShields(chatState);
   const result = dispatchToolCall(chatState, call, diaryEnabled);
+  for (const [name, character] of Object.entries(chatState.characters || {})) assignNewEggCare(chatState, name, character?.profile);
   if (result.applied) reconcileEggCare(chatState);
   if (result.applied && !timed) refreshChangedShields(chatState, shieldsBefore, call?.name === 'bsUpdateCharacterStatus' && args?.options?.envHeat !== undefined ? [String(args.female || args.male || '').trim()] : []);
   for (const [name, character] of Object.entries(chatState.characters || {})) {

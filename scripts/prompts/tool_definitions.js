@@ -709,8 +709,8 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: 'bsIncubateEgg',
     description: '剧情明确写到待孵蛋换了孵法、换了人、换了冷热或受了伤，或破膜后决定保育、放弃时才用；孵化进度由 bsPassedTime 自动累积，照原样孵着不用调用，也不能用它催破壳、定性别或判死活。'
-      + 'site：environment 放在环境里（产后预设，不需要有人孵）；brood 抱孵，由人贴身抱着或趴着孵；pouch 袋孵，放进育儿袋，孵得快一倍，孵化者要有育儿袋。'
-      + 'holder 只给 brood、pouch：谁在孵，可以是别的已登记角色或精方，省略就是产下它的母体。交给别人、取回、转手都是同一个写法，已孵的进度照算。'
+      + 'site：environment 放在环境里，不需要有人孵，也用来写孵的人或带着的人把蛋原地放下；brood 抱孵，由人贴身抱着或趴着孵；pouch 袋孵，放进育儿袋，孵得快一倍，孵化者要有育儿袋。'
+      + 'holder 只给 brood、pouch：谁在孵，可以是别的已登记角色或精方，孵法不变时省略就沿用原本的人，其余省略是产下它的母体；换人接手（包括母体自己接回来）都写明 holder。刚产下的蛋已照产蛋者的习性自动决定谁孵（看 hatchingEggList 的 care），剧情写法不同才改。只是搬运、看守、坐在巢边都不算孵。交给别人、取回、转手都是同一个写法，已孵的进度照算。'
       + 'heat 是环境孵时这几颗蛋周围的冷热（cool 冰窖雪地、mild 适中、hot 沙滩温泉火山沙），持续到下次改变，省略就跟巢穴设备或季节走；只改冷热时可以不给 site。抱孵、袋孵看孵化者身边的冷热，改用 bsUpdateCharacterStatus 的 envHeat。'
       + 'nestHeat 是整个巢的控温设备（剧情写明开了加热器、制冷法阵这类；off 关掉），eggIds 给巢里任一颗蛋，要单独调用；光是地名或天然热源不算设备。蛋要搬到别处先用 bsTransferEgg。'
       + 'damage 记蛋产下后新受的伤（摔落、撞击、被压、被啄咬）：slight 裂痕、significant 明显裂开、severe 碎了一大片、broken 连内膜都破了；一件事记一次，还在腹中的蛋不用这个。'
@@ -737,7 +737,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsTransferEgg',
-    description: '剧情明确写到待孵蛋被搬到别处、寄放、带走、偷走、调包或下落不明时才用；只改蛋在哪里，血缘、进度与伤都跟着蛋走。搬过去之后一律改为环境孵，另外有人抱孵、袋孵或要调温，成功后再用 bsIncubateEgg。原地换孵法、直接交给别人孵不用这个。'
+    description: '剧情明确写到待孵蛋被搬到别处、寄放、带走、偷走、调包或下落不明时才用；只改蛋在哪里，血缘、进度与伤都跟着蛋走。搬过去之后一律改为环境孵，另外有人抱孵、袋孵或要调温，成功后再用 bsIncubateEgg。原地换孵法、原地放下、直接交给别人孵都不用这个，用 bsIncubateEgg。'
       + 'destination：具名地点直接写地名（如「温泉石洞」，第一次出现会自动建成巢，同名的沿用）；已知巢用 {"type":"nest","nestId":"nest-1"}；有人随身带着用 {"type":"carried","name":"人名"}；去向不明用 {"type":"unknown"}。'
       + 'exchangeEggIds 只用在两个巢互换：eggIds 都来自同一个巢、搬去 destination 那个巢，exchangeEggIds 是原本在那里、要换回来的蛋。'
       + '瞒着蛋主做的给 secret=true 与 actor（动手的人）：蛋主没发现之前，角色视角不会提到。'

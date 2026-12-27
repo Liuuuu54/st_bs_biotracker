@@ -90,8 +90,20 @@ export const EGG_SITES = Object.freeze({
 /** 1.8.1 以前的袋孵：只给 v27 → v28 迁移结清旧尾段（settleLegacyEgg），蛋上不会留着 */
 const LEGACY_POUCH = Object.freeze({ ...EGG_SITES.pouch, speed: 1.5, wear: 0.7 });
 const siteSpec = (egg) => (egg.legacyPouch && egg.care?.site === 'pouch' ? LEGACY_POUCH : EGG_SITES[getEggCare(egg).site]);
-/** 产后预设由母体自己袋孵的种族（有育儿袋时）；其他有袋种族照样放在环境里 */
-const SELF_POUCH_RACES = new Set(['足具虫族', '甲壳族', '虾蟹族']);
+
+/**
+ * 产蛋者的孵育习性（1.8.2），只决定新蛋的初始照护：sire 精方优先抱孵、brood 自己抱孵、pouch 自己袋孵（要有育儿袋），
+ * nest 留巢照看与 natural 自然孵化都是环境孵，差别只在叙事。没列的（自订种族、胎转卵生等）一律环境孵。
+ */
+const EGG_HABITS = Object.freeze({
+  sire: ['企鹅族', '陆行鸟'],
+  brood: ['原兽族', '鸟族', '怪鸟类', '仙鹤', '夜枭', '鸡蛇族', '赛壬', '百足氏', '天狗', '拜亚基', '狗头人', '穹鹏族', '蜂鸟'],
+  pouch: ['虾蟹族', '足具虫族'],
+  nest: ['群居虫人', '蜥蜴人', '恐龙族', '宝箱怪', '阿拉克涅', '杜鹃族', '冢雉族', '鳄族'],
+  natural: ['怪植类', '爱那温', '怪虫类', '沙虫族', '怪爬虫类', '触手怪', '蜻蛉族', '怪蕈类', '玛坦戈', '米戈', '海蛞蝓族', '龟族', '深潜者', '伊斯族', '禾灵',
+    '脉望', '怪鱼类', '飞棍', '蚊魔', '蚯蚓族', '树妖', '蝗魔', '长生民', '鲎族', '独居虫人'],
+});
+const HABIT_BY_RACE = new Map(Object.entries(EGG_HABITS).flatMap(([habit, races]) => races.map((race) => [race, habit])));
 
 export function getEggCare(egg) {
   const site = Object.hasOwn(EGG_SITES, egg?.care?.site) ? egg.care.site : 'environment';
@@ -113,8 +125,9 @@ export function getCarrierThermalProtection(effectiveWarmth, effectiveHeat = 'co
   return effectiveWarmth < 0.5 ? 0.75 : EGG_SITES.brood.heat;
 }
 
-export function isSelfPouchRace(race, bloodline = null) {
-  return SELF_POUCH_RACES.has(getBaseRaceName(pickDominantRaceName(race, bloodline) || race || ''));
+/** 产蛋者（不是蛋）的孵育习性，混血看主血统；名单外回 null */
+export function getEggHabit(race, bloodline = null, tie = null) {
+  return HABIT_BY_RACE.get(getBaseRaceName(pickDominantRaceName(race, bloodline, null, null, tie) || race || '')) || null;
 }
 
 // ---- 孵育摘要 ----

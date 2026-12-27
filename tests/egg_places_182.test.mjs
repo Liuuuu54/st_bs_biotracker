@@ -97,7 +97,8 @@ test('巢穴：地名自动建巢、同名沿用、单蛋温度优先于设备�
   const { nestId } = first;
   incubate(chat, { eggIds: ['a'], heat: 'mild' });
   pass(chat, DAY);
-  incubate(chat, { eggIds: ['b'], nestHeat: 'hot' });
+  // 模型常会顺手重写已经成立的 site=environment，照样开得了设备
+  incubate(chat, { eggIds: ['b'], nestHeat: 'hot', site: 'environment' });
   pass(chat, DAY);
   incubate(chat, { eggIds: ['b'], nestHeat: 'off' });
   pass(chat, DAY);

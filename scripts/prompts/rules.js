@@ -975,7 +975,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
       lines.push('- pain：生殖刺激的强度与来源。标有「痛即为爽」的角色把这份刺激体验为快感，按等级写快感强弱；其余角色按等级写疼痛。');
     }
     if (profiles.some((profile) => profile.hatchingEggs)) {
-      lines.push('- hatchingEggs 是已产出、可见的待孵蛋，未计入 children，不要重复描写分娩或自行判定孵化。写明由谁抱孵或袋孵的，蛋就在那人身上。');
+      lines.push('- hatchingEggs 是已产出、可见的待孵蛋，未计入 children，不要重复描写分娩或自行判定孵化。写明由谁抱孵或袋孵的，那人正贴身孵着；没写的放在环境里也会自己孵。');
     }
     if (profiles.some((profile) => profile.outfit)) {
       lines.push('- outfit.currentWearText 是当前穿着；mainItemId=null 表示衣着未记录，不代表裸体。pregFit.gap 低于 0 表示衣物已吃紧，只写成体感，不写数字。');
@@ -1019,7 +1019,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
     lines.push('- physiology 是她身体步调与平常不同的地方（妊娠、分娩、需求各自独立）与由来：用体感和旁人看得到的变化写，不报倍率。角色知不知道原因照剧情，不自动知情。刚结束的状态只写身体慢慢回到平常。');
   }
   if (profiles.some(p => p.hatchingEggs)) {
-    lines.push('- hatchingEggs 是已娩出、尚未孵化的整蛋；同壳多胎共用一枚。每枚按自己的种族与产下时刻各自计时，到期由系统孵化，与母体恢复无关。它们不在宫内，也未计入 children，不要重复描写分娩或自行判定孵化。写明由谁抱孵或袋孵的，蛋就在那人身上。');
+    lines.push('- hatchingEggs 是已娩出、尚未孵化的整蛋；同壳多胎共用一枚。每枚按自己的种族与产下时刻各自计时，到期由系统孵化，与母体恢复无关。它们不在宫内，也未计入 children，不要重复描写分娩或自行判定孵化。写明由谁抱孵或袋孵的，那人正贴身孵着；没写的放在环境里也会自己孵。');
   }
   if (profiles.some((profile) => profile.base?.stage === '胚前期')) {
     lines.push('- 胚前期：怀孕 5 周内，受精卵刚着床。没有孕吐、乳房胀痛、频尿等任何症状，肚子毫无变化，月经可能才刚迟到；除非验孕或世界观里的诊察手段，本人与旁人都察觉不到怀孕。胎儿性别还看不出来（fetuses 不带性别），不要写出性别。');
