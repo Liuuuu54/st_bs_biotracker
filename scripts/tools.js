@@ -6864,8 +6864,9 @@ function prepareEggBirths(profile, fetuses) {
       memory: member.memories ? cloneValue(member.memories) : null,
     })) });
     handoff.members.forEach((m, index) => {
-      const { embryoType, fathers, race, gender, provider, bloodline } = unit[index];
-      Object.assign(m, { embryoType, fathers, race, gender, provider, bloodline, birthCompanionEggCount: getCompanionEggCount(unit[index]) });
+      const { embryoType, fathers, race, gender, provider, bloodline, legacyEggSpeed } = unit[index];
+      Object.assign(m, { embryoType, fathers, race, gender, provider, bloodline, birthCompanionEggCount: getCompanionEggCount(unit[index]),
+        ...(legacyEggSpeed == null ? {} : { legacyEggSpeed }) });
     });
     unit[0].hatchHandoff = handoff;
   }

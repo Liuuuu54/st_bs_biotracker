@@ -525,19 +525,85 @@ export const V26_EGG_SPEEDS = Object.freeze({
 
 const V26_EGG_SPEED_BY_NAME = byCurrentName(V26_EGG_SPEEDS);
 
-/** 种族（含混血）在 1.8.0 前后的内置孕速；没有受调速影响的成分回 null。百科覆写过孕速的成分照覆写，不算受影响 */
-function getEggSpeedChange(race, bloodline) {
+/** 1.8.2 修格斯与伊斯族交换胚型之前（v27）的内置值；逐版升级时 v26 → v27 也要用这份当「调速之后」 */
+const V27_SWAPPED_RACES = Object.freeze({
+  修格斯: { embryoType: '卵生', gestationSpeciesSpeed: 2 },
+  伊斯族: { embryoType: '不定型', gestationSpeciesSpeed: 0.6 },
+});
+const V27_SWAPPED_SPEEDS = Object.freeze(Object.fromEntries(Object.entries(V27_SWAPPED_RACES).map(([race, value]) => [race, value.gestationSpeciesSpeed])));
+
+const getCurrentSpeed = (name) => Number(getRacePhysiologyProfile(name)?.gestationSpeciesSpeed);
+/** v27 当时的某一栏：百科覆写 → 冻结的旧值 → 现行族表 */
+const getV27Value = (name, field) => getRacePhysiologyOverride(name)?.[field] ?? V27_SWAPPED_RACES[name]?.[field] ?? getRacePhysiologyProfile(name)?.[field];
+const getV27Speed = (name) => Number(getV27Value(name, 'gestationSpeciesSpeed'));
+
+/**
+ * 种族（含混血）在一次调速前后的内置孕速：oldSpeeds 是调速前的表，speedAfter 查调速后的值。
+ * 没有受影响的成分回 null；百科覆写过孕速的成分照覆写，不算受影响。
+ */
+function getSpeedChange(race, bloodline, oldSpeeds, speedAfter) {
   let oldDays = 0, newDays = 0, total = 0, changed = false;
   for (const { name, weight } of getWeightedRaceParts(race, bloodline)) {
-    const current = Number(getRacePhysiologyProfile(name)?.gestationSpeciesSpeed);
+    const current = speedAfter(name);
     if (!(current > 0)) continue;
-    const affected = Object.hasOwn(V26_EGG_SPEED_BY_NAME, name) && getRacePhysiologyOverride(name)?.gestationSpeciesSpeed == null;
+    const affected = Object.hasOwn(oldSpeeds, name) && getRacePhysiologyOverride(name)?.gestationSpeciesSpeed == null;
     changed ||= affected;
-    oldDays += weight / (affected ? V26_EGG_SPEED_BY_NAME[name] : current);
+    oldDays += weight / (affected ? oldSpeeds[name] : current);
     newDays += weight / current;
     total += weight;
   }
   return changed && oldDays > 0 ? { before: total / oldDays, after: total / newDays } : null;
+}
+
+const getEggSpeedChange = (race, bloodline) => getSpeedChange(race, bloodline, V26_EGG_SPEED_BY_NAME, getV27Speed);
+const getSwapSpeedChange = (race, bloodline) => getSpeedChange(race, bloodline, V27_SWAPPED_SPEEDS, getCurrentSpeed);
+
+/** 母体自己的孕速等于旧值才换成新值；怀着的这一胎照旧速走，只改产后要回到的值。手动改过的不动 */
+function updateMaternalSpeed(character, change) {
+  const { bio, pregnant } = character.profile;
+  if (!change || isClose(change.before, change.after) || !bio || typeof bio !== 'object') return;
+  const original = character.runtime?.originalPregnancyBio;
+  if (original) {
+    if (isClose(original.gestationSpeciesSpeed, change.before)) original.gestationSpeciesSpeed = change.after;
+  } else if (isClose(bio.gestationSpeciesSpeed, change.before)) {
+    // 还没着床或缺孕前快照：这一胎照旧速走，另记产后要回到的新值
+    if (Array.isArray(pregnant?.fetuses) && pregnant.fetuses.some(Boolean)) {
+      character.runtime = { ...(character.runtime || {}), originalPregnancyBio: {
+        gestationSpeciesSpeed: change.after, birthDifficulty: bio.birthDifficulty, breedTolerance: bio.breedTolerance } };
+    } else bio.gestationSpeciesSpeed = change.after;
+  }
+}
+
+/** 照 v27 的族表推胚型，规则与 getEmbryoTypeByRace 相同：占比最高 → 孕期最长 → 母系（万族相容看父系）占比 → 写法顺序 */
+function getV27EmbryoType(fetus, base) {
+  const paternal = fetus.paternalTie === true;
+  // 代孕的承载者不是卵源，不拿她的血统来比
+  const [sideRace, sideBloodline] = paternal ? [fetus.fatherRace, fetus.fatherBloodline] : fetus.provider ? [] : [base?.race, base?.bloodline];
+  const side = new Map((sideRace ? getWeightedRaceParts(sideRace, sideBloodline || null) : []).map((part) => [part.name, part.weight]));
+  const keepTop = (parts, valueOf) => {
+    const top = Math.max(...parts.map(valueOf));
+    return parts.filter((part) => top - valueOf(part) <= 1e-9);
+  };
+  let parts = getWeightedRaceParts(fetus.race, fetus.bloodline);
+  for (const valueOf of [(part) => part.weight, (part) => -(getV27Speed(part.name) || Number.MAX_VALUE), (part) => side.get(part.name) || 0]) parts = keepTop(parts, valueOf);
+  return getV27Value((paternal ? parts[0] : parts.at(-1)).name, 'embryoType') || '胎生';
+}
+
+/**
+ * 1.8.2 修格斯改为不定型、伊斯族改为卵生：已经受孕的（含未着床、滞育的胚胎）照旧胚型、旧孕速怀完，下一胎才照新表。
+ * 两族的生长型都是直接写明的，没有跟着变。
+ */
+function keepSwappedEmbryos(character) {
+  const { base, pregnant } = character.profile;
+  const withSources = (fetus) => (fetus && typeof fetus === 'object' ? [fetus, ...(Array.isArray(fetus.contactEmbryos) ? fetus.contactEmbryos : []).flatMap(withSources)] : []);
+  const fetuses = [...(Array.isArray(pregnant?.fetuses) ? pregnant.fetuses : []), ...getDormantEmbryos(base).map((item) => item.fetus)].flatMap(withSources);
+  for (const fetus of fetuses) {
+    if (!getWeightedRaceParts(fetus.race, fetus.bloodline).some(({ name }) => Object.hasOwn(V27_SWAPPED_RACES, name))) continue;
+    fetus.embryoType ||= getV27EmbryoType(fetus, base);
+    const change = getSwapSpeedChange(fetus.race, fetus.bloodline);
+    if (change) fetus.legacyEggSpeed ??= change.before;
+  }
+  updateMaternalSpeed(character, getSwapSpeedChange(base?.race || '人类', base?.bloodline));
 }
 
 /**
@@ -584,30 +650,19 @@ function migrateCharacterV26ToV27(character, { minutesPassed = 0 } = {}) {
     const change = getEggSpeedChange(fetus.race, fetus.bloodline);
     if (change) fetus.legacyEggSpeed = change.before;
   }
-  const change = getEggSpeedChange(profile.base?.race || '人类', profile.base?.bloodline);
-  const bio = profile.bio;
-  if (!change || !bio || typeof bio !== 'object') return;
-  const original = character.runtime?.originalPregnancyBio;
-  if (original) {
-    if (isClose(original.gestationSpeciesSpeed, change.before)) original.gestationSpeciesSpeed = change.after;
-  } else if (isClose(bio.gestationSpeciesSpeed, change.before)) {
-    // 还没着床或缺孕前快照：这一胎照旧速走，另记产后要回到的新值
-    if (fetuses.length) {
-      character.runtime = { ...(character.runtime || {}), originalPregnancyBio: {
-        gestationSpeciesSpeed: change.after, birthDifficulty: bio.birthDifficulty, breedTolerance: bio.breedTolerance } };
-    } else bio.gestationSpeciesSpeed = change.after;
-  }
+  updateMaternalSpeed(character, getEggSpeedChange(profile.base?.race || '人类', profile.base?.bloodline));
 }
 
 /**
  * v27 → v28（1.8.2）：甲壳族→虾蟹族、蚊族→蚊魔，衣物换成藏肚／容身／保暖／掀解四维；
  * 待孵蛋照旧的袋孵倍率与感温规则结清到这份存档的此刻，之后才套新规则；代孵的蛋不再自带冷热。
- * 已经怀上的（含睡着的胚胎）性别照旧，体内感温只用在之后的新胎。
+ * 已经怀上的（含睡着的胚胎）性别照旧，体内感温只用在之后的新胎；修格斯与伊斯族的旧胎照旧胚型与旧孕速。
  */
 function migrateCharacterV27ToV28(character, { minutesPassed = 0 } = {}) {
   renameRacesDeep(character);
   const profile = character?.profile;
   if (!profile || typeof profile !== 'object') return;
+  keepSwappedEmbryos(character);
   for (const fetus of [...(Array.isArray(profile.pregnant?.fetuses) ? profile.pregnant.fetuses : []), ...getDormantEmbryos(profile.base).map((item) => item.fetus)]) {
     if (isSexSetByHeat(fetus)) fetus.sexFixed = true;
   }

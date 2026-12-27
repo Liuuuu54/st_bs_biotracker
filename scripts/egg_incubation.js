@@ -17,10 +17,11 @@ export const EGG_HATCH_DAYS = Object.freeze({
   怪植类: 17, 爱那温: 14, 群居虫人: 14, 怪虫类: 14, 沙虫族: 14, 蜥蜴人: 45, 怪爬虫类: 14,
   恐龙族: 56, 触手怪: 14, 蜻蛉族: 17, 怪蕈类: 14, 玛坦戈: 14, 米戈: 17, 海蛞蝓族: 50,
   龟族: 101, 甲壳族: 28, 宝箱怪: 17, 阿拉克涅: 34, 百足氏: 73, 天狗: 112, 深潜者: 112,
-  拜亚基: 39, 修格斯: 45, 狗头人: 22, 陆行鸟: 45, 企鹅族: 50, 禾灵: 22, 脉望: 22,
+  拜亚基: 39, 狗头人: 22, 陆行鸟: 45, 企鹅族: 50, 禾灵: 22, 脉望: 22,
   杜鹃族: 6, 穹鹏族: 84, 怪鱼类: 14, 飞棍: 8, 蜂鸟: 22, 独居虫人: 14,
   蚊族: 7, 足具虫族: 56, 蚯蚓族: 21, 冢雉族: 84, // 1.8.0 新增，直接给定
   树妖: 70, 蝗魔: 18, 不死民: 14, 鳄族: 84, 鲎族: 35, // 1.8.2 新增，直接给定
+  伊斯族: 101, // 1.8.2 由不定型改为卵生（修格斯反过来，旧蛋照恢复系数换算仍是 45）
   虾蟹族: 28, 蚊魔: 7, // 1.8.2 改名：甲壳族、蚊族的新名，族表换名前后都查得到
   // 胎转卵生
   西方龙: 392, 东方龙: 560, 羽蛇: 336, 海德拉: 84, 狮鹫: 286, 斯芬克斯: 280, 天使: 123,
@@ -45,10 +46,10 @@ export function getEggHatchDays(egg) {
 /** 自身有效孕龄满 37 周（人类换算）才算足月，与出生纪录的早产界线相同 */
 const TERM_DAYS = 259;
 
-/** 早产的蛋要多孵几天：离足月还差的发育照这一族的孕速换回真实天数，在肚子里少待多久就在壳里补多久 */
+/** 早产的蛋要多孵几天：离足月还差的发育照这一胎的孕速换回真实天数，在肚子里少待多久就在壳里补多久。改孕速以前怀上的照当时冻结的旧值 */
 function getPretermDays(member) {
   if (!Number.isFinite(member?.ownDays)) return 0;
-  const speed = Number(getMergedRacePhysiologyProfile(member.race, member.bloodline)?.gestationSpeciesSpeed) || 1;
+  const speed = Number(member.legacyEggSpeed) || Number(getMergedRacePhysiologyProfile(member.race, member.bloodline)?.gestationSpeciesSpeed) || 1;
   return Math.max(0, TERM_DAYS - member.ownDays) / speed;
 }
 
