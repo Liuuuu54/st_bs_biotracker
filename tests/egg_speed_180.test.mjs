@@ -11,7 +11,7 @@ const speed=fetuses=>calculatePregnancyPhysiology({race:'人类'},fetuses,{breed
 test('41 卵生族新孕期减半，旧孕期与楼层快照保留原速',()=>{
   // 1.8.0、1.8.2 新增的族直接给定孕速，没有旧值可比；旧表照旧名写，用现在的正式名比
   const added=['蚊族','足具虫族','蚯蚓族','冢雉族'].map(canonicalizeRaceName);
-  const later=['树妖','蝗魔','不死民','鳄族','鲎族'];
+  const later=['树妖','蝗魔','长生民','鳄族','鲎族'];
   // 1.8.2 修格斯与伊斯族交换胚型，两族另在 embryo_swap_182 验
   const swapped=['修格斯','伊斯族'];
   assert.deepEqual([...OVIPAROUS_RACES].filter((race)=>!later.includes(race)&&!swapped.includes(race)).sort(),[...Object.keys(speeds).filter((race)=>!swapped.includes(race)).map(canonicalizeRaceName),...added].sort());
