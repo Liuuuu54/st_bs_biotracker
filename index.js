@@ -5856,6 +5856,10 @@ function positionWardrobeItemBubble(bubble, anchor) {
   if (left < bounds.left + margin) left = bounds.left + margin;
   bubble.style.top = top + 'px';
   bubble.style.left = left + 'px';
+  // 机身带 backdrop-filter 的主题（全息）里，fixed 以机身为基准而不是视窗：量出差距补回来
+  const placed = bubble.getBoundingClientRect();
+  bubble.style.top = top * 2 - placed.top + 'px';
+  bubble.style.left = left * 2 - placed.left + 'px';
 }
 
 function showWardrobeItemBubble(ctx, characterName, itemId, anchor) {

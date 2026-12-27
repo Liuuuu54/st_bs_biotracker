@@ -6123,6 +6123,12 @@
   pointer-events: none;
 }
 
+/* 气泡是机身的直接子元素，各主题的「机身子元素一律 position: relative」会把它排进版面、撑高底部，这里压回来 */
+#bs-biotracker-settings.bs-bt-device > .bs-bt-wardrobe-detail-bubble:not(.bs-bt-hardware-detail):not(.bs-bt-side-key) {
+  position: fixed;
+  z-index: 10050;
+}
+
 .bs-bt-wardrobe-detail-title {
   font-weight: 850;
   font-size: 1.02em;
