@@ -1690,7 +1690,7 @@ const RACE_DEFINITIONS = Object.freeze({
   "聂法雷姆": {
     embryoType: "胎转卵生",
     fetalGrowthShape: "human",
-    introductionLine: "Nephalem，天使与恶魔历代繁衍稳定成族的圣魔后裔，常具光暗双翼或异色双瞳，潜能凌驾天魔两界；平素凭强韧肉身直生幼裔，体内圣光与魔焰冲突剧烈或充盈时，则离壁凝成黑白阴阳圣魔卵以调和血脉。",
+    introductionLine: "Nephalem，天使与恶魔历代繁衍稳定成族的圣魔后裔，常具光暗双翼或异色双瞳，潜能凌驾天魔两界；平素凭强韧肉身直生幼裔，体内圣光与魔焰冲突剧烈或充盈时，则离壁凝成黑白圣魔卵以调和血脉。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 1.25, dormancyDays: 180, seasonCycles: 2, gestationSpeciesSpeed: 0.85, birthDifficulty: 2, breedTolerance: 1.8,
     impregnationDifficulty: 2.2, orgasmOvulationAmount: 1, identicalProbability: 12, genderRatio: 50,
@@ -2031,7 +2031,7 @@ const RACE_DEFINITIONS = Object.freeze({
   "布妖": {
     embryoType: "不定型",
     fetalGrowthShape: "even",
-    introductionLine: "Cloth-yokai／Platyhelminthes，揉合日本一反木绵、魔毯飞布怪与扁形动物门海扁虫、涡虫的无体腔柔薄生命；游动飘飞如彩绘丝绸，平展薄躯怀胎时中央鼓起鲜明胎影，雌雄同体且具涡虫般的断裂无限再生分身之力。",
+    introductionLine: "Cloth-yokai／Platyhelminthes，揉合日本一反木绵、魔毯飞布怪与扁形动物门海扁虫、涡虫的无体腔柔薄生命；游动飘飞如素白棉布，平展薄躯怀胎时中央鼓起鲜明胎影，雌雄同体且具涡虫般的断裂无限再生分身之力。",
     inheritanceMode: "normal",
     menstrualLengthRatio: 0.75, dormancyDays: 0, seasonCycles: 1, gestationSpeciesSpeed: 1.5, birthDifficulty: 0.25, breedTolerance: 2,
     impregnationDifficulty: 0.9, orgasmOvulationAmount: 3, identicalProbability: 60, genderRatio: null,
