@@ -653,7 +653,7 @@ export function buildRoster() {
           shellIntegrity: 0.78, membrane: 0.96,
           repair: { day: 18, degree: 'significant' },
           care: { site: 'environment', holder: null, heat: null, nestId: 'nest-1' },
-          members: [{ embryoId: 1701, race: '鳄族', gender: '未定', health: 90, reserve: 0.92, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
+          members: [{ embryoId: 1701, race: '鳄族', gender: '未定', sexRoll: 42, health: 90, reserve: 0.92, fathers: '凯', fatherRace: '人类', embryoType: '卵生' }],
         },
         {
           id: 'egg-croc-2', birthPregnancy: 'preg-croc-2', mode: 'natural',

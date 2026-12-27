@@ -27,6 +27,14 @@ export function mixHex(from, to, fraction) {
 
 const isHex = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
+// 解剖方向。正面图的画面右侧是角色左侧，造型名不决定方向。
+const LEFT_OVARY = new Set('鸟族 怪鸟类 仙鹤 夜枭 陆行鸟 企鹅族 杜鹃族 穹鹏族 蜂鸟 冢雉族 凤凰 八咫乌 原兽族 鸡蛇族 赛壬'.split(' '));
+function ovarySide(base) {
+  const race = getBaseRaceName(pickDominantRaceName(base.race || '人类', base.bloodline, null, null, base) || base.race);
+  if (LEFT_OVARY.has(race)) return 'left';
+  return race === '鲛人' || race === '腔棘鱼' ? 'right' : 'both';
+}
+
 /** 种族的外阴外观预设；混血取占比最大的那一族，子项照基种族，名录外的回传 null */
 export function getVulvaRacePreset(race, bloodline = null, tie = null) {
   const base = getBaseRaceName(pickDominantRaceName(race || '人类', bloodline, null, null, tie) || race || '人类');
@@ -73,6 +81,10 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
     if (skin) params.skin = skin;
     params['material-light'] = highlight || null;
   }
+  const layout = getCharacterOutletLayout(base);
+  params['ovary-shape'] = layout === 'anal' ? 'none' : preset?.ovary || 'compact';
+  params['ovary-color'] = preset?.ovaryColor || '';
+  params['ovary-side'] = ovarySide(base);
   // 肤色：外观子页自订的优先，其次种族，再其次预览的基础色；内侧底色、肛门色、材质反光照预览的推算
   const skin = isHex(display.skinColor) ? display.skinColor.toLowerCase() : (preset?.skin || null);
   if (skin) {
@@ -95,7 +107,6 @@ export function buildVulvaParams(chatState, name, character = chatState?.charact
 
   // 布局：外口布局（角色覆写＞种族）；扶她（同名精方档）在分离开口／尿生殖共道叠阴茎、管状变共管、泄殖腔是鞘内剑
   const sire = chatState?.sires && Object.prototype.hasOwnProperty.call(chatState.sires, name) ? getSireRecord(chatState, name) : null;
-  const layout = getCharacterOutletLayout(base);
   params['human-sire'] = 'off';
   params['single-sire'] = 'off';
   params['sire-form'] = 'off';
@@ -270,6 +281,7 @@ export function buildWombAppearance(character) {
   const preset = getVulvaRacePreset(base.race, base.bloodline, base);
   const anal = getCharacterOutletLayout(base) === 'anal';
   return {
+    ovarySide: ovarySide(base),
     ovary: anal ? 'none' : (preset?.ovary || 'compact'),
     ovaryColor: preset?.ovaryColor || null,
     canalMaterial: preset?.['canal-material'] || 'folds',

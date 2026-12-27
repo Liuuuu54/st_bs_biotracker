@@ -4,6 +4,7 @@
 
 /** 參數的預設值（照預覽頁控件的預設） */
 export const VULVA_DEFAULTS = Object.freeze({
+  "ovary-side": "both",
   "layout": "human",
   "visual-maturity": "50",
   "visual-maturity-value": "",
@@ -93,7 +94,7 @@ export const VULVA_DEFAULTS = Object.freeze({
   "sword-offset": "0"
 });
 const DEFAULTS = VULVA_DEFAULTS;
-const FIELD_IDS = ["layout","visual-maturity","visual-maturity-value","visual-traces","visual-traces-value","human-sire","single-sire","single-role","sire-form","swordScrotum","swordTip","swordShaft","swordKnot","swordBarbs","swordTwin","swordLock","lock-phase","channel","sword-pulse","anus-shape","anus-color","race-preset","chimera-outlet","pouchBrood","canvas-background","edge-decoration","uterus-overlay","uterus-overlay-color","canal-material","material-light","translucent","anal-sword-size","anal-residue","play-anal-fit","hymen","play-deflower","tube-diameter","tube-texture","tube-tip","outlet-body","cloacal-rim","outlet-shape","outlet-decoration","shape","outer-shape","clitoral-length","skin","tone","libido","libido-value","sire-reserve","sire-reserve-value","sperm-quality","sperm-quality-value","pregnancy","flow","urine","stool","fit","descent","weight","weight-value","effort","fatigue","fatigue-value","parity","recovery","recovery-value","play-recovery","replay","combine","readout","presenting-position","presenting-style","presenting-angle","prolapse","anal-prolapse","anal-fissure","section-preset","section-variant","chamber-fill","vaginal-septum"];
+const FIELD_IDS = ["ovary-side","layout","visual-maturity","visual-maturity-value","visual-traces","visual-traces-value","human-sire","single-sire","single-role","sire-form","swordScrotum","swordTip","swordShaft","swordKnot","swordBarbs","swordTwin","swordLock","lock-phase","channel","sword-pulse","anus-shape","anus-color","race-preset","chimera-outlet","pouchBrood","canvas-background","edge-decoration","uterus-overlay","uterus-overlay-color","canal-material","material-light","translucent","anal-sword-size","anal-residue","play-anal-fit","hymen","play-deflower","tube-diameter","tube-texture","tube-tip","outlet-body","cloacal-rim","outlet-shape","outlet-decoration","shape","outer-shape","clitoral-length","skin","tone","libido","libido-value","sire-reserve","sire-reserve-value","sperm-quality","sperm-quality-value","pregnancy","flow","urine","stool","fit","descent","weight","weight-value","effort","fatigue","fatigue-value","parity","recovery","recovery-value","play-recovery","replay","combine","readout","presenting-position","presenting-style","presenting-angle","prolapse","anal-prolapse","anal-fissure","section-preset","section-variant","chamber-fill","vaginal-septum"];
 
 /**
  * 建一個外陰正面的繪圖器。canvas 是 96×120 的畫布；options.reducedMotion 為 true 時動畫停在代表格。
@@ -2085,7 +2086,7 @@ export function createVulvaRenderer(canvas, options = {}) {
 
   function drawSharedOvaries(pregnancy, level, bodyOffset) {
     const shape = selectedOvaryShape();
-    const color = selectedOvaryColor(shape);
+    const color = ovaryColor.value || selectedOvaryColor(shape);
     const heat = Math.max(0, (Number(fields.libido.value) / 100 - .27) / .73);
     const [leftX, ovaryY] = [[27, 41], [25, 38], [19, 26], [15, 16]][pregnancy];
     const y = ovaryY + uterusBodyOffsets[Math.min(level, 3)] + bodyOffset;
@@ -2093,10 +2094,10 @@ export function createVulvaRenderer(canvas, options = {}) {
     // The baked tubes end at the uterine wall. The left scale stays at x + 3.
     const ductEnds = [[4, 3, 5, 7, 8, 8], [4, 5, 6, 8, 8, 3],
       [4, 3, 6, 9, 9, 3], [4, 4, 7, 9, 10, 10]][pregnancy];
-    const vestigialSide = { cluster: 1, 'compact-left': 1, 'cluster-right': -1 }[shape];
+    const vestigialSide = { left: -1, right: 1 }[fields['ovary-side'].value];
     for (const side of [-1, 1]) {
       const vestigial = side === vestigialSide;
-      if (shape === 'compact' && heat === 0 && color === basePalette.wall) continue;
+      if (!vestigial && shape === 'compact' && heat === 0 && color === basePalette.wall) continue;
       const x = side < 0 ? leftX : 96 - leftX;
       sectionContext.fillStyle = previewBackground();
       atlasWidths.forEach((half, index) => sectionContext.fillRect(x - half, y + index - 5, 2 * half + 1, 1));
@@ -2544,21 +2545,6 @@ export function createVulvaRenderer(canvas, options = {}) {
     }
   }
 
-  function drawSingleSidePouch(outlet, progress, twin) {
-    const color = fields.skin.value;
-    const shadow = mix(color, basePalette.cavityDeep, .70);
-    const lining = mix(color, basePalette.shine, .24);
-    const pouch = (shade, points) => polygon(shade, points.map(([x, y]) => [x, outlet + y]), sectionContext);
-    pouch(shadow, [[52,0],[55,-4],[60,-8],[63,-18],[68,-20],[74,-19],[78,-14],[77,-9],[72,-6],[67,-6],[60,-2]]);
-    pouch(lining, [[53,-1],[59,-5],[62,-8],[65,-17],[69,-18],[73,-17],[76,-14],[75,-11],[71,-9],[66,-8],[63,-5]]);
-    pouch(basePalette.cavityDeep, [[63,-8],[66,-16],[70,-17],[74,-15],[74,-12],[71,-10],[67,-9]]);
-    if (progress < .65) {
-      const fold = mix(shadow, lining, .27 + (1 - progress) * .21);
-      pouch(fold, [[66,-12],[68,-15],[72,-15],[73,-13],[71,-12],[69,-13],[67,-10]]);
-      if (twin) pouch(fold, [[67,-10],[69,-12],[72,-12],[72,-11],[70,-11],[68,-9]]);
-    }
-  }
-
   function drawProlapseSection(level, pregnancy, stretch, layout, geometry, descent, weightScale, push, fit, reference, condition, singleShaft, sex) {
     const shape = prolapseSections[level];
     const human = layout === 'human';
@@ -2667,7 +2653,6 @@ export function createVulvaRenderer(canvas, options = {}) {
       }
       if (human && tip < 91) drawTrackerCanal(tip, 91, flare);
     }
-    if (singleShaft) drawSingleSidePouch(outlet, singleShaft.progress, fields.swordTwin.value === 'on');
     if (blocksPelvicInlet(condition)) {
       sectionContext.fillStyle = '#edbd80';
       for (const x of [40, 53]) sectionContext.fillRect(x, top - 1, 3, 1);

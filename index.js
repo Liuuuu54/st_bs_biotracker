@@ -378,7 +378,7 @@ function runWithThermalSettlement(chatState, mutate) {
 }
 
 function getEnvHeatInfoView(chatState, name) {
-  if (typeof toolsApi.getEnvHeatInfo === 'function' && chatState && name) {
+  if (typeof toolsApi.getEnvHeatInfo === 'function' && chatState) {
     return toolsApi.getEnvHeatInfo(chatState, name);
   }
   // v1.8.2 核心合入前只读桥接：不自行结算，仅读取现存栏位与历法季节
@@ -6807,7 +6807,7 @@ function applyEnvHeatChange(ctx, { targetKind = 'female', name = '', envHeat = '
     : { female: person, options: { envHeat } };
   const result = applyToolCall(chatState, { name: 'bsUpdateCharacterStatus', arguments: args });
   if (!result?.applied) {
-    const msg = String(result?.message || '环境温度切换未生效（等待 v1.8.2 核心引擎合入）');
+    const msg = String(result?.message || '环境温度切换未生效');
     globalThis.toastr?.warning?.(msg, '[BS BioTracker]');
     return result;
   }
@@ -8495,10 +8495,13 @@ function formatEggLocationLabel(chatState, location) {
   return '环境置放';
 }
 
-function formatEggTempSourceLabel(chatState, egg) {
+function formatEggTempSourceLabel(chatState, egg, ownerName) {
   const care = egg?.care && typeof egg.care === 'object' ? egg.care : {};
-  if (care.site === 'brood') return `抱孵体温（${care.holder || '未知'}）`;
-  if (care.site === 'pouch') return `袋孵体温（${care.holder || '未知'}）`;
+  if (care.site === 'brood' || care.site === 'pouch') {
+    const name = care.holder || ownerName;
+    const env = getEnvHeatInfoView(chatState, name);
+    return `${name}所在环境：${ENV_HEAT_LABELS[env.heat] || '适中'}`;
+  }
   if (['cool', 'mild', 'hot'].includes(care.heat)) return `单蛋温控：${ENV_HEAT_LABELS[care.heat]}`;
   if (care.nestId) {
     const nest = (Array.isArray(chatState?.nests) ? chatState.nests : []).find((item) => item?.id === care.nestId);
@@ -8525,6 +8528,15 @@ function buildEggManageContext(chatState, ownerName, base = {}) {
   return { ownerName, nests, people, isEggLaying, eggCountsByNest };
 }
 
+// 体外感温按整颗蛋的实际孵法推算，体内胎儿的 thermalSex 在这里不适用。
+function eggThermalPhase(egg, now) {
+  if (!Array.isArray(egg?.members) || !eggApi.hasEggTiming(egg) ||
+      !egg.members.some(member => Number.isFinite(member?.sexRoll))) return null;
+  const { from, to } = eggApi.getEggHeatWindow(egg);
+  if (egg.breach || now >= to) return 'after';
+  return now < from ? 'before' : 'during';
+}
+
 function buildHatchingEggView(chatState, ownerName, egg, now = 0) {
   const members = Array.isArray(egg?.members) ? egg.members : [];
   const races = [...new Set(members.map((member) => String(member?.race || '').trim()).filter(Boolean))];
@@ -8533,11 +8545,11 @@ function buildHatchingEggView(chatState, ownerName, egg, now = 0) {
   const breach = Boolean(egg?.breach && id && isHatchableEgg(egg) && hasEggTiming(egg));
   const rescueStates = breach ? listRescueStates(egg, now) : [];
   const location = getEggLocationView(chatState, ownerName, egg);
-  const locationLabel = formatEggLocationLabel(chatState, location);
-  const tempSourceLabel = formatEggTempSourceLabel(chatState, egg);
-  const incubatedDays = Number(egg?.incubatedDays) || 0;
-  const phaseKeys = [...new Set(members.map((m) => (typeof eggApi.getThermalPhase === 'function' ? eggApi.getThermalPhase(m, incubatedDays) : null)).filter(Boolean))];
-  const thermalPhaseLabel = phaseKeys.map((k) => THERMAL_PHASE_LABELS[k]).filter(Boolean).join('／');
+  const locationLabel = ['brood', 'pouch'].includes(egg?.care?.site)
+    ? formatEggLocationLabel(chatState, { type: egg.care.site, name: egg.care.holder || ownerName })
+    : formatEggLocationLabel(chatState, location);
+  const tempSourceLabel = formatEggTempSourceLabel(chatState, egg, ownerName);
+  const thermalPhaseLabel = THERMAL_PHASE_LABELS[eggThermalPhase(egg, now)];
   const disclosedSexes = [...new Set(members.map((m) => String(getDisclosedFetusSex(m) || '未定').trim()).filter(Boolean))];
   const shellPct = Number.isFinite(Number(egg?.shellIntegrity)) ? Math.round(Math.max(0, Math.min(1, Number(egg.shellIntegrity))) * 100) : null;
   const repair = egg?.repair && typeof egg.repair === 'object' ? egg.repair : null;
@@ -8545,18 +8557,35 @@ function buildHatchingEggView(chatState, ownerName, egg, now = 0) {
   const knownBy = Array.isArray(secrecy?.knownBy) ? secrecy.knownBy : [];
 
   const metaChips = [
-    `<span class="bs-bt-egg-chip">位置：${escapeHtml(locationLabel)}</span>`,
-    `<span class="bs-bt-egg-chip">温度：${escapeHtml(tempSourceLabel)}</span>`,
     ...(shellPct !== null ? [`<span class="bs-bt-egg-chip${shellPct < 60 ? ' is-alert' : ''}">蛋壳 ${shellPct}%</span>`] : []),
     ...(breach ? ['<span class="bs-bt-egg-chip is-alert">破膜预警</span>'] : []),
+  ];
+  const detailChips = [
+    `<span class="bs-bt-egg-chip">位置：${escapeHtml(locationLabel)}</span>`,
+    `<span class="bs-bt-egg-chip">温度：${escapeHtml(tempSourceLabel)}</span>`,
     ...(thermalPhaseLabel ? [`<span class="bs-bt-egg-chip">${escapeHtml(thermalPhaseLabel)}</span>`] : []),
     ...(disclosedSexes.length > 0 ? [`<span class="bs-bt-egg-chip">性别：${escapeHtml(disclosedSexes.join('／'))}</span>`] : []),
     ...(repair ? [`<span class="bs-bt-egg-chip">已修壳：${escapeHtml(REPAIR_DEGREE_LABELS[repair.degree] || repair.degree || '是')}${Number.isFinite(Number(repair.day)) ? `（第${Math.round(repair.day)}天）` : ''}</span>`] : []),
-    ...(secrecy ? [`<span class="bs-bt-egg-chip is-secret">秘密换卵 · 知情：${escapeHtml(knownBy.join('、') || '无')}</span>`] : []),
+    ...(secrecy ? [`<span class="bs-bt-egg-chip is-secret">秘密移蛋 · 知情：${escapeHtml(knownBy.join('、') || '无')}</span>`] : []),
   ];
   const metaHtml = `<div class="bs-bt-egg-meta">${metaChips.join('')}</div>`;
-  const manageHtml = id && chatState ? renderHatchingEggManageDrawer(chatState, ownerName, egg, { location, shellPct, breach, secrecy, knownBy }) : '';
+  const manageHtml = id && chatState ? renderHatchingEggManageDrawer(chatState, ownerName, egg, { location, shellPct, breach, secrecy, knownBy, detailChips }) : '';
   return { id, count: members.length, races, timing: hasEggTiming(egg) ? `${describeEggCare(egg, ownerName || '本人', chatState?.nests || [])} · ${status}` : status, breach, rescueStates, metaHtml, manageHtml };
+}
+
+function renderEggCareHistory(egg) {
+  const rows = Array.isArray(egg.incubation?.caregivers) ? egg.incubation.caregivers : [];
+  if (!rows.length && !egg.incubation?.partial) return '';
+  const lines = rows.map(row => {
+    const parts = [];
+    if (row.broodMinutes) parts.push(`抱孵 ${Number(row.broodMinutes)} 分钟`);
+    if (row.pouchMinutes) parts.push(`袋孵 ${Number(row.pouchMinutes)} 分钟`);
+    return `<div>${escapeHtml(row.name)} · ${parts.join('，')}</div>`;
+  });
+  return `<div class="bs-bt-egg-manage__group">
+    <div class="bs-bt-egg-manage__label">已结算照护时间${egg.incubation?.partial ? '（早期记录不全）' : ''}</div>
+    ${lines.join('')}
+  </div>`;
 }
 
 function renderHatchingEggManageDrawer(chatState, ownerName, egg, info = {}) {
@@ -8572,10 +8601,34 @@ function renderHatchingEggManageDrawer(chatState, ownerName, egg, info = {}) {
       : info.location?.type === 'unknown' ? 'unknown' : 'new_nest';
   const canRepair = !info.breach && (info.shellPct === null || info.shellPct < 100);
   const knownSet = new Set(Array.isArray(info.knownBy) ? info.knownBy : []);
+  const holders = people.filter(name => {
+    const base = chatState.characters?.[name]?.profile?.base ?? chatState.sires?.[name];
+    return base && !String(base.wombReturnHost || '').trim();
+  });
+  const holderOptions = holders.map(name => {
+    const base = chatState.characters?.[name]?.profile?.base ?? chatState.sires?.[name];
+    return `<option value="${escapeHtml(name)}" data-pouch="${hasPouch(base)}">${escapeHtml(name)}</option>`;
+  }).join('');
   return `
-    <details class="bs-bt-egg-manage" data-egg-manage="${escapeHtml(id)}">
-      <summary>管理照护／修壳／移巢</summary>
+    <div class="bs-bt-egg-quick" data-egg-quick="${escapeHtml(id)}">
+      <div class="bs-bt-egg-manage__row">
+        <button type="button" class="menu_button bs-bt-egg-btn" data-egg-quick-action="self">自己孵</button>
+        <button type="button" class="menu_button bs-bt-egg-btn" data-egg-quick-action="give">交给他人</button>
+        <button type="button" class="menu_button bs-bt-egg-btn" data-egg-quick-action="down"${site === 'environment' && info.location?.type !== 'carried' ? ' disabled' : ''}>放下</button>
+      </div>
+      <div class="bs-bt-egg-manage__row" data-egg-picker hidden>
+        <select class="text_pole bs-bt-egg-select" aria-label="接手角色" data-egg-recipient>
+          <option value="">选择接手角色</option>${holderOptions}
+        </select>
+        <button type="button" class="menu_button bs-bt-egg-btn" data-egg-quick-action="brood">抱孵</button>
+        <button type="button" class="menu_button bs-bt-egg-btn" data-egg-quick-action="pouch" hidden>袋孵</button>
+      </div>
+    </div>
+    <details class="bs-bt-egg-manage" data-egg-manage="${escapeHtml(id)}" data-current-site="${site}">
+      <summary>进阶管理 · 温控、修壳与移巢</summary>
       <div class="bs-bt-egg-manage__body">
+        <div class="bs-bt-egg-meta">${(info.detailChips || []).join('')}</div>
+        ${renderEggCareHistory(egg)}
         <div class="bs-bt-egg-manage__group">
           <div class="bs-bt-egg-manage__label">照护与温控</div>
           <div class="bs-bt-egg-manage__row">
@@ -8586,7 +8639,7 @@ function renderHatchingEggManageDrawer(chatState, ownerName, egg, info = {}) {
             </select>
             <select class="text_pole bs-bt-egg-select" data-egg-care-holder>
               <option value="">选择照护者（抱孵／袋孵）</option>
-              ${people.map((person) => `<option value="${escapeHtml(person)}"${care.holder === person ? ' selected' : ''}>${escapeHtml(person)}</option>`).join('')}
+              ${people.map((person) => `<option value="${escapeHtml(person)}"${site !== 'environment' && (care.holder || ownerName) === person ? ' selected' : ''}>${escapeHtml(person)}</option>`).join('')}
             </select>
             <select class="text_pole bs-bt-egg-select" data-egg-care-heat>
               <option value="season"${!care.heat ? ' selected' : ''}>跟随巢穴／季节</option>
@@ -8625,7 +8678,7 @@ function renderHatchingEggManageDrawer(chatState, ownerName, egg, info = {}) {
               <option value="">操作者（选填）</option>
               ${people.map((person) => `<option value="${escapeHtml(person)}"${ownerName === person ? ' selected' : ''}>${escapeHtml(person)}</option>`).join('')}
             </select>
-            <label class="bs-bt-egg-secret-check"><input type="checkbox" data-egg-transfer-secret> 秘密换卵</label>
+            <label class="bs-bt-egg-secret-check"><input type="checkbox" data-egg-transfer-secret> 秘密移巢／换卵</label>
             <button type="button" class="menu_button bs-bt-egg-btn" data-egg-transfer-apply="${escapeHtml(id)}">执行移巢</button>
           </div>
         </div>
@@ -8674,7 +8727,7 @@ function renderNestManagerSection(context = null, hasEggs = false) {
     }).join('')
     : '<div class="bs-bt-track-description-empty">尚无巢穴（移巢输入地名也会自动建巢）</div>';
   return `
-    <details class="bs-bt-track-section bs-bt-nest-manager"${nests.length > 0 ? ' open' : ''}>
+    <details class="bs-bt-track-section bs-bt-nest-manager">
       <summary class="bs-bt-track-section-title">${renderTrackTitle('巢穴与控温设备', `${nests.length} 处`)}</summary>
       <div class="bs-bt-nest-list">${nestRows}</div>
       <div class="bs-bt-nest-create-row">
@@ -8686,6 +8739,8 @@ function renderNestManagerSection(context = null, hasEggs = false) {
 }
 
 function finalizeEggMutation(ctx, chatState, reason, successMsg) {
+  const content = document.getElementById('bs-bt-track-content');
+  if (content) trackContentRenderCache.delete(content);
   recordChatStateSnapshot(ctx, chatState, { reason });
   saveSettings(ctx);
   renderStatusPanel(ctx);
@@ -8694,19 +8749,66 @@ function finalizeEggMutation(ctx, chatState, reason, successMsg) {
   if (successMsg) globalThis.toastr?.success?.(`[BS BioTracker] ${successMsg}`);
 }
 
+function updateEggRecipient(select) {
+  const row = select.closest('[data-egg-picker]');
+  row.querySelector('[data-egg-quick-action="pouch"]').hidden = select.selectedOptions[0]?.dataset.pouch !== 'true';
+  row.querySelector('[data-egg-quick-action="brood"]').disabled = !select.value;
+}
+
+function quickEggCare(ctx, button) {
+  const root = button.closest('[data-egg-quick]');
+  const action = button.dataset.eggQuickAction;
+  const select = root.querySelector('[data-egg-recipient]');
+  if (action === 'self' || action === 'give') {
+    const self = String(ctx?.name1 || '').trim();
+    select.value = action === 'self' ? self : '';
+    if (!select.value) select.value = '';
+    updateEggRecipient(select);
+    if (!select.value || select.selectedOptions[0]?.dataset.pouch === 'true') {
+      root.querySelector('[data-egg-picker]').hidden = false;
+      select.focus();
+      return;
+    }
+  }
+  const site = action === 'down' ? 'environment' : action === 'pouch' ? 'pouch' : 'brood';
+  if (site !== 'environment' && !select.value) return;
+  const args = { eggIds: [root.dataset.eggQuick], site };
+  if (site !== 'environment') args.holder = select.value;
+  return submitEggCare(ctx, args);
+}
+
 function applyManualEggCare(ctx, eggId, drawer) {
-  const settings = getSettings(ctx);
-  const chatState = getChatState(ctx, settings);
   const site = String(drawer?.querySelector('[data-egg-care-site]')?.value || 'environment');
   const holder = String(drawer?.querySelector('[data-egg-care-holder]')?.value || '').trim();
   const heat = String(drawer?.querySelector('[data-egg-care-heat]')?.value || 'season');
+  if (site !== 'environment' && !holder) {
+    globalThis.toastr?.warning?.('请先选择照护者。', '[BS BioTracker]');
+    return;
+  }
+  // 携带中的蛋只调温时不传 site，明确传 environment 会被当成原地放下。
+  const heatOnly = site === 'environment' && drawer?.dataset.currentSite === site;
   const args = {
     eggIds: [eggId],
-    site,
-    ...(site !== 'environment' && holder ? { holder } : {}),
+    ...(!heatOnly ? { site } : {}),
+    ...(site !== 'environment' ? { holder } : {}),
     ...(site === 'environment' ? { heat: heat === 'season' ? null : heat } : {}),
   };
+  return submitEggCare(ctx, args);
+}
+
+// 孵法重复时引擎回 skipped，移巢与设备则回 unchanged。两者都不写快照。
+function eggOperationUnchanged(result) {
+  return result?.unchanged === true ||
+    (result?.applied === false && result.message === 'bsIncubateEgg skipped: 这些蛋已经是这样孵了。');
+}
+
+function submitEggCare(ctx, args) {
+  const chatState = getChatState(ctx, getSettings(ctx));
   const result = applyToolCall(chatState, { name: 'bsIncubateEgg', arguments: args });
+  if (eggOperationUnchanged(result)) {
+    globalThis.toastr?.info?.('设置与当前相同，没有变动。', '[BS BioTracker]');
+    return result;
+  }
   if (!result?.applied) {
     globalThis.toastr?.warning?.(String(result?.message || '照护设定未生效'), '[BS BioTracker]');
     return result;
@@ -8721,7 +8823,7 @@ function applyManualEggRepair(ctx, eggId, degree) {
   const chatState = getChatState(ctx, settings);
   const result = applyToolCall(chatState, { name: 'bsIncubateEgg', arguments: { eggIds: [eggId], repair: degree } });
   if (!result?.applied) {
-    globalThis.toastr?.warning?.(String(result?.message || '修壳操作未生效（等待 v1.8.2 核心引擎合入）'), '[BS BioTracker]');
+    globalThis.toastr?.warning?.(String(result?.message || '修壳操作未生效'), '[BS BioTracker]');
     return result;
   }
   finalizeEggMutation(ctx, chatState, 'manual_egg_repair', `已完成${REPAIR_DEGREE_LABELS[degree]}修壳`);
@@ -8755,11 +8857,15 @@ function applyManualEggTransfer(ctx, eggId, drawer) {
     ...(secret ? { secret: true } : {}),
   };
   const result = applyToolCall(chatState, { name: 'bsTransferEgg', arguments: args });
-  if (!result?.applied) {
-    globalThis.toastr?.warning?.(String(result?.message || '移巢／换卵未生效（等待 v1.8.2 核心引擎合入）'), '[BS BioTracker]');
+  if (eggOperationUnchanged(result)) {
+    globalThis.toastr?.info?.('设置与当前相同，没有变动。', '[BS BioTracker]');
     return result;
   }
-  finalizeEggMutation(ctx, chatState, 'manual_egg_transfer', secret ? '已完成秘密移巢／换卵' : '已完成移巢');
+  if (!result?.applied) {
+    globalThis.toastr?.warning?.(String(result?.message || '移巢／换卵未生效'), '[BS BioTracker]');
+    return result;
+  }
+  finalizeEggMutation(ctx, chatState, 'manual_egg_transfer', `已完成${secret ? '秘密' : ''}${exchangeId ? '换卵' : '移巢'}`);
   return result;
 }
 
@@ -8799,6 +8905,10 @@ function applyManualNestAction(ctx, action, payload = {}) {
   else if (action === 'rename') result = fn(chatState, payload.nestId, payload.name);
   else if (action === 'remove') result = fn(chatState, payload.nestId);
   else if (action === 'device') result = fn(chatState, payload.nestId, payload.heat);
+  if (eggOperationUnchanged(result)) {
+    globalThis.toastr?.info?.('设置与当前相同，没有变动。', '[BS BioTracker]');
+    return result;
+  }
   if (!result?.applied) {
     globalThis.toastr?.warning?.(String(result?.message || '巢穴操作未生效'), '[BS BioTracker]');
     return;
@@ -8900,7 +9010,7 @@ function lineageDetailRows(node) {
   }
   if (node.secrecy) {
     const known = Array.isArray(node.secrecy.knownBy) ? node.secrecy.knownBy.filter(Boolean) : [];
-    rows.push(['秘密换卵', known.length > 0 ? `知情：${known.join('、')}` : '尚无他人知情']);
+    rows.push(['秘密移蛋', known.length > 0 ? `知情：${known.join('、')}` : '尚无他人知情']);
   }
   if (node.prenatalSummary) rows.push(['孕期', describePrenatalSummary(node.prenatalSummary)]);
   return rows
@@ -11486,6 +11596,36 @@ function renderSireCycleSections(chatState, name) {
     </div>`;
 }
 
+// 宿主会给按钮补上 interactable、tabindex 等属性，只比对插入当下的原始表单。
+const eggFormSelector = '[data-egg-quick], [data-egg-manage], .bs-bt-nest-manager';
+const eggFormMarkup = new WeakMap();
+
+function rememberEggForms(content) {
+  const key = node => JSON.stringify([node.dataset.eggQuick, node.dataset.eggManage]);
+  const forms = new Map([...content.querySelectorAll(eggFormSelector)].map(node => [key(node), node]));
+  const focus = document.activeElement;
+  const anchor = content.contains(focus) && focus.closest(eggFormSelector) ? focus : null;
+  const top = anchor?.getBoundingClientRect().top;
+  const scroll = content.scrollTop;
+  return () => {
+    for (const fresh of content.querySelectorAll(eggFormSelector)) {
+      const old = forms.get(key(fresh));
+      if (!old) continue;
+      if (eggFormMarkup.get(old) === eggFormMarkup.get(fresh)) fresh.replaceWith(old);
+      else if (fresh.tagName === 'DETAILS') fresh.open = old.open;
+    }
+    content.scrollTop = scroll;
+    if (!anchor || !content.contains(anchor)) return;
+    anchor.focus({ preventScroll: true });
+    // 上方蛋卡换行会改变输入框的纵坐标，补偿实际滚动容器里的高度差。
+    for (let box = anchor.parentElement; box; box = box.parentElement) {
+      if (box.scrollHeight <= box.clientHeight || !/^(auto|scroll)$/.test(getComputedStyle(box).overflowY)) continue;
+      box.scrollTop += anchor.getBoundingClientRect().top - top;
+      break;
+    }
+  };
+}
+
 function renderStatusPanel(ctx) {
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
@@ -11590,8 +11730,14 @@ function renderStatusPanel(ctx) {
   }
   // 展开着「调适」而内容没变：例行刷新不重画，免得填到一半的表单被清掉
   if (selectedTrackSubpage === 'overview' && cached?.viewKey === viewKey && cached.markup === markup && content.querySelector('.bs-bt-pace[open]')) return;
+  // 相同聊天、角色和分页才保留草稿。蛋的操作选项有变化时使用新表单。
+  const keepEggDrafts = cached?.viewKey === viewKey && content.querySelector('[data-egg-manage], .bs-bt-nest-manager');
+  if (keepEggDrafts && cached.markup === markup) return;
+  const drafts = keepEggDrafts ? rememberEggForms(content) : null;
   closeSymptomBubble();
   content.innerHTML = markup;
+  content.querySelectorAll(eggFormSelector).forEach(node => eggFormMarkup.set(node, node.outerHTML));
+  drafts?.();
   trackContentRenderCache.set(content, { viewKey, markup });
   restoreCognitionTimeline(content, owner);
   fitSkillNumerals(content);
@@ -14974,7 +15120,16 @@ async function ensureModal(ctx) {
   document.getElementById('bs-bt-track-sire-back')?.addEventListener('click', () => setView('track-list'));
   // 卵方概览底部的「变量」：与精方单页一样跳到完整变量页（追踪页整段重绘，用委派）
   const trackContentEl = document.getElementById('bs-bt-track-content');
+  trackContentEl?.addEventListener('change', (event) => {
+    if (event.target.matches('[data-egg-recipient]')) updateEggRecipient(event.target);
+  });
   trackContentEl?.addEventListener('click', (event) => {
+    const quick = event.target?.closest?.('[data-egg-quick-action]');
+    if (quick) {
+      event.preventDefault();
+      quickEggCare(ctx, quick);
+      return;
+    }
     const envBtn = event.target?.closest?.('[data-env-heat-set]');
     if (envBtn) {
       event.preventDefault();
