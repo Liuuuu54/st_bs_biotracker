@@ -857,17 +857,21 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     const ovaryOuter = mixColor(dormant ? mixColor(P.wallDark, DORMANT_TINT, 0.4) : P.wallDark, P.ovaryHot, heat);
     const ovaryInner = dormant ? mixColor(P.wallDark, P.wall, 0.5) : mixColor(P.wallLight, P.ovaryGlow, heat);
     // 种族的卵巢造型（1.6.0）：照预览的画法贴上去；橢圓（compact）又没有种族底色时照原本的画法；none（孕夫）不画卵巢
-    const ovaryShape = layout.appearance?.ovary || 'compact';
+    const shape = layout.appearance?.ovary || 'compact';
     for (const side of [-1, 1]) {
       const start = cx + side * wombRadius(womb, tubeY);
       const end = cx + side * Math.min(42, rx + 10);
       line(start, tubeY, end, tubeY - 5, P.wallDark);
       line(start, tubeY - 1, end, tubeY - 6, P.wallLight);
-      if (ovaryShape === 'none') continue;
+      if (shape === 'none') continue;
+      const ovaryShape = activeSides().includes(side) ? shape : 'vestige';
       if ((ovaryShape !== 'compact' || layout.appearance?.ovaryColor) && art?.ovarySprite) {
-        // 单侧发达的造型只在那一侧画全尺寸（cluster-right 右边、compact-left 左边）
         const sprite = art.ovarySprite(ovaryShape, side, heat, layout.appearance?.ovaryColor || null);
         if (sprite) { ctx.drawImage(sprite, end - 16, tubeY - 6 - 16); continue; }
+      }
+      if (ovaryShape === 'vestige') {
+        ellipse(end, tubeY - 6, 2, 3, ovaryInner);
+        continue;
       }
       ellipse(end, tubeY - 6, dormant ? 3 : 4, dormant ? 4 : 5, ovaryOuter);
       ellipse(end - side, tubeY - 7, dormant ? 1 : 2, dormant ? 2 : 3, ovaryInner);
@@ -948,8 +952,13 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
     }
   }
 
-  // ---- 储精囊（1.6.3）：照预览页的画法。囊挂在左输卵管上方，导管垂下接在输卵管靠子宫那一段（峡部）；
-  // 右侧留给泄殖腔扶她的鞘。F 外框、W 囊壁、L 亮面、c 可填的囊腔 ----
+  // 正面图的右边是角色左侧。两囊共用一份库存和一组动画时钟。
+  function activeSides() {
+    const side = layout.appearance?.ovarySide;
+    return side === 'left' ? [1] : side === 'right' ? [-1] : [-1, 1];
+  }
+
+  // F 外框、W 囊壁、L 亮面、c 可填的囊腔
   const SAC_MASK = [
     '..FFFFF..',
     '.FWLLLWF.',
@@ -972,13 +981,13 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
   ];
   let sacCache = { layout: null, palette: null, art: null, place: null };
 
-  /** 左输卵管：子宫端（start）到卵巢端（end），与 drawUterus 同一条线 */
-  function leftTube() {
+  /** 输卵管：子宫端（start）到卵巢端（end），与 drawUterus 同一条线 */
+  function storeTube(side) {
     const { womb } = layout;
     const { cx, rx, ry, top } = womb;
     const tubeY = top + Math.round(ry * 0.48);
-    const start = cx - wombRadius(womb, tubeY);
-    const end = cx - Math.min(42, rx + 10);
+    const start = cx + side * wombRadius(womb, tubeY);
+    const end = cx + side * Math.min(42, rx + 10);
     const at = (t) => ({ x: Math.round(start + (end - start) * t), y: Math.round(tubeY - 5 * t) });
     return { start: { x: start, y: tubeY }, end: { x: end, y: tubeY - 5 }, at };
   }
@@ -997,20 +1006,24 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
    * 锚点先试从卵巢端算起约六成处，走不通再沿输卵管换位置。同一张图只找一次。
    */
   function spermStoreGeometry() {
-    const tube = leftTube();
+    const sides = activeSides();
+    // 在左侧坐标系搜寻，候选位置必须在所有实际显示的侧边都可用。
+    const tube = storeTube(-1);
+    const mirrorX = (x, side) => side < 0 ? x : 2 * layout.womb.cx - x;
     if (sacCache.layout === layout && sacCache.palette === P && sacCache.art === art) {
-      return sacCache.place ? { ...sacCache.place, tube } : null;
+      return sacCache.place;
     }
-    let isFree = () => true;
+    let background = () => true;
     try {
       const pixels = ctx.getImageData(0, 0, UTERUS_CANVAS.width, UTERUS_CANVAS.height).data;
       const bg = [pixels[0], pixels[1], pixels[2]];
-      isFree = (x, y) => {
+      background = (x, y) => {
         if (x < 0 || y < 0 || x >= UTERUS_CANVAS.width || y >= UTERUS_CANVAS.height) return false;
         const i = (y * UTERUS_CANVAS.width + x) * 4;
         return Math.abs(pixels[i] - bg[0]) + Math.abs(pixels[i + 1] - bg[1]) + Math.abs(pixels[i + 2] - bg[2]) < 6;
       };
     } catch { /* 读不到像素（离屏测试）就照目标位置画 */ }
+    const isFree = (x, y) => x < layout.womb.cx && sides.every(side => background(mirrorX(x, side), y));
     const sacFits = (mask, left, topY) => {
       for (let dy = -1; dy <= mask.length; dy += 1) {
         for (let dx = -1; dx <= mask[0].length; dx += 1) {
@@ -1061,8 +1074,17 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       }
       if (found) break;
     }
-    sacCache = { layout, palette: P, art, place: found };
-    return found ? { ...found, tube } : null;
+    const place = !found ? [] : sides.map(side => {
+      const project = ({ x, y }) => ({ x: mirrorX(x, side), y });
+      return {
+        side, tube: storeTube(side), mask: found.mask,
+        place: { left: project(found.center).x - Math.floor(found.mask[0].length / 2), topY: found.place.topY },
+        exit: project(found.exit), center: project(found.center), anchor: project(found.anchor),
+        duct: found.duct.map(project),
+      };
+    });
+    sacCache = { layout, palette: P, art, place };
+    return place;
   }
 
   function storeLayerColors() {
@@ -1073,10 +1095,11 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
   function drawSpermStore() {
     const store = layout.spermStore;
     if (!store) return;
+    for (const geometry of spermStoreGeometry()) drawStoreSac(store, geometry);
+  }
+
+  function drawStoreSac(store, { mask, place, duct, side }) {
     const { px } = pen;
-    const geometry = spermStoreGeometry();
-    if (!geometry) return;
-    const { mask, place, duct } = geometry;
     // 导管：从囊底垂下接到输卵管
     for (const cell of duct) px(cell.x, cell.y, 1, 1, P.wallDark);
     const tone = { F: P.wallDark, W: P.wall, L: P.wallLight, c: P.cavityDeep };
@@ -1087,7 +1110,7 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
       if (code === 'c') cavity.push({ x: place.left + dx, y: place.topY + dy });
     }));
     // 由下往上填：先存的在底，每位精方一层；每一列最上面那格提亮
-    cavity.sort((a, b) => b.y - a.y || a.x - b.x);
+    cavity.sort((a, b) => b.y - a.y || side * (b.x - a.x));
     const filled = Math.round(cavity.length * store.fill);
     if (filled > 0) {
       const colors = storeLayerColors();
@@ -1135,16 +1158,17 @@ export function createUterusRenderer(canvas, { theme = {}, animated = true } = {
   function drawStoreCue(type, elapsed, limit = CUE_MS) {
     const store = layout.spermStore;
     if (!store || !store.open) return;
-    const { womb, tract } = layout;
-    const geometry = spermStoreGeometry();
-    if (!geometry) return;
-    const { exit, center, anchor, tube } = geometry;
     const phase = Math.min(1, elapsed / limit);
+    for (const geometry of spermStoreGeometry()) drawStorePath(type, phase, geometry);
+  }
+
+  function drawStorePath(type, phase, { exit, center, anchor, tube, side }) {
+    const { womb, tract } = layout;
     if (type === 'in') {
-      drawStoreStream([{ x: womb.cx, y: tract.neckTop + 2 }, { x: womb.cx - 4, y: womb.cy }, { x: tube.start.x + 2, y: tube.start.y },
+      drawStoreStream([{ x: womb.cx, y: tract.neckTop + 2 }, { x: womb.cx + 4 * side, y: womb.cy }, { x: tube.start.x - 2 * side, y: tube.start.y },
         anchor, exit, center], phase, 6, P.fluidLight);
     } else {
-      drawStoreStream([center, exit, anchor, { x: tube.end.x + 3, y: tube.end.y + 1 }], phase, 5, P.fluidLight);
+      drawStoreStream([center, exit, anchor, { x: tube.end.x - 3 * side, y: tube.end.y + 1 }], phase, 5, P.fluidLight);
     }
   }
 

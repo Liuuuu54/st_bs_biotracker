@@ -1,8 +1,12 @@
 import test from 'node:test';
+import * as eggApi from '../scripts/egg_incubation.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { buildVulvaParams, buildWombAppearance, getVulvaRacePreset } from '../scripts/vulva_params.js';
+import { computeUterusLayout } from '../scripts/uterus_layout.js';
+import { getSpermStorageDays } from '../scripts/sperm_store.js';
 import { ALL_BUILTIN_RACES, getRacePhysiologyProfile } from '../scripts/race_config.js';
 import { buildRaceTraitTags, renderRaceSheetHtml } from '../scripts/encyclopedia_sheet.js';
 import { buildLineageGraph } from '../scripts/lineage.js';
@@ -156,4 +160,129 @@ test('v1.8.2 前端契约：衣柜四维、两条孕肚量表、保暖/掀解胶
   assert.match(styleSrc, /\.bs-bt-env-heat-group/);
   assert.match(styleSrc, /\.bs-bt-egg-manage/);
   assert.match(styleSrc, /\.bs-bt-nest-manager/);
+});
+
+test('199 族预览与剖面方向一致，储精能力按角色覆写，单侧 14、双侧 52', () => {
+  const chat = createEmptyChatState();
+  const ch = createDefaultFemaleState('A');
+  chat.characters.A = ch;
+  const base = ch.profile.base;
+  const left = '鸟族 怪鸟类 仙鹤 夜枭 陆行鸟 企鹅族 杜鹃族 穹鹏族 蜂鸟 冢雉族 凤凰 八咫乌 原兽族 鸡蛇族 赛壬'.split(' ');
+  const counts = [0, 0, 0];
+  for (const race of ALL_BUILTIN_RACES) {
+    base.race = race;
+    const appearance = buildWombAppearance(ch);
+    const side = left.includes(race) ? 'left' : ['鲛人', '腔棘鱼'].includes(race) ? 'right' : 'both';
+    assert.equal(appearance.ovarySide, side, race);
+    assert.equal(buildVulvaParams(chat, 'A')['ovary-side'], side, race);
+    const layout = computeUterusLayout(ch.profile, { appearance });
+    counts[layout.spermStore ? (side === 'both' ? 2 : 1) : 0]++;
+  }
+  assert.deepEqual(counts, [133, 14, 52]);
+  Object.assign(base, { race: '人类x企鹅族', bloodline: { 人类: 0.3, 企鹅族: 0.7 }, spermStorageDays: 0 });
+  assert.equal(buildWombAppearance(ch).ovarySide, 'left');
+  assert.equal(computeUterusLayout(ch.profile).spermStore, null);
+  Object.assign(base, { race: '腔棘鱼', bloodline: null, spermStorageDays: 30 });
+  assert.equal(buildWombAppearance(ch).ovarySide, 'right');
+  assert.ok(computeUterusLayout(ch.profile).spermStore);
+});
+
+test('八族半衰期与旧名相容，外观预设落在绘图器支持的范围', () => {
+  for (const [race, days] of Object.entries({
+    海蛞蝓族: 30, 斯库拉: 90, 绒虫族: 180, 羽蛇: 120,
+    海德拉: 365, 西方龙: 730, 渊蛟族: 1095, 东方龙: 1825, 不死民: 30,
+  })) assert.equal(getSpermStorageDays({ base: { race } }), days, race);
+  for (const race of ALL_BUILTIN_RACES) {
+    const preset = getVulvaRacePreset(race);
+    assert.ok(['oval', 'slender', 'broad', 'shield'].includes(preset['outlet-body']), race);
+    assert.ok(['round', 'transverse', 'longitudinal', 'pore'].includes(preset['outlet-shape']), race);
+    assert.ok(['rounded', 'glans', 'tapered', 'flared', 'flower', 'valves', 'hyena'].includes(preset['tube-tip']), race);
+    assert.notEqual(preset['tube-texture'], 'ringed', race);
+    assert.ok(!['seed', 'orb'].includes(preset.ovary), race);
+  }
+});
+
+test('日常孵蛋请求明确指定接手者，身份不明时先选人，放下只传环境孵', () => {
+  const start = indexSrc.indexOf('function updateEggRecipient(');
+  const end = indexSrc.indexOf('function applyManualEggCare(', start);
+  const quick = new Function('submitEggCare', indexSrc.slice(start, end) + 'return quickEggCare;')((ctx, args) => args);
+  const picker = { hidden: true, querySelector: () => ({}) };
+  const select = { value: '', selectedOptions: [{ dataset: { pouch: 'false' } }], closest: () => picker, focus() {} };
+  const root = { dataset: { eggQuick: 'e2' }, querySelector: key => key === '[data-egg-picker]' ? picker : select };
+  const click = (action, name1) => quick({ name1 }, { dataset: { eggQuickAction: action }, closest: () => root });
+  assert.equal(click('self'), undefined);
+  assert.equal(picker.hidden, false);
+  assert.deepEqual(click('self', '甲'), { eggIds: ['e2'], site: 'brood', holder: '甲' });
+  assert.equal(click('give', '甲'), undefined);
+  select.value = '乙';
+  select.selectedOptions[0].dataset.pouch = 'true';
+  assert.deepEqual(click('pouch'), { eggIds: ['e2'], site: 'pouch', holder: '乙' });
+  assert.deepEqual(click('down'), { eggIds: ['e2'], site: 'environment' });
+});
+
+test('携带时只调温不放下，从抱孵切换到环境孵才指定 site', () => {
+  const start = indexSrc.indexOf('function applyManualEggCare(');
+  const end = indexSrc.indexOf('function submitEggCare(', start);
+  const apply = new Function('submitEggCare', indexSrc.slice(start, end) + 'return applyManualEggCare;')((ctx, args) => args);
+  const drawer = {
+    dataset: { currentSite: 'environment' },
+    querySelector: key => ({ value: key.includes('site') ? 'environment' : key.includes('heat') ? 'hot' : '' }),
+  };
+  assert.deepEqual(apply({}, 'e1', drawer), { eggIds: ['e1'], heat: 'hot' });
+  drawer.dataset.currentSite = 'brood';
+  assert.deepEqual(apply({}, 'e1', drawer), { eggIds: ['e1'], site: 'environment', heat: 'hot' });
+});
+
+
+test('蛋卡感温跟随实际时钟、袋孵与破膜，不展示抽样结果', () => {
+  const phase = new Function('eggApi', indexSrc.slice(indexSrc.indexOf('function eggThermalPhase('),
+    indexSrc.indexOf('function buildHatchingEggView(')) + 'return eggThermalPhase;')(eggApi);
+  const egg = { settledAtMinute: 100, incubatedDays: 0, hatchDays: 3, members: [{}, { sexRoll: 0 }] };
+  assert.equal(phase(egg, 1539), 'before');
+  assert.equal(phase(egg, 1540), 'during');
+  assert.equal(phase(egg, 2980), 'after');
+  egg.care = { site: 'pouch' };
+  assert.equal(phase(egg, 820), 'during');
+  assert.equal(phase(egg, 1540), 'after');
+  assert.equal(phase({ ...egg, breach: true }, 820), 'after');
+  assert.equal(phase({ ...egg, members: [{}] }, 820), null);
+});
+
+test('重复照护、设备与移巢无须报警，实际错误仍要提示', () => {
+  const unchanged = new Function(indexSrc.slice(indexSrc.indexOf('function eggOperationUnchanged('),
+    indexSrc.indexOf('function submitEggCare(')) + 'return eggOperationUnchanged;')();
+  assert.equal(unchanged({ applied: true, unchanged: true }), true);
+  assert.equal(unchanged({ applied: false, message: 'bsIncubateEgg skipped: 这些蛋已经是这样孵了。' }), true);
+  assert.equal(unchanged({ applied: false, message: 'bsIncubateEgg skipped: 甲没有育儿袋' }), false);
+  assert.equal(unchanged({ applied: true }), false);
+});
+
+test('重画比对初始表单，忽略宿主追加属性，保留焦点和位置但更新已改变的照护', () => {
+  const code = indexSrc.slice(indexSrc.indexOf('const eggFormSelector ='), indexSrc.indexOf('function renderStatusPanel('));
+  const box = { scrollHeight: 640, clientHeight: 200, scrollTop: 55 };
+  const anchor = { parentElement: box, closest: () => true, focus() { this.focused = true; },
+    getBoundingClientRect: () => ({ top: box.height - box.scrollTop }) };
+  const { rememberEggForms, eggFormMarkup } = new Function('document', 'getComputedStyle',
+    code + 'return { rememberEggForms, eggFormMarkup };')({ activeElement: anchor }, () => ({ overflowY: 'auto' }));
+  const form = (id, markup) => {
+    const node = { dataset: { eggManage: id }, tagName: 'DETAILS', open: false, outerHTML: markup,
+      replaceWith(other) { this.reused = other; } };
+    eggFormMarkup.set(node, markup);
+    return node;
+  };
+  const first = form('a', 'brood');
+  const second = form('b', 'environment');
+  first.open = second.open = true;
+  second.outerHTML += ' interactable tabindex';
+  const content = { forms: [first, second], contains: node => node === anchor, querySelectorAll() { return this.forms; } };
+  box.height = 120;
+  const restore = rememberEggForms(content);
+  box.height += 18;
+  content.forms = [form('a', 'pouch'), form('b', 'environment')];
+  restore();
+  assert.equal(content.forms[0].reused, undefined);
+  assert.equal(content.forms[0].open, true);
+  assert.equal(content.forms[1].reused, second);
+  assert.equal(anchor.focused, true);
+  assert.equal(box.scrollTop, 73);
 });
