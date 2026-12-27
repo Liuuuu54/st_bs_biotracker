@@ -279,7 +279,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
           type: 'object',
           description: '只用于 cognition：她现在怎么认为，写她以为的，可以和真相不同。只给这次变了的栏位；省略是不变，null 是清空（不再这样认为、没有想法）。不知道的不要替她填，也不要拿系统状态去校正；孕龄之后会随故事时间自己往前推，不用每轮更新。',
           properties: {
-            pregnancyBelief: { type: ['string', 'null'], enum: [...PREGNANCY_BELIEFS, null], description: 'unaware 没想过自己怀孕；suspected 怀疑；convinced 相信（含误会、假孕）；denied 认定没怀，或明确得知是假孕、怀孕已经结束。' },
+            pregnancyBelief: { type: ['string', 'null'], enum: [...PREGNANCY_BELIEFS, null], description: 'unaware 没想过自己怀孕；suspected 还在猜、半信半疑；convinced 相信（含误会、假孕），被告知并相信、接受检查结果，或言行已把怀孕当成事实就用这个，不要停在 suspected；denied 认定没怀，或明确得知是假孕、怀孕已经结束。' },
             gestationDays: { type: ['number', 'null'], minimum: 0, description: '她以为怀了几天。' },
             fetusCount: { type: ['integer', 'null'], minimum: 0, description: '她以为有几胎。' },
             gestationSpeed: { type: ['number', 'null'], minimum: 0, description: '她以为自己的孕程是人类的几倍快；只有她知道才给。' },
