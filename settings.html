@@ -421,7 +421,8 @@
                     <label for="bs-bt-edit-source">决策来源</label>
                     <select id="bs-bt-edit-source" class="text_pole">
                       <option value="systemone">SystemOne</option>
-                      <option value="gemini">Gemini Decision 2（Google AI Studio）</option>
+                      <option value="gemini">Google Decisions（AI Studio）</option>
+                      <option value="openai-decisions">OpenAI Decisions</option>
                       <option value="openai">OpenAI 兼容（含 Gemini AI Studio）</option>
                       <option value="tracker">沿用追踪模型</option>
                     </select>
@@ -430,7 +431,15 @@
                     <div id="bs-bt-edit-gemini" hidden>
                       <label for="bs-bt-edit-gemini-key">Google AI Studio API Key</label>
                       <input id="bs-bt-edit-gemini-key" class="text_pole" type="password" autocomplete="off" spellcheck="false" />
-                      <small>直接使用 Google Decisions API（gemini-decision-2）。一次判断十项，只发送改动及附近文字。无需另填网址或模型名。</small>
+                      <label for="bs-bt-edit-gemini-model">Google 决策模型名</label>
+                      <input id="bs-bt-edit-gemini-model" class="text_pole" type="text" placeholder="默认 gemini-decision-2" spellcheck="false" />
+                    </div>
+                    <div id="bs-bt-edit-openai-decisions" hidden>
+                      <label for="bs-bt-edit-openai-decisions-key">OpenAI API Key</label>
+                      <input id="bs-bt-edit-openai-decisions-key" class="text_pole" type="password" autocomplete="off" spellcheck="false" />
+                      <label for="bs-bt-edit-openai-decisions-model">OpenAI 决策模型名</label>
+                      <input id="bs-bt-edit-openai-decisions-model" class="text_pole" type="text" placeholder="默认 gpt-6-luna" spellcheck="false" />
+                      <small>使用官方 Decisions 接口。普通聊天模型请选择 OpenAI 兼容。</small>
                     </div>
                     <div id="bs-bt-edit-openai" hidden>
                       <label for="bs-bt-edit-chat-url">接口地址（填到版本或 /chat/completions）</label>
@@ -450,6 +459,8 @@
                     <label for="bs-bt-edit-gate-model">模型名</label>
                     <input id="bs-bt-edit-gate-model" class="text_pole" type="text" placeholder="决策模型的名称" />
                     </div>
+                    <button type="button" class="menu_button" id="bs-bt-edit-save">保存决策配置</button>
+                    <small id="bs-bt-edit-saved" role="status">各来源单独记忆，修改后自动保存。</small>
                     <label for="bs-bt-edit-example">测试内容</label>
                     <select id="bs-bt-edit-example" class="text_pole">
                       <option value="style">润色文笔 · 应沿用</option>

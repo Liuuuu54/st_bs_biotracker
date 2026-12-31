@@ -14045,11 +14045,11 @@ function renderEditGateStatus(settings) {
   if (gate) gate.disabled = disabled;
   if (entry) entry.hidden = disabled || settings.editGateEnabled !== true;
   const source = settings.editGateSource || 'systemone';
-  for (const name of ['systemone', 'gemini', 'openai', 'tracker']) {
+  for (const name of ['systemone', 'gemini', 'openai-decisions', 'openai', 'tracker']) {
     const fields = document.getElementById('bs-bt-edit-' + name);
     if (fields) fields.hidden = source !== name;
   }
-  let problem = ['tracker', 'gemini'].includes(source) ? '' : describeEditGateUrlProblem(source === 'openai' ? settings.editChatUrl : settings.editGateApiUrl);
+  let problem = ['tracker', 'gemini', 'openai-decisions'].includes(source) ? '' : describeEditGateUrlProblem(source === 'openai' ? settings.editChatUrl : settings.editGateApiUrl);
   if (!problem && !disabled && settings.editGateEnabled && !isEditGateConfigured(settings)) {
     problem = '所选决策来源尚未设好，判断不了时会照常重新追踪。';
   }
@@ -14131,6 +14131,9 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-retrack-edit', settings.retrackOnEdit !== false);
   setValue('bs-bt-edit-source', settings.editGateSource || 'systemone');
   setValue('bs-bt-edit-gemini-key', settings.editGeminiKey || '');
+  setValue('bs-bt-edit-gemini-model', settings.editGeminiModel || '');
+  setValue('bs-bt-edit-openai-decisions-key', settings.editOpenAIDecisionsKey || '');
+  setValue('bs-bt-edit-openai-decisions-model', settings.editOpenAIDecisionsModel || '');
   setValue('bs-bt-edit-chat-url', settings.editChatUrl || '');
   setValue('bs-bt-edit-chat-key', settings.editChatKey || '');
   setValue('bs-bt-edit-chat-model', settings.editChatModel || '');
@@ -16126,6 +16129,9 @@ async function ensureModal(ctx) {
   });
   const editGateFields = [
     ['bs-bt-edit-gemini-key', 'editGeminiKey'],
+    ['bs-bt-edit-gemini-model', 'editGeminiModel'],
+    ['bs-bt-edit-openai-decisions-key', 'editOpenAIDecisionsKey'],
+    ['bs-bt-edit-openai-decisions-model', 'editOpenAIDecisionsModel'],
     ['bs-bt-edit-source', 'editGateSource'], ['bs-bt-edit-chat-url', 'editChatUrl'],
     ['bs-bt-edit-chat-key', 'editChatKey'], ['bs-bt-edit-chat-model', 'editChatModel'],
     ['bs-bt-edit-gate-url', 'editGateApiUrl'], ['bs-bt-edit-gate-key', 'editGateApiKey'], ['bs-bt-edit-gate-model', 'editGateModel']];
@@ -16137,6 +16143,16 @@ async function ensureModal(ctx) {
     }
     return settings;
   };
+  const saveStatus = document.getElementById('bs-bt-edit-saved');
+  document.getElementById('bs-bt-edit-save')?.addEventListener('click', async () => {
+    renderEditGateStatus(readEditGateFields());
+    try {
+      await saveSettingsNow(ctx);
+      if (saveStatus) saveStatus.textContent = '决策配置已保存。';
+    } catch {
+      if (saveStatus) saveStatus.textContent = '保存失败，请重试。';
+    }
+  });
   for (const [id] of editGateFields) {
     document.getElementById(id)?.addEventListener('change', () => {
       const settings = readEditGateFields();

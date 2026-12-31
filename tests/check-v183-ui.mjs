@@ -273,10 +273,22 @@ try {
     if (settings.retrackOnEdit !== false || !gate.disabled) return false;
     toggle.click();
     const source = el('edit-source');
-    for (const key of ['openai', 'gemini', 'tracker', 'systemone']) {
+    for (const key of ['openai', 'gemini', 'openai-decisions', 'tracker', 'systemone']) {
       source.value = key;
       source.dispatchEvent(new Event('change'));
       if (settings.editGateSource !== key || el('edit-' + key).hidden) return false;
+      if (key === 'gemini' || key === 'openai-decisions') {
+        const model = el('edit-' + key + '-model');
+        model.value = key + '-custom';
+        model.dispatchEvent(new Event('change'));
+        el('edit-save').click();
+      }
+    }
+    if (settings.editGeminiModel !== 'gemini-custom' || settings.editOpenAIDecisionsModel !== 'openai-decisions-custom') return false;
+    for (const [key, name] of [['gemini', 'gemini-decision-2'], ['openai-decisions', 'gpt-6-luna']]) {
+      const model = el('edit-' + key + '-model');
+      model.value = name;
+      model.dispatchEvent(new Event('change'));
     }
     const example = el('edit-example');
     example.value = 'custom';

@@ -657,6 +657,46 @@ test('沿用 Google AI Studio 原生连接也能读决策分数', async () => {
   assert.equal(endpoint.searchParams.get('key'), 'mock-key');
 });
 
+test('原生决策各自保留模型与凭证，按题名解析 OpenAI 回答', async () => {
+  const { settings } = makeCtx();
+  Object.assign(settings, {
+    editGateSource: 'openai-decisions', editGeminiKey: 'google-test', editGeminiModel: 'google-custom',
+    editChatKey: 'chat-test', editGateApiKey: 'other-test',
+  });
+  const ask = fetchImpl => requestEditGateDecision(JSON.parse(JSON.stringify(settings)), '清晨', '深夜', { fetchImpl });
+  await assert.rejects(ask(() => assert.fail()), /Key/);
+  settings.editOpenAIDecisionsKey = 'openai-test';
+  const answers = Object.keys(EDIT_GATE_TOPICS).reverse().map(name => ({
+    name, type: 'predicate', probability: name === 'time' ? 1 : 0,
+  }));
+  for (const model of ['', 'oa-custom']) {
+    settings.editOpenAIDecisionsModel = model;
+    const result = await ask(async (url, init) => {
+      assert.equal(url, 'https://api.openai.com/v1/decisions');
+      assert.equal(init.headers.Authorization, 'Bearer openai-test');
+      assert.equal(init.headers['x-goog-api-key'], undefined);
+      assert.equal(init.redirect, 'error');
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, model || 'gpt-6-luna');
+      assert.equal(body.questions.length, 10);
+      assert.ok(body.questions.every(q => q.type === 'predicate' && q.instructions));
+      assert.match(body.input[0].content[0].text, /深夜/);
+      return jsonResponse({ answers });
+    });
+    assert.equal(result.retrack, true);
+  }
+  for (const invalid of [answers.slice(1), [...answers, answers[0]], [{ ...answers[0], probability: 2 }, ...answers.slice(1)]]) {
+    await assert.rejects(ask(async () => jsonResponse({ answers: invalid })), /OpenAI/);
+  }
+  settings.editGateSource = 'gemini';
+  await assert.rejects(ask(async (_, init) => {
+    assert.equal(init.headers.Authorization, undefined);
+    assert.equal(init.headers['x-goog-api-key'], 'google-test');
+    assert.equal(JSON.parse(init.body).model, 'google-custom');
+    return jsonResponse({});
+  }), /Gemini/);
+});
+
 test('Gemini Decision 2 一次问十项，独立凭证、门槛、异常回退', async () => {
   const { settings } = makeCtx();
   settings.editGateSource = 'gemini';

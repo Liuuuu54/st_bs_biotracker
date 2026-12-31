@@ -29,7 +29,8 @@
 - **連接配置組**：把分隔線以上的整段連接設定（網址、格式、Key、模型、溫度、思考強度、回覆格式）以名稱存成一組，最多 30 組，同名覆蓋前會確認；從下拉選一組即套用並保存。下拉只顯示名稱，不顯示 Key。Key 與其他設定一樣存在本機的 SillyTavern 設定檔。[配置組](../../scripts/state.js)。
 - **決策模型接口**（選填，摺疊）：只給「修改後重追判斷」用，不跟連接配置組走。1.8.3 起先選 `决策来源`：
   - `SystemOne`：填完整地址、Key 與模型名，格式是 `/v1/systemone`。決策模型只回答預設選項並附機率。宿主的轉發帶不了這種格式，只能在網頁裡直連，所以對方要允許跨域。
-  - `Gemini Decision 2（Google AI Studio）`：只填自己的 Google AI Studio Key，模型固定為 `gemini-decision-2`，不沿用主連接的 Key。
+  - `Google Decisions（AI Studio）`：填 Google AI Studio Key，模型名預設 `gemini-decision-2`。
+  - `OpenAI Decisions`：填 OpenAI Key，模型名預設 `gpt-6-luna`。兩家均直連官方決策接口，模型名可手填，留空用預設。各來源分開記憶，可按「保存决策配置」立即儲存。
   - `OpenAI 兼容（含 Gemini AI Studio）`：另填一組地址、Key 與模型名，用一般聊天模型回答。
   - `沿用追踪模型`：用目前的追蹤連接與模型，每次判斷也會消耗額度。
   - 後兩種由模型逐項給 0～1 的估計分數，不是真正的機率，門檻可能要另外調整。
