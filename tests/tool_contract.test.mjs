@@ -64,7 +64,7 @@ test('bsAddSperm 以 insert / deposit / withdraw 驱动插入状态机', () => {
   const args = { female: 'A', male: 'B', race: '人类' };
   const tool = toolOf('bsAddSperm');
   assert.ok(tool.input_schema.required.includes('action'));
-  assert.deepEqual(tool.input_schema.properties.action.enum, ['insert', 'deposit', 'withdraw']);
+  assert.deepEqual(tool.input_schema.properties.action.enum, ['insert', 'deposit', 'withdraw', 'external']);
 
   assert.equal(call(chatState, 'bsAddSperm', { ...args, action: 'deposit', amount: 20 }).applied, false, '未插入不能沉积');
   assert.equal(call(chatState, 'bsAddSperm', { ...args, action: 'insert', amount: 0 }).applied, true);

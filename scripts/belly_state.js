@@ -142,6 +142,11 @@ export function buildBellyCloseupState(input) {
     : null;
   return {
     sigma: clamp(Number(input.sigma) || 0, -3, 3),
+    ...(body.physique === 'male' || body.physique === 'female' ? {
+      physique: body.physique,
+      frame: clamp(Number(body.frame ?? 50), 0, 100),
+      muscle: clamp(Number(body.muscle ?? 50), 0, 100),
+    } : {}),
     cup: clamp(Number(body.bust) || 0, 0, 150),
     build: clamp(Number(body.build) || 0, 0, 100),
     hip: clamp(Number(body.hip) || 0, 0, 100),
@@ -157,7 +162,7 @@ export function buildBellyCloseupState(input) {
     laborPhase: getBellyLaborPhase(stage, input.laborPhase),
     laborEffort: input.laborEffort === 'push' ? 'push' : 'rest',
     pushFatigue: clamp(Number(input.pushFatigue) || 0, 0, 100),
-    showBra: !nude,
+    showBra: !nude && !(body.physique === 'male' && Number(body.bust) === 0),
     showShorts: !nude,
     strapless: !nude,
     // 全裸时没有胸罩承托：胸部照罩杯下垂、往两侧摊，碰到孕肚就停在肚子上（belly_layout.js 放松胸型）

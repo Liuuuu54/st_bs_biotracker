@@ -3,15 +3,9 @@ import { stripVariableUpdateBlocks } from './variable_isolation.js';
 import { syncCardSettings, importCardSkillSeed } from './card_settings.js';
 import { DEFAULT_DIARY_WRITING_PROMPT, LEGACY_DIARY_WRITING_PROMPT, DEFAULT_REGISTRY_DESCRIPTION_GUIDES, DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT, LEGACY_NORMAL_DESCRIPTION_GUIDE, LEGACY_NORMAL_DESCRIPTION_GUIDE_WITH_SYMPTOMS, LEGACY_PREGNANT_DESCRIPTION_GUIDE, LEGACY_PREGNANT_DESCRIPTION_GUIDE_V12, LEGACY_SIRE_DESCRIPTION_GUIDE } from './prompts/rules.js';
 import { isLegacySystemPrompt } from './prompts/legacy_system_prompts.js';
-import {
-  buildEmptyPsychologyGroup,
-  normalizePsychologyGroup,
-  normalizePsychologyStageProfiles,
-  PSY_MENS_FIELDS,
-  PSY_MENS_BOOL_FIELDS,
-  PSY_PREG_FIELDS,
-  PSY_PREG_BOOL_FIELDS,
-} from './registry_psy_config.js';
+import { createEmptyPsychology, normalizePsychology } from './mood_axes.js';
+import { getPsyStressInitByLevel, getVitalityInitByLevel } from './level_caps.js';
+import { migrateSireProfiles } from './sire_profile.js';
 import { DORMANCY_STAGE, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, LABOR_STAGES, MENSTRUAL_STAGES, MENSTRUAL_STAGE_DAYS, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS, PREGNANCY_STAGES } from './stage_config.js';
 import { normalizeNextSkillId, normalizeSkillCatalog, normalizeSkillHistory, normalizeSkillList, normalizeTalentList } from './skill_config.js';
 import { dropExpiredBoons, getBoonConflictKeys, normalizePregnancyBoons } from './pregnancy_boons.js';
@@ -34,11 +28,8 @@ import { announceSavedRevisions, claimChatRevision, clearHostSettingsPendingUpTo
 import {
   createDefaultWardrobeItem,
   DEFAULT_WEAR_STATE,
-  normalizeTransientOutfitItems,
-  normalizeWardrobeItem,
-  normalizeWardrobeItemId,
-  sanitizeWearState,
-  WARDROBE_BELLY_DIMENSIONS,
+  normalizeOutfitState,
+  normalizeWardrobeState,
 } from './wardrobe_config.js';
 import { exportNests, restoreNests } from './environment.js';
 import {
@@ -80,6 +71,7 @@ export function normalizeNarrativeStyle(value) {
 }
 
 export { DEFAULT_SYSTEM_PROMPT, DEFAULT_WARDROBE_PREP_PROMPT };
+export { getPsyStressInitByLevel, getVitalityInitByLevel };
 
 export const MODULE_NAME = 'bs_biotracker';
 const MAX_CHAT_STATE_SNAPSHOTS = 24;
@@ -305,6 +297,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // 时间推进：关掉就冻结整条时间轴，追踪模型不得调用 bsPassedTime（使用者手动推进不受影响）
   timeFlowEnabled: true,
   // 手动改了尾楼后先问决策模型要不要重追（scripts/edit_gate.js）；只填自定义的决策接口
+  retrackOnEdit: true,
+  editGateSource: 'systemone',
+  editGeminiKey: '',
+  editChatUrl: '',
+  editChatKey: '',
+  editChatModel: '',
   editGateEnabled: false,
   // 最新一楼不追踪（1.6.4）：自动追踪停在最后一条 AI 回复之前，等下一条出来再追
   trackSkipLatest: false,
@@ -390,32 +388,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   chatStates: {},
 });
 
-const VITALITY_CAPS = Object.freeze({
-  1: 50,
-  2: 75,
-  3: 100,
-  4: 125,
-  5: 150,
-  6: 175,
-  7: 200,
-});
-
-const PSY_STRESS_CAPS = Object.freeze({
-  1: 20,
-  2: 50,
-  3: 80,
-  4: 110,
-  5: 140,
-  6: 170,
-  7: 200,
-});
-
-function clampLevel(value, fallback = 4) {
-  const next = Number(value);
-  if (!Number.isFinite(next)) return fallback;
-  return Math.max(1, Math.min(7, Math.round(next)));
-}
-
 function sanitizeNumber(value, { min = -999999, max = 999999 } = {}) {
   const next = Number(value);
   if (!Number.isFinite(next)) return null;
@@ -436,71 +408,6 @@ function pickFirstString(obj, paths) {
     if (typeof current === 'string' && current.trim()) return current.trim();
   }
   return '';
-}
-
-function normalizePsychologyState(value) {
-  const stageProfiles = normalizePsychologyStageProfiles(value?.stageProfiles);
-  return {
-    ...(value || {}),
-    mens: normalizePsychologyGroup(value?.mens, PSY_MENS_FIELDS, { booleanFields: PSY_MENS_BOOL_FIELDS, stageProfiles: stageProfiles.mens }),
-    preg: normalizePsychologyGroup(value?.preg, PSY_PREG_FIELDS, { booleanFields: PSY_PREG_BOOL_FIELDS, stageProfiles: stageProfiles.preg }),
-    stageProfiles,
-  };
-}
-
-function normalizeWardrobeState(value) {
-  const items = [];
-  for (const source of (Array.isArray(value?.items) ? value.items : [])) {
-    const item = normalizeWardrobeItem(source);
-    if (!item || items.some((existing) => existing.id === item.id)) continue;
-    items.push(item);
-  }
-  if (!items.some((item) => item.id === 0)) items.unshift(createDefaultWardrobeItem());
-  return { enabled: true, items };
-}
-
-function normalizePregFitState(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const normalizeGap = (gapValue) => {
-    const next = Number(gapValue);
-    if (!Number.isFinite(next)) return 0;
-    return Math.max(-20, Math.min(20, next));
-  };
-  const gapSource = value.gap && typeof value.gap === 'object' ? value.gap : {};
-  // 孕肚大小是身体量（tools.js getBellySize），即时算出不存；旧档的 pregWearPressure 在这里丢弃
-  const totalsSource = value.totals && typeof value.totals === 'object' ? value.totals : null;
-  const cap = Number(value.cap) === 15 ? 15 : 10;
-  return {
-    ...(totalsSource ? { totals: Object.fromEntries(WARDROBE_BELLY_DIMENSIONS.map((key) => [key, Math.max(0, Math.min(15, Number(totalsSource[key]) || 0))])) } : {}),
-    cap,
-    gap: {
-      masking: normalizeGap(gapSource.masking),
-      capacity: normalizeGap(gapSource.capacity),
-    },
-  };
-}
-
-function normalizeOutfitState(value, wardrobe) {
-  const wardrobeItems = Array.isArray(wardrobe?.items) ? wardrobe.items : [];
-  const transientItems = normalizeTransientOutfitItems(value?.transientItems);
-  const availableItems = [...wardrobeItems, ...transientItems];
-  const hasItem = (id, slot = '') => availableItems.some((item) => item.id === id && (!slot || item.slot === slot));
-  const requestedMainId = value?.mainItemId === null || value?.mainItemId === undefined
-    ? null
-    : normalizeWardrobeItemId(value.mainItemId, null);
-  const mainItemId = requestedMainId !== null && hasItem(requestedMainId, 'main') ? requestedMainId : null;
-  const accessoryItemIds = Array.isArray(value?.accessoryItemIds)
-    ? value.accessoryItemIds
-      .map((item) => normalizeWardrobeItemId(item))
-      .filter((id, index, list) => id !== null && list.indexOf(id) === index && hasItem(id, 'accessory'))
-    : [];
-  return {
-    mainItemId,
-    accessoryItemIds,
-    transientItems,
-    wearState: sanitizeWearState(value?.wearState),
-    pregFit: normalizePregFitState(value?.pregFit),
-  };
 }
 
 // ---- 画面事件 ----
@@ -595,7 +502,7 @@ export function normalizeCharacterPsychologyState(characterState) {
   if (!characterState || typeof characterState !== 'object') return characterState;
   if (!characterState.profile || typeof characterState.profile !== 'object') return characterState;
   normalizeCharacterBloodlines(characterState);
-  characterState.profile.psychology = normalizePsychologyState(characterState.profile.psychology);
+  characterState.profile.psychology = normalizePsychology(characterState.profile.psychology);
   characterState.profile.experience = normalizeExperience(characterState.profile.experience);
   characterState.profile.cognitionRecords = normalizeCognitionRecords(characterState.profile.cognitionRecords);
   for (const [key, normalize] of [['belief', normalizeBelief], ['lastExam', normalizeLastExam]]) {
@@ -732,14 +639,6 @@ export function normalizeCharacterPsychologyState(characterState) {
     if (metabolism.flux !== undefined) metabolism.flux = sanitizeNumber(metabolism.flux, { min: -150, max: 150 }) ?? 0;
   }
   return characterState;
-}
-
-export function getVitalityInitByLevel(level) {
-  return VITALITY_CAPS[clampLevel(level)] || VITALITY_CAPS[4];
-}
-
-export function getPsyStressInitByLevel(level) {
-  return Math.floor((PSY_STRESS_CAPS[clampLevel(level)] || PSY_STRESS_CAPS[4]) / 2);
 }
 
 function randomInt(min, max) {
@@ -1116,11 +1015,7 @@ export function createDefaultFemaleState(name = '') {
         miscarriageExperience: 0,
         abortionExperience: 0,
       },
-      psychology: {
-        mens: buildEmptyPsychologyGroup(PSY_MENS_FIELDS, PSY_MENS_BOOL_FIELDS),
-        preg: buildEmptyPsychologyGroup(PSY_PREG_FIELDS, PSY_PREG_BOOL_FIELDS),
-        stageProfiles: {},
-      },
+      psychology: createEmptyPsychology(),
       cognitionRecords: [],
       children: [],
       skills: [],
@@ -1964,7 +1859,7 @@ export function getChatState(ctx, settings) {
     chatState.characters = migrated;
     shouldSave = true;
   }
-  if (migrateChatStateSchema(chatState)) shouldSave = true;
+  if (migrateChatStateSchema(chatState, String(ctx?.name1 || '').trim())) shouldSave = true;
   // 精方档案同 characters：读回来要重建成 null-proto
   if (!chatState.sires || typeof chatState.sires !== 'object' || Object.getPrototypeOf(chatState.sires) !== null) {
     chatState.sires = normalizeSires(chatState.sires, Number(chatState.minutesPassed) || 0);
@@ -2048,7 +1943,7 @@ export function getChatState(ctx, settings) {
  * 存档结构升版：角色与每一层楼层快照都要迁移，否则回溯楼层会把旧结构带回来。
  * 快照是差异链，逐层还原成完整内容、迁移后再按原本的中继资料重新串回去。
  */
-function migrateChatStateSchema(chatState) {
+function migrateChatStateSchema(chatState, userName = '') {
   const fromVersion = getChatStateSchemaVersion(chatState);
   if (fromVersion >= CHAT_STATE_SCHEMA_VERSION) return false;
   // Existing chats (including empty ones) must not acquire author seeds on upgrade.
@@ -2075,9 +1970,11 @@ function migrateChatStateSchema(chatState) {
     chatState.sires = normalizeSires(chatState.sires, Number(chatState.minutesPassed) || 0);
     assignMissingSireSeasonOrigins(chatState);
   }
-  migrateCharacters(chatState.characters, fromVersion, { minutesPassed: Number(chatState.minutesPassed) || 0 });
+  migrateCharacters(chatState.characters, fromVersion, { minutesPassed: Number(chatState.minutesPassed) || 0, userName });
+  // v28 → v29（1.8.3）：纯精方补上身体、需求、衣柜、日记与心情；双身份只有卵方那一份
+  if (fromVersion < 29) migrateSireProfiles(chatState, { userName });
   // 停用的身体档以前没有逐版迁移；从 v25 → v26 起一起迁
-  migrateCharacters(chatState.dormant?.characters, Math.max(25, fromVersion), { minutesPassed: Number(chatState.minutesPassed) || 0 });
+  migrateCharacters(chatState.dormant?.characters, Math.max(25, fromVersion), { minutesPassed: Number(chatState.minutesPassed) || 0, userName });
   if (Array.isArray(chatState.snapshots) && chatState.snapshots.length > 0) {
     const source = chatState.snapshots;
     const cache = new Map();
@@ -2098,8 +1995,9 @@ function migrateChatStateSchema(chatState) {
         startMissingSireReserveClocks(payload.sires, payload.minutesPassed);
         assignMissingSireSeasonOrigins({ characters, sires: payload.sires, minutesPassed: payload.minutesPassed });
       }
-      migrateCharacters(characters, fromVersion, { minutesPassed: Number(payload.minutesPassed) || 0 });
-      migrateCharacters(payload.dormant?.characters, Math.max(25, fromVersion), { minutesPassed: Number(payload.minutesPassed) || 0 });
+      migrateCharacters(characters, fromVersion, { minutesPassed: Number(payload.minutesPassed) || 0, userName });
+      migrateCharacters(payload.dormant?.characters, Math.max(25, fromVersion), { minutesPassed: Number(payload.minutesPassed) || 0, userName });
+      if (fromVersion < 29) migrateSireProfiles({ characters, sires: payload.sires, minutesPassed: payload.minutesPassed }, { userName });
       rebuilt.push(createStoredSnapshotState(rebuilt, { ...payload, characters: packSnapshotCharacters(characters) }, source[index], rebuiltCache));
     }
     chatState.snapshots = rebuilt;
@@ -2704,11 +2602,7 @@ function createSnapshotCharacterBaseline(name = '') {
         miscarriageExperience: 0,
         abortionExperience: 0,
       },
-      psychology: {
-        mens: buildEmptyPsychologyGroup(PSY_MENS_FIELDS, PSY_MENS_BOOL_FIELDS),
-        preg: buildEmptyPsychologyGroup(PSY_PREG_FIELDS, PSY_PREG_BOOL_FIELDS),
-        stageProfiles: {},
-      },
+      psychology: createEmptyPsychology(),
       cognitionRecords: [],
       children: [],
       skills: [],
@@ -2802,7 +2696,7 @@ function normalizeCharacterForSnapshot(character, name = '') {
   next.name = String(next.name || name || '').trim();
   next.initialized = Boolean(next.initialized);
   next.profile = next.profile && typeof next.profile === 'object' ? next.profile : {};
-  next.profile.psychology = normalizePsychologyState(next.profile.psychology);
+  next.profile.psychology = normalizePsychology(next.profile.psychology);
   next.profile.base = next.profile.base && typeof next.profile.base === 'object' ? next.profile.base : {};
   next.profile.pregnant = next.profile.pregnant && typeof next.profile.pregnant === 'object' ? next.profile.pregnant : {};
   next.profile.children = compactSnapshotArrayEntries(next.profile.children);
@@ -2850,6 +2744,9 @@ function unpackSnapshotCharacters(characters, normalize = true, legacy = false) 
       for (const key of ['emotionalMates', 'marriageMates', 'unclassifiedLossExperience', 'abortionExperience']) delete baseline.profile.experience[key];
       baseline.profile.experience.emotionalMate = null;
       baseline.profile.experience.marriageMate = null;
+      // 1.8.3 的新栏位在旧快照里就是没有：留空让迁移照旧规则补，不能当成已经填过预设
+      for (const key of ['physique', 'frame', 'muscle', 'bodyChangedAtMinute']) delete baseline.profile.base[key];
+      baseline.profile.psychology = { mens: {}, preg: {}, stageProfiles: {} };
     }
     const restored = applyStateDeltaPatch(baseline, item && typeof item === 'object' ? item : {});
     unpacked[name] = normalize ? normalizeCharacterPsychologyState(restored) : restored;
@@ -3063,6 +2960,7 @@ function trimChatStateSnapshots(chatState) {
       anchorVersion: Number(chatState.snapshots[0].anchorVersion) || 0,
       tailMessageId: String(chatState.snapshots[0].tailMessageId || ''),
       tailSwipeId: String(chatState.snapshots[0].tailSwipeId || ''),
+      tailTime: chatState.snapshots[0].tailTime,
       tailName: String(chatState.snapshots[0].tailName || ''),
       hostMutSeq: Number.isFinite(Number(chatState.snapshots[0].hostMutSeq)) ? Number(chatState.snapshots[0].hostMutSeq) : -1,
       replacementStamp: Number.isFinite(Number(chatState.snapshots[0].replacementStamp)) ? Number(chatState.snapshots[0].replacementStamp) : 0,
@@ -3140,6 +3038,7 @@ function createStoredSnapshotState(snapshots, payload, metadata = {}, cache = ne
     anchorVersion: Number(metadata.anchorVersion) || 0,
     tailMessageId: metadata.tailMessageId === undefined || metadata.tailMessageId === null ? '' : String(metadata.tailMessageId),
     tailSwipeId: metadata.tailSwipeId === undefined || metadata.tailSwipeId === null ? '' : String(metadata.tailSwipeId),
+    tailTime: metadata.tailTime,
     tailName: metadata.tailName === undefined || metadata.tailName === null ? '' : String(metadata.tailName),
     hostMutSeq: Number.isFinite(Number(metadata.hostMutSeq)) ? Number(metadata.hostMutSeq) : -1,
     replacementStamp: Number.isFinite(Number(metadata.replacementStamp)) ? Number(metadata.replacementStamp) : 0,
@@ -3312,6 +3211,7 @@ export function recordChatStateSnapshot(ctx, chatState, options = {}) {
       anchorVersion: options.anchorVersion,
       tailMessageId: options.tailMessageId,
       tailSwipeId: options.tailSwipeId,
+      tailTime: options.tailTime,
       tailName: options.tailName,
       hostMutSeq: options.hostMutSeq,
       replacementStamp: options.replacementStamp,

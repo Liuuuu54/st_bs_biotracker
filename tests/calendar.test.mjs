@@ -142,13 +142,6 @@ test('注册定生日（1.5.3）：没写生日在这一岁里随机落一天，
   assert.equal(registrationEarthAge('不知道', roshar), null);
 });
 
-test('长大（1.5.3）：上次改变后过了一个生日就能再记', async () => {
-  const { getGrowthWaitYears } = await import('../scripts/tools.js');
-  // 24.7 岁改过：25 岁生日（还差 0.3 年）就能再记，不必等到 25.7
-  assert.ok(Math.abs(getGrowthWaitYears({ age: 24.7, bodyChangedAtAge: 24.7 }) - 0.3) < 1e-9);
-  assert.ok(getGrowthWaitYears({ age: 25, bodyChangedAtAge: 24.7 }) <= 1e-9);
-  assert.ok(getGrowthWaitYears({ age: 24.99, bodyChangedAtAge: 24.1 }) > 0, '同一岁里不能再长');
-});
 
 test('掷生日：每一天机会相同，公历不掷出 2/29，没历法回传 null', async () => {
   const { randomBirthday } = await import('../scripts/calendar.js');

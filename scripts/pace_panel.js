@@ -1,6 +1,8 @@
 // 追踪页的「调适」面板（1.7.6）：三轴目前快慢、个体倍率与具名状态。
 // 只管画面与读表单；数值规则都在 speed_states.js，套用与存档在 index.js。
 import { DUE_DATE_DAYS } from './stage_config.js';
+import { getPersonKind, updatePersonProfile } from './person.js';
+import { getGestationEffectiveSpeed } from './state.js';
 import {
   clearSpeedState, describeSpeedAxes, describeSpeedDuration, getLaborSpeed, getNeedSpeed, setIndividualSpeed, setSpeedState,
   GESTATION_TARGET_MAX_DAYS, GESTATION_TARGET_MIN_DAYS, SPEED_AXIS_LABELS, SPEED_AXIS_MAX,
@@ -113,6 +115,25 @@ export function applyPaceAction(profile, action, fields = {}, now = 0) {
   if (action === 'clear') return clearSpeedState(profile, fields.name, { source: 'player' });
   if (action === 'state') return setSpeedState(profile, toStateInput(fields), { source: 'player', now });
   return { ok: false, message: '不认得的动作' };
+}
+
+/**
+ * 以人为单位套用（1.8.3）：卵方、双身份三轴都能改；纯精方只有需求一轴，给了妊娠或分娩就拒绝。
+ * 失败不改动。回传 { ok, message }；快照与存档由呼叫端处理。
+ */
+export function applyPersonPace(chatState, name, action, fields = {}) {
+  const kind = getPersonKind(chatState, name);
+  if (!kind) return { ok: false, message: `没有名为 ${name || '（空）'} 的角色。` };
+  const used = (key) => fields[key] !== undefined && fields[key] !== null && fields[key] !== '' && Number(fields[key]) !== 1;
+  if (kind === 'sire' && ['own', 'state'].includes(action)) {
+    if (used('gestation') || used('labor') || (fields.gestationDays ?? '') !== '') return { ok: false, message: '纯精方只有需求倍率，没有妊娠与分娩。' };
+    if (action === 'state' && (fields.need ?? '') !== '' && Number(fields.need) === 1) return { ok: false, message: '需求倍率是 1，没有要变的速度。' };
+  }
+  return updatePersonProfile(chatState, name, (profile) => {
+    const result = applyPaceAction(profile, action, fields, Math.max(0, Number(chatState.minutesPassed) || 0));
+    if (result.ok && kind !== 'sire') profile.bio = { ...(profile.bio || {}), gestationEffectiveSpeed: getGestationEffectiveSpeed(profile) };
+    return result;
+  });
 }
 
 /** 绑定面板；onApply(name, action, fields) 由 index.js 套用并存档 */

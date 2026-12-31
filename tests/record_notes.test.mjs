@@ -50,20 +50,15 @@ test('近 7 天的事件不并进摘要，记得太密时暂时超过上限；�
   assert.equal(P(chatState).pregnant.fetalEventSummary.pending.length, 12);
 });
 
-test('窗口外累积到 5 条才整批并：不到 5 条时留着；钉选不算', () => {
+test('窗口外累积到 10 条才整批并：不到 10 条时留着；钉选不算', () => {
   const chatState = setup({ fetalEventCap: 30, fetalEventWindow: 2, recordPinCap: 2 });
-  for (let i = 0; i < 6; i += 1) {
-    event(chatState, { kind: 'bonding', change: 'slight_increase', content: `第${i}条`, ...(i === 0 ? { pin: true } : {}) });
-    day(chatState, 8);
-  }
-  // 窗口外：第1～3条（第0条钉选）= 3 条，不到 5 条
-  assert.equal(P(chatState).pregnant.fetalEvents.length, 6);
-  event(chatState, { kind: 'bonding', change: 'slight_increase', content: '第6条' });
-  day(chatState, 8);
-  event(chatState, { kind: 'bonding', change: 'slight_increase', content: '第7条' });
-  // 窗口外：第1～5条 = 5 条，整批并
-  assert.deepEqual(P(chatState).pregnant.fetalEvents.map((item) => item.content), ['第0条', '第6条', '第7条']);
-  assert.equal(P(chatState).pregnant.fetalEventSummary.count, 5);
+  const add = (i) => { event(chatState, { kind: 'bonding', change: 'slight_increase', content: `第${i}条`, ...(i === 0 ? { pin: true } : {}) }); day(chatState, 8); };
+  for (let i = 0; i < 12; i += 1) add(i);
+  // 窗口外：第1～9条（第0条钉选）= 9 条，不到 10 条
+  assert.equal(P(chatState).pregnant.fetalEvents.length, 12);
+  add(12);
+  assert.deepEqual(P(chatState).pregnant.fetalEvents.map((item) => item.content), ['第0条', '第11条', '第12条']);
+  assert.equal(P(chatState).pregnant.fetalEventSummary.count, 10);
 });
 
 test('压缩不再让递减与同日一次失效：被挤出去的照料仍在 7 天内', () => {
@@ -111,7 +106,7 @@ function overflow(chatState) {
     day(chatState, 8);
     event(chatState, { kind: 'bonding', change: 'slight_increase' });
   }
-  for (let i = 0; i < 12; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     applyToolCall(chatState, { name: 'bsRecordExperience', sourceId: `c${i}`, arguments: { female: 'A', action: 'cognition', time: `第${i}日`, method: i === 0 ? 'test' : 'guess', content: i === 0 ? '验孕棒两道线，确定怀孕了' : `第${i}个想法` } });
   }
 }

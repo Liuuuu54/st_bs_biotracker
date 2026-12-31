@@ -5,10 +5,15 @@
 import { applyRegistryResult } from './registry.js';
 import { parseDescriptionGuideFields } from './descriptions.js';
 import { DEFAULT_REGISTRY_DESCRIPTION_GUIDES } from './prompts/rules.js';
+import { BODY_VALUE_FIELDS } from './maternal_body.js';
+import { resolveDefaultMoodEnabled } from './mood_axes.js';
+import { getSharedProfile } from './person.js';
 import { SWORD_TRAIT_FIELDS, getSireRecord, normalizeSireRecord, normalizeSwordTraits, upsertSireRecord } from './sires.js';
 import { normalizeNextSkillId, normalizeSkillCatalog, normalizeTalentList, registerSkillDefinition, resolveSkillDefinition, talentPointsToState, talentStateToPoints } from './skill_config.js';
 
-const EGG_BASE_FIELDS = Object.freeze(['race', 'bloodline', 'bloodlineSource', 'derivedType', 'age', 'bodySize', 'sheathOffset', 'vitalityLevel', 'psyStressLevel']);
+const EGG_BASE_FIELDS = Object.freeze(['race', 'bloodline', 'bloodlineSource', 'derivedType', 'age', 'bodySize', 'sheathOffset', 'physique', ...BODY_VALUE_FIELDS, 'vitalityLevel', 'psyStressLevel']);
+/** 纯精方存在共用资料里的那几项 */
+const SIRE_BODY_FIELDS = Object.freeze(['physique', ...BODY_VALUE_FIELDS, 'vitalityLevel', 'psyStressLevel', 'selfCareLevel']);
 const EGG_IMMUNE_FIELDS = Object.freeze(['metabolism', 'miscarriage', 'realisticLabor', 'crossSpecies']);
 const SIRE_FIELDS = Object.freeze(['race', 'bloodline', 'bloodlineSource', 'derivedType', 'age', 'bodySize', 'spermQuality', 'swordOffset', 'alwaysPeak', 'fetalGuard', ...SWORD_TRAIT_FIELDS]);
 
@@ -114,6 +119,7 @@ export function saveSireToLibrary(settings, chatState, name) {
       ...pick(sire, SIRE_FIELDS),
       descriptions: { normalDescription: descriptionsToPortable(sire.descriptions?.normalDescription, guidesOf(settings, 'sireDescription')) },
       talents: talentsToPortable(sire.talents, chatState.skillCatalog),
+      ...(sire.profile ? { base: pick(sire.profile.base, SIRE_BODY_FIELDS), immune: pick(sire.profile.immune, ['metabolism']) } : {}),
     },
     savedAt: Date.now(),
   };
@@ -131,8 +137,9 @@ export function deleteLibraryEntry(settings, name) {
 /**
  * 角色库 → 这个聊天。先卵方再精方（扶她的精方档案要在卵方注册之后才会只留精方栏位）。
  * 这个聊天已有同名卵方或精方的那一部分不带入，免得盖掉这里的进度。
+ * userName：玩家的名字，新带入的人照它决定心情开关；没给就关。
  */
-export function importLibraryEntry(chatState, settings, name, { random = Math.random } = {}) {
+export function importLibraryEntry(chatState, settings, name, { random = Math.random, userName = '' } = {}) {
   const key = String(name || '').trim();
   const entry = getCharacterLibrary(settings)[key];
   if (!entry || (!entry.egg && !entry.sire)) return { egg: false, sire: false, message: `角色库里没有 ${key || '这个名字'}。` };
@@ -147,7 +154,7 @@ export function importLibraryEntry(chatState, settings, name, { random = Math.ra
       applyRegistryResult(chatState, {
         name: key,
         profile: { base, descriptions: { normalDescription: clone(entry.egg.descriptions?.normalDescription) || [] } },
-      }, { allowBreedingPsychology: false, useGestationModifier: false, random });
+      }, { mood: { userName }, useGestationModifier: false, random });
       const profile = chatState.characters[key].profile;
       // 年龄照档案原样（存的就是地球年，生日不跳）
       if (Number.isFinite(Number(base.age)) && base.age !== null) profile.base.age = Number(base.age);
@@ -184,7 +191,9 @@ export function importLibraryEntry(chatState, settings, name, { random = Math.ra
             bloodline: source.bloodline ?? record.bloodline,
             bloodlineSource: source.bloodlineSource ?? record.bloodlineSource,
             derivedType: source.derivedType ?? record.derivedType,
+            profile: { ...record.profile, base: { ...record.profile.base, vitality: undefined, psyStress: undefined, ...clone(source.base) }, immune: { ...record.profile.immune, ...clone(source.immune) } },
           }, Number(chatState.minutesPassed) || 0);
+          getSharedProfile(chatState, key).psychology.enabled = resolveDefaultMoodEnabled(key, userName);
         }
         sire = true;
       } else {

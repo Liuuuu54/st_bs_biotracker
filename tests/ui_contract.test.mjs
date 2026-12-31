@@ -30,7 +30,7 @@ test('home grid and manual skill/wardrobe controls stay wired in markup and cont
     assert.match(html, new RegExp(`id="${id}"`));
   }
   const registerTabs = [...html.matchAll(/data-register-tab="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(registerTabs, ['inference', 'registry', 'sire', 'outfit', 'diary', 'skills']);
+  assert.deepEqual(registerTabs, ['registry', 'outfit', 'diary', 'skills']);
   const registryPage = html.match(/data-register-page="registry"[\s\S]*?data-register-page="outfit"/)?.[0] || '';
   assert.match(registryPage, /id="bs-bt-register-custom-notes"/);
   assert.equal((html.match(/id="bs-bt-register-custom-notes"/g) || []).length, 1);
@@ -144,7 +144,8 @@ test('home grid and manual skill/wardrobe controls stay wired in markup and cont
   assert.match(controller, /胎内回归的正式机制没有同卵分裂，此项不可用/);
   assert.match(controller, /先嵌合再分裂/);
   assert.match(controller, /function bindDebugPregnancyDraftControls\(/);
-  assert.match(controller, /胎儿自主活动调试[\s\S]*?\$\{fetalTalentHtml\}[\s\S]*?妊娠变速效果/);
+  assert.doesNotMatch(controller, /胎儿自主活动调试|bsDebugFetalActivity/, 'v1.8.3 §6.9 已撤除胎儿自主活动调试命令入口');
+  assert.match(controller, /renderDebugPaceSection\(viewModel\.name, viewModel\.overview\?\.pace\)[\s\S]*?胎位与下降调试[\s\S]*?\$\{fetalTalentHtml\}/);
   assert.match(controller, /function applyFetalTalentDebugChange\(/);
   assert.match(controller, /data-fetal-talent-save/);
   assert.match(controller, /data-fetal-talent-delete/);

@@ -579,3 +579,121 @@ test('进食、排泄、睡眠、清洁也逐项询问：任一项变了就重�
   assert.match(body.questions.sleep.instructions, /睡/);
   assert.match(body.questions.hygiene.instructions, /洗澡|清洗/);
 });
+
+test('关闭修改重追：追加图签、重载、连续编辑均沿用，候选切换仍重追', async () => {
+  const { ctx, settings, counter } = await setupTracked();
+  settings.retrackOnEdit = false;
+  const last = ctx.chat.at(-1);
+  assert.equal((await editTail(ctx, TRACKED_TEXT + ' <img tag="rain">')).reason, 'edit_adopted');
+  const saved = chatStateOf(ctx);
+  saved.snapshots = JSON.parse(JSON.stringify(saved.snapshots));
+  assert.equal((await editTail(ctx, '新正文')).reason, 'edit_adopted');
+  assert.equal(chatStateOf(ctx).minutesPassed, 240);
+  assert.equal(counter.decision + counter.tracker, 0);
+  last.swipe_id = 1;
+  await editTail(ctx, '另一条候选');
+  assert.equal(counter.tracker, 1);
+});
+
+test('关闭修改重追且无决策接口：正常续写与手动分析不受影响', async () => {
+  const { ctx, settings, counter } = await setupTracked({ editGate: false });
+  settings.retrackOnEdit = false;
+  const last = ctx.chat.at(-1);
+  await editTail(ctx, TRACKED_TEXT + ' tags');
+  assert.equal(counter.tracker, 0);
+  last.gen_started = new Date();
+  await editTail(ctx, last.mes + ' 他继续向前走。');
+  assert.equal(counter.tracker, 1);
+  await runTracker(ctx, deps, 'manual');
+  assert.equal(counter.tracker, 2);
+  assert.equal(counter.decision, 0);
+});
+
+test('聊天决策分别使用独立接口与追踪连接，仅发送差异，拒绝缺项、越界和超时', async () => {
+  const { settings } = makeCtx();
+  Object.assign(settings, { editGateSource: 'openai', editChatUrl: 'https://decision.invalid/v1/chat/completions',
+    editChatKey: 'separate', editChatModel: 'lite' });
+  const scores = Object.fromEntries(Object.keys(EDIT_GATE_TOPICS).map(key => [key, 0]));
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url, init, body: JSON.parse(init.body) });
+    return jsonResponse({ choices: [{ message: { content: JSON.stringify(scores) } }] });
+  };
+  const ask = (opts) => requestEditGateDecision(settings, 'a', 'b', opts);
+  assert.equal((await ask()).retrack, false);
+  assert.equal(seen[0].url, settings.editChatUrl);
+  assert.equal(seen[0].body.model, 'lite');
+  assert.equal(seen[0].body.tools, undefined);
+  assert.equal(seen[0].body.messages.length, 2);
+  assert.equal(new Headers(seen[0].init.headers).get('Authorization'), 'Bearer separate');
+  scores.time = .6;
+  settings.editGateSource = 'tracker';
+  assert.equal((await ask()).retrack, true);
+  assert.equal(seen[1].body.model, settings.model);
+  assert.equal(new Headers(seen[1].init.headers).get('Authorization'), 'Bearer k');
+  assert.equal(seen[1].url, settings.apiUrl + '/chat/completions');
+  scores.time = 2;
+  await assert.rejects(ask(), /time/);
+  delete scores.time;
+  await assert.rejects(ask(), /time/);
+  globalThis.fetch = (_, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('abort'))));
+  await assert.rejects(ask({ timeoutMs: 30 }), /超时/);
+});
+
+test('沿用 Google AI Studio 原生连接也能读决策分数', async () => {
+  const { settings } = makeCtx();
+  Object.assign(settings, { editGateSource: 'tracker', apiFormat: state.API_FORMATS.GEMINI_GENERATE_CONTENT,
+    apiUrl: '', model: 'gemini-test', apiKey: 'mock-key' });
+  const scores = Object.fromEntries(Object.keys(EDIT_GATE_TOPICS).map(key => [key, 0]));
+  let endpoint;
+  globalThis.fetch = async (url) => {
+    endpoint = new URL(url);
+    return jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(scores) }] } }] });
+  };
+  const decision = await requestEditGateDecision(settings, 'a', 'b');
+  assert.equal(decision.retrack, false);
+  assert.equal(endpoint.hostname, 'generativelanguage.googleapis.com');
+  assert.match(endpoint.pathname, /gemini-test:generateContent/);
+  assert.equal(endpoint.searchParams.get('key'), 'mock-key');
+});
+
+test('Gemini Decision 2 一次问十项，独立凭证、门槛、异常回退', async () => {
+  const { settings } = makeCtx();
+  settings.editGateSource = 'gemini';
+  const ask = fetchImpl => requestEditGateDecision(settings, '窗外下雨。', '窗外飘雨。', { fetchImpl });
+  await assert.rejects(ask(() => assert.fail()), /Google AI Studio/);
+  settings.editGeminiKey = 'test-only';
+  let calls = 0;
+  const answers = Object.fromEntries(Object.keys(EDIT_GATE_TOPICS).map(key =>
+    [key, { type:'choice', choice:'unchanged', confidence:1, probabilities:{ changed:0, unchanged:1 } }]));
+  const fetchImpl = async (url, init) => {
+    calls++;
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/decisions');
+    assert.equal(init.headers['x-goog-api-key'], 'test-only');
+    assert.equal(init.headers.Authorization, undefined);
+    assert.equal(init.redirect, 'error');
+    assert.ok(isOwnRequest(init));
+    const body = JSON.parse(init.body);
+    assert.equal(body.model, 'gemini-decision-2');
+    assert.equal(body.state, undefined);
+    assert.match(body.input, /飘/);
+    assert.equal(Object.keys(body.questions).length, 10);
+    for (const q of Object.values(body.questions)) {
+      assert.equal(q.type, 'choice');
+      assert.deepEqual(Object.keys(q.criteria), ['changed','unchanged']);
+    }
+    return jsonResponse({ answers });
+  };
+  assert.equal((await ask(fetchImpl)).retrack, false);
+  assert.equal(calls, 1);
+  answers.time = { type:'choice', choice:'changed', probabilities:{ changed:.6, unchanged:.4 } };
+  assert.equal((await ask(fetchImpl)).retrack, true);
+  settings.editGateThresholdPercent = 61;
+  assert.equal((await ask(fetchImpl)).retrack, false);
+  answers.time.probabilities.changed = 1.2;
+  await assert.rejects(ask(fetchImpl), /time/);
+  delete answers.time;
+  await assert.rejects(ask(fetchImpl), /time/);
+  await assert.rejects(ask(async () => jsonResponse({error:{status:'PERMISSION_DENIED', message:'test-only'}},403)),
+    e => /403 PERMISSION_DENIED/.test(e.message) && !e.message.includes('test-only'));
+});

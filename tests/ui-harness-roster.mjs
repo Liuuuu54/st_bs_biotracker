@@ -89,11 +89,11 @@ export const ROSTER_NOTES = {
   塞拉菲: '排卵期｜天使，繁殖季中（十二月二十一日起一轮约 42 天，之后乏情到明年同一天）',
   朵拉: '黄体期｜卵子品质很差（×0.3）、周期不规律：这一轮偏短；下一次月经日子已定（实心），再往后每次月经前约 4 天画淡色的可能范围；着床失败率约 30%',
   伊芙: '乏情期｜兽耳族-狼，乏情中、一月二十五日进繁殖季（季内三轮），日历页看得到对齐',
-  索菲亚: '卵泡期｜媚魔，未孕综合：技能天赋、三源精液灌满、储精囊（三位精方分层）、沉睡胚胎（哥布林、触手怪潜伏；追踪页不显示，变量页看得到）、族谱分支、未孕心理、日记、关系',
+  索菲亚: '卵泡期｜媚魔，未孕综合：技能天赋、三源精液灌满、储精囊、沉睡胚胎、族谱分支、1.8.3 常驻四轴心情（含未明）、日记、关系',
   小茉: '黄体期｜人类x兽耳族-兔，族谱第三代，刚受精特写',
   银月: '孕早期｜转化中（被卡蜜拉初拥，进度条）；饥饿咕噜；衣着余裕',
-  诺艾尔: '孕中期｜兽化；纪录堆、孕期心理、虚弱胎、未揭露的异期复孕；泄意扭动；特制孕妇装',
-  汐: '孕中期｜海马族 序列-ABO 的 Omega 男性，胎父是使用者（在场庇护）；卵胎生异卵同壳、各自一颗卵黄囊；借穿的临时衣物',
+  诺艾尔: '孕中期｜兽化；肌肉发达女体格（frame 60 / muscle 78）；1.8.3 本人妊娠五轴＋已封存历史 archives、纪录堆、虚弱胎、未揭露异期复孕',
+  汐: '孕中期｜1.8.3 男体格男孕（physique=male / frame 25 / bust 0）；海马族 序列-ABO Omega 男性，胎父是使用者；卵胎生异卵同壳；借穿临时衣物',
   望舒: '孕中期｜月兔，同卵五胎（1.7.0／1.7.1）：后壁一块胎盘喂三胎（第 3 胎偏小＋发育偏缓＋供养偏弱）、前壁宫顶一块喂两胎；保胎药生效中；双池胎儿记忆',
   珂赛特: '孕晚期｜六胎标签大全（含巨大胎）、衍生遗传、血脉排斥进行中；五种供养器官齐（胎转卵生已转结晶蛋、卵胎生卵黄囊、不定型前壁沾粘活性偏低）；衣着不足',
   黛安娜: '临产期｜神祇；孕体特写外观全套（深肤色、大乳晕、外凸大肚脐、妊娠纹）、全裸放松胸型、假宫缩；外星胎父；单胎偏大＋前壁胎盘（胎动较闷）＋单胎记忆＋增重药生效中',
@@ -116,6 +116,10 @@ export const ROSTER_NOTES = {
   泽鳞: '产后恢复｜1.8.2 鳄族（TSD 感温性别、环境温度偏热覆盖、命名巢穴控温设备、三级修壳、秘密换卵、族谱孵育摘要）',
   阿米特: '孕晚期｜1.8.2 阿米特（新增预设育儿袋＋代孵袋内待孵蛋 1 枚、4D 衣着藏肚/合身量表与保暖/掀解胶囊）',
   星澜: '卵泡期｜1.8.2 星之彩（不定型新族、非孕衣着保暖与掀解状态胶囊）',
+  月衡: '孕中期｜1.8.3 双身份综合（卵方五页↔精方四页互切、常驻五轴含 0 与 100、本人妊娠五轴含未明＋对汐与诺艾尔的亲职五轴多情境下拉切换＋已封存历史）',
+  '精方·霜华': '纯精方｜1.8.3 女体格纯精方（physique=female / frame 25 / muscle 65）、解除代谢免疫、共用衣柜／日记／认知／常驻四轴与对汐的亲职五轴、四页追踪＋共用外观',
+  '精方·凯': '纯精方｜1.8.3 男体格魁梧高肌（physique=male / frame 85 / muscle 86 / bust 0）、精方存量与恢复明细、对诺艾尔与霓羽的亲职五轴',
+  '精方·旅人': '纯精方（使用者）｜1.8.3 心情默认关闭（enabled=false）但保留本人日记与认知纪录对照样本',
 };
 
 export function buildRoster() {
@@ -147,9 +151,16 @@ export function buildRoster() {
     晴岚: female('晴岚', {
       // 扶她双周期：照妖狐的生理（乏情 337 天、一季一轮），乏情已过 250 天，推进时间对齐到二月二十日
       bio: getRacePhysiologyProfile('妖狐'),
-      base: { stage: '乏情期', days: 250, seasonCycle: 0, age: 300, race: '妖狐', derivedType: '妖怪', build: 50, bust: 62, hip: 55 },
+      base: { stage: '乏情期', days: 250, seasonCycle: 0, age: 300, race: '妖狐', derivedType: '妖怪', physique: 'female', frame: 45, muscle: 52, build: 50, bust: 62, hip: 55 },
       display: { skinColor: '#f9e0cc' },
       descriptions: { normalDescription: desc([['外貌', '九条狐尾、金瞳，裙下藏着不该有的东西'], ['神态', '笑眯眯地打量每一个人']]) },
+      psychology: {
+        version: 183,
+        enabled: true,
+        constant: { mastery: 80, conceptionDesire: 0, impregnationDesire: 92, autonomy: 88, confidence: 70 },
+        pregnancy: null,
+        archives: [],
+      },
       skills: [{ skillId: 6, level: 2, exp: 40 }, { skillId: 7, level: 1, exp: 0 }],
     }),
     // 繁殖季（1.5.2 历法定锚）：天使十二月二十一日起，现在是季内第 15 天、排卵中
@@ -174,7 +185,7 @@ export function buildRoster() {
     索菲亚: female('索菲亚', {
       bio: getRacePhysiologyProfile('媚魔'),
       base: {
-        race: '媚魔', stage: '卵泡期', days: 3, age: 40, eggs: 2, build: 35, bust: 40, hip: 45,
+        race: '媚魔', stage: '卵泡期', days: 3, age: 40, eggs: 2, physique: 'female', frame: 25, muscle: 35, build: 35, bust: 40, hip: 45,
         sperms: [
           { male: '凯', race: '人类', derivedType: null, value: 70 },
           { male: '泽塔', race: '灰人', derivedType: '星际', value: 40 },
@@ -200,8 +211,11 @@ export function buildRoster() {
       descriptions: { normalDescription: desc([['外貌', '黑发碧眼，身形修长'], ['神态', '从容微笑']]) },
       cognitionRecords: [{ time: '旅途第六日', method: 'guess', content: '她猜测自己可能怀孕，但还没确认。' }],
       psychology: {
-        stageProfiles: { mens: { desire: { '51_75': '想再要一个孩子，又怕重蹈覆辙' } } },
-        mens: { mastery_value: 62, desire_value: 58, autonomy_value: 35 },
+        version: 183,
+        enabled: true,
+        constant: { mastery: 62, conceptionDesire: 58, impregnationDesire: null, autonomy: 35, confidence: null },
+        pregnancy: null,
+        archives: [],
       },
       diary: [
         { time: '旅途第三日', content: '凯又在门边看我。我装作没发现。', storyDayIndex: 0, createdAt: 1 },
@@ -252,7 +266,7 @@ export function buildRoster() {
     })),
     // 纪录堆（原诺拉）；四类孕期症状全齐样本（阻塞／快积／增益／躯体）
     诺艾尔: female('诺艾尔', merge(pregnancy('孕中期', 30), {
-      base: { age: 24, derivedType: '兽化', vitalityLevel: 5, build: 55, bust: 55, hip: 60 },
+      base: { age: 24, derivedType: '兽化', vitalityLevel: 5, physique: 'female', frame: 60, muscle: 78, build: 55, bust: 55, hip: 60 },
       metabolism: { excretion: 128 },
       symptomFlavors: {
         'blockage:food': '肚里一翻腾就不想碰熟食，只想啃点生冷浆果压胃',
@@ -271,8 +285,13 @@ export function buildRoster() {
         { id: 'r:7', sequence: 7, time: '霜月十二日', method: 'experience', content: '和凯吵完架的第二天，她摸着肚子想了一整夜，决定不管凯怎么样都要把孩子生下来。', minutesPassed: 0, storyDayIndex: 0, psychology: { acceptance: 5, confidence: -2 } },
       ],
       psychology: {
-        stageProfiles: { preg: { acceptance: { '51_75': '决定留下孩子，开始替他打算' } } },
-        preg: { confidence_value: 38, acceptance_value: 62, stance_value: 30 },
+        version: 183,
+        enabled: true,
+        constant: { mastery: 68, conceptionDesire: 45, impregnationDesire: null, autonomy: 72, confidence: 38 },
+        pregnancy: { preg: 'preg-noel-1', acceptance: 62, pregnancyEnjoyment: 55, stance: 30, parentalResponsibility: 85, birthConfidence: null },
+        archives: [
+          { preg: 'preg-noel-0', outcome: 'birth', endedAtMinute: 0, values: { acceptance: 70, pregnancyEnjoyment: 60, stance: 45, parentalResponsibility: 80, birthConfidence: 65 } },
+        ],
       },
       cognitionSummary: { count: 3, methods: { guess: 1, test: 1, perception: 1 }, from: '雨月二十日', to: '雨月底', notes: '月事迟了十来天、闻到油烟就想吐；用药草验过，确认有孕' },
       pregnant: {
@@ -299,8 +318,15 @@ export function buildRoster() {
     // 会怀孕的男性：序列-ABO 的 Omega；胎父是使用者本人（在场、胎儿守护）
     汐: female('汐', merge(pregnancy('孕中期', 50), {
       bio: getRacePhysiologyProfile('海马族'),
-      base: { age: 19, race: '海马族', derivedType: '序列-ABO', build: 40, bust: 20, hip: 40 },
-      descriptions: { normalDescription: desc([['外貌', '清瘦的少年，颈后有 Omega 的腺体，下身是银蓝的海马尾'], ['神态', '护着肚子，耳根发红']]) },
+      base: { age: 19, race: '海马族', derivedType: '序列-ABO', physique: 'male', frame: 25, muscle: 45, build: 40, bust: 0, hip: 40 },
+      descriptions: { normalDescription: desc([['外貌', '清瘦的男体格少年，颈后有 Omega 的腺体，下身是银蓝的海马尾'], ['神态', '护着隆起的肚子，耳根发红']]) },
+      psychology: {
+        version: 183,
+        enabled: true,
+        constant: { mastery: 52, conceptionDesire: 40, impregnationDesire: null, autonomy: 48, confidence: 66 },
+        pregnancy: { preg: 'preg-xi-1', acceptance: 78, pregnancyEnjoyment: 35, stance: 20, parentalResponsibility: 88, birthConfidence: 42 },
+        archives: [],
+      },
       pregnant: {
         fetuses: [
           // 异卵同壳（1.7.0）：共用 sacId、各自一颗卵黄囊；孕晚卵黄耗尽破壳后解绑
@@ -702,11 +728,83 @@ export function buildRoster() {
       base: { stage: '卵泡期', days: 4, eggs: 1, age: 120, race: '星之彩', build: 36, bust: 42, hip: 44 },
       descriptions: { normalDescription: desc([['外貌', '半透明虹彩水母般的星辉躯壳，在暗处泛出难以名状的异色微光'], ['神态', '静静漂浮，折射着周遭温度的微妙起伏']]) },
     }),
+    // 1.8.3：双身份综合（本人妊娠＋对两位对象的亲职五轴＋常驻五轴含 0 与 100＋已封存历史）
+    月衡: female('月衡', merge(pregnancy('孕中期', 42), {
+      bio: getRacePhysiologyProfile('精灵'),
+      base: { age: 165, race: '精灵', physique: 'female', frame: 50, muscle: 58, build: 48, bust: 45, hip: 54, bodyChangedAtMinute: null },
+      display: { skinColor: '#f5dec9', nippleColor: '#c98882' },
+      descriptions: { normalDescription: desc([['外貌', '银灰长发束在肩侧，兼具卵方与精方双重身份，身形匀称挺拔'], ['神态', '一手轻按微隆的孕腹，一手记录着伴侣们的孕程变化']]) },
+      pregnant: {
+        pregnancyKey: 'preg-yueheng-1',
+        fetuses: [
+          fetus({ embryoId: 1901, fathers: '霜华', fatherRace: '人类', race: '精灵x人类', gender: '女', weight: 1.02, affinity: 26, health: 92 }),
+        ],
+      },
+      psychology: {
+        version: 183,
+        enabled: true,
+        constant: { mastery: 76, conceptionDesire: 0, impregnationDesire: 100, autonomy: 70, confidence: 64 },
+        pregnancy: { preg: 'preg-yueheng-1', acceptance: 82, pregnancyEnjoyment: null, stance: 55, parentalResponsibility: 90, birthConfidence: 48 },
+        archives: [
+          { preg: 'preg-yueheng-0', outcome: 'birth', endedAtMinute: 0, values: { acceptance: 68, pregnancyEnjoyment: 74, stance: 50, parentalResponsibility: 84, birthConfidence: 60 } },
+        ],
+      },
+      diary: [{ time: '新历9年 一月5日', content: '自己怀着霜华的孩子，同时也牵挂着汐与诺艾尔的孕况。' }],
+      cognitionRecords: [{ id: 'yh:1', sequence: 1, time: '新历9年 一月5日', method: 'prenatal', content: '确认腹中单胎发育安稳。', minutesPassed: 0, storyDayIndex: 0 }],
+    })),
   };
 
   const sires = {
-    凯: { race: '人类', age: 32, bodySize: 4.5, isHere: true, descriptions: { normalDescription: desc([['外貌', '黑发、肩宽，左眉一道旧疤'], ['性器', '粗长，青筋明显'], ['行动', '靠在门边看着她']]) } },
-    [USER_NAME]: { race: '人类', age: 25, isHere: true, fetalGuard: true, descriptions: { normalDescription: desc([['外貌', '背着行囊的旅人']]) } },
+    凯: {
+      race: '人类', age: 32, bodySize: 4.5, isHere: true,
+      spermQuality: 1.4, swordOffset: 0.5, reserve: 0.65, reserveAt: 0, lastEjaculationAt: 0,
+      descriptions: { normalDescription: desc([['外貌', '黑发、宽厚魁梧的男体格，肌肉分明，左眉一道旧疤'], ['性器', '粗长，青筋明显'], ['行动', '靠在门边看着她']]) },
+      profile: {
+        base: { physique: 'male', frame: 85, muscle: 86, build: 62, bust: 0, hip: 52, vitalityLevel: 5, vitality: 155, psyStressLevel: 4, psyStress: 48, libido: 68, selfCareLevel: 'normal', bodyChangedAtMinute: null },
+        immune: { metabolism: true },
+        psychology: {
+          version: 183, enabled: true,
+          constant: { mastery: 58, conceptionDesire: null, impregnationDesire: 74, autonomy: 82, confidence: 60 },
+          pregnancy: null, archives: [],
+        },
+        diary: [{ time: '新历9年 一月5日', content: '替诺艾尔和霓羽备好了温热的草药汤。' }],
+        cognitionRecords: [{ id: 'kai:1', sequence: 1, time: '新历9年 一月5日', method: 'informed', content: '得知诺艾尔胎气略虚，决定多留些时日陪在身旁。', minutesPassed: 0, storyDayIndex: 0 }],
+      },
+    },
+    // 1.8.3：女体格纯精方（女 A，解除代谢免疫＋衣柜＋日记＋心情＋四页追踪）
+    霜华: {
+      race: '人类', age: 24, bodySize: 4, isHere: true,
+      spermQuality: 1.5, swordOffset: 0.25, reserve: 0.72, reserveAt: 0, lastEjaculationAt: 0,
+      descriptions: { normalDescription: desc([['外貌', '纤细却带着利落肌理的女体格纯精方，银蓝短发，目光沉静'], ['神态', '习惯打理好日常起居与衣着，说话简洁直白']]) },
+      profile: {
+        base: { physique: 'female', frame: 25, muscle: 65, build: 45, bust: 35, hip: 50, vitalityLevel: 5, vitality: 148, psyStressLevel: 4, psyStress: 52, libido: 42, selfCareLevel: 'diligent', bodyChangedAtMinute: null },
+        immune: { metabolism: false },
+        metabolism: { hunger: 28, sleep: 22, excretion: 18, odor: 10 },
+        display: { skinColor: '#f3dfd0', nippleColor: '#c98d84' },
+        psychology: {
+          version: 183, enabled: true,
+          constant: { mastery: 72, conceptionDesire: null, impregnationDesire: 40, autonomy: 84, confidence: null },
+          pregnancy: null, archives: [],
+        },
+        diary: [{ time: '新历9年 一月5日', content: '身为纯精方也照常记日记与打理衣柜，今天去探望了汐与月衡。' }],
+        cognitionRecords: [{ id: 'sh:1', sequence: 1, time: '新历9年 一月5日', method: 'informed', content: '月衡告知自己已怀胎，决定承担共同亲职。', minutesPassed: 0, storyDayIndex: 0 }],
+      },
+    },
+    [USER_NAME]: {
+      race: '人类', age: 25, isHere: true, fetalGuard: true,
+      descriptions: { normalDescription: desc([['外貌', '背着行囊的旅人']]) },
+      profile: {
+        base: { physique: 'male', frame: 50, muscle: 55, build: 50, bust: 0, hip: 50, vitalityLevel: 4, vitality: 125, psyStressLevel: 4, psyStress: 40, libido: 35, selfCareLevel: 'normal', bodyChangedAtMinute: null },
+        immune: { metabolism: true },
+        psychology: {
+          version: 183, enabled: false,
+          constant: { mastery: 50, conceptionDesire: null, impregnationDesire: 50, autonomy: 50, confidence: 50 },
+          pregnancy: null, archives: [],
+        },
+        diary: [{ time: '新历9年 一月5日', content: '玩家角色默认关闭繁育心情，但日记与认知纪录照常保留显示。' }],
+        cognitionRecords: [{ id: 'u:1', sequence: 1, time: '新历9年 一月5日', method: 'informed', content: '知道汐正怀着自己的海马双胎。', minutesPassed: 0, storyDayIndex: 0 }],
+      },
+    },
     莱昂: { race: '人类', derivedType: '血族', age: 27, isHere: false },
     卡尔: { race: '[血族]人类', age: 140, bodySize: 4, isHere: false },
     海德: { race: '人鱼', derivedType: '不死', age: 300, isHere: false },
@@ -714,8 +812,9 @@ export function buildRoster() {
     深渊之触: { race: '触手怪', age: 500, bodySize: 6, isHere: false, descriptions: { normalDescription: desc([['外貌', '一团缠绕的深色触手，中央有一只眼']]) } },
     // 季节性纯精方（1.5.2）+ 1.8.2 环境温度覆盖样例
     格雷: { race: '兽耳族-狼', derivedType: '兽化', age: 28, bodySize: 4.5, isHere: true, envHeat: 'cool', envHeatUntilMinute: 960, descriptions: { normalDescription: desc([['外貌', '高大的狼耳男人，颈后一道爪痕'], ['行动', '在角落里来回踱步']]) } },
-    // 扶她：同名也是卵方，种族等读卵方那份
+    // 双身份精方侧（不含 profile，共用资料读卵方那份）
     晴岚: { race: '妖狐', isHere: true, skills: [{ skillId: 6, level: 2, exp: 40 }], descriptions: { normalDescription: desc([['性器', '狐尾间藏着一根细长的']]) } },
+    月衡: { spermQuality: 1.6, swordOffset: 0, reserve: 0.9, reserveAt: 0, lastEjaculationAt: 0 },
   };
 
   const nests = [
@@ -850,6 +949,65 @@ export function applyRosterTools(chatState) {
     };
     chatState.characters['星澜'].profile.outfit.access = {
       known: true, base: 3, level: 3, label: '易掀易解', hardToVent: false,
+    };
+  }
+
+  // 1.8.3：双身份多情境亲职五轴（月衡对汐与诺艾尔）、纯精方亲职五轴（霜华对月衡、凯对诺艾尔）与纯精方衣柜样例
+  chatState.pregnancyViews = [
+    ...(Array.isArray(chatState.pregnancyViews) ? chatState.pregnancyViews : []),
+    {
+      holder: '月衡',
+      subject: '汐',
+      preg: 'preg-xi-1',
+      belief: { pregnancyBelief: 'convinced', fetusCount: 2 },
+      parental: { parentalIdentity: 86, offspringAnticipation: 0, parentalDisclosure: 30, parentalResponsibility: 92, partnerCare: 96 },
+      parentalMeta: { preg: 'preg-xi-1', basis: 'coparent', births: 0, daily: {} },
+      cognitionRecords: [{ id: 'yh-xi:1', time: '新历9年 一月5日', method: 'informed', content: '汐分享了双胎产检情况，月衡决定一同照料。' }],
+    },
+    {
+      holder: '月衡',
+      subject: '诺艾尔',
+      preg: 'preg-noel-1',
+      belief: { pregnancyBelief: 'convinced', fetusCount: 1 },
+      parental: { parentalIdentity: 62, offspringAnticipation: 88, parentalDisclosure: null, parentalResponsibility: 70, partnerCare: 80 },
+      parentalMeta: { preg: 'preg-noel-1', basis: 'named', births: 0, daily: {} },
+      cognitionRecords: [{ id: 'yh-noel:1', time: '新历9年 一月5日', method: 'informed', content: '关切诺艾尔的孕程。' }],
+    },
+    {
+      holder: '霜华',
+      subject: '月衡',
+      preg: 'preg-yueheng-1',
+      belief: { pregnancyBelief: 'convinced', fetusCount: 1 },
+      parental: { parentalIdentity: 94, offspringAnticipation: 90, parentalDisclosure: 55, parentalResponsibility: 95, partnerCare: 92 },
+      parentalMeta: { preg: 'preg-yueheng-1', basis: 'claims', births: 0, daily: {} },
+      cognitionRecords: [{ id: 'sh-yh:1', time: '新历9年 一月5日', method: 'informed', content: '认领月衡腹中的孩子并细心照顾。' }],
+    },
+    {
+      holder: '凯',
+      subject: '诺艾尔',
+      preg: 'preg-noel-1',
+      belief: { pregnancyBelief: 'convinced', fetusCount: 1 },
+      parental: { parentalIdentity: 90, offspringAnticipation: 75, parentalDisclosure: 65, parentalResponsibility: 84, partnerCare: 88 },
+      parentalMeta: { preg: 'preg-noel-1', basis: 'claims', births: 0, daily: {} },
+      cognitionRecords: [{ id: 'kai-noel:1', time: '新历9年 一月5日', method: 'informed', content: '诺艾尔确认怀孕后一直留心她的身体状况。' }],
+    },
+  ];
+
+  // 纯精方「霜华」自带一套衣柜与当下穿着（纯精方正本在 sires[name].profile）
+  if (chatState.sires?.['霜华']?.profile) {
+    chatState.sires['霜华'].profile.wardrobe = {
+      enabled: true,
+      items: [
+        { id: 0, name: '全裸', note: '未着衣物。', slot: 'main', masking: 0, capacity: 10, warmth: 0, access: 3 },
+        { id: 1, name: '立领骑士衬衫与长裤', note: '利落修身的浅灰衬衣配深蓝长裤。', slot: 'main', masking: 3, capacity: 2, warmth: 2, access: 2 },
+      ],
+    };
+    chatState.sires['霜华'].profile.outfit = {
+      mainItemId: 1,
+      accessoryItemIds: [],
+      transientItems: [],
+      wearState: '整齐',
+      pregFit: null,
     };
   }
   return samples;

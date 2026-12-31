@@ -306,7 +306,7 @@ export function getPseudoPregnancyChance(profile, { stressRatio = 0, recentSex =
   if (!isPseudoEligible(profile)) return 0;
   let points = believesPregnant(profile) ? 15 : 5;
   const psychology = profile?.psychology;
-  const { desire_value: desire, mastery_value: mastery } = (psychology?.enabled === true && psychology.mens) || {};
+  const { conceptionDesire: desire, mastery } = (psychology?.enabled === true && psychology.constant) || {};
   if (finite(desire)) points += desire > 75 ? 6 : desire > 50 ? 3 : 0;
   if (finite(mastery) && mastery <= 25) points += 3;
   points += stressRatio >= 0.9 ? 6 : stressRatio >= 0.7 ? 3 : 0;

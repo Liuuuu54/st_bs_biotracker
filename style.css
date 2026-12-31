@@ -2272,11 +2272,30 @@
   width: 100%;
   min-height: 60px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
   align-items: start;
   text-align: left;
-  gap: 6px;
+  gap: 6px 8px;
+}
+
+#bs-biotracker-settings .bs-bt-track-character-role-icon {
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  align-self: start;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  opacity: 0.78;
+  line-height: 1;
+}
+
+#bs-biotracker-settings .bs-bt-track-character-role-icon svg {
+  display: block;
+  height: 15px;
+  width: auto;
 }
 
 #bs-biotracker-settings .bs-bt-track-tab {
@@ -2302,9 +2321,16 @@
   border-right: 0;
 }
 
+#bs-biotracker-settings .bs-bt-track-tab:disabled,
+#bs-biotracker-settings .bs-bt-track-tab[aria-disabled="true"] {
+  opacity: 0.36;
+  cursor: not-allowed;
+  background: transparent;
+}
+
 #bs-biotracker-settings .bs-bt-track-character-name {
   font-weight: 700;
-  grid-column: 1 / -1;
+  grid-column: 1 / 2;
   grid-row: 1 / 2;
   align-self: start;
   justify-self: start;
@@ -13310,4 +13336,294 @@
   align-items: center;
   gap: 4px;
   margin-bottom: 3px;
+}
+
+/* ==========================================================================
+   v1.8.3 共用注册、精方四页追踪、双雷达心情与共用外观预览样式
+   ========================================================================== */
+
+#bs-biotracker-settings .bs-bt-register-role-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-supplement-banner {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  border-inline-start: 3px solid currentColor;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 0.92em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-supplement-banner__title {
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+#bs-biotracker-settings .bs-bt-supplement-banner__meta {
+  opacity: 0.85;
+  font-size: 0.92em;
+}
+
+#bs-biotracker-settings .bs-bt-frame-presets {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#bs-biotracker-settings .bs-bt-frame-preset {
+  font-size: 0.85em;
+  padding: 3px 7px;
+}
+
+#bs-biotracker-settings .bs-bt-register-mood-sliders.is-muted {
+  opacity: 0.52;
+}
+
+#bs-biotracker-settings .bs-bt-track-sire-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+#bs-biotracker-settings .bs-bt-sire-reserve-details {
+  margin-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, currentColor 28%, transparent);
+  padding-top: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-sire-reserve-details > summary {
+  cursor: pointer;
+  font-size: 0.92em;
+  font-weight: 600;
+  padding: 2px 0;
+}
+
+/* 繁育心情开关与双雷达图（上方常驻、下方单张情境） */
+#bs-biotracker-settings .bs-bt-mood-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#bs-biotracker-settings .bs-bt-mood-toggle-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#bs-biotracker-settings .bs-bt-mood-toggle-info > strong {
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+#bs-biotracker-settings .bs-bt-mood-toggle-info > span {
+  font-size: 0.84em;
+  opacity: 0.84;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-track-debug-button.bs-bt-mood-toggle-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 52px;
+  padding: 4px 10px;
+  justify-content: center;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-card {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-title {
+  font-weight: 700;
+  font-size: 0.96em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-sub {
+  font-weight: 400;
+  font-size: 0.85em;
+  opacity: 0.78;
+}
+
+#bs-biotracker-settings .bs-bt-mood-context-picker {
+  flex: 1 1 100%;
+  max-width: 100%;
+}
+
+#bs-biotracker-settings .bs-bt-mood-context-select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 0.9em;
+  padding: 3px 6px;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+#bs-biotracker-settings .bs-bt-mood-radar-body .bs-bt-track-radar-wrap {
+  width: 100%;
+  max-width: 210px;
+  margin: 0 auto;
+}
+
+#bs-biotracker-settings .bs-bt-mood-axis-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+#bs-biotracker-settings .bs-bt-mood-axis-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 0.9em;
+}
+
+#bs-biotracker-settings .bs-bt-mood-axis-row.is-unknown {
+  opacity: 0.72;
+  border: 1px dashed color-mix(in srgb, currentColor 28%, transparent);
+  background: transparent;
+}
+
+#bs-biotracker-settings .bs-bt-mood-axis-row dt {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#bs-biotracker-settings .bs-bt-mood-axis-row dd {
+  margin: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+#bs-biotracker-settings .bs-bt-mood-axis-tier {
+  font-size: 0.85em;
+  opacity: 0.78;
+}
+
+#bs-biotracker-settings .bs-bt-mood-archive {
+  margin-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, currentColor 26%, transparent);
+  padding-top: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-mood-archive > summary {
+  cursor: pointer;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+#bs-biotracker-settings .bs-bt-mood-archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* 外观页共用体态编辑与实时像素预览 */
+#bs-biotracker-settings .bs-bt-appearance-preview-card,
+#bs-biotracker-settings .bs-bt-appearance-body-card {
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#bs-biotracker-settings .bs-bt-appearance-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+#bs-biotracker-settings .bs-bt-appearance-belly {
+  margin: 4px auto 8px;
+  max-width: 100%;
+}
+
+#bs-biotracker-settings .bs-bt-appearance-slider-field {
+  margin-bottom: 8px;
+}
+
+#bs-biotracker-settings .bs-bt-appearance-slider-field input[type='range'] {
+  width: 100%;
+}
+
+#bs-biotracker-settings .bs-bt-appearance-actions {
+  margin-top: 8px;
+}
+
+/* 390px 窄屏适配：雷达图与数值清单上下排布，零横向溢出 */
+@media (max-width: 480px) {
+  #bs-biotracker-settings .bs-bt-mood-radar-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #bs-biotracker-settings .bs-bt-mood-toggle-bar {
+    flex-wrap: wrap;
+  }
+  #bs-biotracker-settings .bs-bt-mood-context-select {
+    width: 100%;
+    min-width: 0;
+  }
 }

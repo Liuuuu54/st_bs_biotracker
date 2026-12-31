@@ -1,6 +1,8 @@
 // 衍生转化（1.5.0）：bsRecordExperience action=transform 的纯计算部分——转化种类、遗传轴重新对位、血脉排斥的扣量。
 // 套用到角色、时间推进、通知都在 tools.js；这里不碰 chatState。
 
+import { clampIndividualBodySize } from './body_size.js';
+import { PHYSIQUES } from './maternal_body.js';
 import { DERIVED_TYPE_RACES, canonicalizeDerivedTypeName, getBaseDerivedTypeName } from './race_config.js';
 
 /** 转化经历最多留几笔 */
@@ -140,8 +142,42 @@ export function getRejectionHours(hours, gestationSpeed = 1) {
 export const BODY_TRANSFORMS = Object.freeze(['gainSword', 'loseSword', 'gainWomb', 'loseWomb']);
 const BODY_TRANSFORM_TEXT = Object.freeze({ gainSword: '长出了阴茎', loseSword: '失去了阴茎', gainWomb: '长出了子宫', loseWomb: '失去了子宫' });
 
+/** 体态目标（1.8.3）：转化后的数值，0 有效 */
+export const BODY_TARGET_KEYS = Object.freeze(['physique', 'frame', 'bodySize', 'build', 'muscle', 'bust', 'hip']);
+const BODY_TARGET_TEXT = Object.freeze({ frame: '骨架', bodySize: '体型', build: '体重', muscle: '肌肉', bust: '胸部', hip: '臀部' });
+
+/** 读出这次指定的体态目标；有一项不合法就整笔不收。回传 { targets, error } */
+export function readBodyTargets(args, sizeFixed = true) {
+  const targets = {};
+  for (const key of BODY_TARGET_KEYS) {
+    const value = args?.[key];
+    if (value === undefined || value === null) continue;
+    if (key === 'physique') {
+      if (!PHYSIQUES.includes(value)) return { error: 'physique 只能是 male／female。' };
+      targets.physique = value;
+      continue;
+    }
+    const number = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+    if (!Number.isFinite(number)) return { error: `${key} 必须是数字（转化后的目标值）。` };
+    if (key === 'bodySize') {
+      if (!sizeFixed) return { error: '这个人的体型会变化或没有固定值，不能指定 bodySize。' };
+      if (clampIndividualBodySize(number) !== number) return { error: 'bodySize 超出合法范围。' };
+    } else if (number < 0 || number > 100) return { error: `${key} 须为 0～100。` };
+    targets[key] = number;
+  }
+  return { targets: Object.keys(targets).length ? targets : null };
+}
+
+function describeBodyTargets(targets) {
+  if (!targets) return '';
+  return [targets.physique ? `变成${targets.physique === 'male' ? '男' : '女'}体格` : '',
+    ...Object.keys(BODY_TARGET_TEXT).filter((key) => targets[key] !== undefined).map((key) => `${BODY_TARGET_TEXT[key]}变为${targets[key]}`)].filter(Boolean).join('、');
+}
+
+const isBodyRecord = (item) => BODY_TRANSFORMS.includes(item?.body) || Boolean(item?.targets && typeof item.targets === 'object' && Object.keys(item.targets).length);
+
 /** 转化经历一笔：{ time, from, to, kind, source, sourceKind, method }；身体转化 kind='body' 另带 body */
-export function buildDerivedTransformRecord({ time = '', from = null, to = null, kind, body = null, partner = '', content = '', minutesPassed = 0, outletLayout = null } = {}) {
+export function buildDerivedTransformRecord({ time = '', from = null, to = null, kind, body = null, targets = null, partner = '', content = '', minutesPassed = 0, outletLayout = null } = {}) {
   const source = String(partner || '').trim();
   return {
     time: String(time || '').trim(),
@@ -150,6 +186,7 @@ export function buildDerivedTransformRecord({ time = '', from = null, to = null,
     to: to || null,
     kind,
     ...(kind === 'body' && BODY_TRANSFORMS.includes(body) ? { body } : {}),
+    ...(kind === 'body' && targets ? { targets: { ...targets } } : {}),
     // 长出子宫时剧情写明的外口布局（1.6.0）
     ...(kind === 'body' && body === 'gainWomb' && outletLayout ? { outletLayout } : {}),
     ...(source ? { source, sourceKind: 'person' } : { sourceKind: 'other' }),
@@ -159,7 +196,7 @@ export function buildDerivedTransformRecord({ time = '', from = null, to = null,
 
 export function normalizeDerivedTransformLog(value) {
   return (Array.isArray(value) ? value : [])
-    .filter((item) => item && typeof item === 'object' && (['gain', 'refine', 'switch', 'purge'].includes(item.kind) || (item.kind === 'body' && BODY_TRANSFORMS.includes(item.body))))
+    .filter((item) => item && typeof item === 'object' && (['gain', 'refine', 'switch', 'purge'].includes(item.kind) || (item.kind === 'body' && isBodyRecord(item))))
     .slice(-DERIVED_TRANSFORM_LOG_CAP);
 }
 
@@ -170,7 +207,7 @@ export function describeDerivedTransform(record) {
   const from = record.from || '无衍生';
   const by = record.source ? `被${record.source}` : '';
   const how = record.method ? `（${record.method}）` : '';
-  if (record.kind === 'body' || record.body) return `${by}${BODY_TRANSFORM_TEXT[record.body] || '身体起了变化'}${how}`;
+  if (record.kind === 'body' || record.body) return `${by}${[BODY_TRANSFORM_TEXT[record.body], describeBodyTargets(record.targets)].filter(Boolean).join('、') || '身体起了变化'}${how}`;
   if (record.kind === 'purge') return `${by}去掉了${from}${how}`;
   if (record.kind === 'refine') return `${by}由${from}转为${to}${how}`;
   if (record.kind === 'switch') return `${by}由${from}转化为${to}${how}`;

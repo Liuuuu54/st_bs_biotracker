@@ -16,9 +16,29 @@
 
 import { getFetalGrowth, getFetalKickStrength } from './fetal_growth.js';
 import { buildPouchScene, paintPouchPeek } from './belly_pouch.js';
+import { createPhysiqueView, shadePhysique } from './belly_physique.js';
+import { BELLY_DEFAULT_PALETTE } from './belly_render.js';
 import { paintDerivedAuraOnFrame, prepareBellySurfaceFrame, recolorBellySurfaceLayers, resolveBellyPouchPalette } from './belly_surface.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+const CHEST_GAIN = [[0, 0], [60, .9], [80, 1.1], [100, 1.25], [150, 1.5]];
+
+// cup 已含当下的胸部增量。运动参数只在静止形状重建时计算。
+export function chestMotionProfile({ cup, muscle, showBra }, { rest = 0, loose = 0 } = {}) {
+  const size = clamp(Number(cup ?? 50), 0, 150);
+  const tension = 1.2 - .004 * clamp(Number(muscle ?? 50), 0, 100);
+  const i = Math.max(1, CHEST_GAIN.findIndex(([limit]) => size <= limit));
+  const [lo, a] = CHEST_GAIN[i - 1], [hi, b] = CHEST_GAIN[i];
+  const amplitude = a + (b - a) * (size - lo) / (hi - lo);
+  const support = clamp(rest, 0, 1);
+  return {
+    gain: amplitude * tension * (showBra === false ? 1 : .68) * (1 - .5 * support),
+    period: 150 + .4 * size + 20 * loose,
+    tau: (210 + .85 * size) * tension,
+    carried: .3 * support * Math.min(1, amplitude),
+  };
+}
 const NEED_FULL = 100 / 150;
 const NEED_BURST = 125 / 150;
 /** 需求（占上限的百分比）超过某一级多少：该级为 0，上限为 1 */
@@ -56,7 +76,7 @@ const nodCurve = (t) => (t < 0.9 ? (t / 0.9) ** 2 : 1 - (t - 0.9) / 0.1);
 // 4×4 有序抖动：宫缩加深的明暗随强度逐格换上
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // 决定静止画面的状态栏位：这些变了才重算成图
-const SHAPE_KEYS = ['sigma', 'cup', 'build', 'hip', 'days', 'count', 'weight', 'pressure', 'showBra', 'showShorts', 'strapless', 'release', 'nippleScale', 'navel', 'navelLarge', 'stretchMarks', 'pastBulk',
+const SHAPE_KEYS = ['physique', 'frame', 'muscle', 'sigma', 'cup', 'build', 'hip', 'days', 'count', 'weight', 'pressure', 'showBra', 'showShorts', 'strapless', 'release', 'nippleScale', 'navel', 'navelLarge', 'stretchMarks', 'pastBulk',
   'hormStage', 'stageProgress', 'births', 'milk', 'libido', 'noMilk', 'laborPhase', 'ghost', 'pouch', 'surface'];
 const STILL = Object.freeze({ lift: 0, nippleLift: 0, steady: 0, wob: 0, nippleWob: 0, jiggle: 0, nod: 0, squirm: 0, contraction: 0, push: 0, bumps: [], ripples: [] });
 
@@ -68,8 +88,8 @@ const STILL = Object.freeze({ lift: 0, nippleLift: 0, steady: 0, wob: 0, nippleW
 export function createBellyAnimator(layout, painter, { random = Math.random } = {}) {
   const { width: W, height: H, step: STEP, x0: X0, y0: Y0 } = layout.grid;
   const { SKIN, BRA } = layout.labels;
-  const FRAME = painter.frame;
-  const SIZE = FRAME.width * FRAME.height;
+  const FRAME = { ...painter.frame };
+  const SIZE = FRAME.width * Math.max(FRAME.height, H);
   const out = new Uint32Array(SIZE);
   // 画框每一格是从静止画面的哪一格搬来的（没有就是 −1），局部效果据此查明暗与材质
   const source = new Int32Array(SIZE);
@@ -116,10 +136,10 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
 
   function paintSurfaceLayers(frame) {
     const surface = state.surface || null;
-    if (!surface) return painter.paintLayers(frame, palette);
-    const prep = prepareBellySurfaceFrame(layout, frame, surface);
-    const layers = painter.paintLayers(prep.frame, palette);
-    return recolorBellySurfaceLayers(layout, frame, layers, prep, palette, surface);
+    const prep = surface ? prepareBellySurfaceFrame(layout, frame, surface) : null;
+    const layers = painter.paintLayers(prep?.frame ?? frame, palette);
+    if (state.physique) shadePhysique(frame, layers, state, layout.grid);
+    return surface ? recolorBellySurfaceLayers(layout, frame, layers, prep, palette, surface) : layers;
   }
 
   function buildScene() {
@@ -131,9 +151,18 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     let top = -1;
     let bottom = -1;
     for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (rest.visibleBelly[y * W + x]) { if (top < 0) top = y; bottom = y; break; }
+    FRAME.height = painter.frame.height;
+    if (state.physique && bottom + 3 > layers.view.y + layers.view.h) {
+      const h = Math.min(H, bottom + 3) - layers.view.y;
+      layers.view = { ...layers.view, h };
+      FRAME.height = Math.max(FRAME.height, h);
+      layers.offsetY = FRAME.height - h - layers.view.y;
+    }
     // 每列孕肚看得见的前后缘（胎动的位置用）
     const span = Array.from({ length: H }, (_, y) => { let l = -1; let r = -1; for (let x = 0; x < W; x += 1) if (rest.visibleBelly[y * W + x]) { if (l < 0) l = x; r = x; } return l < 0 ? null : [l, r]; });
     scene = { pouch: pouched?.pouch || null, rest, layers, rows: rest.fig.rows, bellyTop: top, bellyBottom: bottom, span, firm: null, ghost: ghostOutline(rest), ubCol: underbustColumns(rest.fig.underbust) };
+    scene.chest = chestMotionProfile(state, scene.rows);
+    if (state.physique) scene.fit = createPhysiqueView(scene, state, layout.grid, FRAME);
     motion.drops = [];
     stats.scenes += 1;
   }
@@ -185,7 +214,7 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
   }
 
   /** 设定状态。形状没变时只换动作参数，不重算静止画面 */
-  function setState(next, nextPalette) {
+  function setState(next, nextPalette = BELLY_DEFAULT_PALETTE) {
     const key = JSON.stringify(SHAPE_KEYS.map((name) => next[name]));
     const changed = !scene || key !== shapeKey || nextPalette !== palette;
     state = { vitality: 70, libido: 10, hunger: 20, sleep: 20, excretion: 20, uterine: 20, stress: 20, odor: 20, milk: 20, laborPhase: 'none', laborEffort: 'rest', pushFatigue: 0, vigor: 1, ...next };
@@ -478,25 +507,22 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     const breath = b.depth * sigh * (0.5 - 0.5 * Math.cos(motion.phase));
     const wobble = (list, at, period = 180, tau = 260) => list.reduce((n, j) => { const t = at - j.start; return t < 0 ? n : n + j.size * Math.exp(-t / tau) * Math.sin(2 * Math.PI * t / period); }, 0);
     const jiggle = wobble(motion.jiggles, now);
-    // 胸部的晃动：放松胸型（裸身、没有胸罩承托）照罩杯晃得更大、更慢、更久——N 杯幅度 ×1.6、周期 180 → 约 230 ms、
-    // 衰减 260 → 约 340 ms；被孕肚托住的比例越高晃得越少（全托住时减半），托住的部分还会跟着孕肚的晃动走一半
-    const rows = scene?.rows || {};
-    const loose = clamp(rows.loose || 0, 0, 1.2);
-    const rest = clamp(rows.rest || 0, 0, 1);
-    const period = 180 * (1 + 0.28 * loose);
-    const tau = 260 * (1 + 0.3 * loose);
-    const gain = (1 + 0.6 * loose) * (1 - 0.5 * rest);
-    const carried = -0.5 * rest * 0.6 * jiggle;
+    const { period, tau, gain } = scene.chest;
+    const carried = -scene.chest.carried * jiggle;
     const breastShake = wobble(motion.jiggles, now, period, tau) + wobble(motion.bounces, now, period, tau);
     // 乳头比乳房慢半拍（软组织跟不上晃动），而且甩得更开
     const lagged = wobble(motion.jiggles, now - 70, period, tau) + wobble(motion.bounces, now - 70, period, tau);
+    // 以原生像素为单位，避免中等胸围受胸衣承托后整段动作都被舍入为零。
+    const displacement = 1.15 * gain;
+    const wob = displacement * breastShake + carried;
+    const nippleWob = displacement * 1.3 * lagged + carried;
     const squirm = motion.squirms.reduce((n, q) => { const t = now - q.start; return t < 0 ? n : n + q.size * Math.exp(-t / 220) * Math.sin(2 * Math.PI * t / 170); }, 0);
     const along = (list, curve) => list.reduce((n, e) => { const t = (now - e.start) / e.dur; return t < 0 || t > 1 ? n : n + curve(t); }, 0);
     const lab = laborNow(now);
     const steady = Math.max(breath * (lab.calm ? 1 : 1 - 0.5 * lab.c), 0.9 * lab.p) + 2.2 * along(motion.yawns, yawnCurve);
     return {
-      steady, wob: 0.7 * gain * breastShake + carried, nippleWob: 0.7 * 1.3 * gain * lagged + carried,
-      lift: steady + 0.7 * gain * breastShake + carried, nippleLift: steady + 0.7 * 1.3 * gain * lagged + carried,
+      steady, wob, nippleWob,
+      lift: steady + wob, nippleLift: steady + nippleWob,
       jiggle, nod: Math.min(1, along(motion.nods, nodCurve)), squirm: squirm + 0.35 * lab.p * Math.sin(2 * Math.PI * now / 110),
       contraction: lab.c, push: lab.p,
       bumps: motion.bumps.map((k) => { const t = clamp((now - k.start) / k.dur, 0, 1); const swell = Math.sin(Math.PI * t); return { v: k.v + k.drift * t, w: k.w + k.driftW * t, sigma: k.sigma, amp: k.amp * swell, crease: k.crease ? swell : 0, fetus: k.fetus }; }),
@@ -536,8 +562,12 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     const liftAt = (lift, y) => lift * clamp((rows.ubRow + 4 - y) / 8, 0, 1);
     const nodAt = (y) => m.nod * clamp((rows.waistRow - y) / Math.max(1, rows.waistRow - rows.neckRow), 0, 1);
     const squirmAt = (y) => m.squirm * clamp((y - rows.waistRow) / Math.max(1, rows.hipRow - rows.waistRow), 0, 1);
-    // 呼吸整片一起起伏；晃动在放松胸型时下极甩得比胸根多（胸根 ×1、胸下线 ×1.5，照松紧），上面跟、下面晃
-    const pole = (y) => 1 + 0.5 * clamp(rows.loose || 0, 0, 1.2) * clamp((y - (rows.breastTop ?? rows.ubRow)) / Math.max(1, rows.ubRow - (rows.breastTop ?? rows.ubRow)), 0, 1);
+    // 下缘取完整幅度，向胸根递减，避免再次按罩杯放大。
+    const loose = clamp(rows.loose || 0, 0, 1.2);
+    const pole = (y, bottom = rows.ubRow) => {
+      const top = rows.breastTop ?? bottom - 20;
+      return (1 + .5 * loose * clamp((y - top) / Math.max(1, bottom - top), 0, 1)) / (1 + .5 * loose);
+    };
     const lifted = (y, wob) => liftAt(m.steady ?? m.lift, y) + (m.steady === undefined ? 0 : liftAt(wob, y) * pole(y));
     const moveX = (y, wob = m.wob) => -0.4 * lifted(y, wob) - 1.5 * nodAt(y) + squirmAt(y);
     const moveY = (y, wob = m.wob) => -lifted(y, wob) + 1.2 * nodAt(y);
@@ -562,12 +592,10 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     // 胸部的晃动从胸下缘开始：每一栏在自己的胸下缘以上整段一起晃（放松胸型下极甩得多），胸下缘以下 2 格内收回 0，
     // 肚子与侧腹不跟着跳
     const wobble = m.wob || 0;
-    const loose = clamp(rows.loose || 0, 0, 1.2);
     const wobAt = (x, y) => {
       const u = scene.ubCol[x];
       if (!(u >= 0) || !wobble) return 0;
-      const top = rows.breastTop ?? u - 20;
-      return wobble * clamp((u + 2 - y) / 2, 0, 1) * (1 + 0.5 * loose * clamp((y - top) / Math.max(1, u - top), 0, 1));
+      return wobble * clamp((u + 2 - y) / 2, 0, 1) * pole(y, u);
     };
     if (wobble) for (let x = 0; x < W; x += 1) fillColumnMap(x, (s) => Math.round(s + moveYAt[s] - wobAt(x, s)));
     fillRowMap(bellyRowMap, (s) => Math.round(s + moveYAt[s] + bellyMove(s)[1]));
@@ -807,7 +835,8 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
     if (!still) advance(now);
     const m = still ? STILL : motionNow(now);
     const bumps = compose(m, now);
-    return { pixels: out, width: FRAME.width, height: FRAME.height, bumps, motion: m };
+    if (scene.fit) return { ...scene.fit(out), bumps, motion: m };
+    return { pixels: out.subarray(0, FRAME.width * FRAME.height), width: FRAME.width, height: FRAME.height, bumps, motion: m };
   }
 
   /**
@@ -876,5 +905,6 @@ export function createBellyAnimator(layout, painter, { random = Math.random } = 
   /** 按住画面时浮现孕前虚影，放开就收起来 */
   const showGhost = (shown) => { ghostShown = Boolean(shown); };
 
-  return { frame: FRAME, setState, tick, trigger, busy, showGhost, stats, get scene() { return scene; }, motion };
+  const chestMoving = () => Boolean(scene?.chest.gain && (motion.bounces.length || motion.jiggles.length));
+  return { frame: FRAME, setState, tick, trigger, busy, chestMoving, showGhost, stats, get scene() { return scene; }, motion };
 }

@@ -194,9 +194,11 @@ export function projectCharacterView(view, source, { symptomTexts = [], names = 
   // secret：蛋被暗中移走，她还不知道有这个孩子
   const children = (Array.isArray(from.children) ? from.children : []).filter((child) => !child?.secret);
   if (children.length) profile.children = children.map((child) => pick(child, CHILD_FIELDS));
-  // 心理的哪一侧跟着真实阶段走：与她的认知一致才送，否则「在妊娠侧」本身就说破了
-  const side = from.psychology?.activeSide;
-  if (side && (side === 'preg') === suspectsPregnancy(source)) profile.psychology = { activeSide: side, [side]: from.psychology[side] };
+  // 本胎心情只在她自己认为怀孕时送，否则有这一组本身就说破了；常态心情照送
+  if (from.psychology) {
+    const { pregnancy, ...constant } = from.psychology;
+    profile.psychology = { ...constant, ...(pregnancy && suspectsPregnancy(source) ? { pregnancy } : {}) };
+  }
   const normal = Object.entries(from.descriptions?.normalDescription || {}).filter(([, value]) => !PREGNANCY_WORDS.test(String(value)));
   if (normal.length) profile.descriptions = { normalDescription: Object.fromEntries(normal) };
   const belief = describeBelief(source, { keepStale: false });

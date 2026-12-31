@@ -1,21 +1,21 @@
-# 機制說明（v1.1.0）
+# 機制說明（v1.8.3）
 
 這份文件依目前程式碼整理，給想理解規則、排查狀態或修改機制的人閱讀。畫面文字可能簡化了運算；遇到差異時，以各節連結的程式碼為準。入門操作請看[使用說明](../guide.md)。
 
 ## 閱讀順序
 
-1. [角色註冊與初始值](registration.md)：活力／情壓七級、起始狀態、開局妊娠和再次註冊。
+1. [角色註冊與初始值](registration.md)：三種生殖身份、體格、活力／情壓七級、起始狀態、開局妊娠和再次註冊。
 2. [追蹤、API 與存檔](tracking-and-state.md)：一則訊息怎樣變成工具呼叫，以及怎樣避免重複處理。
 3. [時間、週期與受孕](cycles-and-conception.md)：時間單位、排卵、共池儲精與事件積分受精、異期復孕、著床與種族繼承。
 4. [妊娠、供養與分娩](pregnancy-and-labor.md)：孕程、供養器官、胎兒健康與記憶、胎位、羊膜、分娩時鐘、產程和出生。
-5. [代謝與角色附屬系統](character-systems.md)：需求、心理、技能、衣櫃、日記和經歷。
+5. [代謝與角色附屬系統](character-systems.md)：需求、繁育心情、技能、衣櫃、日記和經歷。
 6. [服裝與技能機制](wardrobe-and-skills.md)：衣物數值、孕期合身、換裝及技能／天賦計算。
-7. [全部工具參考](tool-reference.md)：22 個公開工具和 6 個 UI 診斷工具逐項說明。
+7. [全部工具參考](tool-reference.md)：22 個公開工具和 UI 診斷工具逐項說明。
 8. [特殊流程與資料不變條件](special-cases.md)：九種胚胎 tag 的生成、胚胎移植、胎內回歸、隱藏胎與直接流產。
 9. [呈現與程式地圖](presentation-and-source-map.md)：PDA、子宮畫板、主流程提示，以及模組索引。
 10. [系統設定、百科與計算器](settings-and-encyclopedia.md)：連接與追蹤設定、功能開關、參數覆寫、世界基準、提示詞名錄與計算器。
 
-11. [生殖認知與避孕](reproductive-tracking.md)：統一紀錄工具、單側心理、逐次避孕、自然線索與迁移。
+11. [生殖認知與避孕](reproductive-tracking.md)：統一紀錄工具、繁育心情、逐次避孕、自然線索與遷移。
 
 常用查詢：[體外孵蛋與保育](pregnancy-and-labor.md#體外孵蛋) · [孵蛋工具參數](tool-reference.md#體外孵蛋) · [自行驗孕](reproductive-tracking.md#自行驗孕) · [藥的可靠度](settings-and-encyclopedia.md#藥的可靠度)
 
@@ -39,6 +39,8 @@ flowchart LR
 
 | 欄位 | 含義 |
 | --- | --- |
+| `characters[名字].profile` | 卵方與雙身份的資料正本。 |
+| `sires[名字].profile` | 純精方的日常資料正本（1.8.3）。雙身份沒有這一份，精方檔只留精方專屬欄位。 |
 | `base.days` | 目前生理階段已走過的天數。 |
 | `pregnant.pregnantDays` | 實際孕日；每次按故事經過的天數增加。 |
 | `pregnant.effectivePregnantDays` | 有效孕日；依妊娠速度增加，用來判定孕期階段。 |

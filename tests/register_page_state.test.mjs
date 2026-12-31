@@ -1,6 +1,5 @@
-// 契约测试：注册页的推演草稿／进行中请求必须跨越「关掉小手机再打开」。
-// 弹窗只是隐藏而非销毁，过去每次打开都无条件重置，导致推演结果消失、
-// 注册状态清空，且注册按钮没有节流会被重复触发。
+// 契约测试：注册页的草稿／进行中请求必须跨越「关掉小手机再打开」，并在换聊天时隔离；
+// v1.8.3 §8 撤除 6×6 繁育推演入口与草稿。
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -16,27 +15,19 @@ test('opening the modal no longer wipes the register page unconditionally', () =
   assert.match(sync, /!isSameChat && !hasPendingRegistryOperations\(\)/);
   assert.match(sync, /restorePendingRegistryOperations\(\)/);
 
-  // applySettingsToForm 不再直接清空草稿
+  // applySettingsToForm 不再直接清空草稿，且不再包含旧繁育推演草稿
   const applyForm = controller.match(/function applySettingsToForm\(ctx\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(applyForm, /syncRegisterPageOnOpen\(ctx\)/);
-  assert.doesNotMatch(applyForm, /registryBreedingInferenceDraft = null/);
+  assert.doesNotMatch(controller, /registryBreedingInferenceDraft|runRegistryBreedingInference|applyRegistryBreedingInference/);
 });
 
-test('the breeding inference draft is only cleared once the character is registered', () => {
-  assert.match(controller, /function clearBreedingInferenceDraftFor\(registeredName\)/);
-  const clear = controller.match(/function clearBreedingInferenceDraftFor\(registeredName\)[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(clear, /registryBreedingInferenceDraft\?\.targetName !== name/);
-  // 注册成功后才调用
-  assert.match(controller, /const character = await runRegistry\(ctx[\s\S]*?clearBreedingInferenceDraftFor\(character\.name\)/);
-});
-
-test('every async register-page action is throttled and restorable', () => {
-  for (const key of ['register', 'registerBundle', 'inference', 'wardrobe', 'outfit', 'diary', 'skill', 'sire']) {
+test('every async register-page action is throttled and restorable (v1.8.3 4-tab register)', () => {
+  for (const key of ['register', 'registerBundle', 'wardrobe', 'outfit', 'diary', 'skill']) {
     assert.match(controller, new RegExp(`isRegistryOperationPending\\('${key}'\\)`), `${key} 缺少重复触发保护`);
-    assert.match(controller, new RegExp(`beginRegistryOperation\\('${key}'`), `${key} 未登记为进行中`);
-    assert.match(controller, new RegExp(`endRegistryOperation\\('${key}'\\)`), `${key} 未在结束时释放`);
+    assert.match(controller, new RegExp(`endRegistryOperation\\((?:'${key}'|opKey)\\)`), `${key} 未在结束时释放`);
   }
-  // \r?\n：Windows 上 checkout 会把工作区转成 CRLF，裸写 \n 会匹配不到
+  assert.match(controller, /beginRegistryOperation\(opKey, busyMessage\)/);
+  assert.match(controller, /endRegistryOperation\(opKey\)/);
   const restore = controller.match(/function restorePendingRegistryOperations\(\)[\s\S]*?\r?\n\}\r?\n/)?.[0] || '';
   assert.match(restore, /setButtonBusy\(document\.getElementById\(ui\.buttonId\), true, ui\.busyText\)/);
   assert.match(restore, /ui\.setStatus\(message\)/);

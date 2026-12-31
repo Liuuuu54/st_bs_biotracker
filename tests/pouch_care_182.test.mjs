@@ -353,5 +353,7 @@ test('旧存档：v27 与快照里的 pouchBrood 补成逐名计时，早期照�
 
 test('前端接线：概览、精方页、经历页与族谱都用同一份资料，操作只走 bsTransferEgg', () => {
   const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-  for (const pattern of [/renderPouchSection\(effectiveChatState/, /renderPouchSection\(chatState, name, base/, /renderEntrustSection\(effectiveChatState/, /name: 'bsTransferEgg', arguments: \{ childIds: ids/, /summarizePouchedYoung\(/]) assert.match(source, pattern);
+  for (const pattern of [/renderPouchSection\(effectiveChatState/, /renderPouchSection\(chatState, name, base/, /renderEntrustSection\(effectiveChatState/, /name: 'bsTransferEgg', arguments: \{ childIds: ids/]) assert.match(source, pattern);
+  const adapter = fs.readFileSync(new URL('../scripts/ui_v183_adapter.js', import.meta.url), 'utf8');
+  assert.match(adapter, /summarizePouchedYoung\(chatState\?\.characters, name, nowMinutes\)/);
 });

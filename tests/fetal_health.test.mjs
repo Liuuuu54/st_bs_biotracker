@@ -222,17 +222,15 @@ test('事件堆超过上限时最旧、没钉选的并进摘要；钉选超过�
   assert.equal(pregnant.fetalEventSummary.from, '第1日');
 });
 
-test('送出窗口：最近几条加钉选，更早的一行摘要；今天已结算的 kind', () => {
+test('送出窗口：还没写成摘要的原文一律照送；今天已结算的 kind', () => {
   const pregnant = { fetalEvents: [] };
   for (let i = 0; i < 8; i += 1) {
     pregnant.fetalEvents.push({ time: `第${i}日`, kind: i % 2 ? 'rest' : 'substance', content: `事${i}`, storyDayIndex: i, effects: { 1: { health: 1 } }, counted: true, pin: i === 1 });
   }
   const window = buildFetalEventWindow(pregnant, { fetalEventWindow: 3 }, { minutesPassed: 7 * 1440, labelFetuses: () => '第1胎' });
-  assert.deepEqual(window.events.map((item) => item.time), ['第1日', '第5日', '第6日', '第7日']);
-  assert.match(window.earlier, /^更早 4 条：有害物质3、充分休养1（第0日～第4日）$/);
+  assert.deepEqual(window.events.map((item) => item.time), pregnant.fetalEvents.map((item) => item.time));
+  assert.equal(window.earlier, undefined, '没有写成摘要的就没有摘要行');
   assert.deepEqual(window.countedToday, ['rest']);
-  const none = buildFetalEventWindow(pregnant, { fetalEventWindow: 0 }, { labelFetuses: () => '' });
-  assert.deepEqual(none.events.map((item) => item.time), ['第1日'], '窗口 0 只送钉选');
 });
 
 test('设定：五个条数夹在范围内，可以绑卡', () => {
@@ -354,7 +352,7 @@ test('v12 → v13：每周供养池换成健康（50 ＋ 池换算），母胎�
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 28);
+  assert.equal(migrated.schemaVersion, 29);
   const [a, b] = migrated.characters.A.profile.pregnant.fetuses;
   assert.equal('healthMax' in a, false);
   near(a.health, 50 + 20 * 0.18);
@@ -448,80 +446,64 @@ test('产前护理（1.6.2）改管镜头外事件：周回归六档一律往 50
   assert.equal('prenatalCare' in P(ended).pregnant, false);
 });
 
-const withPsychology = (chatState, side, values) => {
-  P(chatState).psychology = { enabled: true, activeSide: side, stageProfiles: { mens: {}, preg: {} }, [side]: values };
+const withMood = (chatState, { constant = {}, pregnancy = {} } = {}) => {
+  P(chatState).pregnant.pregnancyKey ||= 'k1';
+  P(chatState).psychology = { version: 183, enabled: true, constant, pregnancy: P(chatState).pregnant.fetuses.length ? { preg: P(chatState).pregnant.pregnancyKey, births: 0, ...pregnancy } : null };
   return chatState;
 };
 const feel = (chatState, psychology, extra = {}) => applyToolCall(chatState, {
   name: 'bsRecordExperience', arguments: { female: 'A', action: 'cognition', time: '一日', method: 'perception', content: '她对着肚子发了一会儿呆', psychology, ...extra },
 });
 
-test('心理变化挂在认知纪录上：轻微 2、明显 5、严重 10，方向看 increase／decrease，效果记在那一条', () => {
-  const chatState = withPsychology(setup(), 'preg', { confidence_value: 40, acceptance_value: 50, stance_value: 95 });
+test('心情变化挂在认知纪录上：轻微 2、明显 5、严重 10，方向看 increase／decrease，效果记在那一条', () => {
+  const chatState = withMood(setup(), { constant: { confidence: 40 }, pregnancy: { acceptance: 50, stance: 95 } });
   const result = feel(chatState, { acceptance: 'significant_increase', confidence: 'slight_decrease', stance: 'severe_increase' });
   assert.equal(result.applied, true);
-  const preg = P(chatState).psychology.preg;
-  assert.deepEqual([preg.confidence_value, preg.acceptance_value, preg.stance_value], [38, 55, 100]);
-  assert.match(preg.acceptance_interpret, /\S/);
+  const { constant, pregnancy } = P(chatState).psychology;
+  assert.deepEqual([constant.confidence, pregnancy.acceptance, pregnancy.stance], [38, 55, 100]);
   assert.deepEqual(P(chatState).cognitionRecords.at(-1).psychology, { confidence: -2, acceptance: 5, stance: 5 });
-  assert.match(result.message, /心理变化：/);
 });
 
-test('心理变化只动当前这一侧；同一轴同一个故事日只算一次；格式不对整条拒绝', () => {
-  const chatState = withPsychology(setup(), 'preg', { confidence_value: 40, acceptance_value: 50, stance_value: 50 });
-  const wrongSide = feel(chatState, { desire: 'slight_increase' });
-  assert.match(wrongSide.message, /不属于目前的妊娠心理/);
-  assert.equal(P(chatState).cognitionRecords.at(-1).psychology, undefined, '认知照记，心理不动');
-  feel(chatState, { acceptance: 'slight_increase' });
-  const again = feel(chatState, { acceptance: 'severe_increase', confidence: 'slight_increase' });
-  assert.match(again.message, /接受今天已经变动过/);
-  assert.deepEqual([P(chatState).psychology.preg.acceptance_value, P(chatState).psychology.preg.confidence_value], [52, 42]);
+test('怀孕时常态照样能动；同一轴同一个故事日只算一次；未知先给初值；格式不对整条拒绝', () => {
+  const chatState = withMood(setup(), { constant: { conceptionDesire: 30 }, pregnancy: { acceptance: 50 } });
+  feel(chatState, { desire: 'slight_increase', acceptance: 'slight_increase' });
+  assert.deepEqual([P(chatState).psychology.constant.conceptionDesire, P(chatState).psychology.pregnancy.acceptance], [32, 52], '旧轴名 desire 照读');
+  const again = feel(chatState, { acceptance: 'severe_increase', stance: 'slight_increase', birthConfidence: 0 });
+  assert.match(again.message, /孕事接纳今天已经变动过/);
+  assert.match(again.message, /孕况展现还是未知/);
+  assert.deepEqual([P(chatState).psychology.pregnancy.acceptance, P(chatState).psychology.pregnancy.stance, P(chatState).psychology.pregnancy.birthConfidence], [52, null, 0]);
   nextDay(chatState);
   feel(chatState, { acceptance: 'slight_increase' });
-  assert.equal(P(chatState).psychology.preg.acceptance_value, 54, '隔天照常');
+  assert.equal(P(chatState).psychology.pregnancy.acceptance, 54, '隔天照常');
   const count = P(chatState).cognitionRecords.length;
-  assert.match(feel(chatState, { acceptance: 'up' }).message, /psychology 须为/);
-  assert.match(feel(chatState, {}).message, /psychology 须为/);
+  assert.match(feel(chatState, { acceptance: 'up' }).message, /psychology/);
+  assert.match(feel(chatState, {}).message, /psychology/);
   assert.equal(P(chatState).cognitionRecords.length, count);
 });
 
-test('v13 → v14：妊娠侧的 bonding 改名 acceptance（数值、解释、专属阶段解释、认知上的变化），快照一并迁移', async () => {
+test('v13 → v29：妊娠侧的 bonding 改名 acceptance，再换成本胎心情；快照一并迁移，旧推演只留在 legacy', async () => {
   const { migrateCharacters } = await import('../scripts/state_migration.js');
   const characters = { A: { name: 'A', profile: {
+    base: { stage: '孕中期' }, pregnant: { pregnancyKey: 'k1' },
     psychology: { enabled: true, activeSide: 'preg', preg: { confidence_value: 40, bonding_value: 66, bonding_interpret: '旧解释', stance_value: 20 }, stageProfiles: { preg: { bonding: { '51_75': '专属' } } } },
     cognitionRecords: [{ time: '一日', method: 'perception', content: '一句', psychology: { bonding: 2 } }],
   } } };
   migrateCharacters(characters, 13);
   const psy = characters.A.profile.psychology;
-  assert.deepEqual([psy.preg.acceptance_value, psy.preg.acceptance_interpret, 'bonding_value' in psy.preg], [66, '旧解释', false]);
-  assert.deepEqual(psy.stageProfiles.preg, { acceptance: { '51_75': '专属' } });
+  assert.deepEqual([psy.pregnancy.acceptance, psy.pregnancy.stance, psy.constant.confidence], [66, 20, 40]);
+  assert.deepEqual(psy.legacy.stageProfiles.preg, { acceptance: { '51_75': '专属' } });
   assert.deepEqual(characters.A.profile.cognitionRecords[0].psychology, { acceptance: 2 });
-
-  // 楼层快照是相对新版预设角色的差异：还原后新键先是 null，旧值仍要搬过去（真机上踩过）
-  const ctx = { chatId: 'v14', characters: [], extensionSettings: {}, saveSettingsDebounced() {} };
-  const settings = state.getSettings(ctx);
-  const old = setup();
-  P(old).psychology = { enabled: true, activeSide: 'preg', preg: { confidence_value: 52, bonding_value: 70, stance_value: 35 }, stageProfiles: { preg: { bonding: { '51_75': '专属' } } } };
-  state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
-  // 旧版写的快照带着 bonding（新版记录快照时会先正规化掉，这里手动补回旧版的样子）
-  old.snapshots[0].stateSnapshot.characters.A.profile.psychology.preg.bonding_value = 70;
-  old.schemaVersion = 13;
-  settings.chatStates[ctx.chatId] = old;
-  const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.characters.A.profile.psychology.preg.acceptance_value, 70);
-  state.restoreChatStateFromSnapshot(migrated, migrated.snapshots[0]);
-  assert.equal(migrated.characters.A.profile.psychology.preg.acceptance_value, 70, '快照还原后仍是 70');
-  assert.equal('bonding_value' in migrated.characters.A.profile.psychology.preg, false);
 });
 
-test('未孕时动 mens 三轴；不限于怀孕的心境经历用 experience 记；没有独立的心理工具', () => {
-  const chatState = withPsychology(setup({ stage: '卵泡期', days: 0, fetuses: [] }), 'mens', { mastery_value: 30, desire_value: 30, autonomy_value: 30 });
-  feel(chatState, { desire: 'significant_increase' });
-  assert.equal(P(chatState).psychology.mens.desire_value, 35);
+test('未孕时动常态心情；不限于怀孕的心境经历用 experience 记；没有独立的心理工具', () => {
+  const chatState = withMood(setup({ stage: '卵泡期', days: 0, fetuses: [] }), { constant: { mastery: 30, conceptionDesire: 30, autonomy: 30 } });
+  feel(chatState, { conceptionDesire: 'significant_increase' });
+  assert.equal(P(chatState).psychology.constant.conceptionDesire, 35);
   const result = feel(chatState, { autonomy: 'significant_increase' }, { method: 'experience', content: '那一夜她第一次翻身压住他，自己定了节奏' });
   assert.equal(result.applied, true, result.message);
   assert.equal(P(chatState).cognitionRecords.at(-1).method, 'experience');
-  assert.equal(P(chatState).psychology.mens.autonomy_value, 35);
+  assert.equal(P(chatState).psychology.constant.autonomy, 35);
+  assert.match(feel(chatState, { acceptance: 60 }).message, /没有怀孕/);
   assert.equal(TOOL_DEFINITIONS.some((tool) => tool.name === 'bsUpdatePsychology'), false);
   assert.equal(applyToolCall(chatState, { name: 'bsUpdatePsychology', arguments: { female: 'A', options: { mens: { desire: 2 } } } }).applied, false);
 });
@@ -541,24 +523,23 @@ test('追踪视角：产前护理一律送文字，没设定时是未察觉', ()
   assert.equal(trackerProfile(chatState).pregnant.prenatalCare, '疏忽');
 });
 
-test('认知纪录：pin、保存上限与送出窗口；进月经刷新时摘要一起清掉', () => {
-  const chatState = setup({ settings: { cognitionCap: 10, cognitionWindow: 2 } });
+test('认知纪录：pin、整理门槛与送出窗口；进月经刷新时摘要一起清掉', () => {
+  const chatState = setup({ settings: { cognitionCap: 40, cognitionWindow: 2 } });
   const record = (i, pin = false) => applyToolCall(chatState, {
     name: 'bsRecordExperience', sourceId: `c${i}`,
     arguments: { female: 'A', action: 'cognition', time: `第${i}日`, method: i % 2 ? 'guess' : 'perception', content: `认知${i}`, ...(pin ? { pin } : {}) },
   });
-  for (let i = 0; i < 12; i += 1) record(i, i === 3);
+  for (let i = 0; i < 13; i += 1) record(i, i === 3);
   const profile = P(chatState);
-  // 窗口外累积到 5 条（第0、1、2、4、5日）时整批并进摘要
-  assert.deepEqual(profile.cognitionRecords.map((item) => item.time), ['第3日', '第6日', '第7日', '第8日', '第9日', '第10日', '第11日']);
-  assert.equal(profile.cognitionSummary.count, 5);
+  // 窗口外累积到 10 条（钉选的第3日不算）才整批送整理；写成摘要以前原文都还在
+  assert.deepEqual(profile.cognitionRecords.map((item) => item.time), ['第3日', '第11日', '第12日']);
+  assert.equal(profile.cognitionSummary.pending.length, 10);
   const window = buildCognitionWindow(profile.cognitionRecords, profile.cognitionSummary, chatState.reproductiveSettings);
-  assert.deepEqual(window.records.map((item) => item.time), ['第3日', '第10日', '第11日']);
-  assert.match(window.earlier, /^更早 9 条：/);
+  assert.deepEqual(window.records.map((item) => item.time), Array.from({ length: 13 }, (_, i) => `第${i}日`));
+  assert.equal(window.earlier, '');
   const view = trackerProfile(chatState);
-  assert.deepEqual(view.cognitionRecords.map((item) => item.time), ['第3日', '第10日', '第11日']);
-  assert.equal(view.cognitionRecords[0].pin, true);
-  assert.match(view.cognitionEarlier, /更早 9 条/);
+  assert.equal(view.cognitionRecords.length, 13);
+  assert.equal(view.cognitionRecords[3].pin, true);
   assert.equal('cognitionSummary' in view, false);
   assert.match(applyToolCall(chatState, { name: 'bsRecordExperience', arguments: { female: 'A', action: 'cognition', time: 'x', method: 'guess', content: 'y', pin: 'yes' } }).message, /pin 须为布尔值/);
 });

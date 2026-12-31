@@ -213,7 +213,7 @@ test('v14 → v15：补身材（按名字固定抽样，主档与快照一致）
   state.recordChatStateSnapshot(ctx, old, { messageCount: 1, reason: 'old' });
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 28);
+  assert.equal(migrated.schemaVersion, 29);
   const base = migrated.characters.A.profile.base;
   const traits = deterministicBodyTraits('A');
   assert.deepEqual([base.build, base.bust, base.hip], [50, 40, 50]);
@@ -259,20 +259,22 @@ test('假宫缩 tighten：胎量够大（人类型约孕 20 周）才有，只�
 
 // ── 身材的长期变化（bsGrowBody）─────────────────────────────
 
-test('bsGrowBody：距上次改变不满 1 岁时跳过；满 1 岁后任何时候都能记，用后从当下年龄重新起算', () => {
+test('bsGrowBody：每个历法季成功一次，用后锁到下一季（没有历法时 90 天）', () => {
   const chatState = setup({ stage: '卵泡期', fetuses: [], base: { age: 24.5, bodyChangedAtAge: 24 } });
   const grow = (extra) => applyToolCall(chatState, { name: 'bsGrowBody', arguments: { female: 'A', time: '某日', reason: '离家后瘦了一圈', ...extra } });
-  assert.equal(grow({ build: -5 }).applied, false, '才过半年');
-  assert.equal(P(chatState).base.build, 50);
-  P(chatState).base.age = 25.6;
   const result = grow({ build: -5 });
   assert.equal(result.applied, true, result.message);
   assert.equal(P(chatState).base.build, 45);
-  assert.equal(P(chatState).base.bodyChangedAtAge, 25.6, '锚点更新成当下年龄');
-  assert.equal(grow({ build: -5 }).applied, false, '刚用过又要等一年');
+  assert.equal(P(chatState).base.bodyChangedAtMinute, 0, '第 0 分钟也是有效纪录');
   const record = P(chatState).cognitionRecords.at(-1);
   assert.equal(record.method, 'experience');
   assert.match(record.content, /^身材变化：离家后瘦了一圈/);
+  P(chatState).base.age = 26;
+  chatState.minutesPassed = 90 * 1440 - 1;
+  assert.equal(grow({ build: -5 }).applied, false, '过了生日仍在同一季');
+  chatState.minutesPassed += 1;
+  assert.equal(grow({ build: -5 }).applied, true);
+  assert.equal(P(chatState).base.build, 40);
 });
 
 test('bsGrowBody：不设上限，只夹在栏位范围内；改的是基准，怀孕中也能用', () => {
@@ -287,17 +289,15 @@ test('bsGrowBody：不设上限，只夹在栏位范围内；改的是基准，�
   assert.ok(getCurrentBody(P(chatState)).bust > 0, '孕期增量照算、叠在新基准上');
 });
 
-test('锚点：没有锚点时第一次呼叫只补上锚点；v15 迁移与第一次注册从当下年龄起算', () => {
-  const chatState = setup({ stage: '卵泡期', fetuses: [], base: { age: 30 } });
-  assert.equal(applyToolCall(chatState, { name: 'bsGrowBody', arguments: { female: 'A', time: '某日', reason: '发福', build: 5 } }).applied, false);
-  assert.equal(P(chatState).base.bodyChangedAtAge, 30);
+test('旧的生日锚点不再决定能不能用：升级后当季可用一次', () => {
   const ctx = { chatId: 'v15-anchor', characters: [], extensionSettings: {}, saveSettingsDebounced() {} };
   const settings = state.getSettings(ctx);
-  const old = setup({ base: { age: 27 } });
-  old.schemaVersion = 14;
-  delete P(old).base.bodyChangedAtAge;
+  const old = setup({ stage: '卵泡期', fetuses: [], base: { age: 27, bodyChangedAtAge: 27 } });
+  old.schemaVersion = 28;
   settings.chatStates[ctx.chatId] = old;
-  assert.equal(state.getChatState(ctx, settings).characters.A.profile.base.bodyChangedAtAge, 27);
+  const migrated = state.getChatState(ctx, settings);
+  assert.equal(migrated.characters.A.profile.base.bodyChangedAtMinute, null);
+  assert.equal(applyToolCall(migrated, { name: 'bsGrowBody', arguments: { female: 'A', time: '某日', reason: '发福', build: 5 } }).applied, true);
 });
 
 // ── 精方的长期变化 ─────────────────────────────────────────
@@ -311,10 +311,8 @@ function withSire(record) {
 }
 const growSire = (chatState, extra) => applyToolCall(chatState, { name: 'bsGrowBody', arguments: { male: '乙', time: '某日', reason: '这几年', ...extra } });
 
-test('精方年龄跟着时间走；锚点建档时等于当下年龄，满一年后才能用 male 改体型、剑偏移与档案精子品质', () => {
+test('精方年龄跟着时间走；用 male 改体型、剑偏移与档案精子品质，同一季只能一次', () => {
   const chatState = withSire({});
-  assert.equal(chatState.sires['乙'].bodyChangedAtAge, 30);
-  assert.equal(growSire(chatState, { spermQuality: -0.3 }).applied, false, '还没满一年');
   applyToolCall(chatState, { name: 'bsPassedTime', arguments: { day: 366 } });
   assert.ok(chatState.sires['乙'].age > 31 && chatState.sires['乙'].age < 31.01, `年龄 ${chatState.sires['乙'].age}`);
   const result = growSire(chatState, { spermQuality: -0.3, swordOffset: 0.7, bodySize: 0.2 });
@@ -323,24 +321,25 @@ test('精方年龄跟着时间走；锚点建档时等于当下年龄，满一�
   assert.equal(sire.spermQuality, 0.7);
   assert.equal(sire.swordOffset, 0.5, '剑偏移按 0.5 步长');
   near(sire.bodySize, 4.2, '体型', 1e-6);
-  near(sire.bodyChangedAtAge, sire.age, '锚点更新', 1e-9);
-  assert.equal(growSire(chatState, { spermQuality: 5 }).applied, false, '刚改过又要等一年');
+  assert.equal(sire.profile.base.bodyChangedAtMinute, chatState.minutesPassed);
+  assert.equal(growSire(chatState, { spermQuality: 5 }).applied, false, '同一季不能再改');
 });
 
-test('精方：品质夹在 0.25～4、不收卵方栏位；female 与 male 不能同时给；卵方不收精方栏位', () => {
-  const chatState = withSire({ bodyChangedAtAge: 20 });
-  assert.equal(growSire(chatState, { build: 5 }).applied, false);
-  assert.equal(growSire(chatState, { spermQuality: 10 }).applied, true);
-  assert.equal(chatState.sires['乙'].spermQuality, 4);
+test('精方：身材与品质都能改，品质夹在 0.25～4；female 与 male 不能同时给；卵方不收精方栏位', () => {
+  const chatState = withSire({});
+  assert.equal(growSire(chatState, { spermQuality: 10, build: 5, frame: 5, muscle: 10 }).applied, true);
+  const sire = chatState.sires['乙'];
+  assert.equal(sire.spermQuality, 4);
+  assert.deepEqual([sire.profile.base.build, sire.profile.base.frame, sire.profile.base.muscle], [55, 55, 60]);
   assert.equal(applyToolCall(chatState, { name: 'bsGrowBody', arguments: { female: 'A', male: '乙', time: '某日', reason: 'x', build: 1 } }).applied, false);
-  P(chatState).base.age = 22;
   assert.equal(applyToolCall(chatState, { name: 'bsGrowBody', arguments: { female: 'A', time: '某日', reason: 'x', swordOffset: 1 } }).applied, false);
+  assert.equal(P(chatState).base.bodyChangedAtMinute ?? null, null, '被拒绝不扣次数');
 });
 
-test('主线看不到精方的身材锚点', () => {
-  const entry = { name: '乙', isHere: true, age: 31, bodyChangedAtAge: 30 };
+test('主线看不到季度成长的提示', () => {
+  const entry = { name: '乙', isHere: true, age: 31, bodyGrowth: '本季可记一次' };
   const prompt = buildMainFlowStatePrompt({ existing_state: { A: { profile: { base: { stage: '卵泡期' } } } }, registered_sires: [entry] });
-  assert.equal(prompt.includes('bodyChangedAtAge'), false);
+  assert.equal(prompt.includes('本季可记一次'), false);
 });
 
 // ── 体态：半人形、非人形的人类等效身材 ─────────────────────────────
@@ -382,10 +381,10 @@ test('bsGrowBody：卵方也能改卵子品质，与精子品质同一把尺；�
   assert.equal(result.applied, true, result.message);
   assert.equal(P(chatState).base.eggQuality, 0.5);
   assert.equal(P(chatState).base.cycleEggQuality, 1.1, '这一轮已经掷好，下一轮才跟着变');
-  P(chatState).base.age = 43;
+  chatState.minutesPassed = 90 * 1440;
   applyToolCall(chatState, { name: 'bsGrowBody', arguments: { female: 'A', time: '某日', reason: '长年调养', eggQuality: -9 } });
   assert.equal(P(chatState).base.eggQuality, 0.25, '夹在 0.25～4');
   const sire = growSire(withSire({ age: 40, bodyChangedAtAge: 30 }), { eggQuality: 1 });
   assert.equal(sire.applied, false);
-  assert.match(sire.message, /female field/);
+  assert.match(sire.message, /egg-side/);
 });

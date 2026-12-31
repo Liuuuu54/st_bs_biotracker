@@ -6,7 +6,11 @@ import {
   getFetalLossAllocationFactor, getFetusDemand, getShowingFactor, shiftCareTarget, splitPregnancyEndIncrements,
 } from './maternal_body.js';
 import { getPregnancyBelief, getPregnancyView, describeBeliefNote, describeCountNote, suspectsPregnancy, advanceBelief, markBeliefStale, archivePregnancyBelief, syncBeliefFathers, recordReproductiveExam, getPseudoPregnancyChance, drawPseudoDuration } from './cognition.js';
-import { pushCognitionRecord, recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, syncPsychologyLifecycle, psychologySide, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
+import { pushCognitionRecord, recordExperience, normalizePaternityClaims, normalizeReproductiveSettings, refreshCognition, experienceSnapshot, experienceFactor, naturalNoticeDays } from './reproductive.js';
+import { shiftOwnMood, syncPregnancyMood } from './mood_axes.js';
+import { getGrowthWindow } from './growth_season.js';
+import { getPersonKind, getSharedProfile, listSharedProfiles, moveSharedToSire, updatePersonProfile, withSireAsCharacter } from './person.js';
+import { applySharedProfile, buildSireCharacter, writeSireCharacter } from './sire_profile.js';
 import { GESTATION_STAGES, getEmptyLining, getPressureLevel, getProfileSemenCapacity } from './semen_capacity.js';
 import { drainSpermPool } from './sperm_pool.js';
 import { DIAPAUSE_IMPLANT_MAX_DAYS, DIAPAUSE_MAX_SLEEPING, getDormantEmbryos, getPoorConditions, getRaceDiapauseMode, getWakeAction, planDiapause } from './diapause.js';
@@ -32,8 +36,8 @@ import { DESCRIPTION_FIELDS, applyDescriptionPatch } from './descriptions.js';
 import { applyRegistryResult } from './registry.js';
 import { eggWeightFactor, implantationFailChance, normalizeEggQuality, rollCycleEgg } from './egg_quality.js';
 import { findMostReliableDrug, getDrugReliability, needsConstitutionRoll, bodyWeightDrugDose, ABORTIFACIENT_CHANCE, ABORTIFACIENT_HARM, INDUCE_AUGMENT_PRESSURE, INDUCE_CHANCE, INDUCE_RIPEN, getInduceSealFactor, OVUM_FLUID_BASE, REPRO_EFFECTS, ovumBondFactor, amnionProtection, chanceMultiplier, extraOvulationEggs, fertilityMultiplier, findDrug, getActiveDrugCatalog, getActiveReproEffect, normalizeEffectKey, normalizeReproEffects, normalizeStrength, pillSuppression, SIRE_REPRO_EFFECTS, scaleLibidoDelta, aphrodisiacCompatMultiplier, resolveEffectValue } from './repro_effects.js';
-import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDate, fromLocalYears, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, legalAge, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
-import { FIRST_PARTNER_UNKNOWN, advanceSireAges, consumeSireReserve, normalizeSireRecord, pruneFutaSireRecord, recordSirePartner, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
+import { SEASON_HEATS, averageMonthDays, averageYearDays, dateAt, formatStoryDate, getActiveCalendar, getBreedingAnchor, getDiapauseWakeAnchor, minutesAtDate, monthCount, monthDays, nextAnchorMinutes, previousAnchorMinutes } from './calendar.js';
+import { FIRST_PARTNER_UNKNOWN, advanceSireAges, captureSireVitals, consumeSireReserve, setLibidoCapResolver, settleChangedReserves, settleSireReserve, normalizeSireRecord, pruneFutaSireRecord, recordSirePartner, upsertSireRecord, getGuardingSire, getParentTalents, getSireQualityState, getSireRecord, getEffectiveSwordOffset, getSpermQualityFactors, normalizeSemenVolume, normalizeSpermQuality, resolveSireBase } from './sires.js';
 import { GESTATION_MODIFIER_MAX, NEED_SPEED_KEYS, clearSpeedState, describePhysiology, describeSpeedAxes, expireSpeedStates, getLaborSpeed, getNeedSpeed, getNextSpeedExpiry, setSpeedState } from './speed_states.js';
 import { CARE_DEGREES, CARE_INTEGRITY, CARE_MEMBRANE, CARE_OPERATIONS, CARE_TARGETS, getCervixRepairLimit } from './reproductive_care.js';
 import { FORCED_UNLOCK_STRAIN, addProlapse, applyDeliveryProlapse, applyProlapseAction, applyProlapseTick, takeThrustStrain, getProlapseValue, getProlapseFirstStageFactor, getPushProlapseStrain, getProlapseGrade, getProlapsePregnancyHealthDrain, getProlapseSusceptibility, getProlapseUrineFactor, getProlapseUrineRetention, getSwordProlapseStrain, isProlapseEnabled, PROLAPSE_ACTIONS, PROLAPSE_LABELS, THRUST_VIGOR } from './prolapse.js';
@@ -63,16 +67,6 @@ import {
   summarizeRawResult,
   syncCharacterStageFromProfile,
 } from './state.js';
-import {
-  buildEmptyPsychologyGroup,
-  normalizePsychologyGroup,
-  normalizePsychologyStageProfiles,
-  PSY_MENS_FIELDS,
-  PSY_MENS_BOOL_FIELDS,
-  PSY_PREG_FIELDS,
-  PSY_PREG_BOOL_FIELDS,
-  PSY_AXIS_LABELS,
-} from './registry_psy_config.js';
 import {
   DEFAULT_WARDROBE_ITEM,
   DEFAULT_WEAR_STATE,
@@ -169,6 +163,8 @@ import {
   BODY_TRANSFORMS,
   getRejectionFluxFactor,
   getTransformInitialFlux,
+  BODY_TARGET_KEYS,
+  readBodyTargets,
 } from './derived_transform.js';
 import { SPECIAL_TOOLS, getDisabledSpecialToolNames, normalizeSpecialTools } from './world_mode.js';
 import { getFetalSizeTier } from './fetal_size.js';
@@ -219,12 +215,6 @@ function ensureWardrobeState(profile) {
   if (!items.some((item) => item.id === DEFAULT_WARDROBE_ITEM.id)) items.unshift({ ...DEFAULT_WARDROBE_ITEM });
   profile.wardrobe.items = items;
   return profile.wardrobe;
-}
-
-function hasBreedingPsychology(profile) {
-  const stageProfiles = profile?.psychology?.stageProfiles;
-  return Boolean(stageProfiles && typeof stageProfiles === 'object' && !Array.isArray(stageProfiles)
-    && Object.keys(stageProfiles).length > 0);
 }
 
 function getAvailableOutfitItems(profile) {
@@ -756,143 +746,86 @@ export function getBellySize(profile) {
   return calculatePregnantBellySize(profile);
 }
 
-// ---- 身材的长期变化（bsGrowBody，1.3.1）----
-// 门槛：上次改变（base.bodyChangedAtAge）之后过了一个生日（法定岁数多了 1，1.5.3），之后任何时候都能记，剧情什么时候变就什么时候记。
-// 幅度不设上限，种族之间差太多，交给模型照种族与年龄判断，只夹在栏位本身的范围内。
+// ---- 身材的长期变化（bsGrowBody，1.3.1；1.8.3 起每人每个历法季一次，见 growth_season.js）----
+// 栏位都是增减量，换季只解锁、不自动改值。幅度不设上限，交给模型照种族与年龄判断，只夹在栏位本身的范围内。
+// 双身份是同一具身体：从 female 或 male 进来都一样，全部验证通过才一起套用，共用同一次。
 
-/** 上次改变后要过几个生日才能再记 */
-export const GROWTH_MIN_YEARS = 1;
-
-/**
- * 还要等几年（地球年，≤ 0 表示现在就能记）：等到上次改变之后的下一个生日（照聊天历法的年）。
- * 没有年龄或锚点时当作刚注册，等满一个当地年。
- */
-export function getGrowthWaitYears(base = {}) {
-  const calendar = getActiveCalendar();
-  const age = Number(base?.age);
-  const anchor = Number(base?.bodyChangedAtAge);
-  if (!Number.isFinite(age) || !Number.isFinite(anchor)) return fromLocalYears(GROWTH_MIN_YEARS, calendar);
-  return fromLocalYears(legalAge(anchor, calendar) + GROWTH_MIN_YEARS, calendar) - age;
-}
-
-/**
- * 精方的长期变化（male）：体型、剑偏移、档案精子品质。门槛与卵方相同，锚点存在精方档案；
- * 扶她的体型在卵方那份，要用 female 改。精方没有认知纪录，变化只写在回传里。
- */
-function applyGrowSire(chatState, args, male) {
-  const skip = (reason) => ({ applied: false, message: `bsGrowBody skipped for ${male}: ${reason}` });
-  const record = getSireRecord(chatState, male);
-  if (!record) return skip('unknown sire; male must be a registered sire.');
-  const resolved = resolveSireBase(chatState, male);
-  const age = Number(resolved?.base?.age);
-  if (!Number.isFinite(age) || age <= 0) return skip('this sire has no recorded age; set it on the variables page first.');
-  if (record.bodyChangedAtAge == null || !Number.isFinite(Number(record.bodyChangedAtAge))) record.bodyChangedAtAge = age;
-  const wait = getGrowthWaitYears({ age, bodyChangedAtAge: record.bodyChangedAtAge });
-  if (wait > 1e-9) return skip(`no birthday has passed since the last change (age ${Math.round(age * 100) / 100}, last change at ${Math.round(Number(record.bodyChangedAtAge) * 100) / 100}); next birthday in about ${Math.ceil(wait * 365)} days.`);
-  for (const key of ['vitalityLevel', 'psyStressLevel', 'build', 'bust', 'hip', 'eggQuality']) {
-    if (args?.[key] !== undefined) return skip(`${key} is a female field; sires take bodySize, swordOffset or spermQuality.`);
-  }
-  const delta = (key) => {
-    const value = Number(args?.[key]);
-    return Number.isFinite(value) && value !== 0 ? value : null;
-  };
-  const changes = [];
-  const sizeDelta = delta('bodySize');
-  if (sizeDelta !== null) {
-    if (resolved.kind === 'character') return skip('a futa keeps her body size on the female record; change it with female.');
-    const size = resolveBodySize({ race: record.race, bloodline: record.bloodline, bodySize: record.bodySize });
-    if (size.kind !== 'fixed') return skip('this sire has a variable or unknown body size.');
-    const nextSize = clampIndividualBodySize(size.size + sizeDelta);
-    if (nextSize !== null) {
-      changes.push(`bodySize ${size.size}→${nextSize}`);
-      record.bodySize = nextSize;
-    }
-  }
-  const swordDelta = delta('swordOffset');
-  if (swordDelta !== null) {
-    const before = normalizeSwordOffset(record.swordOffset);
-    record.swordOffset = normalizeSwordOffset(before + swordDelta);
-    changes.push(`swordOffset ${before}→${record.swordOffset}`);
-  }
-  const qualityDelta = delta('spermQuality');
-  if (qualityDelta !== null) {
-    const before = normalizeSpermQuality(record.spermQuality);
-    record.spermQuality = Math.round(normalizeSpermQuality(before + qualityDelta) * 100) / 100;
-    changes.push(`spermQuality ${before}→${record.spermQuality}`);
-  }
-  if (changes.length === 0) return skip('give at least one non-zero change (bodySize, swordOffset or spermQuality).');
-  record.bodyChangedAtAge = age;
-  return { applied: true, message: `bsGrowBody applied for sire ${male}: ${changes.join(', ')}.` };
-}
+const GROWTH_SHARED_FIELDS = Object.freeze(['frame', 'bodySize', 'build', 'muscle', 'bust', 'hip', 'vitalityLevel', 'psyStressLevel']);
+const GROWTH_EGG_FIELDS = Object.freeze(['eggQuality']);
+const GROWTH_SIRE_FIELDS = Object.freeze(['spermQuality', 'swordOffset']);
+const GROWTH_FIELDS = Object.freeze([...GROWTH_SHARED_FIELDS, ...GROWTH_EGG_FIELDS, ...GROWTH_SIRE_FIELDS]);
+const round2 = (value) => Math.round(value * 100) / 100;
 
 function applyGrowBody(chatState, args, sourceId = '') {
   const male = String(args?.male || '').trim();
-  if (male && String(args?.female || '').trim()) return { applied: false, message: 'bsGrowBody skipped: give female or male, not both.' };
-  if (male) {
-    if (!String(args?.reason || '').trim() || !String(args?.time || '').trim()) return { applied: false, message: `bsGrowBody skipped for ${male}: reason and time are required.` };
-    return applyGrowSire(chatState, args, male);
-  }
   const female = String(args?.female || '').trim();
-  const character = chatState.characters?.[female];
-  const skip = (reason) => ({ applied: false, message: `bsGrowBody skipped for ${female || '(empty)'}: ${reason}` });
-  if (!female || !character) return skip('unknown character.');
+  if (male && female) return { applied: false, message: 'bsGrowBody skipped: give female or male, not both.' };
+  const name = male || female;
+  const kind = getPersonKind(chatState, name);
+  const skip = (reason) => ({ applied: false, message: `bsGrowBody skipped for ${name || '(empty)'}: ${reason}` });
+  if (!kind) return skip('unknown character.');
+  if (male && kind === 'egg') return skip('male must be a registered sire.');
   const reason = String(args?.reason || '').trim();
   const time = String(args?.time || '').trim();
   if (!reason || !time) return skip('reason and time are required.');
-  const base = character.profile?.base || {};
-  if (base.age == null || base.age === '' || !Number.isFinite(Number(base.age))) return skip('no recorded age; set it on the variables page first.');
-  if (base.bodyChangedAtAge == null || !Number.isFinite(Number(base.bodyChangedAtAge))) base.bodyChangedAtAge = clampNumber(base.age, 0, 99999, 0);
-  const wait = getGrowthWaitYears(base);
-  if (wait > 1e-9) {
-    return skip(`no birthday has passed since the last change (age ${Math.round(Number(base.age) * 100) / 100}, last change at ${Math.round(Number(base.bodyChangedAtAge) * 100) / 100}); next birthday in about ${Math.ceil(wait * 365)} days.`);
+  if (args.physique !== undefined && args.physique !== null) return skip('physique is not a growth field; an explicit body transformation uses bsPhysiology action=body.');
+  const given = Object.keys(args).filter((key) => !['female', 'male', 'reason', 'time'].includes(key) && args[key] !== undefined && args[key] !== null);
+  const deltas = {};
+  for (const key of given) {
+    if (!GROWTH_FIELDS.includes(key)) return skip(`unknown field ${key}.`);
+    if (kind === 'egg' && GROWTH_SIRE_FIELDS.includes(key)) return skip(`${key} needs a sire body.`);
+    if (kind === 'sire' && GROWTH_EGG_FIELDS.includes(key)) return skip(`${key} needs an egg-side body.`);
+    const value = args[key] === '' || typeof args[key] === 'boolean' ? NaN : Number(args[key]);
+    if (!Number.isFinite(value)) return skip(`${key} must be a number (a change, not a target).`);
+    if (value !== 0) deltas[key] = value;
   }
-  const delta = (key) => {
-    const value = Number(args?.[key]);
-    return Number.isFinite(value) && value !== 0 ? value : null;
-  };
+  const now = Math.max(0, Number(chatState.minutesPassed) || 0);
+  const shared = getSharedProfile(chatState, name);
+  const window = getGrowthWindow(shared.base?.bodyChangedAtMinute, now);
+  if (!window.available) return skip(`already used in this season; next available ${window.nextUnlockText}.`);
+
+  // 先全部算好，有一项不合法就整笔不动
+  const source = kind === 'sire' ? buildSireCharacter(name, chatState.sires[name]).profile.base : shared.base || {};
+  const sire = getSireRecord(chatState, name);
+  const baseline = getBodyBaseline(source);
   const changes = [];
-  for (const key of ['swordOffset', 'spermQuality']) {
-    if (args?.[key] !== undefined) return skip(`${key} is a sire field; change it with male.`);
+  const bodyPatch = {};
+  const sirePatch = {};
+  const put = (patch, key, before, after) => {
+    if (after === before) return;
+    patch[key] = after;
+    changes.push(`${key} ${before}→${after}`);
+  };
+  for (const [key, delta] of Object.entries(deltas)) {
+    if (key === 'bodySize') {
+      const size = resolveBodySize({ race: source.race, bloodline: source.bloodline, bodySize: source.bodySize });
+      if (size.kind !== 'fixed') return skip('bodySize is variable or unknown for this character.');
+      put(bodyPatch, key, size.size, clampIndividualBodySize(size.size + delta) ?? size.size);
+    } else if (['vitalityLevel', 'psyStressLevel'].includes(key)) {
+      const before = Math.round(clampNumber(source[key], 1, 7, 4));
+      put(bodyPatch, key, before, Math.round(clampNumber(before + delta, 1, 7, before)));
+    } else if (key === 'eggQuality') {
+      // 卵子品质（1.5.3）：改的是个人基准，下一轮开始掷的卵才跟着变
+      const before = normalizeEggQuality(source.eggQuality);
+      put(bodyPatch, key, before, normalizeEggQuality(before + delta));
+    } else if (key === 'swordOffset') {
+      const before = normalizeSwordOffset(sire.swordOffset);
+      put(sirePatch, key, before, normalizeSwordOffset(before + delta));
+    } else if (key === 'spermQuality') {
+      const before = normalizeSpermQuality(sire.spermQuality);
+      put(sirePatch, key, before, round2(normalizeSpermQuality(before + delta)));
+    } else put(bodyPatch, key, baseline[key], round2(clampNumber(baseline[key] + delta, 0, 100, baseline[key])));
   }
-  for (const key of ['vitalityLevel', 'psyStressLevel']) {
-    const d = delta(key);
-    if (d === null) continue;
-    const before = Math.round(clampNumber(base[key], 1, 7, 4));
-    base[key] = Math.round(clampNumber(before + d, 1, 7, before));
-    changes.push(`${key} ${before}→${base[key]}`);
-  }
-  // 卵子品质（1.5.3）：与精方的精子品质同一把尺、同一种增减；改的是个人基准，下一轮开始掷的卵才跟着变
-  const eggDelta = delta('eggQuality');
-  if (eggDelta !== null) {
-    const before = normalizeEggQuality(base.eggQuality);
-    base.eggQuality = normalizeEggQuality(before + eggDelta);
-    changes.push(`eggQuality ${before}→${base.eggQuality}`);
-  }
-  const baseline = getBodyBaseline(base);
-  for (const key of ['build', 'bust', 'hip']) {
-    const d = delta(key);
-    if (d === null) continue;
-    base[key] = Math.round(clampNumber(baseline[key] + d, 0, 100, baseline[key]) * 100) / 100;
-    changes.push(`${key} ${baseline[key]}→${base[key]}`);
-  }
-  const sizeDelta = delta('bodySize');
-  if (sizeDelta !== null) {
-    const resolved = resolveBodySize({ race: base.race, bloodline: base.bloodline, bodySize: base.bodySize });
-    if (resolved.kind === 'fixed') {
-      const nextSize = clampIndividualBodySize(resolved.size + sizeDelta);
-      if (nextSize !== null) {
-        base.bodySize = nextSize;
-        changes.push(`bodySize ${resolved.size}→${nextSize}`);
-      }
-    } else changes.push('bodySize skipped (variable or unknown size)');
-  }
-  if (changes.length === 0) return skip('give at least one non-zero change.');
-  base.bodyChangedAtAge = clampNumber(base.age, 0, 99999, 0);
-  character.profile.base = base;
-  refreshOutfitPregFit(character.profile);
+  if (!changes.length) return skip('nothing changed (all zero, or already at the limit); this season is still available.');
+  updatePersonProfile(chatState, name, (profile) => {
+    Object.assign(profile.base, bodyPatch, { bodyChangedAtMinute: now });
+    refreshOutfitPregFit(profile);
+  });
+  Object.assign(chatState.sires?.[name] && kind !== 'egg' ? chatState.sires[name] : {}, sirePatch);
   // 变化留在时间轴上：记成一条「经历」认知，不另开历史栏位
-  recordExperience(chatState, { female, action: 'cognition', time, method: 'experience', content: `身材变化：${reason}` }, sourceId);
-  return { applied: true, message: `bsGrowBody applied for ${female}: ${changes.join(', ')}.` };
+  runRecordExperience(chatState, { female: name, action: 'cognition', time, method: 'experience', content: `身材变化：${reason}` }, sourceId);
+  const next = getGrowthWindow(now, now);
+  return { applied: true, message: `bsGrowBody applied for ${name}: ${changes.join(', ')}. Used for this season; next available ${next.nextUnlockText}.` };
 }
 
 /**
@@ -1016,7 +949,7 @@ function refreshOutfitPregFit(profile) {
   const showing = hasBodyGrowthStage(stage)
     ? getEffectiveShowingFactor(getShowingFactor({
       sigma: getBodySizeSigma(profile?.base),
-      vitalityLevel: profile?.base?.vitalityLevel,
+      muscle: body.muscle,
       build: body.build,
       bust: body.bust,
       births: (Number(experience.naturalBirthExperience) || 0) + (Number(experience.surgicalBirthExperience) || 0),
@@ -2537,7 +2470,6 @@ function processPooledConception(profile, tick, notify, name) {
   const startingSexDays = base.latestSexDays;
   const eventRandom = (role) => pooledFetusRandom(base.spermPool.seed, role);
   const phaseChange = (p, { from, to, atMinute }) => {
-    const previousCycle = Number(p.cognitionCycle) || 0;
     // 假孕入口仍使用到这一事件为止的近期接触，不让整段末态倒灌回过去。
     if (startingSexDays >= 0) {
       const fullDays = Math.floor(((Number(runtime.dayCarryMinutes) || 0) + atMinute - startMinute) / 1440);
@@ -2587,7 +2519,6 @@ function processPooledConception(profile, tick, notify, name) {
     const cooldown = p.cooldown || {};
     p.cooldown = { ...cooldown, ...nextOrgasmOvulationCooldown(stage, cooldown),
       naturalOvulationUsed: shouldResetNaturalOvulation(stage) ? false : Boolean(cooldown.naturalOvulationUsed) };
-    syncPsychologyLifecycle(p, from, (Number(p.cognitionCycle) || 0) !== previousCycle);
     invalidatePooledSegment(p.base);
     projectPooledSperms(p.base);
     return stage;
@@ -2617,7 +2548,6 @@ function processPooledConception(profile, tick, notify, name) {
         p.pregnant.pregnantDays = initial.speed > 0 ? initial.days / initial.speed
           : getImplantationDays(p) + getObstetricPregnancyOffsetDays(p);
         p.experience = { ...(p.experience || {}), pregnantExperience: clampNumber(p.experience?.pregnantExperience, 0, 999, 0) + 1 };
-        syncPsychologyLifecycle(p, '卵泡期');
         setVisualCue(p, 'implantation');
         notify.firstly = `${name}的受精卵著床，进入了胚前期`;
       }
@@ -2868,8 +2798,7 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
     fetus.tags = sanitizeFetusTagList([...(fetus.tags || []), 'diapause']);
     if (action === 'pseudo') {
       // 假孕成真（1.6.4）：她本来就以为怀上了，身体也在装；醒来的胚胎直接着床，没着上就照旧假孕。
-      // 着床会把孕期心理当成从周期进来而重开一轮，假孕时已经是孕期那一侧，照原样留着
-      const psychology = profile.psychology ? cloneValue(profile.psychology) : null;
+      // 本胎心情沿用同一个识别码，照原样继续
       pregnant.fetuses = [fetus]; ensureEmbryoMetadata(pregnant);
       pregnant.fetusesCount = 1;
       notify.secondly = joinNotifyParts(notify.secondly, `${name}体内沉睡的胚胎在假孕中醒了，开始着床（假孕可能成真，系统结算，不代表角色知情）`);
@@ -2879,7 +2808,6 @@ function wakeDormantEmbryos(profile, nowMinute, { implant, notify, name } = {}) 
         if (pregnant.pseudoKey) pregnant.pregnancyKey = pregnant.pseudoKey;
         clearPseudoPregnancy(pregnant);
       }
-      if (psychology && isTruePregnancyStage(base.stage)) profile.psychology = psychology;
       continue;
     }
     if (action === 'implant') {
@@ -4325,7 +4253,9 @@ function beginNeedClock(profile, tick, before, spans) {
   const pastMinutes = Math.max(0, hours > 0 ? start - from : leftover - (end - start));
   const carry = profile.needRateCarry;
   const pieces = [];
-  if (pastMinutes > 1e-6) {
+  // 需求免疫期间的零头不补算（1.8.3）：解除后第一个整点只算解除之后的分钟
+  if (pastMinutes > 1e-6 && carry?.skip) pieces.push({ from: start - pastMinutes, to: start, speed: 0, boons: Object.fromEntries(HOLDABLE_NEEDS.map((key) => [key, 0])) });
+  else if (pastMinutes > 1e-6) {
     const valid = carry && Math.abs(Number(carry.minutes) - pastMinutes) < 0.01;
     pieces.push({ from: start - pastMinutes, to: start, speed: valid ? Number(carry.speed) : 1, boons: (valid && carry.boons) || {} });
   }
@@ -4353,6 +4283,10 @@ function beginNeedClock(profile, tick, before, spans) {
   tick.needClock = { from, to, pieces };
   // 剩下的零头留给下一次
   delete profile.needRateCarry;
+  if (profile.immune?.metabolism) {
+    profile.needRateCarry = { skip: true };
+    return;
+  }
   const restFrom = end - leftover;
   if (leftover > 1e-6) {
     const speed = integrateNeedRate(tick.needClock, 'food', restFrom, end) / leftover;
@@ -4635,7 +4569,7 @@ function applyHoldingStep(profile, minute, female) {
       continue;
     }
     if (!Number.isFinite(Number(entry.breakAt)) || minute < Number(entry.breakAt)) continue;
-    applyHoldingBreak(profile, key, female);
+    applyHoldingBreak(profile, key, female, minute);
     // 撑不住就是没忍住：失禁、睡着、溢奶、暴走都已经把那一项解掉了，忍着跟着放开（实测：追踪模型看到失禁仍续标忍着、再加尿意）
     if (BREAK_RELEASES_HOLD.has(key)) {
       delete holding[key];
@@ -4655,8 +4589,12 @@ function applyHoldingStep(profile, minute, female) {
   if (profile?.metabolism?.holding && !Object.keys(holding).length) delete profile.metabolism.holding;
 }
 
-function raisePsyStress(profile, amount) {
+/** 时间推进中途情压变了：先把这个人的精方存量用旧倍率结清到那一刻（passTimeMinutes 期间才有） */
+let settleReserveMidway = null;
+
+function raisePsyStress(profile, amount, female = '', minute = null) {
   const base = profile.base || {};
+  if (minute !== null) settleReserveMidway?.(female, minute, base);
   const cap = Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2);
   base.psyStress = clampNumber((Number(base.psyStress) || 0) + amount, 0, cap, base.psyStress || 0);
 }
@@ -4665,7 +4603,7 @@ function raisePsyStress(profile, amount) {
 const STOOL_PAIN_STRESS = 3;
 
 /** 撑不住的系统事件：写成不由自主的身体反应（主模型不必替谁决定什么） */
-function applyHoldingBreak(profile, key, female) {
+function applyHoldingBreak(profile, key, female, minute = null) {
   const metabolism = profile.metabolism || {};
   const cap = (pool) => (POOL_PARENT[pool] ? getPoolCap(profile, pool) : getMetabolismCap(profile, pool));
   let message = '';
@@ -4681,7 +4619,7 @@ function applyHoldingBreak(profile, key, female) {
     relieveNeeds(profile, { sleep: 0.5 * cap('sleep') });
     message = `${female}撑不住，睡着了`;
   } else if (key === 'food' || key === 'thirst') {
-    raisePsyStress(profile, 10);
+    raisePsyStress(profile, 10, female, minute);
     message = key === 'food' ? `${female}饿得头晕眼花、手脚发软` : `${female}渴得嘴唇干裂、一阵阵发晕`;
   } else if (key === 'milk') {
     relieveNeeds(profile, { milk: 0.5 * cap('milk') });
@@ -4690,7 +4628,7 @@ function applyHoldingBreak(profile, key, female) {
   } else if (key === 'flux') {
     const flux = Number(metabolism.flux) || 0;
     metabolism.flux = Math.sign(flux) * Math.min(Math.abs(flux), 5);
-    raisePsyStress(profile, 10);
+    raisePsyStress(profile, 10, female, minute);
     message = flux >= 0 ? `${female}压不住正极需求，失控暴走了` : `${female}压不住负极需求，彻底枯竭了`;
   }
   syncNeedTotals(profile);
@@ -4733,8 +4671,8 @@ export function setNeedHolding(profile, { needs, reason = '', release = false, s
  * 每轮追踪开始时把剧情标的先记成待续；这一轮模型又给了 hold 就续上。玩家手动标的不受影响。
  */
 function markStoryHoldsStale(chatState) {
-  for (const character of Object.values(chatState?.characters || {})) {
-    for (const entry of Object.values(getHolding(character?.profile))) {
+  for (const { profile } of listSharedProfiles(chatState)) {
+    for (const entry of Object.values(getHolding(profile))) {
       if (entry && typeof entry === 'object' && entry.source === 'story') entry.stale = true;
     }
   }
@@ -4743,8 +4681,7 @@ function markStoryHoldsStale(chatState) {
 /** 这一轮结束：推进了时间却没再标的剧情忍着就放开（她已经能处理了）；没推进时间就照旧留着。回传放开的「名字:需求」 */
 function expireStaleStoryHolds(chatState, timePassed) {
   const released = [];
-  for (const [name, character] of Object.entries(chatState?.characters || {})) {
-    const profile = character?.profile;
+  for (const { name, profile } of listSharedProfiles(chatState)) {
     const holding = getHolding(profile);
     for (const [key, entry] of Object.entries(holding)) {
       if (!entry?.stale) continue;
@@ -4838,6 +4775,8 @@ export function getLibidoCap(profile) {
   const progress = Math.max(0, Math.min(10, months)) / 10;
   return applyAtonyToCap(profile, Math.round(100 + (150 - 100) * progress), 100);
 }
+
+setLibidoCapResolver(getLibidoCap);
 
 export function getUterinePressureCap(profile) {
   const stage = profile?.base?.stage;
@@ -5488,7 +5427,7 @@ function takeBodySnapshot(profile) {
   const body = getCurrentBody(profile);
   return {
     build: Math.round(Number(body.build) || 0),
-    buildText: getBuildText(body.build, profile.base?.vitalityLevel),
+    buildText: getBuildText(body.build, body.muscle),
     bust: Math.round(Number(body.bust) || 0),
     cup: hasHumanFigure(profile.base) ? getCupLabel(body.bust) : '',
     hip: Math.round(Number(body.hip) || 0),
@@ -5734,10 +5673,19 @@ export function updateNarrativeCues(chatState, floor = 0) {
   const pace = { ...(director.pace || {}) };
   const cues = [];
   const routine = [];
-  for (const [name, character] of Object.entries(chatState.characters || {})) {
+  // 纯精方（1.8.3）没有产程、经前与孕期变化，只有事件与需求；种族从精方档案补进来看，需求数值是正本
+  const sires = Object.entries(chatState.sires || {}).filter(([name]) => !Object.hasOwn(chatState.characters || {}, name)).map(([name, record]) => {
+    const live = getSharedProfile(chatState, name);
+    const { profile } = buildSireCharacter(name, record);
+    profile.metabolism = live.metabolism;
+    if (profile.base.isHere !== false) for (const text of live.base.narrativeEvents || []) cues.push(`${BREAK_CUE_PREFIX}${text}`);
+    delete live.base.narrativeEvents;
+    return [name, { initialized: true, sire: true, profile }];
+  });
+  for (const [name, character] of [...Object.entries(chatState.characters || {}), ...sires]) {
     const profile = character?.profile;
     // 系统结算的事件（1.6.7：破水、生产、流产、分娩前兆、月经来潮）：不看代谢，在场就给，给一次就清
-    if (character?.initialized && profile?.base) {
+    if (character?.initialized && !character.sire && profile?.base) {
       const events = Array.isArray(profile.base.narrativeEvents) ? profile.base.narrativeEvents : [];
       const here = profile.base.isHere !== false;
       if (here) for (const text of events) cues.push(`${BREAK_CUE_PREFIX}${text}`);
@@ -5887,7 +5835,6 @@ function endEmbryonicPregnancyAsMenses(profile, runtime) {
   const cooldown = profile.cooldown || {};
   profile.cooldown = { ...cooldown, ...nextOrgasmOvulationCooldown('月经期', cooldown),
     naturalOvulationUsed: shouldResetNaturalOvulation('月经期') ? false : Boolean(cooldown.naturalOvulationUsed) };
-  syncPsychologyLifecycle(profile, previousStage, true);
 }
 
 function applyFetalHealthCrisis(profile, runtime, female) {
@@ -12046,9 +11993,8 @@ function advanceSireTransforming(chatState, nowMinutes) {
     if (record.kind === 'body') {
       const { transforming: _done, ...rest } = sire;
       chatState.sires[name] = normalizeSireRecord(rest, Number(nowMinutes) || 0);
-      // 长回子宫后才有卵方档可以接提示（1.6.7）；纯精方的提示没处给
       const text = completeBodyTransform(chatState, name, record);
-      noteNarrativeEvent(chatState.characters?.[name]?.profile, `转化完成了：${text}`);
+      noteNarrativeEvent(getSharedProfile(chatState, name), `转化完成了：${text}`);
       continue;
     }
     delete record.body;
@@ -12073,8 +12019,8 @@ const LOSE_WOMB_BLOCKED_STAGES = new Set([...PREGNANCY_STAGES, '产兆前驱', .
  * 两样都没有的身体不追踪，所以只剩一样时不能再失去它。
  */
 function applyBodyTransform(chatState, name, args, skip) {
-  const body = String(args.body);
-  if (!BODY_TRANSFORMS.includes(body)) return skip(`body 只能是 ${BODY_TRANSFORMS.join('／')}。`);
+  const body = args.body === undefined || args.body === null || args.body === '' ? null : String(args.body);
+  if (body !== null && !BODY_TRANSFORMS.includes(body)) return skip(`body 只能是 ${BODY_TRANSFORMS.join('／')}。`);
   const time = typeof args?.time === 'string' ? args.time.trim() : '';
   const content = typeof args?.content === 'string' ? args.content.trim() : '';
   if (!time) return skip('time is required.');
@@ -12084,6 +12030,10 @@ function applyBodyTransform(chatState, name, args, skip) {
   const egg = chatState.characters?.[name] || null;
   const sire = chatState.sires && Object.prototype.hasOwnProperty.call(chatState.sires, name) ? chatState.sires[name] : null;
   if (!egg && !sire) return skip('unknown character.');
+  // 体态目标（1.8.3）：转化后的数值，不是增减量；不看季节、也不动 bsGrowBody 的次数
+  const { targets, error } = readBodyTargets(args, resolveBodySize(egg?.profile?.base || sire).kind === 'fixed');
+  if (error) return skip(error);
+  if (!body && !targets) return skip(`body 或体态目标（${BODY_TARGET_KEYS.join('、')}）至少给一项。`);
   if (body === 'gainSword' && !egg) return skip(`${name}只有精方档，本来就有阴茎。`);
   if (body === 'gainSword' && sire) return skip(`${name}已经有阴茎（扶她）。`);
   if (body === 'loseSword' && !sire) return skip(`${name}没有阴茎。`);
@@ -12096,7 +12046,7 @@ function applyBodyTransform(chatState, name, args, skip) {
     if (LOSE_WOMB_BLOCKED_STAGES.has(stage)) return skip(`${stage}中不能失去子宫，等恢复到月经周期再说。`);
   }
   // 转化中挂在有子宫的那份；纯精方长子宫时挂在精方档
-  const holder = body === 'gainWomb' ? sire : egg.profile?.base;
+  const holder = egg ? egg.profile?.base : sire;
   if (holder?.transforming) return skip(`${name}正在转化（${describeDerivedTransform(holder.transforming)}），等这次完成再转。`);
   const minutesPassed = Math.max(0, Number(chatState.minutesPassed) || 0);
   // 长出子宫时的外口布局（1.6.0）：孕夫的两种，或这个种族注册时可选的范围
@@ -12107,10 +12057,10 @@ function applyBodyTransform(chatState, name, args, skip) {
     if (!allowed.includes(String(args.outletLayout))) return skip(`outletLayout 只能是 ${[...new Set(allowed)].join('／')}。`);
     outletLayout = String(args.outletLayout);
   }
-  const record = buildDerivedTransformRecord({ time, kind: 'body', body, partner: args?.partner, content, minutesPassed, outletLayout });
+  const record = buildDerivedTransformRecord({ time, kind: 'body', body, targets, partner: args?.partner, content, minutesPassed, outletLayout });
   if (hours > 0) {
     const transforming = { ...record, startedMinutes: minutesPassed, hours, untilMinutes: minutesPassed + hours * 60 };
-    if (body === 'gainWomb') chatState.sires[name] = normalizeSireRecord({ ...sire, transforming }, minutesPassed);
+    if (!egg) chatState.sires[name] = normalizeSireRecord({ ...sire, transforming }, minutesPassed);
     else {
       const next = cloneValue(egg);
       next.profile.base.transforming = transforming;
@@ -12121,13 +12071,24 @@ function applyBodyTransform(chatState, name, args, skip) {
   return { applied: true, message: `${completeBodyTransform(chatState, name, record)}。` };
 }
 
+/** 套用体态目标：只改有指定的，其余保留此刻的值；不动季度次数 */
+function applyBodyTargets(chatState, name, targets) {
+  updatePersonProfile(chatState, name, (profile) => {
+    Object.assign(profile.base, targets);
+    refreshOutfitPregFit(profile);
+  });
+}
+
 /** 身体转化完成：建立、停用或恢复卵方／精方档，经历记在两边都看得到的那份 */
 function completeBodyTransform(chatState, name, record) {
   const dormant = getDormant(chatState);
   const minutesPassed = Math.max(0, Number(chatState.minutesPassed) || 0);
   const logOn = (target) => { if (target) target.derivedTransforms = normalizeDerivedTransformLog([...(target.derivedTransforms || []), record]); };
+  // 体态先换，再动器官：建立或停用档案时带走的就是新的身体
+  if (record.targets) applyBodyTargets(chatState, name, record.targets);
   const egg = chatState.characters?.[name];
-  if (record.body === 'gainSword' && egg) {
+  if (!record.body) logOn(egg ? egg.profile : chatState.sires?.[name]);
+  else if (record.body === 'gainSword' && egg) {
     const base = egg.profile.base || {};
     if (dormant.sires[name]) {
       chatState.sires[name] = normalizeSireRecord({ ...dormant.sires[name], isHere: base.isHere !== false }, minutesPassed);
@@ -12145,22 +12106,10 @@ function completeBodyTransform(chatState, name, record) {
     if (egg?.profile?.base && ['anal', 'penile'].includes(egg.profile.base.outletLayout)) delete egg.profile.base.outletLayout;
     logOn(egg?.profile);
   } else if (record.body === 'loseWomb' && egg) {
-    // 扶她失去子宫：精方档补回种族、年龄等（扶她时只存精子品质），卵方档停用；子宫里的精液与卵清掉
-    const profile = egg.profile;
+    // 扶她失去子宫：精方档补回种族、年龄等与共用资料，卵方档停用；子宫里的精液与卵清掉
+    const { profile } = egg;
     const base = profile.base || {};
-    const sire = chatState.sires[name];
-    chatState.sires[name] = normalizeSireRecord({
-      ...sire,
-      race: base.race, bloodline: base.bloodline, bloodlineSource: base.bloodlineSource, derivedType: base.derivedType || null,
-      age: base.age, bodySize: base.bodySize, isHere: base.isHere !== false,
-      descriptions: { normalDescription: profile.descriptions?.normalDescription || [] },
-      talents: profile.talents || [], skills: profile.skills || [],
-      // 最近对象与关系跟着人走（1.8.1）；插入方的初次本来就在精方档案
-      latestSexPartner: profile.experience?.latestSexPartner,
-      emotionalMates: profile.experience?.emotionalMates,
-      marriageMates: profile.experience?.marriageMates,
-      envHeat: profile.envHeat, envHeatUntilMinute: profile.envHeatUntilMinute,
-    }, minutesPassed);
+    moveSharedToSire(chatState, name);
     delete profile.envHeat;
     delete profile.envHeatUntilMinute;
     logOn(chatState.sires[name]);
@@ -12177,6 +12126,12 @@ function completeBodyTransform(chatState, name, record) {
       const restored = dormant.characters[name];
       delete dormant.characters[name];
       Object.assign(restored.profile.base, { stage: '卵泡期', days: 0, sperms: [], eggs: 0, fertilizationDays: 0, isHere: sire.isHere !== false, derivedType: sire.derivedType || null, ...(sire.age !== null && sire.age !== undefined ? { age: sire.age } : {}) });
+      // 停用期间身体、衣柜、日记与心情都记在精方那份，换回来时以那份为准
+      if (sire.profile) applySharedProfile(restored, sire.profile);
+      restored.profile.talents = sire.talents || restored.profile.talents;
+      restored.profile.skills = sire.skills || restored.profile.skills;
+      restored.profile.base.bodySize = sire.bodySize;
+      if (sire.descriptions?.normalDescription?.length) restored.profile.descriptions = { ...(restored.profile.descriptions || {}), normalDescription: sire.descriptions.normalDescription };
       chatState.characters[name] = restored;
     } else {
       applyRegistryResult(chatState, {
@@ -12185,7 +12140,7 @@ function completeBodyTransform(chatState, name, record) {
           base: { race: sire.race, bloodline: sire.bloodline, bloodlineSource: sire.bloodlineSource, derivedType: sire.derivedType || null, age: sire.age, bodySize: sire.bodySize, isHere: sire.isHere !== false },
           descriptions: { normalDescription: sire.descriptions?.normalDescription || [] },
         },
-      }, { allowBreedingPsychology: false, useGestationModifier: false });
+      }, { useGestationModifier: false });
       const created = chatState.characters[name];
       if (created) {
         Object.assign(created.profile.base, { stage: '卵泡期', days: 0 });
@@ -12215,7 +12170,7 @@ function completeBodyTransform(chatState, name, record) {
     pruneFutaSireRecord(chatState, name);
   }
   const text = `${name}${describeDerivedTransform(record)}`;
-  const holder = chatState.characters?.[name]?.profile;
+  const holder = getSharedProfile(chatState, name);
   if (holder) holder.notify = { ...(holder.notify || {}), secondly: text };
   return text;
 }
@@ -13324,8 +13279,6 @@ function applyTimeToCharacter(character, tick) {
     restorePregnancyPhysiology(profile, next.runtime || {});
   }
 
-  if (stage !== base.stage) syncPsychologyLifecycle({ ...profile, base: { ...base, stage } }, base.stage);
-
   profile.base = {
     ...base,
     stage,
@@ -13513,15 +13466,14 @@ function passTimeSplitAtWakes(chatState, totalMinutes, diaryEnabled) {
 }
 
 function snapshotNotifies(chatState) {
-  return Object.fromEntries(Object.entries(chatState.characters || {})
-    .map(([name, character]) => [name, { ...(character?.profile?.notify || {}) }]));
+  return Object.fromEntries(listSharedProfiles(chatState).map(({ name, profile }) => [name, { ...(profile.notify || {}) }]));
 }
 
 /** 切段推进时，前一段的通知接到后一段（同句去重；每栏只留最近几句，跳几个月不会堆成一长串） */
 const CARRIED_NOTIFY_MAX_PARTS = 8;
 function mergeCarriedNotifies(chatState, carried) {
   for (const [name, earlier] of Object.entries(carried)) {
-    const profile = chatState.characters?.[name]?.profile;
+    const profile = getSharedProfile(chatState, name);
     if (!profile) continue;
     const notify = profile.notify || (profile.notify = {});
     for (const key of ['firstly', 'secondly', 'thirdly']) {
@@ -13547,7 +13499,9 @@ function nextOnsetStepMinutes(chatState, remaining) {
   const now = Math.max(0, Number(chatState.minutesPassed) || 0);
   const profiles = Object.values(chatState.characters || {}).map((character) => character?.profile)
     .filter((profile) => profile && !String(profile.base?.wombReturnHost || '').trim());
-  const expiry = Math.min(Infinity, ...profiles.map((profile) => getNextSpeedExpiry(profile, now))) - now;
+  // 纯精方的需求状态同样切段（1.8.3）
+  const sireProfiles = Object.entries(chatState.sires || {}).filter(([name]) => getPersonKind(chatState, name) === 'sire').map(([, record]) => record?.profile);
+  const expiry = Math.min(Infinity, ...[...profiles, ...sireProfiles].map((profile) => getNextSpeedExpiry(profile, now))) - now;
   const fastest = Math.max(0, ...profiles.filter((profile) => PREGNANCY_STAGES.includes(profile.base?.stage)).map(getGestationEffectiveSpeed));
   const fast = fastest > FAST_GESTATION_SPEED ? Math.max(1, Math.floor(FAST_GESTATION_STEP_DAYS / fastest * 1440)) : Infinity;
   // 局部环境到期、孵化者的衣物取样（1.8.2）：恰好停在那一刻，前后各用各的冷热
@@ -13599,7 +13553,46 @@ function passTimeSteppedForOnset(chatState, totalMinutes, diaryEnabled) {
   };
 }
 
+/** 纯精方的时间（1.8.3）：需求、自理与忍耐、隔天提醒。活力、情压、性欲不会自己变；年龄与转化另算 */
+function advanceSireLives(chatState, totalMinutes, diaryEnabled) {
+  const nowMinutes = Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes;
+  for (const name of Object.keys(chatState.sires || {})) {
+    if (getPersonKind(chatState, name) !== 'sire') continue;
+    const character = buildSireCharacter(name, chatState.sires[name]);
+    const { profile } = character;
+    const tick = { ...buildTimeTick(character, totalMinutes), nowMinutes, selfCare: chatState.narrativeDensity !== 'immersive', characterName: name };
+    profile.notify = { firstly: '', secondly: '', thirdly: '' };
+    // 推进已在到期那一刻切段：开头拿掉早就过期的，恰好到这一段结尾的结算完再拿掉
+    noteExpiredSpeedStates(profile, name, nowMinutes - totalMinutes);
+    beginNeedClock(profile, tick, { boon: null, speed: getNeedSpeed(profile) }, []);
+    if (!profile.immune.metabolism) {
+      if (profile.base.isHere !== false || hasHeldNeeds(profile)) applyPassiveMetabolism(profile, tick);
+      else if (tick.passedHours >= ROUTINE_SKIP_HOURS) settleRoutineNeeds(profile, tick.passedHours, tick, { accrued: false });
+      applyMetabolismCapacityLimits(profile);
+    }
+    applyNaturalMetabolismRecovery(profile, tick);
+    if (!profile.immune.metabolism) updateAdvisoryNotify(profile, name);
+    if (tick.passedDays > 0 && diaryEnabled) appendNotifyReminder(profile.notify, DIARY_REMINDER);
+    noteExpiredSpeedStates(profile, name, nowMinutes);
+    character.runtime = { ...character.runtime, ...tick.nextRuntime };
+    writeSireCharacter(chatState.sires[name], character);
+  }
+}
+
 function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, routineMinutes) {
+  const vitals = captureSireVitals(chatState);
+  settleReserveMidway = (name, minute, base) => {
+    settleSireReserve(chatState, name, { minutesPassed: minute, vitalBase: base });
+    delete vitals[name];
+  };
+  try {
+    return runPassTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, routineMinutes, vitals);
+  } finally {
+    settleReserveMidway = null;
+  }
+}
+
+function runPassTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, routineMinutes, vitals) {
   const dueBodyTransforms = [];
   const pooledEvents = [];
   const stageSpans = Object.create(null);
@@ -13660,11 +13653,14 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, r
     stageSpans[name] = tick.stageSpans;
   }
   transferProviderChildren(chatState);
+  advanceSireLives(chatState, totalMinutes, diaryEnabled);
+  // 产程耗掉活力等：这一段照变动前的恢复速度结清，之后才用新的
+  settleChangedReserves(chatState, vitals, { minutesPassed: Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes });
   advanceSireAges(chatState, totalMinutes / 1440);
   advanceSireTransforming(chatState, Math.max(0, Number(chatState.minutesPassed) || 0) + totalMinutes);
   for (const [who, record] of dueBodyTransforms) {
     const text = completeBodyTransform(chatState, who, record);
-    noteNarrativeEvent(chatState.characters?.[who]?.profile, `转化完成了：${text}`);
+    noteNarrativeEvent(getSharedProfile(chatState, who), `转化完成了：${text}`);
   }
   const elapsedMinutes = totalMinutes;
   const previousMinutes = Math.max(0, Number(chatState.minutesPassed) || 0);
@@ -13673,6 +13669,8 @@ function passTimeMinutes(chatState, totalMinutes, diaryEnabled, finishRoutine, r
   reconcilePouchCare(chatState);
   advancePregnancyViews(chatState, totalMinutes);
   settlePregnancyViews(chatState);
+  // 每一段都对一次：假孕成真又在同一次推进里结束，才不会记成假孕
+  for (const character of Object.values(chatState.characters || {})) syncPregnancyMood(character.profile, chatState.minutesPassed);
   settleCouvade(chatState, { spans: stageSpans, listOwn: listActiveSymptomEntries });
   pooledEvents.sort((a, b) => a.minute - b.minute || a.female.localeCompare(b.female) || String(a.eggId).localeCompare(String(b.eggId)));
   return { applied: true,
@@ -13689,21 +13687,17 @@ function setEnvHeat(chatState, name, heat) {
   return heat === 'season' ? `${name}身边的冷热改回跟季节（现在${SEASON_HEATS[getSeasonHeat(now)]}）` : `${name}身边${SEASON_HEATS[heat]}，到下一个故事午夜为止`;
 }
 
-function applyCharacterStatus(chatState, args) {
+function applyCharacterStatus(chatState, args, kind = 'egg') {
   const female = String(args?.female || '').trim();
-  const male = String(args?.male || '').trim();
   const options = args?.options && typeof args.options === 'object' ? args.options : {};
   const envGiven = options.envHeat !== undefined && options.envHeat !== null;
+  const pureSire = kind === 'sire';
   const reject = (reason) => ({ applied: false, message: `bsUpdateCharacterStatus skipped: ${reason}` });
-  if (female && male) return reject('female 与 male 只能给一个。');
   if (envGiven && ![...HEAT_CHOICES, 'season'].includes(options.envHeat)) return reject(`envHeat 必须是 ${[...HEAT_CHOICES, 'season'].join('、')}。`);
-  if (male) {
-    if (!getEnvRecord(chatState, male)) return reject(`${male}不在追踪名单里。`);
-    if (!envGiven || Object.keys(options).length !== 1) return reject('male 只能给 options.envHeat。');
-    return { applied: true, message: `bsUpdateCharacterStatus applied to ${male}: ${setEnvHeat(chatState, male, options.envHeat)}。` };
-  }
   const character = chatState.characters?.[female];
   if (!female || !character) return { applied: false, message: `bsUpdateCharacterStatus skipped: unknown character ${female || '(empty)'}.` };
+
+  if (pureSire && options.uterinePressure !== undefined) return reject(`${female}是精方，没有宫压。`);
 
   const next = cloneValue(character);
   const base = next.profile?.base || {};
@@ -13748,14 +13742,15 @@ function applyCharacterStatus(chatState, args) {
   applyDerivedMetabolismExemptions(profile);
 
   next.profile.base = base;
-  const ovulationSettled = maybeTriggerOrgasmOvulation(next, { minutesPassed: Number(chatState.minutesPassed) || 0, reproductiveSettings: chatState.reproductiveSettings });
+  const ovulationSettled = !pureSire && maybeTriggerOrgasmOvulation(next, { minutesPassed: Number(chatState.minutesPassed) || 0, reproductiveSettings: chatState.reproductiveSettings });
   // 冷却中、不排卵的物种或假孕：没有排卵结算，高潮本身仍让性欲归零，不能停在上限像持续发情
   if (orgasm && !ovulationSettled) {
     next.profile.base.libido = 0;
     next.profile.notify = { ...(next.profile.notify || {}), secondly: `${female}达到高潮，性欲归零` };
   }
   chatState.characters[female] = next;
-  const env = envGiven ? `: ${setEnvHeat(chatState, female, options.envHeat)}。` : '.';
+  // 纯精方的局部环境记在精方档案，由呼叫端（applyPersonTool）写
+  const env = envGiven && !pureSire ? `: ${setEnvHeat(chatState, female, options.envHeat)}。` : '.';
   return { applied: true, message: `bsUpdateCharacterStatus applied to ${female}${env}` };
 }
 
@@ -14054,11 +14049,14 @@ function applyRegisterSkillDefinition(chatState, args) {
 
 const FETAL_TALENT_TRANSFER_STAGES = new Set(['孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程']);
 
-function applyTrainSkill(chatState, args) {
+function applyTrainSkill(chatState, args, kind = 'egg') {
   const female = String(args?.female || '').trim();
   const character = chatState.characters?.[female];
   if (!female || !character) return { applied: false, message: `bsTrainSkill skipped: unknown character ${female || '(empty)'}.` };
 
+  // 适用身体（1.4.2）：有卵方档才有子宫；有精方档（纯精方、扶她）才有阴茎
+  const body = { hasWomb: kind !== 'sire', hasSword: kind === 'sire' || hasSireBody(chatState, female) };
+  const lacks = (need) => (need === 'womb' ? `needs a womb (body=womb) and ${female} has none` : `needs a penis (body=sword) and ${female} has none`);
   // 1.5.0：登记技能併进训练——图鉴没有的新技能同一次调用给 define，skill 当名称；已有同名就直接沿用
   let definedNote = '';
   if (args?.define && typeof args.define === 'object' && !resolveSkillDefinition(chatState.skillCatalog, args?.skill)) {
@@ -14068,7 +14066,7 @@ function applyTrainSkill(chatState, args) {
       : args?.talentExp !== undefined ? 'character talents are read-only to LLM tools; remove talentExp'
         : (!Number.isInteger(preExp) || preExp < 0 || preExp > 1000000) ? 'skillExp must be an integer from 0 to 1000000'
           : args?.awaken !== true ? `${String(args?.skill ?? '')} is new, so pass awaken=true only when the story triggers awakening`
-            : !canBodyHaveSkill({ body: args.define.body }, { hasWomb: true, hasSword: hasSireBody(chatState, female) }) ? `body=${args.define.body} needs a penis and ${female} is not a futa`
+            : !canBodyHaveSkill({ body: args.define.body }, body) ? `the new skill ${lacks(args.define.body)}`
               : '';
     if (preReject) return { applied: false, message: `bsTrainSkill skipped for ${female}: ${preReject}; skill not registered.` };
     const registered = applyRegisterSkillDefinition(chatState, { name: args.skill, description: args.define.description, body: args.define.body });
@@ -14080,9 +14078,8 @@ function applyTrainSkill(chatState, args) {
   const reason = String(args?.reason || '').trim();
   const skillExp = Number(args?.skillExp);
   if (!definition) return { applied: false, message: `bsTrainSkill skipped for ${female}: skill is not registered in skill_catalog.` };
-  // 适用身体（1.4.2）：卵方都有子宫；同名也是精方（扶她）才有阴茎
-  if (!canBodyHaveSkill(definition, { hasWomb: true, hasSword: hasSireBody(chatState, female) })) {
-    return { applied: false, message: `bsTrainSkill skipped for ${female}: ${definition.name} needs a penis (body=sword) and ${female} is not a futa.` };
+  if (!canBodyHaveSkill(definition, body)) {
+    return { applied: false, message: `bsTrainSkill skipped for ${female}: ${definition.name} ${lacks(definition.body)}.` };
   }
   if (!reason) return { applied: false, message: `bsTrainSkill skipped for ${female}: training reason is required.` };
   if (args?.talentExp !== undefined) {
@@ -14168,58 +14165,6 @@ function applyTrainSkill(chatState, args) {
     message: `bsTrainSkill applied to ${female}: ${definition.name} Lv${skill.level}, EXP ${skill.exp}/${skill.level >= 10 ? 0 : requiredExp(skill.level)}${awakened ? '; awakened' : ''}${inheritedFetusIndex >= 0 ? `; fetus #${inheritedFetusIndex + 1} selected${inheritedExp !== 0 ? `, inherited EXP ${inheritedExp}` : ', no inherited EXP'}` : ''}.${definedNote}`,
     ...(levelUpNotify ? { notify: levelUpNotify } : {}),
   };
-}
-
-/** 认知纪录附带的心理变化：每轴一个程度，轻微 2、明显 5、严重 10 点 */
-const PSY_SHIFT_POINTS = Object.freeze({ slight: 2, significant: 5, severe: 10 });
-
-/**
- * 在 profile 上套用一条认知附带的心理变化（recordExperience 的 shiftPsychology）。
- * 只动当前这一侧的三轴；同一轴同一个故事日只算一次；未推演、推演中或产后恢复不动。
- * 回归期算妊娠侧：写进 mens 的资料会在转入妊娠满 7 天时被清掉，等于白写。
- */
-function shiftCognitionPsychology(profile, shifts, today, records) {
-  if (!hasBreedingPsychology(profile)) return { effects: {}, notes: ['还没有推演繁育心理'] };
-  const psychology = profile.psychology || {};
-  const stage = String(profile.base?.stage || '');
-  if (stage === '产后恢复' || psychology.pendingSide) return { effects: {}, notes: ['这一侧的心理还在推演'] };
-  const isPregnancySide = PREGNANCY_STAGES.includes(stage) || stage === '假孕期' || stage === '产兆前驱' || stage === WOMB_RETURN_STAGE || LABOR_STAGES.includes(stage);
-  const side = isPregnancySide ? 'preg' : 'mens';
-  const fieldConfig = side === 'preg' ? PSY_PREG_FIELDS : PSY_MENS_FIELDS;
-  const boolFieldConfig = side === 'preg' ? PSY_PREG_BOOL_FIELDS : PSY_MENS_BOOL_FIELDS;
-  const stageProfiles = normalizePsychologyStageProfiles(psychology.stageProfiles);
-  const target = normalizePsychologyGroup(psychology[side], fieldConfig, { booleanFields: boolFieldConfig, stageProfiles: stageProfiles[side] });
-  const effects = {};
-  const notes = [];
-  for (const [field, change] of Object.entries(shifts || {})) {
-    const label = PSY_AXIS_LABELS[field] || field;
-    if (!Object.hasOwn(fieldConfig, field)) {
-      notes.push(`${label}不属于目前的${side === 'preg' ? '妊娠' : '未孕'}心理（这一侧是 ${Object.keys(fieldConfig).join('、')}）`);
-      continue;
-    }
-    if ((records || []).some((record) => record.storyDayIndex === today && Number(record.psychology?.[field]))) {
-      notes.push(`${label}今天已经变动过`);
-      continue;
-    }
-    const valueKey = `${field}_value`;
-    if (target[valueKey] === null || target[valueKey] === undefined) {
-      notes.push(`${label}还是未知`);
-      continue;
-    }
-    const current = clampNumber(target[valueKey], 0, 100, 0);
-    const next = clampNumber(current + getChangeSign(change) * (PSY_SHIFT_POINTS[getChangeMagnitude(change)] || 0), 0, 100, current);
-    if (next === current) continue;
-    target[valueKey] = next;
-    effects[field] = next - current;
-  }
-  if (Object.keys(effects).length > 0) {
-    // stageProfiles 照原样留着：正规化会丢掉空的分组，「已推演」的判断看它有没有内容
-    profile.psychology = {
-      ...psychology,
-      [side]: normalizePsychologyGroup(target, fieldConfig, { booleanFields: boolFieldConfig, stageProfiles: stageProfiles[side] }),
-    };
-  }
-  return { effects, notes };
 }
 
 /**
@@ -14366,9 +14311,22 @@ function recordSexPartners(chatState, args) {
   recordSirePartner(chatState, male, female, { vaginal });
 }
 
+/** 体外射精（1.8.3）：只扣一次存量、重新计时。不沉积、不进储精囊、不受孕，不动插入与锁定，也不当成高潮 */
+function applyExternalEjaculation(chatState, male) {
+  const skip = (reason) => ({ applied: false, message: `bsAddSperm external skipped: ${reason}` });
+  if (!male) return skip('empty male.');
+  if (!getSireRecord(chatState, male)) {
+    if (chatState.characters?.[male]?.profile) return skip(`${male} 是卵方、没有阴茎（没有同名精方档）。`);
+    return { applied: true, message: `bsAddSperm external: ${male} 没有精方档案，没有存量可扣。` };
+  }
+  const reserve = consumeSireReserve(chatState, male, { minutesPassed: Number(chatState.minutesPassed) || 0 });
+  return { applied: true, message: `bsAddSperm external applied to ${male}: 体外射精，存量剩 ${Math.round(reserve * 100)}%；没有进入任何人体内。` };
+}
+
 function applyAddSperm(chatState, args) {
   const female = String(args?.female || '').trim();
   const male = String(args?.male || '').trim();
+  if (String(args?.action || '').trim() === 'external') return applyExternalEjaculation(chatState, male);
   // 精方有档案（已注册卵方的扶她，或精方档案）就以档案为准，避免同一人每次种族不同；
   // 档案没填体型时才接受本次的 maleBodySize
   const sireInfo = resolveSireBase(chatState, male);
@@ -14390,7 +14348,7 @@ function applyAddSperm(chatState, args) {
   if (!female || !character) return { applied: false, message: `bsAddSperm skipped: unknown character ${female || '(empty)'}.` };
   if (!male) return { applied: false, message: 'bsAddSperm skipped: empty male.' };
   if (!['insert', 'deposit', 'withdraw'].includes(action)) {
-    return { applied: false, message: 'bsAddSperm skipped: action 必须是 insert、deposit 或 withdraw。' };
+    return { applied: false, message: 'bsAddSperm skipped: action 必须是 insert、deposit、withdraw 或 external。' };
   }
   if (!Number.isFinite(amount)) return { applied: false, message: 'bsAddSperm skipped: invalid amount.' };
   if (amount < 0) return { applied: false, message: 'bsAddSperm skipped: negative amount 请改用 bsDrainSperm 扣除精液。' };
@@ -15883,41 +15841,7 @@ function applyDebugSetGestationModifier(chatState, args) {
   return { applied: true, message: `bsDebugSetGestationModifier applied to ${female}.` };
 }
 
-function applyDebugFetalActivity(chatState, args) {
-  const female = String(args?.female || '').trim();
-  const activityText = String(args?.activityText || '').trim().slice(0, 500);
-  const character = chatState.characters?.[female];
-  if (!female || !character) return { applied: false, message: `bsDebugFetalActivity skipped: unknown character ${female || '(empty)'}.` };
-  if (!activityText) return { applied: false, message: `bsDebugFetalActivity skipped for ${female}: empty activity text.` };
 
-  const next = cloneValue(character);
-  const profile = next.profile || {};
-  const base = profile.base || {};
-  const pregnant = profile.pregnant || {};
-  const fetuses = Array.isArray(pregnant.fetuses) ? pregnant.fetuses : [];
-  const stage = String(base.stage || '');
-  const allowedStages = [...PREGNANCY_STAGES, '产兆前驱', ...LABOR_STAGES];
-  if (fetuses.length === 0 || !allowedStages.includes(stage)) {
-    return { applied: false, message: `bsDebugFetalActivity skipped for ${female}: fetal activity requires an active pregnancy or labor state with fetuses.` };
-  }
-
-  const notify = profile.notify || {};
-  const existingSecondary = String(notify.secondly || '').trim();
-  profile.notify = {
-    ...notify,
-    secondly: existingSecondary ? `${existingSecondary}；${activityText}` : activityText,
-  };
-  next.profile = profile;
-  chatState.characters[female] = next;
-  return { applied: true, message: `bsDebugFetalActivity applied to ${female}.` };
-}
-
-/**
- * 调试：直接设定某一胎的角度、下降位置与先露身分（不对 Tracker 开放）。
- * fetusIndex 是完整阵列的下标（完整变量页看得到全部胎儿，包括未揭晓的）。
- * 设定后仍经过 reconcileFetalDescent：超出阶段上限、入口容量的值会被夹回，一般操作造不出不可能的状态。
- * allowPathologicalState：真实分娩模式下，让这一胎与已在入口 0 的臀位先露胎互锁（这一胎须为头位）。
- */
 function applyDebugSetFetalPosition(chatState, args) {
   const female = String(args?.female || '').trim();
   const character = chatState.characters?.[female];
@@ -16282,7 +16206,7 @@ function applyCompanionBond(chatState, args) {
 }
 
 const PHYSIOLOGY_TOOL_KEYS = Object.freeze({
-  state: ['state'], derived: ['derivedType', 'hours', 'partner'], body: ['body', 'outletLayout', 'hours', 'partner'], fetus: ['fetusIndex', 'gender'],
+  state: ['state'], derived: ['derivedType', 'hours', 'partner'], body: ['body', 'outletLayout', 'hours', 'partner', ...BODY_TARGET_KEYS], fetus: ['fetusIndex', 'gender'],
 });
 /** bsPhysiology（1.7.6）：身体步调、衍生转化、身体转化、胎儿性转的入口；结算与旧的 bsRecordExperience transform／physiology 同一处 */
 function applyPhysiologyTool(chatState, args) {
@@ -16294,8 +16218,10 @@ function applyPhysiologyTool(chatState, args) {
   const extra = Object.keys(args).filter((key) => !allowed.includes(key) && args[key] !== undefined && args[key] !== null);
   if (extra.length) return skip(`含不属于 ${action} 的参数：${extra.join('、')}。`);
   const main = PHYSIOLOGY_TOOL_KEYS[action][0];
-  if (args[main] === undefined || args[main] === null || (action === 'body' && args[main] === '')) return skip(`${main} is required.`);
-  const result = action === 'state' ? applyPhysiologyState(chatState, args) : applyDerivedTransform(chatState, args);
+  if (action === 'body') {
+    if ((args.body === undefined || args.body === null || args.body === '') && !BODY_TARGET_KEYS.some((key) => args[key] !== undefined && args[key] !== null)) return skip(`body 或体态目标（${BODY_TARGET_KEYS.join('、')}）至少给一项。`);
+  } else if (args[main] === undefined || args[main] === null) return skip(`${main} is required.`);
+  const result = action === 'state' ? applyPhysiologyState(chatState, args) : action === 'body' ? applyBodyTransform(chatState, female, args, skip) : applyDerivedTransform(chatState, args);
   return { ...result, message: String(result.message).replace(/^bsRecordExperience (?:physiology|transform)/, `bsPhysiology ${action}`) };
 }
 
@@ -16374,9 +16300,11 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
   reconcilePouchCare(chatState);
   const args = resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments));
   const target = chatState.characters?.[String(args?.female || '').trim()];
-  const guarded = call?.sourceId && target && (['bsRecordExperience', 'bsPhysiology', 'bsReproductiveExam', 'bsReproductiveCare', 'bsAddSperm', 'bsAbortion'].includes(call?.name)
+  const owner = getOperationOwner(call?.name, args);
+  const ownerProfile = getSharedProfile(chatState, owner);
+  const guarded = call?.sourceId && ownerProfile && (['bsRecordExperience', 'bsPhysiology', 'bsReproductiveExam', 'bsReproductiveCare', 'bsAddSperm', 'bsAbortion'].includes(call?.name)
     || (call?.name === 'bsAssistFetalPosition' && args.action === 'core'));
-  const previous = guarded && (target.profile.reproductiveOperations || []).find((x) => x.source === call.sourceId);
+  const previous = guarded && (ownerProfile.reproductiveOperations || []).find((x) => x.source === call.sourceId);
   if (previous) return { ...previous.result, applied: false, unchanged: true, message: `重复来源：${previous.result.message}` };
   // 植入潜伏的胚体（sleepDays 1.6.4、wakeOnTransform 1.6.5）不算植入妊娠：先睡着，醒来时才照阶段决定
   const sleepingImplant = call?.name === 'bsImplantEmbryo' && (Number(args?.sleepDays) > 0 || args?.wakeOnTransform === true);
@@ -16385,7 +16313,9 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
   const timed = call?.name === 'bsPassedTime';
   if (!timed) accrueAllEggs(chatState);
   const shieldsBefore = timed ? null : readCarrierShields(chatState);
+  const vitalsBefore = timed ? null : captureSireVitals(chatState);
   const result = dispatchToolCall(chatState, call, diaryEnabled);
+  if (vitalsBefore) settleChangedReserves(chatState, vitalsBefore);
   for (const [name, character] of Object.entries(chatState.characters || {})) assignNewEggCare(chatState, name, character?.profile);
   if (result.applied) { reconcileEggCare(chatState); reconcilePouchCare(chatState); }
   if (result.applied && !timed) refreshChangedShields(chatState, shieldsBefore, call?.name === 'bsUpdateCharacterStatus' && args?.options?.envHeat !== undefined ? [String(args.female || args.male || '').trim()] : []);
@@ -16393,7 +16323,8 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
     const oldStage = oldStages[name];
     const stage = character.profile?.base?.stage;
     if (result.applied && stage === '月经期' && oldStage !== stage && call.name !== 'bsPassedTime') refreshCognition(character.profile);
-    if (result.applied && call.name !== 'bsPassedTime') syncPsychologyLifecycle(character.profile, oldStage); if (result.applied && !['bsPassedTime', 'bsExcreteMetabolism', 'bsAdjustMetabolism'].includes(call.name) && (oldStage !== stage || oldIntact[name] !== hasIntactPresentingSac(character.profile))) refreshAdvisoryNotify(character.profile, name);
+    if (result.applied) syncPregnancyMood(character.profile, wombClockMinutes);
+    if (result.applied && !['bsPassedTime', 'bsExcreteMetabolism', 'bsAdjustMetabolism'].includes(call.name) && (oldStage !== stage || oldIntact[name] !== hasIntactPresentingSac(character.profile))) refreshAdvisoryNotify(character.profile, name);
     if (result.applied && call.name !== 'bsPassedTime') clearResolvedObstructionNotice(character.profile);
     if (result.applied) clearStaleRejectionCrisis(character.profile);
     if (result.applied) syncBeliefFathers(character.profile);
@@ -16403,8 +16334,8 @@ function runToolCall(chatState, call, { diaryEnabled = true } = {}) {
     }
   }
   if (guarded && result.applied) {
-    const profile = chatState.characters[args.female].profile;
-    profile.reproductiveOperations = [...(profile.reproductiveOperations || []), { source: call.sourceId, action: args.action || args.operation || call.name, result }].slice(-512);
+    const profile = getSharedProfile(chatState, owner);
+    if (profile) profile.reproductiveOperations = [...(profile.reproductiveOperations || []), { source: call.sourceId, action: args.action || args.operation || call.name, result }].slice(-512);
   }
   if (call?.name === 'bsReproductiveExam' || (call?.name === 'bsRecordExperience' && String(args?.action || '') !== 'transform')) return result;
   syncAllNutritionBurst(chatState);
@@ -16429,12 +16360,58 @@ function reconcilePregnancyAfterTool(profile, settings) {
   ensureBackSideMetadata(pregnant);
 }
 
+/** 认知等经历：纯精方的认知记在自己那一份，和卵方走同一段程序 */
+function runRecordExperience(chatState, args, source) {
+  const name = String(args?.female || '').trim();
+  const kind = getPersonKind(chatState, name);
+  const options = { kind: kind || 'egg', resolveFetus: resolveVisibleFetus, shiftPsychology: (profile, changes, day) => shiftOwnMood(profile, changes, day, kind) };
+  if (kind === 'sire' && args?.action === 'cognition') return withSireAsCharacter(chatState, name, (view) => recordExperience(view, args, source, options));
+  return recordExperience(chatState, args, source, options);
+}
+
+// ---- 以人为单位的工具（1.8.3）：female 或 male 指名同一个人都可以，两边只动一份资料 ----
+const PERSON_TOOLS = Object.freeze({
+  bsWriteDiary: applyWriteDiary,
+  bsUpdateCharacterStatus: applyCharacterStatus,
+  bsAddWardrobeItem: applyAddWardrobeItem,
+  bsRemoveWardrobeItem: applyRemoveWardrobeItem,
+  bsChangeOutfit: applyChangeOutfit,
+  bsTrainSkill: applyTrainSkill,
+  bsAdjustMetabolism: applyAdjustMetabolism,
+  // 1.5.3 以前的旧名：照旧当成数值排解
+  bsExcreteMetabolism: applyExcreteMetabolism,
+});
+
+function applyPersonTool(chatState, tool, args) {
+  const female = String(args?.female || '').trim();
+  const male = String(args?.male || '').trim();
+  const skip = (reason) => ({ applied: false, message: `${tool} skipped: ${reason}` });
+  if (female && male) return skip('female 与 male 只能给一个。');
+  const name = female || male;
+  const kind = getPersonKind(chatState, name);
+  if (male && !kind) return skip(`${male}不在追踪名单里。`);
+  if (male && kind === 'egg') return skip(`${male}不是精方，请改用 female。`);
+  const { male: _male, ...rest } = args || {};
+  const work = PERSON_TOOLS[tool];
+  if (kind !== 'sire') return work(chatState, { ...rest, female: name }, kind || 'egg');
+  const result = withSireAsCharacter(chatState, name, (view) => work(view, { ...rest, female: name }, 'sire'));
+  const heat = tool === 'bsUpdateCharacterStatus' ? rest.options?.envHeat : null;
+  if (!result.applied || heat === undefined || heat === null) return result;
+  return { ...result, message: `${result.message.replace(/\.$/, '')}: ${setEnvHeat(chatState, name, heat)}。` };
+}
+
+/** 这次呼叫的重复来源记在谁身上：体外射精是精方，其余是 female（纯精方也有自己的一份） */
+function getOperationOwner(name, args) {
+  const external = name === 'bsAddSperm' && String(args?.action || '').trim() === 'external';
+  return String((external ? args?.male : args?.female) || '').trim();
+}
+
 function dispatchToolCall(chatState, call, diaryEnabled) {
   const name = String(call?.name || '').trim();
   const args = resolvePersonNameArgs(normalizeToolCallArguments(call?.arguments));
   if (!name) return { applied: false, message: 'Empty tool call name.' };
   if (WOMB_FROZEN_BLOCKED_TOOLS.has(name)) {
-    const target = String(args?.female || '').trim();
+    const target = String(args?.female || (Object.hasOwn(PERSON_TOOLS, name) && args?.male) || '').trim();
     const host = getWombReturnHost(chatState.characters?.[target]);
     if (host) {
       return {
@@ -16444,11 +16421,7 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
     }
   }
   if (name === 'bsPassedTime') return applyPassedTime(chatState, args, diaryEnabled);
-  if (name === 'bsWriteDiary') return applyWriteDiary(chatState, args);
-  if (name === 'bsUpdateCharacterStatus') return applyCharacterStatus(chatState, args);
-  if (name === 'bsAddWardrobeItem') return applyAddWardrobeItem(chatState, args);
-  if (name === 'bsRemoveWardrobeItem') return applyRemoveWardrobeItem(chatState, args);
-  if (name === 'bsChangeOutfit') return applyChangeOutfit(chatState, args);
+  if (Object.hasOwn(PERSON_TOOLS, name)) return applyPersonTool(chatState, name, args);
   if (name === 'bsSetDescription') return applyDescription(chatState, args);
   if (name === 'bsSetCharacterPresence') return applySetCharacterPresence(chatState, args);
   if (name === 'bsPhysiology') return applyPhysiologyTool(chatState, args);
@@ -16464,22 +16437,18 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
   if (name === 'bsRecordExperience' && Object.hasOwn(args || {}, 'subject') && args.subject !== null) {
     if (String(args.action || '') !== 'cognition') return { applied: false, message: 'bsRecordExperience skipped: subject 只给 cognition。' };
     if (String(args.subject).trim() !== String(args.female || '').trim()) return recordPregnancyView(chatState, args, call.sourceId || '', { resolveFetus: resolveVisibleFetus });
-    return recordExperience(chatState, Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'subject')), call.sourceId || '', { resolveFetus: resolveVisibleFetus, shiftPsychology: shiftCognitionPsychology });
+    return runRecordExperience(chatState, Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'subject')), call.sourceId || '');
   }
-  if (name === 'bsRecordExperience') return recordExperience(chatState, args, call.sourceId || '', { resolveFetus: resolveVisibleFetus, shiftPsychology: shiftCognitionPsychology });
+  if (name === 'bsRecordExperience') return runRecordExperience(chatState, args, call.sourceId || '');
   if (name === 'bsRegisterSkillDefinition') return applyRegisterSkillDefinition(chatState, args);
-  if (name === 'bsTrainSkill') return applyTrainSkill(chatState, args);
   if (name === 'bsAddSperm') {
     const result = applyAddSperm(chatState, args);
-    if (result.applied) recordSexPartners(chatState, args);
+    if (result.applied && args.action !== 'external') recordSexPartners(chatState, args);
     return result;
   }
   if (name === 'bsDrainSperm') return applyDrainSperm(chatState, args);
   if (name === 'bsSetMenstrualPhases') return applySetMenstrualPhases(chatState, args);
   if (name === 'bsReproductiveIntervention') return applyReproductiveIntervention(chatState, args);
-  if (name === 'bsAdjustMetabolism') return applyAdjustMetabolism(chatState, args);
-  // 1.5.3 以前的旧名：照旧当成数值排解
-  if (name === 'bsExcreteMetabolism') return applyExcreteMetabolism(chatState, args);
   if (name === 'bsAbortion') return applyAbortion(chatState, args);
   if (name === 'bsExtendPregnancy') return applyExtendPregnancy(chatState, args);
   if (name === 'bsImplantEmbryo') return applyImplantEmbryo(chatState, args);
@@ -16491,7 +16460,6 @@ function dispatchToolCall(chatState, call, diaryEnabled) {
   if (name === 'bsDebugInjectPregnancy') return applyDebugInjectPregnancy(chatState, args);
   if (name === 'bsDebugClearContainers') return applyDebugClearContainers(chatState, args);
   if (name === 'bsDebugSetGestationModifier') return applyDebugSetGestationModifier(chatState, args);
-  if (name === 'bsDebugFetalActivity') return applyDebugFetalActivity(chatState, args);
   if (name === 'bsDebugSetProdromal') return applyDebugSetProdromal(chatState, args);
   if (name === 'bsDebugSetGestationFluid') return applyDebugSetGestationFluid(chatState, args);
   if (name === 'bsDebugSetAfterbirth') return applyDebugSetAfterbirth(chatState, args);
@@ -16591,8 +16559,8 @@ function splitNotify(text) {
 
 function readNotifyParts(chatState) {
   const parts = {};
-  for (const [name, character] of Object.entries(chatState?.characters || {})) {
-    parts[name] = Object.fromEntries(NOTIFY_RUN_SLOTS.map((slot) => [slot, splitNotify(character?.profile?.notify?.[slot])]));
+  for (const { name, profile } of listSharedProfiles(chatState)) {
+    parts[name] = Object.fromEntries(NOTIFY_RUN_SLOTS.map((slot) => [slot, splitNotify(profile.notify?.[slot])]));
   }
   return parts;
 }
@@ -16615,7 +16583,7 @@ function trackNotifyLoss(baseline, previous, current, lost, resets) {
 
 function restoreLostNotify(chatState, lost) {
   for (const [name, slots] of Object.entries(lost)) {
-    const profile = chatState.characters?.[name]?.profile;
+    const profile = getSharedProfile(chatState, name);
     if (!profile) continue;
     const notify = profile.notify || {};
     for (const slot of NOTIFY_RUN_SLOTS) {

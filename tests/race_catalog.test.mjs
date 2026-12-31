@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { buildMainFlowStatePrompt, buildRaceCatalogBlock, buildTrackerSystemPrompt, buildWorldBaselineBlock } from '../scripts/prompts/rules.js';
 import { getDerivedTypeIntroductionLine, getRaceIntroductionLine } from '../scripts/race_config.js';
-import { buildBreedingInferenceSystemPrompt, buildRegistrySystemPrompt } from '../scripts/registry.js';
+import { buildRegistrySystemPrompt } from '../scripts/registry.js';
 
 test('名录涵盖全部内建种族与衍生类型', () => {
   const block = buildRaceCatalogBlock();
@@ -55,7 +55,7 @@ test('追踪与注册提示词共用百科名录选择', () => {
   assert.equal(filtered.includes('鱼人('), false);
 });
 
-test('世界基准独立于异种与衍生类型名录并进入四条提示词', () => {
+test('世界基准独立于异种与衍生类型名录并进入三条提示词', () => {
   const world = '本世界人类的男女生殖生理与社会角色完全翻转。';
   assert.equal(buildWorldBaselineBlock(''), '');
   assert.match(buildWorldBaselineBlock(world), /\[世界基准\][\s\S]*男女生殖生理/);
@@ -63,8 +63,7 @@ test('世界基准独立于异种与衍生类型名录并进入四条提示词',
   const tracker = buildTrackerSystemPrompt('base', null, { world_baseline_prompt: world });
   const mainflow = buildMainFlowStatePrompt({ world_baseline_prompt: world, existing_state: { A: { name: 'A' } } });
   const registry = buildRegistrySystemPrompt({ worldBaselinePrompt: world }, {});
-  const breeding = buildBreedingInferenceSystemPrompt({ worldBaselinePrompt: world }, { targetName: 'A' });
-  for (const prompt of [tracker, mainflow, registry, breeding]) {
+  for (const prompt of [tracker, mainflow, registry]) {
     assert.ok(prompt.includes(world), '每条相关提示词都应收到世界基准');
   }
 });

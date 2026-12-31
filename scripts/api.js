@@ -1,7 +1,7 @@
 import { API_FORMATS, DEFAULT_SYSTEM_PROMPT, GOOGLE_AI_STUDIO_BASE_URL, appendUrlQuery, getApiUrlForFormat, isFollowHostFormat, isGeminiApiFormat, isHostFallbackEnabled, normalizeApiBaseUrl, normalizeApiFormat, normalizeReplyFormat, normalizeWorldbookMode, normalizeReasoningEffort, normalizeTemperatureMode, redactApiUrl, REPLY_FORMATS, resolveUserTemperature, splitGeminiEndpointBase, usesNativeToolCalls } from './state.js';
 import { resolveHostWorldInfo } from './worldinfo_resolve.js';
 import { markOwnRequest } from './own_requests.js';
-import { isNativeToolRejection, resolveNativeToolPlan } from './native_tools.js';
+import { extractInlineCharacterChecks, isNativeToolRejection, resolveNativeToolPlan } from './native_tools.js';
 import { finishApiLogCall, noteApiLogCall, recordApiExchange, startApiLogCall, tagErrorWithApiLog } from './api_log.js';
 import {
   getHostChatCompletionSettings,
@@ -128,7 +128,7 @@ export function getAuthHeaders(settings, sessionId = '') {
  * 只有 hostname 归属 opencode.ai 的 endpoint 才带，其他渠道一律不带。
  */
 const OPENCODE_SESSION_HEADER = 'x-opencode-session';
-const OPENCODE_FLOW_NAMES = ['tracker', 'registry', 'wardrobe', 'outfit', 'diary', 'skill', 'breeding', 'sire', 'notes', 'symptoms'];
+const OPENCODE_FLOW_NAMES = ['tracker', 'registry', 'wardrobe', 'outfit', 'diary', 'skill', 'sire', 'notes', 'symptoms'];
 
 /** 汇点最后校验：非法值直接丢弃，防换行/伪造头注入。 */
 function isValidOpenCodeSessionId(sessionId) {
@@ -578,7 +578,6 @@ let apiRequestSeq = 0;
 export const API_FLOW_LABELS = Object.freeze({
   tracker: '追踪',
   registry: '注册',
-  breeding: '繁育推演',
   wardrobe: '备装',
   outfit: '起始着衣',
   diary: '日记',
@@ -2710,6 +2709,19 @@ function reportConnectionSignal(state, message = '') {
   try { globalThis.dispatchEvent?.(new CustomEvent(CONNECTION_SIGNAL_EVENT, { detail: connectionSignal })); } catch { /* 测试环境没有 CustomEvent */ }
 }
 
+// 决策只复用连接与传输，不复制主线消息、预设、工具或追踪重试流程。
+export async function requestDecisionJson(settings, systemPrompt, payloadText, signal) {
+  if (isFollowHostFormat(settings.apiFormat)) {
+    return runHostGeneration({ systemPrompt, payloadText });
+  }
+  const data = await requestChatCompletion(getApiBase(settings), settings, {
+    model: String(settings.model).trim(),
+    messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: payloadText }],
+    stream: false,
+  }, { signal, flow: 'decision' });
+  return extractJson(readReplyText(data));
+}
+
 /** 所有请求都走这里：成功＝满格、失败＝一格；使用者自己取消的不算 */
 export async function callOpenAICompatible(settings, payload, systemPrompt = DEFAULT_SYSTEM_PROMPT, options = {}) {
   // API 日志（1.6.2）：每次调用一笔，出错时错误带上编号，提示框可以直接打开
@@ -2725,7 +2737,8 @@ export async function callOpenAICompatible(settings, payload, systemPrompt = DEF
     const result = await callOpenAICompatibleCore(settings, payload, systemPrompt, options, log);
     finishApiLogCall(log);
     reportConnectionSignal('ok');
-    return result;
+    return options?.nativeTools === true && !options.nativeSubmitTool && !payload?.target_character
+      ? extractInlineCharacterChecks(result) : result;
   } catch (error) {
     finishApiLogCall(log, { error });
     tagErrorWithApiLog(error, log);
@@ -2766,8 +2779,8 @@ async function callOpenAICompatibleCore(settings, payload, systemPrompt = DEFAUL
   const effectivePresetName = presetEnvelope?.presetName || '';
   const replyFormat = normalizeReplyFormat(settings?.replyFormat, settings);
   // 格式化输出(v4兼容)：response_format.type = json_object（无 json_schema）。
-  // DeepSeek 系额外注入输出结构指令——但只在追踪流程注入：registry/日记/着衣/备装/技能/
-  // 繁育推演各自声明了不同的 JSON 结构，注入 tool_calls 指令会压过它们的 schema。
+  // DeepSeek 系额外注入输出结构指令——但只在追踪流程注入：registry/日记/着衣/备装/技能
+  // 各自声明了不同的 JSON 结构，注入 tool_calls 指令会压过它们的 schema。
   // 本次会话里被渠道拒过的模型不再带 response_format（DeepSeek 的结构指令照样注入）
   const sessionKey = getModelSessionKey(apiBase, settings?.apiFormat, model);
   const useFormattedOutputV4 = shouldUseResponseFormat(settings) && !responseFormatRejected.has(sessionKey);

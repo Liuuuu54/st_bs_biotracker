@@ -14,11 +14,11 @@ test('未記錄年齡不抽生日，註冊與時間推進都維持 null', () => 
     applyRegistryResult(chat, { name: '甲', profile: { base: { age } } });
     const base = () => chat.characters['甲'].profile.base;
     assert.equal(base().age, null);
-    assert.equal(base().bodyChangedAtAge, null);
+    assert.equal(base().bodyChangedAtMinute, null);
     applyToolCall(chat, { name: 'bsPassedTime', arguments: { day: 1 } });
     assert.ok(chat.minutesPassed >= 1440);
     assert.equal(base().age, null);
-    assert.equal(base().bodyChangedAtAge, null);
+    assert.equal(base().bodyChangedAtMinute, null);
   }
 });
 

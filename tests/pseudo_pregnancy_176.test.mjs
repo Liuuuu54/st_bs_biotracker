@@ -120,7 +120,7 @@ function atEdge(seed = HIT_SEED) {
 }
 
 test('自然假孕机率：怀疑 5%、相信 15%；欲求、掌控、情压、近期性接触各自加成，最高 30%；没有新认知就是 0', () => {
-  const chance = (belief, { mens, ...options } = {}) => Math.round(getPseudoPregnancyChance({ cognitionCycle: 2, belief: belief && { cycle_: 2, ...belief }, psychology: mens ? { enabled: true, mens } : undefined }, options) * 100);
+  const chance = (belief, { constant, ...options } = {}) => Math.round(getPseudoPregnancyChance({ cognitionCycle: 2, belief: belief && { cycle_: 2, ...belief }, psychology: constant ? { enabled: true, constant } : undefined }, options) * 100);
   const suspected = { pregnancyBelief: 'suspected' }, convinced = { pregnancyBelief: 'convinced' };
   assert.equal(chance(null), 0);
   assert.equal(chance({ pregnancyBelief: 'denied' }), 0);
@@ -128,11 +128,11 @@ test('自然假孕机率：怀疑 5%、相信 15%；欲求、掌控、情压、�
   assert.equal(chance({ ...convinced, stale: true }), 0);
   assert.equal(chance(suspected), 5);
   assert.equal(chance(convinced), 15);
-  for (const [desire, plus] of [[50, 0], [51, 3], [75, 3], [76, 6]]) assert.equal(chance(suspected, { mens: { desire_value: desire } }), 5 + plus);
-  for (const [mastery, plus] of [[25, 3], [26, 0]]) assert.equal(chance(suspected, { mens: { mastery_value: mastery } }), 5 + plus);
+  for (const [desire, plus] of [[50, 0], [51, 3], [75, 3], [76, 6]]) assert.equal(chance(suspected, { constant: { conceptionDesire: desire } }), 5 + plus);
+  for (const [mastery, plus] of [[25, 3], [26, 0]]) assert.equal(chance(suspected, { constant: { mastery: mastery } }), 5 + plus);
   for (const [stressRatio, plus] of [[0.69, 0], [0.7, 3], [0.9, 6]]) assert.equal(chance(suspected, { stressRatio }), 5 + plus);
   assert.equal(chance(suspected, { recentSex: true }), 7);
-  assert.equal(chance(convinced, { mens: { desire_value: 90, mastery_value: 0 }, stressRatio: 1, recentSex: true }), 30);
+  assert.equal(chance(convinced, { constant: { conceptionDesire: 90, mastery: 0 }, stressRatio: 1, recentSex: true }), 30);
 });
 
 test('假孕天数：四段 40／35／20／5%，都是整天且落在段内', () => {

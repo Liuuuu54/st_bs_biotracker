@@ -98,15 +98,15 @@
             <details>
               <summary>注册与第一次追踪</summary>
               <ol>
-                <li>回首页打开「注册」，填写角色名和种族；可在「注册」分页面补充设定，再执行注册。</li>
-                <li>想先建立角色专属繁育心理时，可先在「推演」分页面执行繁育推演；直接注册也可以。</li>
+                <li>回首页打开「注册」，填写角色名、种族并选择「卵方／精方／双身份」，可在下方展开调整体格、骨架、肌肉与常驻繁育心情，再执行注册。</li>
+                <li>已有一侧身份的角色可直接在注册页补登另一身份，保留既有共用资料、衣柜、日记与心情设置。</li>
                 <li>打开「追踪」，按「立即分析当前对话」测试一次。完成后点选角色查看结果。</li>
               </ol>
             </details>
 
             <details>
               <summary>日常查看与时间推进</summary>
-              <p>「追踪」的角色页面有概览、描述、妊娠、经历和心情分栏。异步追踪会在 SYSTEM 设定的触发时机分析新对话，也可随时手动分析。</p>
+              <p>「追踪」的卵方页面有概览、描述、妊娠、经历和心情五个分栏，精方页面有概览、描述、经历和心情四个分栏；双身份角色共用同一份身体与日常数据。异步追踪会在 SYSTEM 设定的触发时机分析新对话，也可随时手动分析。</p>
               <p>需要让生理时间前进时，进入「日历」页底部填写年、月、周、天、时、分，再执行全角色时间推进。推进前请确认输入的时间跨度。</p>
             </details>
 
@@ -418,8 +418,30 @@
                 <details class="bs-bt-drawer bs-bt-drawer--nested bs-bt-decision-api">
                   <summary>决策模型接口（选填）</summary>
                   <div class="bs-bt-drawer__body">
-                    <small>只回答预设选项并附概率、不生成文字，很便宜。接口格式是 /v1/systemone，跟上面的聊天接口不同，要另外填。目前用在「修改后重追判断」。</small>
+                    <label for="bs-bt-edit-source">决策来源</label>
+                    <select id="bs-bt-edit-source" class="text_pole">
+                      <option value="systemone">SystemOne</option>
+                      <option value="gemini">Gemini Decision 2（Google AI Studio）</option>
+                      <option value="openai">OpenAI 兼容（含 Gemini AI Studio）</option>
+                      <option value="tracker">沿用追踪模型</option>
+                    </select>
                     <div id="bs-bt-decision-api-status" class="bs-bt-inline-status" hidden></div>
+                    <div id="bs-bt-edit-tracker" hidden><small>使用当前追踪连接和模型。判断一次也会消耗额度。</small></div>
+                    <div id="bs-bt-edit-gemini" hidden>
+                      <label for="bs-bt-edit-gemini-key">Google AI Studio API Key</label>
+                      <input id="bs-bt-edit-gemini-key" class="text_pole" type="password" autocomplete="off" spellcheck="false" />
+                      <small>直接使用 Google Decisions API（gemini-decision-2）。一次判断十项，只发送改动及附近文字。无需另填网址或模型名。</small>
+                    </div>
+                    <div id="bs-bt-edit-openai" hidden>
+                      <label for="bs-bt-edit-chat-url">接口地址（填到版本或 /chat/completions）</label>
+                      <input id="bs-bt-edit-chat-url" class="text_pole" type="text" placeholder="https://generativelanguage.googleapis.com/v1beta/openai" />
+                      <small>Google AI Studio 可填 https://generativelanguage.googleapis.com/v1beta/openai</small>
+                      <label for="bs-bt-edit-chat-key">API Key</label>
+                      <input id="bs-bt-edit-chat-key" class="text_pole" type="password" autocomplete="off" />
+                      <label for="bs-bt-edit-chat-model">模型名</label>
+                      <input id="bs-bt-edit-chat-model" class="text_pole" type="text" />
+                    </div>
+                    <div id="bs-bt-edit-systemone">
                     <label for="bs-bt-edit-gate-url">决策接口地址</label>
                     <input id="bs-bt-edit-gate-url" class="text_pole" type="text" placeholder="https://example.com/v1/systemone" />
                     <small>填完整地址，并且要允许网页直接访问（跨域）。</small>
@@ -427,10 +449,23 @@
                     <input id="bs-bt-edit-gate-key" class="text_pole" type="password" placeholder="sk-..." />
                     <label for="bs-bt-edit-gate-model">模型名</label>
                     <input id="bs-bt-edit-gate-model" class="text_pole" type="text" placeholder="决策模型的名称" />
+                    </div>
+                    <label for="bs-bt-edit-example">测试内容</label>
+                    <select id="bs-bt-edit-example" class="text_pole">
+                      <option value="style">润色文笔 · 应沿用</option>
+                      <option value="image">插入绘图标签 · 应沿用</option>
+                      <option value="time">改变经过时间 · 应重追</option>
+                      <option value="clothes">改变衣着 · 应重追</option>
+                      <option value="custom">自定义修改</option>
+                    </select>
+                    <div id="bs-bt-edit-custom" hidden>
+                      <textarea class="text_pole" id="bs-bt-edit-before" aria-label="修改前" placeholder="修改前"></textarea>
+                      <textarea class="text_pole" id="bs-bt-edit-after" aria-label="修改后" placeholder="修改后"></textarea>
+                    </div>
                     <div class="bs-bt-action-row">
                       <button id="bs-bt-edit-gate-test" class="menu_button" type="button">测试决策接口</button>
                     </div>
-                    <small>发一段示例改动（「射在体内」改成「射在小腹上」），看接口能不能用、能不能判断出要重新追踪。</small>
+                    <small>每次只向所选模型发送一组改动，可能收费，不影响聊天。仅测试模型判断，自动追踪仍按续写、大改等规则处理。</small>
                     <div id="bs-bt-edit-gate-test-status" class="bs-bt-inline-status"></div>
                   </div>
                 </details>
@@ -657,75 +692,97 @@
 
             <div class="settings_section">
               <div class="bs-bt-track-tabs" id="bs-bt-register-tabs">
-                <button type="button" class="bs-bt-track-tab is-active" data-register-tab="inference">推演</button>
-                <button type="button" class="bs-bt-track-tab" data-register-tab="registry">注册</button>
-                <button type="button" class="bs-bt-track-tab" data-register-tab="sire">精方</button>
+                <button type="button" class="bs-bt-track-tab is-active" data-register-tab="registry">注册</button>
                 <button type="button" class="bs-bt-track-tab" data-register-tab="outfit">着衣</button>
                 <button type="button" class="bs-bt-track-tab" data-register-tab="diary">日记</button>
                 <button type="button" class="bs-bt-track-tab" data-register-tab="skills">技能</button>
               </div>
             </div>
 
-            <div class="bs-bt-register-page is-active" data-register-page="inference">
-              <div id="bs-bt-breeding-inference-target" class="bs-bt-inference-target" hidden></div>
-              <div class="settings_section">
-                <label for="bs-bt-breeding-inference-prompt">额外推演提示</label>
-                <textarea id="bs-bt-breeding-inference-prompt" class="text_pole bs-bt-textarea" rows="4" placeholder="只影响本次繁育推演。可写特别关注的心理方向、过往经历、关系解释、当前是否应偏向月经期或孕期心理等。"></textarea>
+            <div class="bs-bt-register-page is-active" data-register-page="registry">
+              <div class="settings_section bs-bt-register-role-section">
+                <label>生殖身份</label>
+                <div class="bs-bt-track-tabs bs-bt-register-role-tabs" id="bs-bt-register-role-tabs" role="radiogroup" aria-label="生殖身份">
+                  <button type="button" class="bs-bt-track-tab is-active" data-register-role="egg" role="radio" aria-checked="true">卵方</button>
+                  <button type="button" class="bs-bt-track-tab" data-register-role="sire" role="radio" aria-checked="false">精方</button>
+                  <button type="button" class="bs-bt-track-tab" data-register-role="dual" role="radio" aria-checked="false">双身份</button>
+                </div>
+                <small>卵方代表受孕能力，精方代表授孕能力；男女体格可自由搭配任一身份，切换身份不清空同人草稿。</small>
               </div>
 
-              <div class="settings_section bs-bt-action-row">
-                <button id="bs-bt-breeding-inference-run" class="menu_button" type="button">繁育推演</button>
-                <button id="bs-bt-breeding-inference-apply" class="menu_button" type="button">套用至已注册角色</button>
-              </div>
+              <div id="bs-bt-register-supplement-banner" class="bs-bt-supplement-banner" hidden></div>
 
-              <hr class="sysHR" />
-
-              <div class="settings_section">
-                <label for="bs-bt-breeding-inference-status">繁育推演</label>
-                <textarea id="bs-bt-breeding-inference-status" class="text_pole bs-bt-textarea bs-bt-status-box"
-                  rows="14">尚未执行繁育推演。直接注册不会生成繁育心理人设。</textarea>
-                <div id="bs-bt-breeding-inference-message" class="bs-bt-inline-status"></div>
-              </div>
-            </div>
-
-            <div class="bs-bt-register-page" data-register-page="registry" hidden>
               <div class="settings_section">
                 <label for="bs-bt-register-custom-notes">角色补充设定</label>
                 <textarea id="bs-bt-register-custom-notes" class="text_pole bs-bt-textarea" rows="3"
-                  placeholder="仅用于本次角色注册。例如：羊膜绒毛膜为 MCMA、时常泌乳体质、特殊繁殖设定等。"></textarea>
+                  placeholder="仅用于本次角色注册。可写体格特征、羊膜绒毛膜、泌乳体质、特殊繁殖设定或背景信息。"></textarea>
               </div>
 
               <details class="settings_section bs-bt-register-body">
-                <summary>身材与鞘（手动指定）</summary>
-                <p class="bs-bt-hint">不勾就交给模型照角色卡判断；卡上没写的母体倾向与胸臀增长倾向由系统抽样。只影响外观、衣服合身与像素图，胸部大小与奶量无关。</p>
-                <div id="bs-bt-register-sheath" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="offset" title="鞘的个人偏移，代表实际舒适的深度：子宫后倾、子宫颈偏低、很浅往负，很深往正。不勾就交给模型照角色卡判断（卡上没写为 0）">
+                <summary>共用体格与体态（选填，不勾交给模型）</summary>
+                <p class="bs-bt-hint">体格、连续骨架与肌肉量与生殖身份独立；不勾选则由模型按角色卡与设定判断，明确指定 0 会完整保留。</p>
+                <div class="settings_section">
+                  <label for="bs-bt-register-physique">体格底模</label>
+                  <select id="bs-bt-register-physique" class="text_pole">
+                    <option value="">交给模型</option>
+                    <option value="female">女体格</option>
+                    <option value="male">男体格</option>
+                  </select>
+                </div>
+                <div id="bs-bt-register-frame" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="连续骨架 0～100：描述胸廓、腰段与骨盆的基础比例；不从体重、肌肉量或活力换算">
                   <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定鞘偏移</label>
+                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定连续骨架</label>
                     <span data-role="value" class="bs-bt-slider-value">交给模型</span>
                   </div>
-                  <input type="range" data-role="range" min="-1" max="1" step="0.25" value="0" disabled aria-label="手动指定鞘偏移" />
-                  <div class="bs-bt-gestation-slider-scale"><span>浅 −1</span><span>0</span><span>深 +1</span></div>
+                  <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定连续骨架" />
+                  <div class="bs-bt-gestation-slider-scale"><span>纤巧 0</span><span>标准 50</span><span>魁梧 100</span></div>
+                  <div class="bs-bt-color-swatches bs-bt-frame-presets" data-register-frame-presets>
+                    <button type="button" class="bs-bt-option-chip bs-bt-frame-preset" data-register-frame-preset="0">纤巧 0</button>
+                    <button type="button" class="bs-bt-option-chip bs-bt-frame-preset" data-register-frame-preset="25">纤细 25</button>
+                    <button type="button" class="bs-bt-option-chip bs-bt-frame-preset" data-register-frame-preset="50">标准 50</button>
+                    <button type="button" class="bs-bt-option-chip bs-bt-frame-preset" data-register-frame-preset="75">宽厚 75</button>
+                    <button type="button" class="bs-bt-option-chip bs-bt-frame-preset" data-register-frame-preset="100">魁梧 100</button>
+                  </div>
                 </div>
-                <div class="settings_section" title="产道从哪个口出来。可选种族布局或两种孕夫布局；选择孕夫布局时会同时建立同名精方档案。">
-                  <label for="bs-bt-register-outlet">外口布局</label>
-                  <select id="bs-bt-register-outlet" class="text_pole" aria-describedby="bs-bt-register-outlet-help"></select>
-                  <small id="bs-bt-register-outlet-help">可手动选外口布局（含尿生殖共道、泄殖腔等种族可选形态及孕夫分娩外口）；选孕夫外口会同时建立同名精方档案。</small>
+                <div id="bs-bt-register-muscle" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="肌肉发达程度 0～100：男女共用尺度，与活力等级独立；0 代表外观无明显肌肉线条">
+                  <div class="bs-bt-gestation-slider-head">
+                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定肌肉量</label>
+                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  </div>
+                  <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定肌肉量" />
+                  <div class="bs-bt-gestation-slider-scale"><span>极低 0</span><span>标准 50</span><span>极度发达 100</span></div>
+                </div>
+                <div id="bs-bt-register-build" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="相对体重 0～100：决定外形胖瘦与厚度，与肌肉量共同描述基础体态">
+                  <div class="bs-bt-gestation-slider-head">
+                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定体重比例</label>
+                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  </div>
+                  <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定体重比例" />
+                  <div class="bs-bt-gestation-slider-scale"><span>纤瘦 0</span><span>匀称 50</span><span>丰硕 100</span></div>
+                </div>
+                <div id="bs-bt-register-bust" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="胸部丰满度：每 10 一个罩杯，0＝AAA、40＝C、100＝I；胸肌不换算成罩杯">
+                  <div class="bs-bt-gestation-slider-head">
+                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定胸部</label>
+                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  </div>
+                  <input type="range" data-role="range" min="0" max="100" step="1" value="40" disabled aria-label="手动指定胸部" />
+                  <div class="bs-bt-gestation-slider-scale"><span>AAA</span><span>D</span><span>I</span></div>
+                </div>
+                <div id="bs-bt-register-hip" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="臀部饱满度：骨盆加臀部">
+                  <div class="bs-bt-gestation-slider-head">
+                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定臀部</label>
+                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  </div>
+                  <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定臀部" />
+                  <div class="bs-bt-gestation-slider-scale"><span>窄 0</span><span>适中 50</span><span>宽大 100</span></div>
                 </div>
                 <div class="settings_section" title="下腹的育儿袋：产后恢复期幼体在袋里时下腹鼓起。注册后锁住">
                   <label for="bs-bt-register-pouch">育儿袋</label>
                   <select id="bs-bt-register-pouch" class="text_pole"></select>
                 </div>
-                <div class="settings_section" title="储精囊：能把精子存起来，之后再放回子宫受精。有＝照种族多快减半（种族本来不会就约 30 天）；没有＝不能储精">
-                  <label for="bs-bt-register-sperm-storage">储精囊</label>
-                  <select id="bs-bt-register-sperm-storage" class="text_pole"></select>
-                </div>
-                <div id="bs-bt-register-egg-quality" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="log2" title="卵子品质的个人基准：每开一轮周期在这附近掷一次；这一轮的品质决定着床、胎儿起始健康与胎重、周期乱不乱。不勾就交给模型照角色卡判断（没写照活力等级）">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定卵子品质</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
-                  </div>
-                  <input type="range" data-role="range" min="-2" max="2" step="0.25" value="0" disabled aria-label="手动指定卵子品质" />
-                  <div class="bs-bt-gestation-slider-scale"><span>很差 ×0.25</span><span>一般 ×1</span><span>极佳 ×4</span></div>
+                <div class="settings_section" title="0 暂停，1 恢复原速，留空沿用原设定">
+                  <label for="bs-bt-register-need-speed">需求倍率（0～10）</label>
+                  <input id="bs-bt-register-need-speed" class="text_pole" type="number" min="0" max="10" step="any" placeholder="留空＝照原本，新角色是 1" />
                 </div>
                 <div id="bs-bt-register-birthday" class="settings_section bs-bt-gestation-slider bs-bt-birthday-picker" data-birthday-picker hidden title="生日（设了对话历法才有）：不勾就照角色卡，卡上没写由系统在这一岁里随机落一天；勾了预填一个掷出来的日子，可重掷或自己改">
                   <div class="bs-bt-gestation-slider-head">
@@ -739,154 +796,255 @@
                     <button data-role="roll" class="menu_button" type="button" disabled title="重掷生日" aria-label="重掷生日">⚄ 重掷</button>
                   </div>
                 </div>
-                <div id="bs-bt-register-build" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="体重比例：身上的量，是肉还是肌肉看活力等级">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定体重比例</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
-                  </div>
-                  <input type="range" data-role="range" min="0" max="100" step="5" value="50" disabled aria-label="手动指定体重比例" />
-                  <div class="bs-bt-gestation-slider-scale"><span>纤瘦 0</span><span>匀称 50</span><span>丰硕 100</span></div>
+              </details>
+
+              <details class="settings_section bs-bt-register-mood" id="bs-bt-register-mood-details">
+                <summary>常驻繁育心情与生活（选填）</summary>
+                <div class="bs-bt-setting-toggle-row bs-bt-register-mood-toggle-row">
+                  <input id="bs-bt-register-mood-enabled" type="checkbox" data-mood-toggle-entry="register" />
+                  <label for="bs-bt-register-mood-enabled">启用繁育心情（玩家默认关闭，NPC 默认开启）</label>
                 </div>
-                <div id="bs-bt-register-bust" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="胸部丰满度：每 10 一个罩杯，0＝AAA、40＝C、100＝I">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定胸部</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                <small id="bs-bt-register-mood-hint">关闭后隐藏该角色的心情雷达图并停止模型推测心情，日记与认知纪录照常保留。三处（注册、心情页、快捷调试）同步。</small>
+                <div id="bs-bt-register-mood-sliders" class="bs-bt-register-mood-sliders">
+                  <div id="bs-bt-register-mood-mastery" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定生理掌控</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定生理掌控" />
+                    <div class="bs-bt-gestation-slider-scale"><span>0</span><span>50</span><span>100</span></div>
                   </div>
-                  <input type="range" data-role="range" min="0" max="100" step="5" value="40" disabled aria-label="手动指定胸部" />
-                  <div class="bs-bt-gestation-slider-scale"><span>AAA</span><span>D</span><span>I</span></div>
-                </div>
-                <div id="bs-bt-register-hip" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="臀部饱满度：骨盆加臀部">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定臀部</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  <div id="bs-bt-register-mood-conception" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" data-register-mood-role="egg">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定受孕意愿</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定受孕意愿" />
+                    <div class="bs-bt-gestation-slider-scale"><span>0</span><span>50</span><span>100</span></div>
                   </div>
-                  <input type="range" data-role="range" min="0" max="100" step="5" value="50" disabled aria-label="手动指定臀部" />
-                  <div class="bs-bt-gestation-slider-scale"><span>窄 0</span><span>适中 50</span><span>宽大 100</span></div>
-                </div>
-                <div id="bs-bt-register-allocation" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="offset" title="母体倾向：怀孕时养分偏给自己还是胎儿。偏养母的人怀孕会丰腴、臀腿变厚；偏养宝的胎儿长得大、母体消瘦">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定母体倾向</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  <div id="bs-bt-register-mood-impregnation" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" data-register-mood-role="sire" hidden>
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定授孕意愿</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定授孕意愿" />
+                    <div class="bs-bt-gestation-slider-scale"><span>0</span><span>50</span><span>100</span></div>
                   </div>
-                  <input type="range" data-role="range" min="-1" max="1" step="0.1" value="0" disabled aria-label="手动指定母体倾向" />
-                  <div class="bs-bt-gestation-slider-scale"><span>偏养母 −1</span><span>平衡</span><span>偏养宝 +1</span></div>
-                </div>
-                <div id="bs-bt-register-bust-gain" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="胸部增长倾向：平衡时单胎足月胸部大几个罩杯（荷尔蒙体质，与母体倾向无关）">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定胸部增长倾向</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  <div id="bs-bt-register-mood-autonomy" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定关系自主</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定关系自主" />
+                    <div class="bs-bt-gestation-slider-scale"><span>0</span><span>50</span><span>100</span></div>
                   </div>
-                  <input type="range" data-role="range" min="0" max="3" step="0.25" value="1.5" disabled aria-label="手动指定胸部增长倾向" />
-                  <div class="bs-bt-gestation-slider-scale"><span>不变 0</span><span>1.5</span><span>3 个罩杯</span></div>
-                </div>
-                <div id="bs-bt-register-hip-gain" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="臀部增长倾向：平衡时单胎足月骨盆与臀部变宽几级（每级 10）">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定臀部增长倾向</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                  <div id="bs-bt-register-mood-confidence" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定育儿信心</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="100" step="1" value="50" disabled aria-label="手动指定育儿信心" />
+                    <div class="bs-bt-gestation-slider-scale"><span>0</span><span>50</span><span>100</span></div>
                   </div>
-                  <input type="range" data-role="range" min="0" max="2" step="0.25" value="0.5" disabled aria-label="手动指定臀部增长倾向" />
-                  <div class="bs-bt-gestation-slider-scale"><span>不变 0</span><span>1</span><span>2 级</span></div>
                 </div>
               </details>
+
+              <div class="bs-bt-register-role-section-box" data-register-role-section="egg">
+                <details class="settings_section bs-bt-register-egg-details">
+                  <summary>卵方专属设定（器官、品质与孕期倾向）</summary>
+                  <div id="bs-bt-register-sheath" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="offset" title="鞘的个人偏移，代表实际舒适的深度：子宫后倾、子宫颈偏低、很浅往负，很深往正。不勾就交给模型照角色卡判断（卡上没写为 0）">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定鞘偏移</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="-1" max="1" step="0.25" value="0" disabled aria-label="手动指定鞘偏移" />
+                    <div class="bs-bt-gestation-slider-scale"><span>浅 −1</span><span>0</span><span>深 +1</span></div>
+                  </div>
+                  <div class="settings_section" title="产道从哪个口出来。可选种族布局或两种孕夫布局；选择孕夫布局时会同时建立同名精方档案。">
+                    <label for="bs-bt-register-outlet">外口布局</label>
+                    <select id="bs-bt-register-outlet" class="text_pole" aria-describedby="bs-bt-register-outlet-help"></select>
+                    <small id="bs-bt-register-outlet-help">可手动选外口布局（含尿生殖共道、泄殖腔等种族可选形态及孕夫分娩外口）；选孕夫外口会同时建立同名精方档案。</small>
+                  </div>
+                  <div class="settings_section" title="储精囊：能把精子存起来，之后再放回子宫受精。有＝照种族多快减半（种族本来不会就约 30 天）；没有＝不能储精">
+                    <label for="bs-bt-register-sperm-storage">储精囊</label>
+                    <select id="bs-bt-register-sperm-storage" class="text_pole"></select>
+                  </div>
+                  <div id="bs-bt-register-egg-quality" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="log2" title="卵子品质的个人基准：每开一轮周期在这附近掷一次；这一轮的品质决定着床、胎儿起始健康与胎重、周期乱不乱。不勾就交给模型照角色卡判断（没写照活力等级）">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定卵子品质</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="-2" max="2" step="0.25" value="0" disabled aria-label="手动指定卵子品质" />
+                    <div class="bs-bt-gestation-slider-scale"><span>很差 ×0.25</span><span>一般 ×1</span><span>极佳 ×4</span></div>
+                  </div>
+                  <div id="bs-bt-register-allocation" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="offset" title="母体倾向：怀孕时养分偏给自己还是胎儿。偏养母的人怀孕会丰腴、臀腿变厚；偏养宝的胎儿长得大、母体消瘦">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定母体倾向</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="-1" max="1" step="0.1" value="0" disabled aria-label="手动指定母体倾向" />
+                    <div class="bs-bt-gestation-slider-scale"><span>偏养母 −1</span><span>平衡</span><span>偏养宝 +1</span></div>
+                  </div>
+                  <div id="bs-bt-register-bust-gain" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="胸部增长倾向：平衡时单胎足月胸部大几个罩杯（荷尔蒙体质，与母体倾向无关）">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定胸部增长倾向</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="3" step="0.25" value="1.5" disabled aria-label="手动指定胸部增长倾向" />
+                    <div class="bs-bt-gestation-slider-scale"><span>不变 0</span><span>1.5</span><span>3 个罩杯</span></div>
+                  </div>
+                  <div id="bs-bt-register-hip-gain" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="plain" title="臀部增长倾向：平衡时单胎足月骨盆与臀部变宽几级（每级 10）">
+                    <div class="bs-bt-gestation-slider-head">
+                      <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定臀部增长倾向</label>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="0" max="2" step="0.25" value="0.5" disabled aria-label="手动指定臀部增长倾向" />
+                    <div class="bs-bt-gestation-slider-scale"><span>不变 0</span><span>1</span><span>2 级</span></div>
+                  </div>
+                </details>
+
+                <details class="settings_section">
+                  <summary>身体变速（选填）</summary>
+                  <div class="bs-bt-setting-toggle-row">
+                    <input id="bs-bt-register-gestation-modifier" type="checkbox" />
+                    <label for="bs-bt-register-gestation-modifier">此角色使用妊娠变速</label>
+                    <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#開局已懷孕與特殊效果" target="_blank" rel="noopener noreferrer" title="妊娠变速说明" aria-label="妊娠变速说明">?</a>
+                  </div>
+                  <div id="bs-bt-register-gestation-slider" hidden></div>
+                  <div id="bs-bt-register-gestation-days-row" hidden>
+                    <label for="bs-bt-register-gestation-days">或直接写整个孕期要几天（填了就不看上面的拉杆）</label>
+                    <input id="bs-bt-register-gestation-days" class="text_pole" type="number" min="1" max="9333" step="any" placeholder="例如 十天怀满填 10，怀胎三年六个月填 1277" />
+                  </div>
+                  <label for="bs-bt-register-labor-speed">分娩与恢复倍率（0～24）</label>
+                  <input id="bs-bt-register-labor-speed" class="text_pole" type="number" min="0" max="24" step="any" placeholder="留空＝照原本，新角色是 1" />
+                </details>
+
+                <details class="settings_section bs-bt-special-fetus">
+                  <summary>特殊胎儿来历（选填） <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#開局已懷孕與特殊效果" target="_blank" rel="noopener noreferrer" title="特殊胎儿来历说明" aria-label="特殊胎儿来历说明">?</a></summary>
+                  <div class="bs-bt-special-list">
+                    <div class="bs-bt-special-item">
+                      <label class="bs-bt-special-head">
+                        <input id="bs-bt-special-toggle-rebirth" type="checkbox" data-special-toggle="rebirth" />
+                        <span class="bs-bt-special-name">胎内回归</span>
+                        <span class="bs-bt-special-mode" data-mode="hard">直接写入</span>
+                      </label>
+                      <div class="bs-bt-special-body" data-special-body="rebirth" hidden>
+                        <small>已出生的角色回到子宫成为一胎。</small>
+                        <input id="bs-bt-special-rebirth" class="text_pole" type="text"
+                          placeholder="回到子宫里的那个人（可填 user 名）" />
+                      </div>
+                    </div>
+
+                    <div class="bs-bt-special-item">
+                      <label class="bs-bt-special-head">
+                        <input id="bs-bt-special-toggle-surrogacy" type="checkbox" data-special-toggle="surrogacy" />
+                        <span class="bs-bt-special-name">代孕／托卵</span>
+                        <span class="bs-bt-special-mode" data-mode="hard">直接写入</span>
+                      </label>
+                      <div class="bs-bt-special-body" data-special-body="surrogacy" hidden>
+                        <small>卵来自别人，承载者只提供子宫、不是遗传母亲。</small>
+                        <input id="bs-bt-special-surrogacy" class="text_pole" type="text"
+                          placeholder="提供卵的那个人" />
+                      </div>
+                    </div>
+
+                    <div class="bs-bt-special-item">
+                      <label class="bs-bt-special-head">
+                        <input id="bs-bt-special-chimera" type="checkbox" data-special-toggle="chimera" data-special-hint="chimera" />
+                        <span class="bs-bt-special-name">嵌合体</span>
+                        <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
+                      </label>
+                      <div class="bs-bt-special-body" data-special-body="chimera" hidden>
+                        <small>多颗受精卵融合成一个个体。</small>
+                      </div>
+                    </div>
+
+                    <div class="bs-bt-special-item">
+                      <label class="bs-bt-special-head">
+                        <input id="bs-bt-special-identical" type="checkbox" data-special-toggle="identical" data-special-hint="identical" />
+                        <span class="bs-bt-special-name">同卵多胎</span>
+                        <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
+                      </label>
+                      <div class="bs-bt-special-body" data-special-body="identical" hidden>
+                        <small>一颗受精卵分裂成 2–4 胎。要几组、每组几胎，写在角色补充设定，例如「两颗受精卵，分别分裂成男四胞胎与女三胞胎」。</small>
+                      </div>
+                    </div>
+
+                    <div class="bs-bt-special-item">
+                      <label class="bs-bt-special-head">
+                        <input id="bs-bt-special-superfetation" type="checkbox" data-special-toggle="superfetation" data-special-hint="superfetation" />
+                        <span class="bs-bt-special-name">异期复孕</span>
+                        <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
+                      </label>
+                      <div class="bs-bt-special-body" data-special-body="superfetation" hidden>
+                        <small>怀孕后又受精一次，晚到那胎发育落后。</small>
+                      </div>
+                    </div>
+
+                    <div class="bs-bt-special-item">
+                      <label class="bs-bt-special-head">
+                        <input id="bs-bt-special-nested" type="checkbox" data-special-toggle="nested" data-special-hint="nested" />
+                        <span class="bs-bt-special-name">孕中孕</span>
+                        <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
+                      </label>
+                      <div class="bs-bt-special-body" data-special-body="nested" hidden>
+                        <small>一颗胎儿长在另一颗胎儿体内。</small>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="settings_section bs-bt-register-fold">
+                  <summary title="注册时 pregnantDescription 的默认写法规则">孕态描述规则</summary>
+                  <textarea id="bs-bt-registry-pregnant-description" class="text_pole bs-bt-textarea" rows="8" aria-label="注册默认 pregnantDescription 规则"></textarea>
+                </details>
+              </div>
+
+              <div class="bs-bt-register-role-section-box" data-register-role-section="sire" hidden>
+                <details class="settings_section bs-bt-register-sire-details" open>
+                  <summary>精方专属设定（品质、剑偏移与精量）</summary>
+                  <div id="bs-bt-sire-quality" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="log2" title="档案上的精子品质，影响受孕、留存与排出；射精当下另乘季节、精力周期、存量与禁欲。不勾就交给模型判断（一般为 1）">
+                    <div class="bs-bt-gestation-slider-head">
+                      <span class="bs-bt-slider-title"><label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定精子品质</label> <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#精方檔案" target="_blank" rel="noopener noreferrer" title="精子品质说明" aria-label="精子品质说明">?</a></span>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="-2" max="2" step="0.25" value="0" disabled aria-label="手动指定精子品质" />
+                    <div class="bs-bt-gestation-slider-scale"><span>稀薄 ×0.25</span><span>一般 ×1</span><span>极旺 ×4</span></div>
+                  </div>
+
+                  <div id="bs-bt-sire-sword" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="offset" title="剑 ＝ 体型 ＋ 偏移：比同体型的人大或小几级。不勾就交给模型照角色卡判断（一般为 0）">
+                    <div class="bs-bt-gestation-slider-head">
+                      <span class="bs-bt-slider-title"><label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定剑偏移</label> <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#精方檔案" target="_blank" rel="noopener noreferrer" title="剑偏移说明" aria-label="剑偏移说明">?</a></span>
+                      <span data-role="value" class="bs-bt-slider-value">交给模型</span>
+                    </div>
+                    <input type="range" data-role="range" min="-2" max="2" step="0.5" value="0" disabled aria-label="手动指定剑偏移" />
+                    <div class="bs-bt-gestation-slider-scale"><span>小 −2</span><span>0</span><span>大 +2</span></div>
+                  </div>
+
+                  <div class="settings_section" title="每次射精量是同体型的人的几倍（体型大的本来就射得多）。模型照平常给量，系统乘上这个倍率；之后可在变量页改">
+                    <label for="bs-bt-sire-volume">精量</label>
+                    <select id="bs-bt-sire-volume" class="text_pole">
+                      <option value="">交给模型</option>
+                      <option value="0.5">少 ×0.5</option>
+                      <option value="1">一般 ×1</option>
+                      <option value="2">多 ×2</option>
+                      <option value="4">很多 ×4</option>
+                      <option value="8">夸张 ×8</option>
+                    </select>
+                  </div>
+
+                  <details class="settings_section bs-bt-register-fold">
+                    <summary title="注册精方时 normalDescription 的默认写法规则">精方描述规则</summary>
+                    <textarea id="bs-bt-registry-sire-description" class="text_pole bs-bt-textarea" rows="5" aria-label="精方描述规则"></textarea>
+                  </details>
+                </details>
+              </div>
 
               <details class="settings_section">
                 <summary>初始认知纪录（选填）</summary>
-                <p>填写她开局知道、猜测或误解的内容；与真实生理状态分开。留空可正常注册。</p>
+                <p>填写角色开局知道、猜测或误解的内容；与真实生理状态分开。留空可正常注册。</p>
                 <div id="bs-bt-initial-cognition-rows"></div>
                 <button id="bs-bt-initial-cognition-add" class="menu_button" type="button">新增一笔</button>
-              </details>
-
-              <details class="settings_section">
-                <summary>身体变速（选填）</summary>
-                <div class="bs-bt-setting-toggle-row">
-                  <input id="bs-bt-register-gestation-modifier" type="checkbox" />
-                  <label for="bs-bt-register-gestation-modifier">此角色使用妊娠变速</label>
-                  <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#開局已懷孕與特殊效果" target="_blank" rel="noopener noreferrer" title="妊娠变速说明" aria-label="妊娠变速说明">?</a>
-                </div>
-                <div id="bs-bt-register-gestation-slider" hidden></div>
-                <div id="bs-bt-register-gestation-days-row" hidden>
-                  <label for="bs-bt-register-gestation-days">或直接写整个孕期要几天（填了就不看上面的拉杆）</label>
-                  <input id="bs-bt-register-gestation-days" class="text_pole" type="number" min="1" max="9333" step="any" placeholder="例如 十天怀满填 10，怀胎三年六个月填 1277" />
-                </div>
-                <label for="bs-bt-register-labor-speed">分娩与恢复倍率（0～24）</label>
-                <input id="bs-bt-register-labor-speed" class="text_pole" type="number" min="0" max="24" step="any" placeholder="留空＝照原本，新角色是 1" />
-                <label for="bs-bt-register-need-speed">需求倍率（0～10）</label>
-                <input id="bs-bt-register-need-speed" class="text_pole" type="number" min="0" max="10" step="any" placeholder="留空＝照原本，新角色是 1" />
-              </details>
-
-              <details class="settings_section bs-bt-special-fetus">
-                <summary>特殊胎儿来历（选填） <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#開局已懷孕與特殊效果" target="_blank" rel="noopener noreferrer" title="特殊胎儿来历说明" aria-label="特殊胎儿来历说明">?</a></summary>
-                <div class="bs-bt-special-list">
-                  <div class="bs-bt-special-item">
-                    <label class="bs-bt-special-head">
-                      <input id="bs-bt-special-toggle-rebirth" type="checkbox" data-special-toggle="rebirth" />
-                      <span class="bs-bt-special-name">胎内回归</span>
-                      <span class="bs-bt-special-mode" data-mode="hard">直接写入</span>
-                    </label>
-                    <div class="bs-bt-special-body" data-special-body="rebirth" hidden>
-                      <small>已出生的角色回到子宫成为一胎。</small>
-                      <input id="bs-bt-special-rebirth" class="text_pole" type="text"
-                        placeholder="回到子宫里的那个人（可填 user 名）" />
-                    </div>
-                  </div>
-
-                  <div class="bs-bt-special-item">
-                    <label class="bs-bt-special-head">
-                      <input id="bs-bt-special-toggle-surrogacy" type="checkbox" data-special-toggle="surrogacy" />
-                      <span class="bs-bt-special-name">代孕／托卵</span>
-                      <span class="bs-bt-special-mode" data-mode="hard">直接写入</span>
-                    </label>
-                    <div class="bs-bt-special-body" data-special-body="surrogacy" hidden>
-                      <small>卵来自别人，承载者只提供子宫、不是遗传母亲。</small>
-                      <input id="bs-bt-special-surrogacy" class="text_pole" type="text"
-                        placeholder="提供卵的那个人" />
-                    </div>
-                  </div>
-
-                  <div class="bs-bt-special-item">
-                    <label class="bs-bt-special-head">
-                      <input id="bs-bt-special-chimera" type="checkbox" data-special-toggle="chimera" data-special-hint="chimera" />
-                      <span class="bs-bt-special-name">嵌合体</span>
-                      <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
-                    </label>
-                    <div class="bs-bt-special-body" data-special-body="chimera" hidden>
-                      <small>多颗受精卵融合成一个个体。</small>
-                    </div>
-                  </div>
-
-                  <div class="bs-bt-special-item">
-                    <label class="bs-bt-special-head">
-                      <input id="bs-bt-special-identical" type="checkbox" data-special-toggle="identical" data-special-hint="identical" />
-                      <span class="bs-bt-special-name">同卵多胎</span>
-                      <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
-                    </label>
-                    <div class="bs-bt-special-body" data-special-body="identical" hidden>
-                      <small>一颗受精卵分裂成 2–4 胎。要几组、每组几胎，写在角色补充设定，例如「两颗受精卵，分别分裂成男四胞胎与女三胞胎」。</small>
-                    </div>
-                  </div>
-
-                  <div class="bs-bt-special-item">
-                    <label class="bs-bt-special-head">
-                      <input id="bs-bt-special-superfetation" type="checkbox" data-special-toggle="superfetation" data-special-hint="superfetation" />
-                      <span class="bs-bt-special-name">异期复孕</span>
-                      <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
-                    </label>
-                    <div class="bs-bt-special-body" data-special-body="superfetation" hidden>
-                      <small>怀孕后又受精一次，晚到那胎发育落后。</small>
-                    </div>
-                  </div>
-
-                  <div class="bs-bt-special-item">
-                    <label class="bs-bt-special-head">
-                      <input id="bs-bt-special-nested" type="checkbox" data-special-toggle="nested" data-special-hint="nested" />
-                      <span class="bs-bt-special-name">孕中孕</span>
-                      <span class="bs-bt-special-mode" data-mode="hint">交给模型</span>
-                    </label>
-                    <div class="bs-bt-special-body" data-special-body="nested" hidden>
-                      <small>一颗胎儿长在另一颗胎儿体内。</small>
-                    </div>
-                  </div>
-                </div>
               </details>
 
               <details class="settings_section bs-bt-register-fold">
@@ -894,15 +1052,10 @@
                 <textarea id="bs-bt-registry-normal-description" class="text_pole bs-bt-textarea" rows="7" aria-label="注册默认 normalDescription 规则"></textarea>
               </details>
 
-              <details class="settings_section bs-bt-register-fold">
-                <summary title="注册时 pregnantDescription 的默认写法规则">孕态描述规则</summary>
-                <textarea id="bs-bt-registry-pregnant-description" class="text_pole bs-bt-textarea" rows="8" aria-label="注册默认 pregnantDescription 规则"></textarea>
-              </details>
-
               <div class="settings_section bs-bt-action-row">
                 <button id="bs-bt-register-run" class="menu_button" type="button">注册当前角色</button>
-                <button id="bs-bt-register-run-bundle" class="menu_button" type="button">一次注册（含日记、技能）</button>
-                <button id="bs-bt-register-run-body" class="menu_button" type="button" title="已注册的角色重新照角色卡判断体重、胸、臀、母体倾向与胸臀增长倾向，只改这几项，其他资料不动。身材拉杆勾了的以拉杆为准">只补身材</button>
+                <button id="bs-bt-register-run-bundle" class="menu_button" type="button">一次注册（含着衣、日记、技能）</button>
+                <button id="bs-bt-register-run-body" class="menu_button" type="button" title="已注册的角色重新照角色卡判断体格、骨架、肌肉、体重、胸、臀与倾向，只改这几项，其他资料不动。已勾选的拉杆以拉杆为准">只补身材</button>
               </div>
               <small><span id="bs-bt-register-bundle-note"></span> <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#註冊頁的幾條路徑" target="_blank" rel="noopener noreferrer" title="一次注册说明" aria-label="一次注册说明">?</a></small>
 
@@ -911,78 +1064,8 @@
               <div class="settings_section">
                 <div class="bs-bt-status-title">注册状态</div>
                 <pre id="bs-bt-register-status"
-                  class="bs-bt-status-box">输入名字与 Description 规则后发送注册请求，完成后可在“完整变量”查看该角色状态变量。</pre>
+                  class="bs-bt-status-box">输入名字与生殖身份后发送注册请求，完成后可在“角色追踪”与“完整变量”查看该角色状态。</pre>
               </div>
-            </div>
-            <div class="bs-bt-register-page" data-register-page="sire" hidden>
-              <div class="settings_section">
-                <label for="bs-bt-sire-select">精方档案 <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#精方檔案" target="_blank" rel="noopener noreferrer" title="精方说明" aria-label="精方说明">?</a></label>
-                <select id="bs-bt-sire-select" class="text_pole">
-                  <option value="">新精方</option>
-                </select>
-              </div>
-
-              <div id="bs-bt-sire-futa-note" class="bs-bt-inline-status" hidden>同名卵方已注册（扶她）：只存精子品质，其余读卵方。</div>
-
-              <div class="settings_section">
-                <label for="bs-bt-sire-custom-notes">角色补充设定</label>
-                <textarea id="bs-bt-sire-custom-notes" class="text_pole bs-bt-textarea" rows="3"
-                  placeholder="可留空。例如：他是卡里的男主，三十出头，身高 195 cm"></textarea>
-              </div>
-
-              <div id="bs-bt-sire-quality" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="log2" title="档案上的精子品质，影响受孕、留存与排出；射精当下另乘季节、精力周期、存量与禁欲。不勾就交给模型判断（一般为 1）">
-                <div class="bs-bt-gestation-slider-head">
-                  <span class="bs-bt-slider-title"><label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定精子品质</label> <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#精方檔案" target="_blank" rel="noopener noreferrer" title="精子品质说明" aria-label="精子品质说明">?</a></span>
-                  <span data-role="value" class="bs-bt-slider-value">交给模型</span>
-                </div>
-                <input type="range" data-role="range" min="-2" max="2" step="0.25" value="0" disabled aria-label="手动指定精子品质" />
-                <div class="bs-bt-gestation-slider-scale"><span>稀薄 ×0.25</span><span>一般 ×1</span><span>极旺 ×4</span></div>
-              </div>
-
-              <div id="bs-bt-sire-sword" class="settings_section bs-bt-gestation-slider" data-override-slider data-scale="offset" title="剑 ＝ 体型 ＋ 偏移：比同体型的人大或小几级。不勾就交给模型照角色卡判断（一般为 0）">
-                <div class="bs-bt-gestation-slider-head">
-                  <span class="bs-bt-slider-title"><label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定剑偏移</label> <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/registration.md#精方檔案" target="_blank" rel="noopener noreferrer" title="剑偏移说明" aria-label="剑偏移说明">?</a></span>
-                  <span data-role="value" class="bs-bt-slider-value">交给模型</span>
-                </div>
-                <input type="range" data-role="range" min="-2" max="2" step="0.5" value="0" disabled aria-label="手动指定剑偏移" />
-                <div class="bs-bt-gestation-slider-scale"><span>小 −2</span><span>0</span><span>大 +2</span></div>
-              </div>
-
-              <div class="settings_section" title="每次射精量是同体型的人的几倍（体型大的本来就射得多）。模型照平常给量，系统乘上这个倍率；之后可在变量页改">
-                <label for="bs-bt-sire-volume">精量</label>
-                <select id="bs-bt-sire-volume" class="text_pole">
-                  <option value="">交给模型</option>
-                  <option value="0.5">少 ×0.5</option>
-                  <option value="1">一般 ×1</option>
-                  <option value="2">多 ×2</option>
-                  <option value="4">很多 ×4</option>
-                  <option value="8">夸张 ×8</option>
-                </select>
-              </div>
-
-              <div id="bs-bt-sire-birthday" class="settings_section bs-bt-gestation-slider bs-bt-birthday-picker" data-birthday-picker hidden title="生日（设了对话历法才有）：不勾就照角色卡，卡上没写由系统在这一岁里随机落一天；勾了预填一个掷出来的日子，可重掷或自己改；扶她的生日在卵方那份">
-                  <div class="bs-bt-gestation-slider-head">
-                    <label class="bs-bt-gestation-slider-freeze"><input type="checkbox" data-role="manual" /> 手动指定生日</label>
-                    <span data-role="value" class="bs-bt-slider-value">交给模型</span>
-                  </div>
-                  <div class="bs-bt-birthday-row">
-                    <select data-role="month" class="text_pole" disabled aria-label="生日月份"></select>
-                    <input data-role="day" class="text_pole" type="number" min="1" step="1" value="1" disabled aria-label="生日日" />
-                    <span>日</span>
-                    <button data-role="roll" class="menu_button" type="button" disabled title="重掷生日" aria-label="重掷生日">⚄ 重掷</button>
-                  </div>
-                </div>
-
-              <details class="settings_section bs-bt-register-fold">
-                <summary title="注册精方时 normalDescription 的默认写法规则">精方描述规则</summary>
-                <textarea id="bs-bt-registry-sire-description" class="text_pole bs-bt-textarea" rows="5" aria-label="精方描述规则"></textarea>
-              </details>
-
-              <div class="settings_section bs-bt-action-row">
-                <button id="bs-bt-sire-register" class="menu_button" type="button">注册精方</button>
-                <button id="bs-bt-sire-delete" class="menu_button" type="button" disabled>删除精方</button>
-              </div>
-              <div id="bs-bt-sire-status" class="bs-bt-inline-status"></div>
             </div>
 
             <div class="bs-bt-register-page" data-register-page="outfit" hidden>
@@ -1055,10 +1138,6 @@
         <section id="bs-bt-view-track-list" class="bs-bt-view" data-view="track-list">
           <div class="bs-bt-panel">
             <div class="settings_section">
-              <div class="bs-bt-track-tabs bs-bt-track-kind-tabs" id="bs-bt-track-kind-tabs">
-                <button type="button" class="bs-bt-track-tab is-active" data-track-kind="female">卵方</button>
-                <button type="button" class="bs-bt-track-tab" data-track-kind="sire">精方</button>
-              </div>
               <div id="bs-bt-track-character-list" class="bs-bt-track-character-list"></div>
             </div>
 
@@ -1076,6 +1155,11 @@
               </div>
               <small>关闭后重 roll 正文不会再自动分析，要分析时按上面的按钮；状态注入照常。</small>
               <div class="bs-bt-setting-toggle-row">
+                <input type="checkbox" id="bs-bt-retrack-edit" />
+                <label for="bs-bt-retrack-edit">修改最新一楼后重新追踪</label>
+              </div>
+              <small>关闭后，手动编辑或插件插入图片标签都保留上次结果，不请求决策或追踪。改了剧情请手动分析。新回复、重抽和续写照常处理。</small>
+              <div class="bs-bt-setting-toggle-row">
                 <input type="checkbox" id="bs-bt-time-flow" />
                 <label for="bs-bt-time-flow">时间推进</label>
               </div>
@@ -1087,7 +1171,7 @@
               <small>最新一条 AI 回复先不追，等下一条出来再追，重 roll、用铅笔改都不花请求。代价是主线看到的状态慢一楼。开了就用不到下面的修改后重追判断；手动分析照样追到最新一楼。</small>
               <div class="bs-bt-setting-toggle-row">
                 <input type="checkbox" id="bs-bt-edit-gate-enabled" />
-                <label for="bs-bt-edit-gate-enabled">修改后重追判断</label>
+                <label for="bs-bt-edit-gate-enabled">使用决策模型判断修改内容</label>
               </div>
               <small>改了最新一楼 AI 回复后，先让决策模型看改动有没有动到性行为、时间、衣着、身体状况这类事；没动就沿用上次的追踪结果，判断不了就照常重追。</small>
               <div id="bs-bt-edit-gate-entry" class="bs-bt-action-row" hidden>
@@ -1122,7 +1206,7 @@
             </div>
 
             <div class="settings_section">
-              <small>决策接口（地址、Key、模型名）在系统页设定，所有用到决策模型的功能共用。</small>
+              <small>在系统页选择决策来源。聊天模型返回的是估计分数。</small>
               <div class="bs-bt-action-row">
                 <button class="menu_button" type="button" data-nav-view="system">到系统页设定决策接口</button>
               </div>
@@ -1242,15 +1326,6 @@
                 <textarea id="bs-bt-global-worldbook-filter-input" class="text_pole bs-bt-textarea" rows="6" placeholder="每行一个“书名 :: 条目名”。正常模式下，这些全域条目会从 worldbook 传输中排除。"></textarea>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section id="bs-bt-view-track-sire" class="bs-bt-view" data-view="track-sire">
-          <div class="bs-bt-panel">
-            <div class="settings_section bs-bt-action-row">
-              <button id="bs-bt-track-sire-back" class="menu_button" type="button">返回人物清单</button>
-            </div>
-            <div id="bs-bt-track-sire-content" class="settings_section bs-bt-track-content"></div>
           </div>
         </section>
 

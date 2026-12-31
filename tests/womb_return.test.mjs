@@ -327,19 +327,13 @@ test('hours 传非数字或负数会被拒绝，不再静默当成瞬间完成',
   }
 });
 
-test('回归期的心理更新走 preg 组', () => {
-  const chatState = setup({
-    profile: {
-      // 有 stageProfiles 才算「已推演繁育心理」，否则会先被那道闸门挡下
-      psychology: { mens: { stance: 50 }, preg: { stance: 50 }, stageProfiles: { mens: {}, preg: {} } },
-    },
-  });
+test('回归期的心情记在这一胎，不动常态', () => {
+  const chatState = setup({ profile: { psychology: { version: 183, enabled: true, constant: { autonomy: 50 } } } });
   call(chatState, 'bsWombReturn', { female: '艾拉', returner: '琪拉', hours: 10 });
-  // 回归期算妊娠侧，这一侧还在推演：认知照记，心理不动（写进 mens 的资料会在转入妊娠满 7 天时被清空）
-  const result = call(chatState, 'bsRecordExperience', { female: '艾拉', action: 'cognition', time: '一日', method: 'perception', content: '她觉得肚子里的人在动', psychology: { stance: 'slight_increase' } });
+  const result = call(chatState, 'bsRecordExperience', { female: '艾拉', action: 'cognition', time: '一日', method: 'perception', content: '她觉得肚子里的人在动', psychology: { stance: 50 } });
   assert.equal(result.applied, true);
-  assert.match(result.message, /还在推演/);
-  assert.equal(hostOf(chatState).psychology.pendingSide, 'preg');
+  assert.equal(hostOf(chatState).psychology.pregnancy.stance, 50);
+  assert.equal(hostOf(chatState).psychology.constant.autonomy, 50);
 });
 
 // ── 常态用法：user 被吞，或吞一个未注册的路人 ───────────────────

@@ -15,6 +15,10 @@ import { describeDerivedTransform, normalizeDerivedTransformLog } from './derive
 import { describeEnvHeat, getEnvHeatInfo, normalizeEnvHeatFields } from './environment.js';
 import { canBodyHaveSkill, getTalentLabel, normalizeSkillList, normalizeTalentList, resolveSkillDefinition } from './skill_config.js';
 
+import { applySharedProfile, createSireProfile, normalizeSireProfile } from './sire_profile.js';
+import { getPsyStressCapByLevel, getVitalityInitByLevel } from './level_caps.js';
+
+
 export const SIRE_SOURCES = Object.freeze(['manual', 'card', 'father', 'library']);
 export const SPERM_QUALITY_MIN = 0.25;
 export const SPERM_QUALITY_MAX = 4;
@@ -136,12 +140,80 @@ function getBirthdayWindow(age, ageAt, now) {
   return { elapsed: (local - Math.floor(local + 1e-9)) * total, total };
 }
 
+// ---- 身体状态对品质与恢复的影响（1.8.3 §6.7）：纯精方与双身份同一套，需求免疫不豁免 ----
+
+/** 占上限的比例（0～1，不四舍五入）；没有资料回 null，当作不影响 */
+function shareOf(value, cap) {
+  if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) || !(cap > 0)) return null;
+  return Math.max(0, Math.min(1, Number(value) / cap));
+}
+export const SIRE_RECOVERY_MIN = 0.5;
+export const SIRE_RECOVERY_MAX = 1.5;
+
+/** 性欲对当次精量的参考倍率：只给模型估 amount 用，系统不乘 */
+export function getAmountHint(share) {
+  if (share === null || share === undefined) return 1;
+  if (share >= 1) return 1.3;
+  return [0.8, 0.9, 1, 1.1, 1.2][Math.min(4, [0.2, 0.4, 0.6, 0.8].filter((limit) => share >= limit).length)];
+}
+
+/** { vitalityQuality, stressQuality, recoveryRate, amountHint }；base 是本人共用资料的 base，libidoCap 双身份照她的阶段 */
+export function getSireVitalFactors(base, libidoCap = 100) {
+  const vitality = shareOf(base?.vitality, getVitalityInitByLevel(base?.vitalityLevel));
+  const stress = shareOf(base?.psyStress, getPsyStressCapByLevel(base?.psyStressLevel));
+  const vitalityRecovery = vitality === null ? 1 : vitality < 0.1 ? 0.5 : vitality < 0.3 ? 0.75 : vitality < 0.5 ? 0.9 : vitality < 0.8 ? 1 : 1.2;
+  const stressRecovery = stress === null ? 1 : stress < 0.2 ? 1.1 : stress <= 0.6 ? 1 : stress <= 0.8 ? 0.9 : 0.75;
+  return {
+    vitalityQuality: vitality !== null && vitality < 0.3 ? 0.8 : 1,
+    stressQuality: stress !== null && stress > 0.8 ? 0.8 : 1,
+    recoveryRate: Math.max(SIRE_RECOVERY_MIN, Math.min(SIRE_RECOVERY_MAX, vitalityRecovery * stressRecovery)),
+    amountHint: getAmountHint(shareOf(base?.libido, libidoCap)),
+  };
+}
+
+/** 本人共用资料的 base：双身份读卵方，纯精方读自己的 profile */
+function getVitalBase(chatState, name) {
+  const own = (object) => (object && Object.prototype.hasOwnProperty.call(object, name) ? object[name] : null);
+  return own(chatState?.characters)?.profile?.base ?? own(chatState?.sires)?.profile?.base ?? null;
+}
+
+/**
+ * 把存量结算到某一刻（换恢复档位之前先用旧倍率结清）。只动 reserve 与 reserveAt，禁欲天数照算。
+ * vitalBase 是变动前的身体状态；没给就读现在的。
+ */
+export function settleSireReserve(chatState, name, { minutesPassed = null, vitalBase = null } = {}) {
+  const record = getSireRecord(chatState, name);
+  if (!record || record.alwaysPeak) return null;
+  const now = minutesPassed ?? (Number(chatState?.minutesPassed) || 0);
+  const { reserve } = getSireQualityState(chatState, name, { minutesPassed: now, vitalBase });
+  record.reserve = reserve;
+  record.reserveAt = Math.max(Number(record.reserveAt) || 0, now);
+  return reserve;
+}
+
+/** 变动前记下每位精方的身体状态，交给 settleChangedReserves 比对 */
+export function captureSireVitals(chatState) {
+  return Object.fromEntries(Object.keys(chatState?.sires || {}).map((name) => {
+    const { vitality, vitalityLevel, psyStress, psyStressLevel } = getVitalBase(chatState, name) || {};
+    return [name, { vitality, vitalityLevel, psyStress, psyStressLevel }];
+  }));
+}
+
+/** 恢复档位变了的，用变动前的倍率结清到 minutesPassed */
+export function settleChangedReserves(chatState, before, { minutesPassed = null } = {}) {
+  for (const [name, vitalBase] of Object.entries(before)) {
+    if (!getSireRecord(chatState, name)) continue;
+    if (getSireVitalFactors(vitalBase).recoveryRate === getSireVitalFactors(getVitalBase(chatState, name)).recoveryRate) continue;
+    settleSireReserve(chatState, name, { minutesPassed, vitalBase });
+  }
+}
+
 /**
  * 精方当下的有效精子品质与分项。没有精方档案（一次性对象）回传 null，呼叫端按品质 1。
- * 有效品质 ＝ 档案品质 × 季节 × 精力周期 × 存量 × 禁欲，夹在 0.25～4。
+ * 有效品质 ＝ 档案品质 × 季节 × 精力周期 × 存量 × 禁欲 × 药物 × 活力 × 情压，夹在 0.25～4。
  * 扶她的季节读她卵方那一份：在乏情期就是非繁殖季（不过渡）。
  */
-export function getSireQualityState(chatState, name, { minutesPassed = null } = {}) {
+export function getSireQualityState(chatState, name, { minutesPassed = null, vitalBase = null } = {}) {
   const key = String(name || '').trim();
   const record = getSireRecord(chatState, key);
   if (!record) return null;
@@ -202,10 +274,12 @@ export function getSireQualityState(chatState, name, { minutesPassed = null } = 
   const cycle = getSpermCycleFactor(cycleDay / cycleDays, cycleShape);
 
   const hours = Math.max(0, now - (Number(record.reserveAt) || 0)) / 60;
-  const halfLife = config.sireReserveHalfLifeHours * ratio;
+  const { vitalityQuality, stressQuality, recoveryRate, amountHint } = getSireVitalFactors(vitalBase || getVitalBase(chatState, key), getOwnLibidoCap(character));
+  const halfLife = (config.sireReserveHalfLifeHours * ratio) / recoveryRate;
   const reserve = 1 - (1 - normalizeReserve(record.reserve)) * 0.5 ** (hours / halfLife);
   const freshness = 0.5 + 0.5 * reserve;
-  const restDays = hours / 24;
+  // 禁欲从最后一次射精算：换恢复档位只重设 reserveAt，天数不断
+  const restDays = Math.max(0, now - (Number(record.lastEjaculationAt ?? record.reserveAt) || 0)) / MINUTES_PER_DAY;
   const abstinence = restDays > ABSTINENCE_GRACE_DAYS
     ? Math.max(ABSTINENCE_FLOOR, 1 - ABSTINENCE_DAILY_LOSS * (restDays - ABSTINENCE_GRACE_DAYS))
     : 1;
@@ -229,11 +303,16 @@ export function getSireQualityState(chatState, name, { minutesPassed = null } = 
       freshness: 1,
       abstinence: 1,
       restDays,
+      vitalityQuality: 1,
+      stressQuality: 1,
+      recoveryRate: 1,
+      halfLifeHours: config.sireReserveHalfLifeHours * ratio,
+      amountHint,
     };
   }
   // 助孕（强精，1.5.4）：当下品质乘同样的倍率
   const drug = fertilityMultiplier({ base: record }, now);
-  const effective = normalizeSpermQuality(quality * season.factor * cycle * freshness * abstinence * drug);
+  const effective = normalizeSpermQuality(quality * season.factor * cycle * freshness * abstinence * drug * vitalityQuality * stressQuality);
   return {
     quality,
     alwaysPeak: false,
@@ -262,8 +341,18 @@ export function getSireQualityState(chatState, name, { minutesPassed = null } = 
     freshness,
     abstinence,
     restDays,
+    vitalityQuality,
+    stressQuality,
+    recoveryRate,
+    halfLifeHours: halfLife,
+    amountHint,
   };
 }
+
+/** 性欲上限：孕期随月份涨到 150，由工具层设进来（sires.js 不引用 tools.js） */
+let libidoCapOf = () => 100;
+export function setLibidoCapResolver(resolver) { libidoCapOf = resolver; }
+const getOwnLibidoCap = (character) => (character?.profile ? libidoCapOf(character.profile) : 100);
 
 /**
  * 剑写成一句（给提示词）：偏移只送文字，强精中照暂时加大后的尺寸，再接外形；
@@ -293,11 +382,13 @@ export function consumeSireReserve(chatState, name, { minutesPassed = null } = {
   if (state.alwaysPeak) {
     record.reserve = 1;
     record.reserveAt = now;
+    record.lastEjaculationAt = now;
     return 1;
   }
   const drain = normalizeReproductiveSettings(chatState?.reproductiveSettings).sireReserveDrain;
   record.reserve = Math.max(0, Math.min(1, state.reserve * (1 - drain)));
   record.reserveAt = now;
+  record.lastEjaculationAt = now;
   return record.reserve;
 }
 
@@ -518,14 +609,17 @@ export function normalizeSireRecord(raw, minutesPassed = 0) {
   const ancestry = getBloodlineInfo(race, value.bloodline ?? parsed.bloodline ?? null, value.bloodlineSource || null);
   const age = readAge(value.age);
   const changedAt = readAge(value.bodyChangedAtAge);
+  const reserveAt = value.reserveAt !== null && value.reserveAt !== undefined && Number.isFinite(Number(value.reserveAt))
+    ? Math.max(0, Number(value.reserveAt))
+    : Math.max(0, Number(value.createdAt) || 0);
   return {
     race,
     bloodline: ancestry.bloodline,
     bloodlineSource: ancestry.bloodlineSource,
     derivedType: value.derivedType ? String(value.derivedType).trim() || null : (parsed.derivedType || null),
     age,
-    // 身材上次改变时的年龄（bsGrowBody 的门槛，1.3.1）；没有时从当下年龄起算
-    bodyChangedAtAge: changedAt ?? age,
+    // 1.8.2 以前 bsGrowBody 的生日门槛；1.8.3 起不再使用，旧值只留着
+    ...(changedAt !== null ? { bodyChangedAtAge: changedAt } : {}),
     bodySize: clampIndividualBodySize(value.bodySize),
     isHere: value.isHere !== false,
     descriptions: {
@@ -539,9 +633,10 @@ export function normalizeSireRecord(raw, minutesPassed = 0) {
     swordOffset: normalizeSwordOffset(value.swordOffset),
     // 存量：上次射精后剩下的比例与记下它的分钟数，目前存量按时间惰性推算（getSireQualityState）
     reserve: normalizeReserve(value.reserve),
-    reserveAt: value.reserveAt !== null && value.reserveAt !== undefined && Number.isFinite(Number(value.reserveAt))
-      ? Math.max(0, Number(value.reserveAt))
-      : Math.max(0, Number(value.createdAt) || 0),
+    reserveAt,
+    // 最后一次射精（1.8.3）：禁欲天数从这里算；旧档只有 reserveAt，拿它起头
+    lastEjaculationAt: value.lastEjaculationAt !== null && value.lastEjaculationAt !== undefined && Number.isFinite(Number(value.lastEjaculationAt))
+      ? Math.max(0, Number(value.lastEjaculationAt)) : reserveAt,
     // 作弊：当下品质恒等于档案品质，不受季节、精力周期、存量与禁欲影响；只有使用者在注册页能开。要改品质到变量页改档案
     alwaysPeak: value.alwaysPeak === true,
     // 生效中的药（1.5.4，精方那侧：避孕、助孕、催情）；结构同卵方的 base.reproEffects，到期在读的时候滤掉
@@ -572,6 +667,9 @@ export function normalizeSireRecord(raw, minutesPassed = 0) {
     ...(value.transforming && typeof value.transforming === 'object' && Number.isFinite(Number(value.transforming.untilMinutes))
       ? { transforming: { ...value.transforming } }
       : {}),
+    // 身体数值、需求、衣柜、日记与心情（1.8.3）：只有纯精方有，双身份在卵方那份
+    ...(value.profile && typeof value.profile === 'object' && !Array.isArray(value.profile) ? { profile: normalizeSireProfile(value.profile) } : {}),
+    ...(typeof value.pouch === 'boolean' ? { pouch: value.pouch } : {}),
     ...(normalizeDerivedTransformLog(value.derivedTransforms).length ? { derivedTransforms: normalizeDerivedTransformLog(value.derivedTransforms) } : {}),
   };
 }
@@ -672,6 +770,8 @@ export function pruneFutaSireRecord(chatState, name) {
       marriageMates: normalizeMateList([...(experience.marriageMates || []), ...(sire.marriageMates || [])]),
     };
   }
+  // 纯精方补登了卵方（1.8.3）：身体、衣柜、日记、心情等以他已有的为准，搬到卵方那份，精方档案不再留
+  if (profile && sire.profile) applySharedProfile(chatState.characters[key], sire.profile);
   // 局部环境也搬过去（1.8.2）；卵方那份已经有就以那份为准
   if (profile && !profile.envHeat) Object.assign(profile, normalizeEnvHeatFields(sire));
   chatState.sires[key] = normalizeSireRecord({
@@ -685,6 +785,7 @@ export function pruneFutaSireRecord(chatState, name) {
     ...normalizeSwordTraits(sire),
     reserve: sire.reserve,
     reserveAt: sire.reserveAt,
+    lastEjaculationAt: sire.lastEjaculationAt,
     source: sire.source,
     createdAt: sire.createdAt,
   });
@@ -764,8 +865,6 @@ export function buildSirePromptEntries(chatState, { recentText = '', guide = '',
       ...(record.age !== null && record.age !== undefined ? { age: Math.round(record.age * 100) / 100 } : {}),
       // 转化中（1.5.1）：给模型一句话与剩余时数
       ...(record.transforming ? { transforming: `${describeDerivedTransform(record.transforming)}，约剩 ${Math.max(0, Math.ceil((Number(record.transforming.untilMinutes) - now) / 60))} 小时` } : {}),
-      // 只给追踪模型判断能不能用 bsGrowBody；主线拿掉
-      ...(record.bodyChangedAtAge ? { bodyChangedAtAge: Math.round(record.bodyChangedAtAge * 100) / 100 } : {}),
       ...(record.bodySize ? { bodySize: record.bodySize } : {}),
       // 身边的冷热（1.8.2）：只送剧情设定的，跟季节走的不重复
       ...(record.isHere !== false && getEnvHeatInfo(chatState, name).envHeat ? { environment: describeEnvHeat(getEnvHeatInfo(chatState, name)) } : {}),
@@ -830,6 +929,7 @@ export function upsertSireRecord(chatState, name, fields = {}, { source = 'manua
     ...(fields.spermQuality !== undefined && fields.spermQuality !== null ? { spermQuality: fields.spermQuality } : {}),
     ...(fields.swordOffset !== undefined && fields.swordOffset !== null ? { swordOffset: fields.swordOffset } : {}),
     ...(fields.semenVolume !== undefined && fields.semenVolume !== null ? { semenVolume: fields.semenVolume } : {}),
+    ...(!isFuta && !previous && typeof fields.pouch === 'boolean' ? { pouch: fields.pouch } : {}),
     ...(typeof fields.alwaysPeak === 'boolean' ? { alwaysPeak: fields.alwaysPeak } : {}),
     ...(typeof fields.fetalGuard === 'boolean' ? { fetalGuard: fields.fetalGuard } : {}),
     // 经历与关系（1.8.1）：有给才改；扶她只收插入方的初次
@@ -851,7 +951,8 @@ export function upsertSireRecord(chatState, name, fields = {}, { source = 'manua
     descriptions: { normalDescription: nextList },
     source: previous?.source || source,
     createdAt: previous ? previous.createdAt : now,
-    ...(previous ? {} : { reserve: 1, reserveAt: now }),
+    ...(previous ? {} : { reserve: 1, reserveAt: now, lastEjaculationAt: now }),
+    profile: isFuta ? undefined : previous?.profile || createSireProfile(),
   }, now);
   // 季节起点：新建档或改了种族时，对齐主血统相同的已注册者（只在这时对齐一次）；扶她读卵方，不存
   const record = chatState.sires[key];

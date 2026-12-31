@@ -95,19 +95,19 @@ test('没有挂旗标（别处直接组提示词）或还没有角色时送全�
   }
 });
 
-test('工具：没有人推演过心理才拿掉 psychology，其余参数原样；推演过就送；没推演时硬给也不会套用', () => {
+test('工具：没有人开着心情才拿掉心情参数，其余原样；有人开着就送；关着时硬给也不会套用', () => {
   const { chat, settings } = scene([['甲', '卵泡期']]);
   const full = TOOL_DEFINITIONS.find((tool) => tool.name === 'bsRecordExperience');
   const get = () => getTrackerToolDefinitions(settings, chat.characters).find((tool) => tool.name === 'bsRecordExperience');
   const off = get();
-  const { psychology, ...rest } = full.input_schema.properties;
-  assert.ok(psychology);
+  const { psychology, parentalBasis, ...rest } = full.input_schema.properties;
+  assert.ok(psychology && parentalBasis);
   assert.deepEqual(off.input_schema.properties, rest);
   assert.doesNotMatch(off.description, /psychology/);
   const result = applyToolCall(chat, { name: 'bsRecordExperience', arguments: { female: '甲', action: 'cognition', time: '一', method: 'experience', content: '她心动了', psychology: { desire: 'slight_increase' } } });
   assert.equal(result.applied, true);
   assert.equal(chat.characters.甲.profile.psychology?.enabled ?? false, false, '工具不会替她开启');
-  chat.characters.甲.profile.psychology = { enabled: true, stageProfiles: { mens: {} } };
+  chat.characters.甲.profile.psychology = { version: 183, enabled: true };
   assert.deepEqual(get(), full);
   settings.couvadeEnabled = false;
   assert.match(get().description, /psychology/);

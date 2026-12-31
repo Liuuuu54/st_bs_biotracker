@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { applyToolCall, ensureNaturalNoticeSample, TOOL_DEFINITIONS } from '../scripts/tools.js';
-import { applyRegistryResult, applyBreedingInferenceResult, applyRegistryChildToSire, inferPendingPsychology, runRegistryBreedingInference, runRegistry, buildRegistrySystemPrompt, buildBreedingInferenceSystemPrompt } from '../scripts/registry.js';
+import { applyRegistryResult, applyRegistryChildToSire, runRegistry, buildRegistrySystemPrompt } from '../scripts/registry.js';
 import { buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
 import { buildLineageView } from '../scripts/lineage_view.js';
 import { migrateCharacters } from '../scripts/state_migration.js';
@@ -175,19 +175,19 @@ test('migration counts old losses as miscarriages, preserves evidence and neutra
   assert.equal(p.experience.unclassifiedLossExperience, undefined);
   assert.equal(p.experience.miscarriageExperience, 3);
   assert.deepEqual(p.experience.emotionalMates, ['B']);
-  assert.equal(p.psychology.preg.confidence_value, 50);
-  assert.equal(p.psychology.preg.acceptance_value, 50, 'v3 补的 bonding 经 v14 改名为 acceptance');
+  assert.equal(p.psychology.constant.confidence, 50);
+  assert.equal(p.psychology.pregnancy.acceptance, 50, 'v3 补的 bonding 经 v14 改名为 acceptance');
   assert.equal(p.reproductiveMigration.original.psychology.preg.knowsFatherSource, true);
   assert.equal(p.cognitionRecords.length, 0);
-  p.psychology.preg.confidence_value = 70;
+  p.psychology.constant.confidence = 70;
   migrateCharacters(s.characters, 4);
-  assert.equal(p.psychology.preg.confidence_value, 70);
+  assert.equal(p.psychology.constant.confidence, 70);
 });
 
 test('registration seeds arbitrary story dates independently of diary and menstruation', () => {
   const s = setup('月经期');
   const initial = [{ time: '王历元年', method: 'guess', content: '误认腹部变大是发胖。' }];
-  applyRegistryResult(s, { name: 'A', profile: { base: { stage: '月经期' } } }, { allowBreedingPsychology: false, initialCognitionRecords: initial });
+  applyRegistryResult(s, { name: 'A', profile: { base: { stage: '月经期' } } }, { initialCognitionRecords: initial });
   assert.equal(s.characters.A.profile.cognitionRecords[0].source, 'registration');
   assert.equal(s.characters.A.profile.cognitionRecords[0].minutesPassed, 0);
   assert.throws(() => applyRegistryResult(s, { name: 'A', profile: {} }, { initialCognitionRecords: [{ time: '', method: 'guess', content: 'a' }] }));
@@ -217,18 +217,15 @@ test('only present characters inject cognition, independently of psychology and 
   assert.equal(s.characters.A.profile.cognitionRecords.length, 1);
 });
 
-test('unknown psychology never accumulates delta; crossing sides schedules once', () => {
+test('unknown mood never accumulates delta; entering pseudopregnancy keeps the constant axes', () => {
   const s = setup();
-  s.characters.A.profile.psychology = { enabled: true, activeSide: 'mens', stageProfiles: { mens: {} }, mens: { mastery_value: null } };
+  s.characters.A.profile.psychology = { version: 183, enabled: true, constant: { autonomy: 40 } };
   assert.match(call(s, 'bsRecordExperience', { female: 'A', action: 'cognition', time: '一日', method: 'perception', content: '她摸清了自己的周期', psychology: { mastery: 'slight_increase' } }).message, /还是未知/);
-  assert.equal(s.characters.A.profile.psychology.mens.mastery_value, null);
+  assert.equal(s.characters.A.profile.psychology.constant.mastery, null);
   call(s, 'bsSetMenstrualPhases', { female: 'A', stage: '假孕期' });
-  const psy = s.characters.A.profile.psychology;
-  assert.equal(psy.pendingSide, 'preg');
-  const generation = psy.generation;
   call(s, 'bsPassedTime', { minute: 1 });
-  assert.equal(s.characters.A.profile.psychology.generation, generation);
-  assert.match(buildBreedingInferenceSystemPrompt({}, { targetName: 'A', psychologySide: 'preg' }), /只输出 preg/);
+  assert.equal(s.characters.A.profile.psychology.constant.autonomy, 40);
+  assert.equal(s.characters.A.profile.psychology.pendingSide, undefined, '没有待推演状态');
 });
 
 test('natural cue sample is independent, persistent and never writes beliefs', () => {
@@ -268,10 +265,6 @@ test('late natural cue can wait until the 280-day conception-age postterm bounda
   assert.equal(p.pregnant.noticeSample, sample);
 });
 
-function stageProfiles(side) {
-  return { [side]: Object.fromEntries((side === 'mens' ? ['mastery', 'desire', 'autonomy'] : ['confidence', 'acceptance', 'stance']).map((axis) => [axis,
-    Object.fromEntries(['0', '1_25', '26_50', '51_75', '76_100', '100_plus'].map((stage) => [stage, `此角色在 ${axis} ${stage} 的专属表现`]))])) };
-}
 
 test('termination and miscarriage count separately; preimplantation attempts count neither', () => {
   for (const purpose of ['termination', 'miscarriage']) {
@@ -327,20 +320,15 @@ test('partial emergency success reconstructs the surviving chimera constituent',
   } finally { Math.random = original; }
 });
 
-test('reregistration preserves omitted experience counters and initializes only the applicable side', () => {
+test('reregistration preserves omitted experience counters and known mood values', () => {
   const s = setup(); s.characters.A.profile.experience.abortionExperience = 3;
-  const inference = { mens: { mastery_value: 30 }, stageProfiles: stageProfiles('mens') };
-  applyRegistryResult(s, { name: 'A', profile: { psychology: inference } });
+  s.characters.A.profile.psychology = { version: 183, enabled: true, constant: { mastery: 0 } };
+  applyRegistryResult(s, { name: 'A', profile: { psychology: { constant: { mastery: 30, autonomy: 70 } } } }, { mood: {} });
   assert.equal(s.characters.A.profile.experience.abortionExperience, 3);
-  assert.equal(s.characters.A.profile.psychology.activeSide, 'mens');
-  assert.equal(s.characters.A.profile.psychology.preg.confidence_value, null);
-  applyBreedingInferenceResult(s, 'A', inference);
-  assert.deepEqual(Object.keys(s.characters.A.profile.psychology.stageProfiles), ['mens']);
-  const before = JSON.stringify(s.characters.A);
-  assert.throws(() => applyBreedingInferenceResult(s, 'A', { preg: {}, stageProfiles: stageProfiles('preg') }));
-  assert.equal(JSON.stringify(s.characters.A), before);
-  const prompt = buildRegistrySystemPrompt({}, { includeBreedingPsychology: true, breedingInference: inference });
-  assert.doesNotMatch(prompt, /isChaste|hasContraception|knowsFatherSource|hasProfessionalPrenatalCare|cognition_value/);
+  assert.equal(s.characters.A.profile.psychology.constant.mastery, 0, '已知的 0 不被模型盖掉');
+  assert.equal(s.characters.A.profile.psychology.constant.autonomy, 70, '未知的才由模型补');
+  const prompt = buildRegistrySystemPrompt({}, { moodEnabled: true });
+  assert.doesNotMatch(prompt, /isChaste|hasContraception|knowsFatherSource|hasProfessionalPrenatalCare|cognition_value|stageProfiles/);
 });
 
 test('legacy packed floors retain single mates and merged losses during schema migration', () => {
@@ -360,57 +348,8 @@ test('legacy packed floors retain single mates and merged losses during schema m
   assert.equal(past.miscarriageExperience, 4);
 });
 
-test('pending psychology discards stale replies and retries malformed replies without inventing zero', async () => {
-  const ctx = { chatId: 'pending-psychology', chat: [], characters: [], name1: '用户', name2: 'A', extensionSettings: {}, saveSettingsDebounced() {} };
-  const settings = state.getSettings(ctx); settings.apiUrl = 'https://example.test/v1'; settings.model = 'test';
-  const s = state.getChatState(ctx, settings); s.characters = setup().characters;
-  s.characters.A.profile.psychology = { enabled: true, pendingSide: 'mens', activeSide: 'mens', generation: 1, mens: {}, preg: {}, stageProfiles: {} };
-  const original = globalThis.fetch;
-  let valid = true; let onRequest = () => {};
-  globalThis.fetch = async () => {
-    onRequest();
-    return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify(valid ? {
-      mens: { mastery_value: 60, desire_value: null, autonomy_value: 40 }, stageProfiles: stageProfiles('mens')
-    } : { mens: { mastery_value: 0 } }) } }] }) };
-  };
-  try {
-    await inferPendingPsychology(ctx, settings, s, () => false);
-    assert.equal(s.characters.A.profile.psychology.pendingSide, 'mens');
-    onRequest = () => { s.characters.A.profile.psychology.generation += 1; };
-    await inferPendingPsychology(ctx, settings, s);
-    assert.equal(s.characters.A.profile.psychology.pendingSide, 'mens');
-    onRequest = () => {}; valid = false;
-    await inferPendingPsychology(ctx, settings, s);
-    assert.equal(s.characters.A.profile.psychology.mens.mastery_value, null);
-    assert.match(s.characters.A.profile.psychology.inferenceError, /失败/);
-    valid = true;
-    await inferPendingPsychology(ctx, settings, s);
-    assert.equal(s.characters.A.profile.psychology.pendingSide, null);
-    assert.equal(s.characters.A.profile.psychology.mens.mastery_value, 60);
-    assert.equal(s.characters.A.profile.psychology.mens.desire_value, null);
-  } finally { globalThis.fetch = original; }
-});
 
 
-test('manual inference rejects chat switches and same-text swipe changes', async () => {
-  const originalFetch = globalThis.fetch, originalST = globalThis.SillyTavern;
-  const ctx = { chatId: 'manual-psychology', chat: [{ is_user: false, mes: '相同正文', swipe_id: 0 }], characters: [], name1: '用户', name2: 'A', extensionSettings: {}, saveSettingsDebounced() {} };
-  let live = ctx;
-  globalThis.SillyTavern = { getContext: () => live };
-  const settings = state.getSettings(ctx); settings.apiUrl = 'https://example.test/v1'; settings.model = 'test';
-  const s = state.getChatState(ctx, settings); s.characters = setup().characters;
-  let mutate = () => { live = { ...ctx, chatId: 'other-chat' }; };
-  globalThis.fetch = async () => {
-    mutate();
-    return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ mens: { mastery_value: 60 }, stageProfiles: stageProfiles('mens') }) } }] }) };
-  };
-  try {
-    await assert.rejects(runRegistryBreedingInference(ctx, { targetName: 'A' }), { code: 'BS_REPRODUCTIVE_STALE' });
-    live = ctx; mutate = () => { ctx.chat[0].swipe_id = 1; };
-    await assert.rejects(runRegistryBreedingInference(ctx, { targetName: 'A' }), { code: 'BS_REPRODUCTIVE_STALE' });
-    assert.notEqual(s.characters.A.profile.psychology.mens.mastery_value, 60);
-  } finally { globalThis.fetch = originalFetch; globalThis.SillyTavern = originalST; }
-});
 
 test('notice and labor samples keep their pregnancy history after removing the first embryo', () => {
   const s = setup('临产期'); const p = s.characters.A.profile;
@@ -440,13 +379,16 @@ test('pseudo expiry carries overflow through menstruation; it never reenters wit
   const repeat = setup('假孕期'); const q = repeat.characters.A.profile;
   q.pregnant.pregnantDays = 84; q.base.psyStress = 150;
   q.belief = { pregnancyBelief: 'convinced', cycle_: 0 };
-  q.psychology = { enabled: true, activeSide: 'preg', generation: 1, preg: { confidence_value: 75 }, stageProfiles: stageProfiles('preg') };
+  q.pregnant.pseudoKey = 'pseudo-1';
+  q.psychology = { version: 183, enabled: true, constant: { confidence: 75 }, pregnancy: { preg: 'pseudo-1', pseudo: true, births: 0, acceptance: 30 } };
   record(repeat);
   call(repeat, 'bsPassedTime', { day: 40 });
   assert.notEqual(repeat.characters.A.profile.base.stage, '假孕期', '旧的一轮信念不算新的资格');
   assert.equal(repeat.characters.A.profile.belief.stale, true);
-  assert.equal(repeat.characters.A.profile.psychology.pendingSide, 'mens');
-  assert.equal(repeat.characters.A.profile.psychology.generation, 2);
+  const mood = repeat.characters.A.profile.psychology;
+  assert.equal(mood.pregnancy, null);
+  assert.deepEqual(mood.archives.map((item) => [item.outcome, item.values.acceptance]), [['pseudo', 30]]);
+  assert.equal(mood.constant.confidence, 75);
 });
 
 
@@ -467,7 +409,7 @@ test('plain and bundled registration preserve author seeds over model guesses an
       assert.equal(character.profile.cognitionRecords[0].content, seeds[0].content);
       assert.equal(character.profile.cognitionRecords[0].source, 'registration');
       assert.equal(character.profile.pregnant.noticeSample.config.noticeBaseDays, 60);
-      assert.equal(character.profile.psychology.enabled, undefined);
+      assert.equal(character.profile.psychology.enabled, true, 'NPC 预设开');
     }
   } finally { globalThis.fetch = original; }
 });
@@ -488,16 +430,17 @@ test('user aliases resolve for relationships and selected identity without chang
 });
 
 
-test('prompt projection shows only the current psychology side and no replay or contact internals', () => {
+test('prompt projection shows only applicable mood axes and no replay or contact internals', () => {
   const ctx = { chatId: 'projection-side', chat: [], characters: [], name1: '用户', name2: 'A' };
   const settings = state.getSettings(ctx); const s = state.getChatState(ctx, settings); s.characters = setup().characters;
-  s.characters.A.profile.psychology = { enabled: true, mens: { mastery_value: 65 }, preg: { confidence_value: 99 }, stageProfiles: stageProfiles('mens') };
+  s.characters.A.profile.psychology = { version: 183, enabled: true, constant: { mastery: 65, impregnationDesire: 99 }, legacy: { stageProfiles: { mens: { mastery: { 0: '旧推演文字' } } } } };
   record(s, {}, 'internal-source-fingerprint');
   s.lastOperationLogs = [{ name: 'bsAbortion', arguments: { female: 'A' }, applied: true, message: '事后尝试已结算：失败，仍有受精可能。' }];
   const profile = buildTrackerPayload(ctx, settings).existing_state.A.profile;
-  assert.equal(profile.psychology.mens.mastery_value, 65);
-  assert.equal(profile.psychology.preg, undefined);
-  assert.equal(profile.psychology.stageProfiles, undefined);
+  assert.equal(profile.psychology.constant.mastery.value, 65);
+  assert.equal('impregnationDesire' in profile.psychology.constant, false, '卵方没有授孕意愿');
+  assert.equal(profile.psychology.pregnancy, undefined);
+  assert.doesNotMatch(JSON.stringify(profile), /旧推演文字/);
   assert.equal(profile.cognitionRecords[0].source, undefined);
   assert.equal(profile.cognitionRecords[0].content, s.characters.A.profile.cognitionRecords[0].content);
   assert.equal(s.characters.A.profile.cognitionRecords[0].source, 'internal-source-fingerprint');
@@ -509,7 +452,6 @@ test('prompt projection shows only the current psychology side and no replay or 
   assert.doesNotMatch(buildMainFlowPrompt(ctx, settings), /事后尝试已结算：失败/);
   assert.equal(profile.reproductiveOperations, undefined);
   assert.equal(profile.base.spermContacts, undefined);
-  assert.equal(s.characters.A.profile.psychology.preg.confidence_value, 99);
 });
 
 
@@ -559,7 +501,7 @@ test('retired loss bucket folds once for schema-4 profiles and packed floors wit
       assert.equal(p.experience.abortionExperience, 1);
       assert.equal(Object.hasOwn(p.experience, 'unclassifiedLossExperience'), false);
     }
-    assert.equal(current.characters.A.profile.psychology.preg.confidence_value, 72);
+    assert.equal(current.characters.A.profile.psychology.constant.confidence, 72);
   }
   const normalized = normalizeExperience({ miscarriageExperience: 2, unclassifiedLossExperience: 3 });
   assert.deepEqual(normalizeExperience(normalized), normalized);

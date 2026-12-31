@@ -179,9 +179,15 @@ function ensureRoot() {
   root.id = ROOT_ID;
   root.className = 'bs-bt-apilog';
   root.hidden = true;
+  // A transformed mobile host can become the containing block for fixed
+  // descendants. Use the top layer when available, with the same backdrop.
+  if (typeof root.showPopover === 'function') {
+    root.popover = 'manual';
+    Object.assign(root.style, { margin: '0', border: '0', background: 'transparent' });
+  }
   root.innerHTML = `
     <div class="bs-bt-apilog-backdrop" data-apilog-close></div>
-    <div class="bs-bt-apilog-dialog" role="dialog" aria-modal="true" aria-label="API 日志">
+    <div class="bs-bt-apilog-dialog" role="dialog" aria-modal="true" aria-label="API 日志" tabindex="-1">
       <header class="bs-bt-apilog-head">
         <b>API 日志</b>
         <span class="bs-bt-apilog-hint">最近 20 次调用，只存在这个分页</span>
@@ -266,6 +272,20 @@ export function setApiLogSettingsHandler(handler) {
   settingsHandler = typeof handler === 'function' ? handler : null;
 }
 
+function fitApiLogViewport() {
+  const root = document.getElementById(ROOT_ID);
+  if (!root || root.hidden) return;
+  const viewport = window.visualViewport;
+  // Give the percentage-height dialog a definite containing height, including
+  // when the browser toolbar or the keyboard changes the visible viewport.
+  Object.assign(root.style, {
+    top: (viewport?.offsetTop || 0) + 'px',
+    left: (viewport?.offsetLeft || 0) + 'px',
+    width: (viewport?.width || window.innerWidth) + 'px',
+    height: (viewport?.height || window.innerHeight) + 'px',
+  });
+}
+
 export function openApiLogViewer(id = 0) {
   const root = ensureRoot();
   const settingsButton = root.querySelector('[data-apilog-settings]');
@@ -274,6 +294,11 @@ export function openApiLogViewer(id = 0) {
   selectedId = Number(id) || (getApiLogCall(selectedId) ? selectedId : (calls[0]?.id || 0));
   if (!unsubscribe) unsubscribe = subscribeApiLog(() => { if (!root.hidden) render(root); });
   root.hidden = false;
+  if (root.popover === 'manual' && !root.matches(':popover-open')) root.showPopover();
+  fitApiLogViewport();
+  window.addEventListener('resize', fitApiLogViewport);
+  window.visualViewport?.addEventListener('resize', fitApiLogViewport);
+  window.visualViewport?.addEventListener('scroll', fitApiLogViewport);
   if (failureToast) {
     try {
       globalThis.toastr?.clear?.(failureToast);
@@ -282,12 +307,16 @@ export function openApiLogViewer(id = 0) {
   }
   loadVersion();
   render(root);
-  root.querySelector('.bs-bt-apilog-dialog')?.focus?.();
+  root.querySelector('.bs-bt-apilog-dialog')?.focus?.({ preventScroll: true });
 }
 
 export function closeApiLogViewer() {
   const root = document.getElementById(ROOT_ID);
+  if (root?.popover === 'manual' && root.matches(':popover-open')) root.hidePopover();
   if (root) root.hidden = true;
+  window.removeEventListener('resize', fitApiLogViewport);
+  window.visualViewport?.removeEventListener('resize', fitApiLogViewport);
+  window.visualViewport?.removeEventListener('scroll', fitApiLogViewport);
   if (unsubscribe) {
     unsubscribe();
     unsubscribe = null;

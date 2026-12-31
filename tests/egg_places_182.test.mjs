@@ -49,7 +49,6 @@ test('环境温度：非法与混用整笔拒绝，season 清掉，恰在午夜�
   const status = 'bsUpdateCharacterStatus';
   refuse(chat, status, { female: '凛', male: '岳', options: { envHeat: 'hot' } }, /只能给一个/);
   refuse(chat, status, { female: '凛', options: { envHeat: '热', vitality: -5 } }, /envHeat/);
-  refuse(chat, status, { male: '岳', options: { envHeat: 'hot', vitality: -5 } }, /只能给 options\.envHeat/);
   refuse(chat, status, { male: '路人', options: { envHeat: 'hot' } }, /不在追踪名单/);
   ok(chat, status, { female: '凛', options: { envHeat: 'hot' } });
   assert.deepEqual(getEnvHeatInfo(chat, '凛'), { envHeat: 'hot', untilMinute: DAY, heat: 'hot', source: 'override' });

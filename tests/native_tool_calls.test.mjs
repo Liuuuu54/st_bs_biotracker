@@ -276,6 +276,19 @@ test('有工具调用却没交检查清单、改发的文本请求也失败：�
   assert.equal(__nativeToolsDisabledForTest.size, 0);
 });
 
+test('工具模式正文里的检查清单合并到顶层，保留动作与既有检查，不追加请求', async () => {
+  const action = { name: 'bsPassedTime', arguments: { hour: 2 } };
+  const checks = [{ female: '艾拉', status: 'updated' }, { female: '雪', status: 'no_change' }];
+  const payload = { character_checks: [checks[0]], tool_calls: [
+    { name: CHARACTER_CHECKS_TOOL_NAME, arguments: { checks: [checks[0]] } },
+    action, { function: { name: CHARACTER_CHECKS_TOOL_NAME, arguments: JSON.stringify({ character_checks: [checks[1]] }) } },
+  ] };
+  const calls = installDirectFetch([jsonResponse(textJsonResponse(payload))]);
+  const result = await callOpenAICompatible(SETTINGS, trackerPayload(), 'SYSTEM', { flow: 'tracker', nativeTools: true });
+  assert.deepEqual(result, { tool_calls: [action], character_checks: checks });
+  assert.equal(calls.length, 1);
+});
+
 test('模型没用工具、但正文是追踪 JSON：直接采用，不再多发请求', async () => {
   const textResult = { tool_calls: [{ name: 'bsPassedTime', arguments: { hour: 3 } }] };
   const calls = installDirectFetch([jsonResponse(textJsonResponse(textResult))]);

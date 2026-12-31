@@ -1,5 +1,6 @@
 // Shared reproductive data contracts. Beliefs never overwrite physiological facts.
 import { RECORD_LIMIT_DEFAULTS, normalizeRecordLimits, compactCognitionRecords } from './fetal_health.js';
+import { isMoodChange } from './mood_axes.js';
 import { findMostReliableDrug, getDrugReliability } from './repro_effects.js';
 import { applyBeliefPatch, hasRealPregnancy, refreshCycleBelief, syncBeliefFathers, PSEUDO_KNOWN_DAYS } from './cognition.js';
 
@@ -8,8 +9,6 @@ export const COGNITION_METHODS = Object.freeze(['perception', 'guess', 'informed
 export const EXPERIENCE_ACTIONS = Object.freeze(['cognition', 'date', 'breakup', 'marry', 'divorce', 'child', 'claim']);
 /** 护理档位；1.7.6 起由 bsReproductiveCare target=policy 设定，cognition 附 prenatalCare 只留给旧呼叫（数值与说明见 fetal_health.js 的 PRENATAL_CARE_LEVELS） */
 export const PRENATAL_CARE_KEYS = Object.freeze(['abusive', 'neglect', 'unaware', 'normal', 'attentive', 'devoted']);
-/** 认知纪录附带的心理变化：每轴一个程度（与胎儿事件同一套写法） */
-const PSY_SHIFT_PATTERN = /^(slight|significant|severe)_(increase|decrease)$/;
 export const REPRODUCTIVE_DEFAULTS = Object.freeze({
   condomCapacity: 50, condomReliability: 0.95,
   // 生殖药物（1.5.3）：促排卵最多多排几颗、促分裂与促嵌合的最高倍率；避孕药与事后药的成功率写在药物名录（1.8.0）
@@ -193,7 +192,7 @@ function recordPaternityClaim(target, args, time, source, minutesPassed) {
  * shiftPsychology(profile, shifts, today, records) 由工具层提供：在 profile 上套用心理变化，
  * 回传 { effects: {轴: 实际变化}, notes: [没套用的原因] }。没提供时 psychology 参数一律不套用。
  */
-export function recordExperience(chatState, args, source = '', { resolveFetus = (fetuses, index) => fetuses[index], shiftPsychology = null } = {}) {
+export function recordExperience(chatState, args, source = '', { resolveFetus = (fetuses, index) => fetuses[index], shiftPsychology = null, kind = 'egg' } = {}) {
   const fail = (message) => ({ applied: false, message: `bsRecordExperience skipped: ${message}` });
   if (typeof args?.female !== 'string' || !args.female.trim()) return fail('female 必填。');
   const female = args.female.trim();
@@ -222,10 +221,12 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
   if (action === 'cognition' && Object.hasOwn(args, 'psychology')) {
     const shifts = args.psychology;
     if (!shifts || typeof shifts !== 'object' || Array.isArray(shifts) || Object.keys(shifts).length === 0
-      || Object.values(shifts).some((x) => !PSY_SHIFT_PATTERN.test(String(x)))) {
-      return fail('psychology 须为 {轴: slight/significant/severe 加 _increase/_decrease}。');
+      || Object.values(shifts).some((x) => !isMoodChange(x))) {
+      return fail('psychology 须为 {轴: slight/significant/severe 加 _increase/_decrease}，未知的轴给 0～100 的初值。');
     }
   }
+  // 纯精方（1.8.3）：认知是自己的一份，但没有自己的妊娠、护理与周期可写
+  if (kind === 'sire' && ['prenatalCare', 'belief'].some((key) => Object.hasOwn(args, key))) return fail(`${female}是精方，自己的认知不给 belief、prenatalCare；对别人怀孕的看法用 subject。`);
   if (!['cognition', 'child', 'claim'].includes(action) && !nonempty(args.partner)) return fail('partner 必填。');
   if (action === 'child') {
     if (!Number.isInteger(args.childIndex) || !character.profile?.children?.[args.childIndex] || args.childIndex < 0) return fail('childIndex 无效。');
@@ -247,23 +248,15 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
   let careSkipped = false;
   let psychologyNotes = [];
   let psychologyEffects = {};
+  let psychologyInitial = {};
   if (action === 'cognition') {
     profile.cognitionRecords = normalizeCognitionRecords(profile.cognitionRecords);
     if (source && profile.cognitionRecords.some((x) => x.source === source)) return { applied: false, unchanged: true, message: '认知来源已记录。' };
     const sequence = (profile.cognitionRecords.at(-1)?.sequence || 0) + 1;
     const storyDayIndex = Math.floor(minutesPassed / 1440);
-    // 心理变化随这条认知一起套用：同一轴同一个故事日只算一次，按这一侧的三轴检查
-    if (Object.hasOwn(args, 'psychology')) {
-      const result = typeof shiftPsychology === 'function'
-        ? shiftPsychology(profile, args.psychology, storyDayIndex, profile.cognitionRecords)
-        : { effects: {}, notes: ['心理变化不可用'] };
-      psychologyEffects = result.effects || {};
-      psychologyNotes = result.notes || [];
-    }
     profile.cognitionRecords.push({ id: `${profile.cognitionCycle || 0}:${sequence}`, sequence, source: source || 'manual',
       time: time.trim(), method: args.method, content: args.content.trim(), minutesPassed, storyDayIndex,
-      ...(args.pin === true ? { pin: true } : {}),
-      ...(Object.keys(psychologyEffects).length > 0 ? { psychology: psychologyEffects } : {}) });
+      ...(args.pin === true ? { pin: true } : {}) });
     // 旧呼叫的 prenatalCare：以前同时代表知孕与护理，拆成认知与方针；没有妊娠（含假孕）时只记认知
     const legacyBelief = !Object.hasOwn(args, 'prenatalCare') || args.belief?.pregnancyBelief !== undefined ? null
       : { pregnancyBelief: args.prenatalCare === 'unaware' ? 'unaware' : 'convinced' };
@@ -281,18 +274,19 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
         pregnant.pseudoDurationDays = Math.max(1, Math.min(Number(pregnant.pseudoDurationDays) || 84, Math.floor(Number(pregnant.pregnantDays) || 0) + PSEUDO_KNOWN_DAYS));
       }
     }
+    // 心情变化随这条认知一起套用：同一轴同一个故事日只算一次。放在认知更新之后，才知道本人晓不晓得自己怀孕
+    if (Object.hasOwn(args, 'psychology')) {
+      const result = typeof shiftPsychology === 'function' ? shiftPsychology(profile, args.psychology, storyDayIndex) : { notes: ['心情变化不可用'] };
+      psychologyEffects = result.effects || {};
+      psychologyInitial = result.initial || {};
+      psychologyNotes = result.notes || [];
+      if (Object.keys(psychologyEffects).length) profile.cognitionRecords.at(-1).psychology = psychologyEffects;
+    }
     compactCognitionRecords(profile, chatState.reproductiveSettings);
     if (Object.hasOwn(args, 'prenatalCare')) {
       if (args.prenatalCare === 'unaware') delete profile.pregnant?.prenatalCare;
       else if (hasRealPregnancy(profile) || profile.base?.stage === '假孕期') profile.pregnant.prenatalCare = args.prenatalCare;
       else careSkipped = true;
-    }
-    const psy = profile.psychology;
-    const side = psychologySide(profile.base?.stage);
-    if (psy?.enabled && side && Object.values(psy[side] || {}).some((x) => x === null)) {
-      psy.pendingSide = side;
-      psy.supplementOnly = true;
-      psy.generation = (Number(psy.generation) || 0) + 1;
     }
   } else if (action === 'child') {
     profile.children[args.childIndex].name = args.name.trim();
@@ -307,29 +301,10 @@ export function recordExperience(chatState, args, source = '', { resolveFetus = 
     return updateRelation(chatState, female, action, args.partner.trim());
   }
   chatState.characters[female] = next;
-  const psychologyText = Object.keys(psychologyEffects).length > 0
-    ? `心理变化：${Object.entries(psychologyEffects).map(([field, delta]) => `${field} ${delta > 0 ? '+' : ''}${delta}`).join('、')}。` : '';
-  return { applied: true, message: action === 'cognition' ? `认知已记录；不代表内容客观正确。${careSkipped ? '目前没有已着床的胎儿，prenatalCare 没有记下。' : ''}${psychologyText}${psychologyNotes.length > 0 ? `心理没有套用：${psychologyNotes.join('；')}。` : ''}` : action === 'child' ? '孩子资料已更新。'
+  const psychologyParts = [...Object.entries(psychologyEffects).map(([field, delta]) => `${field} ${delta > 0 ? '+' : ''}${delta}`), ...Object.entries(psychologyInitial).map(([field, value]) => `${field}＝${value}`)];
+  const psychologyText = psychologyParts.length ? `心情变化：${psychologyParts.join('、')}。` : '';
+  return { applied: true, message: action === 'cognition' ? `认知已记录；不代表内容客观正确。${careSkipped ? '目前没有已着床的胎儿，prenatalCare 没有记下。' : ''}${psychologyText}${psychologyNotes.length > 0 ? `心情没有套用：${psychologyNotes.join('；')}。` : ''}` : action === 'child' ? '孩子资料已更新。'
     : '胎父认定已记录；不改遗传父方，也不代表任何人知道真相。' };
-}
-
-export function syncPsychologyLifecycle(profile, previousStage, menstrualEntry = false) {
-  const psychology = profile?.psychology;
-  if (!psychology || !(psychology.enabled || Object.keys(psychology.stageProfiles || {}).length)) return;
-  psychology.enabled = true;
-  const stage = profile.base?.stage;
-  const side = psychologySide(stage);
-  const previousSide = psychologySide(previousStage);
-  const newRound = (stage === '月经期' || menstrualEntry) && ['产后恢复', '假孕期'].includes(previousStage);
-  if (side !== previousSide || newRound) {
-    psychology.generation = (Number(psychology.generation) || 0) + 1;
-    psychology.activeSide = side;
-    if (side) {
-      psychology[side] = {};
-      delete psychology.stageProfiles?.[side];
-      psychology.pendingSide = side;
-    } else psychology.pendingSide = null;
-  } else if (psychology.activeSide === undefined) psychology.activeSide = side;
 }
 
 export function experienceSnapshot(experience, includesCurrent = false) {

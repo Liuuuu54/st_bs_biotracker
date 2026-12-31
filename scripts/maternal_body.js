@@ -9,6 +9,16 @@ import { getFetalGrowth } from './fetal_growth.js';
 import { DUE_DATE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, PREGNANCY_STAGE_DAYS } from './stage_config.js';
 
 export const BODY_BASE_DEFAULTS = Object.freeze({ build: 50, bust: 40, hip: 50 });
+/** 体格底模（1.8.3）：与生殖身份、性别、ABO 都无关，只能由使用者、注册或身体转化决定 */
+export const PHYSIQUES = Object.freeze(['male', 'female']);
+/** 两种体格缺值时的预设；活力不参与 */
+export const PHYSIQUE_DEFAULTS = Object.freeze({
+  male: Object.freeze({ frame: 50, muscle: 50, build: 50, bust: 0, hip: 50 }),
+  female: Object.freeze({ frame: 50, muscle: 50, build: 50, bust: 40, hip: 50 }),
+});
+/** 骨架的五个参考点；存档与渲染都不吸附 */
+export const FRAME_REFERENCE_POINTS = Object.freeze([0, 25, 50, 75, 100]);
+export const BODY_VALUE_FIELDS = Object.freeze(['frame', 'muscle', 'build', 'bust', 'hip']);
 export const BODY_BASE_MAX = 100;
 /** 胸部孕期可到 150（N 罩杯）：每 10 一个罩杯，0＝AAA、40＝C、100＝I */
 export const BUST_MAX = 150;
@@ -148,20 +158,47 @@ export function deterministicBodyTraits(name) {
  * 新角色 base 的身体栏位：中性预设（母体倾向 0、增长倾向取平均）。
  * 个体差异在注册时抽样或照角色卡填（registry.js），旧档迁移按名字固定抽样。
  */
-export function createBodyBaseFields() {
-  return { ...BODY_BASE_DEFAULTS, allocationBias: 0, bustGain: BUST_GAIN_MEAN, hipGain: HIP_GAIN_MEAN };
+export function createBodyBaseFields(physique = 'female') {
+  return { physique, ...PHYSIQUE_DEFAULTS[physique], bodyChangedAtMinute: null, allocationBias: 0, bustGain: BUST_GAIN_MEAN, hipGain: HIP_GAIN_MEAN };
 }
 
-/** 读 base 的身体基准与倾向（缺栏位时退回预设，读的时候夹值） */
+const isBlank = (value) => value === null || value === undefined || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value));
+
+/** 合法的体格代号，其余回 null */
+export function normalizePhysique(value) {
+  return PHYSIQUES.includes(value) ? value : null;
+}
+
+/** 读 base 的身体基准与倾向（缺栏位时照体格退回预设，读的时候夹值；0 是有效值） */
 export function getBodyBaseline(base = {}) {
+  const physique = normalizePhysique(base?.physique) || 'female';
+  const defaults = PHYSIQUE_DEFAULTS[physique];
+  const read = (key) => (isBlank(base?.[key]) ? defaults[key] : clamp(base[key], 0, BODY_BASE_MAX, defaults[key]));
   return {
-    build: clamp(base?.build, 0, BODY_BASE_MAX, BODY_BASE_DEFAULTS.build),
-    bust: clamp(base?.bust, 0, BODY_BASE_MAX, BODY_BASE_DEFAULTS.bust),
-    hip: clamp(base?.hip, 0, BODY_BASE_MAX, BODY_BASE_DEFAULTS.hip),
+    physique,
+    frame: read('frame'),
+    muscle: read('muscle'),
+    build: read('build'),
+    bust: read('bust'),
+    hip: read('hip'),
     allocationBias: clamp(base?.allocationBias, -1, 1, 0),
     bustGain: clamp(base?.bustGain, 0, BUST_GAIN_MAX, BUST_GAIN_MEAN),
     hipGain: clamp(base?.hipGain, 0, HIP_GAIN_MAX, HIP_GAIN_MEAN),
   };
+}
+
+/**
+ * 补齐体格五项（1.8.3，就地修改）：先定体格再照它的预设补缺值，合法值（含 0）一律保留，不看活力。
+ * fallback 是另一份档案已有的值（双身份先看卵方、缺的才看精方）。
+ */
+export function fillPhysiqueFields(base, physique = 'female', fallback = null) {
+  if (!base || typeof base !== 'object') return base;
+  base.physique = normalizePhysique(base.physique) || normalizePhysique(fallback?.physique) || physique;
+  for (const key of BODY_VALUE_FIELDS) {
+    const source = [base[key], fallback?.[key]].find((value) => !isBlank(value));
+    base[key] = source === undefined ? PHYSIQUE_DEFAULTS[base.physique][key] : clamp(source, 0, BODY_BASE_MAX, PHYSIQUE_DEFAULTS[base.physique][key]);
+  }
+  return base;
 }
 
 /** 补齐缺的身体栏位（就地修改）；迁移与注册用。身材上次改变的年龄（bsGrowBody 的门槛）填当下年龄 */
@@ -323,6 +360,7 @@ export function computeBodyIncrements(input = {}) {
 /** 基准＋增量，夹在范围内（胸 0～150，其余 0～100） */
 export function combineBody(baseline, increments = {}) {
   return {
+    ...(baseline.physique ? { physique: baseline.physique, frame: baseline.frame, muscle: baseline.muscle } : {}),
     build: round(clamp(baseline.build + (Number(increments.build) || 0), 0, BODY_BASE_MAX, baseline.build), 2),
     bust: round(clamp(baseline.bust + (Number(increments.bust) || 0), 0, BUST_MAX, baseline.bust), 2),
     hip: round(clamp(baseline.hip + (Number(increments.hip) || 0), 0, BODY_BASE_MAX, baseline.hip), 2),
@@ -376,16 +414,74 @@ export function getCupLabel(bust) {
   return CUP_LETTERS[Math.max(0, Math.min(CUP_LETTERS.length - 1, index))];
 }
 
-/** 体重 × 活力：量由体重比例给，肉还是肌肉由活力等级给 */
-export function getBuildText(build, vitalityLevel) {
+/** 骨架五级的名字；照整数显示值判读，数值本身不吸附 */
+export function getFrameText(frame) {
+  const value = Math.round(clamp(frame, 0, BODY_BASE_MAX, 50));
+  if (value <= 12) return '纤巧';
+  if (value <= 37) return '纤细';
+  if (value <= 62) return '标准';
+  if (value <= 87) return '宽厚';
+  return '魁梧';
+}
+
+/** 肌肉量六级的名字；活力不参与 */
+export function getMuscleText(muscle) {
+  const value = Math.round(clamp(muscle, 0, BODY_BASE_MAX, 50));
+  if (value < 20) return '极低';
+  if (value < 40) return '偏低';
+  if (value < 60) return '标准';
+  if (value < 80) return '发达';
+  if (value < 95) return '高度发达';
+  return '极度发达';
+}
+
+const BUILD_WORDS = Object.freeze([
+  // [体重上限, 肌肉偏低, 标准, 发达, 高度发达]
+  [20, '纤弱', '纤瘦', '精瘦', '精瘦、肌肉分明'],
+  [40, '纤弱', '偏瘦', '精实', '精瘦、肌肉分明'],
+  [60, '柔弱匀称', '匀称', '结实匀称', '健美'],
+  [80, '丰腴绵软', '丰满', '壮硕', '壮硕、肌肉厚实'],
+  [Infinity, '肥软', '丰硕', '厚实壮硕', '力量型壮硕'],
+]);
+
+/** 体重 × 肌肉量（1.8.3 起不看活力）：量由体重比例给，肉还是肌肉由 muscle 给 */
+export function getBuildText(build, muscle) {
   const value = clamp(build, 0, BODY_BASE_MAX, BODY_BASE_DEFAULTS.build);
-  const fit = clamp(vitalityLevel, 1, 7, 4) >= 5;
-  const soft = clamp(vitalityLevel, 1, 7, 4) <= 3;
-  if (value < 20) return fit ? '精瘦' : soft ? '纤弱' : '纤瘦';
-  if (value < 40) return fit ? '精实' : soft ? '纤弱' : '偏瘦';
-  if (value < 60) return fit ? '结实匀称' : soft ? '柔弱匀称' : '匀称';
-  if (value < 80) return fit ? '壮硕' : soft ? '丰腴绵软' : '丰满';
-  return fit ? '厚实壮硕' : soft ? '肥软' : '丰硕';
+  const row = BUILD_WORDS.find(([limit]) => value < limit);
+  const strength = isBlank(muscle) ? 50 : Math.round(clamp(muscle, 0, BODY_BASE_MAX, 50));
+  return row[strength < 40 ? 1 : strength < 60 ? 2 : strength < 80 ? 3 : 4];
+}
+
+// ---- 肌肉线条清晰度（1.8.3）：显示时推导，不存档，也不回写 muscle 或 build ----
+
+const smooth = (t) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+
+/** 全身线条清晰度 0–1：肌肉量给上限，体重再遮蔽。瘦但没有肌肉的人不会因为瘦就有线条 */
+export function getMuscleDefinition({ muscle, build } = {}) {
+  const strength = isBlank(muscle) ? 50 : clamp(muscle, 0, BODY_BASE_MAX, 50);
+  const weight = isBlank(build) ? 50 : clamp(build, 0, BODY_BASE_MAX, 50);
+  const visible = Math.max(0, Math.min(1, (strength - 25) / 65));
+  return round(visible * (1 - 0.75 * smooth((weight - 30) / 70)), 4);
+}
+
+/** 腹肌保留倍率的取样点：[孕肚大小, 倍率]，中间线性接上，分娩与产后恢复都不会跳 */
+const ABDOMEN_RETENTION_POINTS = Object.freeze([[0, 1], [0.9, 0.85], [2.5, 0.6], [4.75, 0.3], [7, 0.1], [8, 0]]);
+
+/** 腹肌保留倍率 0–1：只看实际孕肚负荷（getBellySize），不看孕周 */
+export function getAbdomenRetention(bellySize) {
+  const size = Math.max(0, Number(bellySize) || 0);
+  for (let index = 1; index < ABDOMEN_RETENTION_POINTS.length; index += 1) {
+    const [right, end] = ABDOMEN_RETENTION_POINTS[index];
+    if (size > right) continue;
+    const [left, start] = ABDOMEN_RETENTION_POINTS[index - 1];
+    return round(start + (end - start) * ((size - left) / (right - left)), 4);
+  }
+  return 0;
+}
+
+/** 腹肌线条：全身清晰度再乘腹部负荷；胸、臀腿的线条用 getMuscleDefinition */
+export function getAbdomenDefinition({ muscle, build, bellySize } = {}) {
+  return round(getMuscleDefinition({ muscle, build }) * getAbdomenRetention(bellySize), 4);
 }
 
 export function getHipText(hip) {
@@ -444,16 +540,15 @@ export function getBustGrowthText(increment) {
 /**
  * 显怀系数：同样的孕肚大小，多早藏不住。只乘在遮蔽那一维。
  * 高挑、结实、丰腴、大胸的人较晚显怀，瘦小、经产的人较早。夹 0.6～1.4。
- * input：{ sigma（同族标准差）, vitalityLevel, build, bust（当下，含孕期增量）, births }
+ * input：{ sigma（同族标准差）, muscle, build, bust（当下，含孕期增量）, births }
  */
 export function getShowingFactor(input = {}) {
   const sigma = clamp(input.sigma, -3, 3, 0);
-  const level = clamp(input.vitalityLevel, 1, 7, 4);
   const build = clamp(input.build, 0, BODY_BASE_MAX, BODY_BASE_DEFAULTS.build);
   const bust = clamp(input.bust, 0, BUST_MAX, BODY_BASE_DEFAULTS.bust);
   const births = Math.max(0, Number(input.births) || 0);
   const height = -0.06 * sigma;
-  const muscle = -0.05 * (level - 4);
+  const muscle = -0.003 * ((isBlank(input.muscle) ? 50 : clamp(input.muscle, 0, BODY_BASE_MAX, 50)) - 50);
   const weight = build < 40 ? 0.1 * ((40 - build) / 40) : build > 60 ? -0.2 * ((build - 60) / 40) : 0;
   const parity = Math.min(0.25, 0.1 * births);
   const chest = bust > 50 ? -Math.min(0.2, 0.03 * ((bust - 50) / 10)) : 0;

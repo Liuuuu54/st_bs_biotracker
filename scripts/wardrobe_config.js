@@ -253,3 +253,60 @@ export function getNextWardrobeItemId(items) {
   while (used.has(candidate)) candidate += 1;
   return candidate;
 }
+
+// ---- 存档正规化（卵方与精方共用，1.8.3 从 state.js 搬来）----
+
+export function normalizeWardrobeState(value) {
+  const items = [];
+  for (const source of (Array.isArray(value?.items) ? value.items : [])) {
+    const item = normalizeWardrobeItem(source);
+    if (!item || items.some((existing) => existing.id === item.id)) continue;
+    items.push(item);
+  }
+  if (!items.some((item) => item.id === 0)) items.unshift(createDefaultWardrobeItem());
+  return { enabled: true, items };
+}
+
+function normalizePregFitState(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const normalizeGap = (gapValue) => {
+    const next = Number(gapValue);
+    if (!Number.isFinite(next)) return 0;
+    return Math.max(-20, Math.min(20, next));
+  };
+  const gapSource = value.gap && typeof value.gap === 'object' ? value.gap : {};
+  // 孕肚大小是身体量（tools.js getBellySize），即时算出不存；旧档的 pregWearPressure 在这里丢弃
+  const totalsSource = value.totals && typeof value.totals === 'object' ? value.totals : null;
+  const cap = Number(value.cap) === 15 ? 15 : 10;
+  return {
+    ...(totalsSource ? { totals: Object.fromEntries(WARDROBE_BELLY_DIMENSIONS.map((key) => [key, Math.max(0, Math.min(15, Number(totalsSource[key]) || 0))])) } : {}),
+    cap,
+    gap: {
+      masking: normalizeGap(gapSource.masking),
+      capacity: normalizeGap(gapSource.capacity),
+    },
+  };
+}
+
+export function normalizeOutfitState(value, wardrobe) {
+  const wardrobeItems = Array.isArray(wardrobe?.items) ? wardrobe.items : [];
+  const transientItems = normalizeTransientOutfitItems(value?.transientItems);
+  const availableItems = [...wardrobeItems, ...transientItems];
+  const hasItem = (id, slot = '') => availableItems.some((item) => item.id === id && (!slot || item.slot === slot));
+  const requestedMainId = value?.mainItemId === null || value?.mainItemId === undefined
+    ? null
+    : normalizeWardrobeItemId(value.mainItemId, null);
+  const mainItemId = requestedMainId !== null && hasItem(requestedMainId, 'main') ? requestedMainId : null;
+  const accessoryItemIds = Array.isArray(value?.accessoryItemIds)
+    ? value.accessoryItemIds
+      .map((item) => normalizeWardrobeItemId(item))
+      .filter((id, index, list) => id !== null && list.indexOf(id) === index && hasItem(id, 'accessory'))
+    : [];
+  return {
+    mainItemId,
+    accessoryItemIds,
+    transientItems,
+    wearState: sanitizeWearState(value?.wearState),
+    pregFit: normalizePregFitState(value?.pregFit),
+  };
+}

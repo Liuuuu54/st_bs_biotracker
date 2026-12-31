@@ -1,11 +1,10 @@
 import { getStageProgress, formatProgressDays, formatProgressNumber } from './scripts/stage_progress.js';
-import { normalizeReproductiveSettings, COGNITION_METHODS, psychologySide } from './scripts/reproductive.js';
+import { normalizeReproductiveSettings, COGNITION_METHODS } from './scripts/reproductive.js';
 import { abortActiveApiRequests, describeHostChatConnection, fetchModelList, isApiUserAbortError, CONNECTION_SIGNAL_EVENT, getConnectionSignal } from './scripts/api.js';
 import { isOwnRequest } from './scripts/own_requests.js';
 import { stripBioTrackerInjection } from './scripts/variable_isolation.js';
 import {
   applyInitialSkillTalentConfig,
-  applyRegistryBreedingInference,
   applyRegistrySkillSetup,
   applyStartingOutfit,
   applyWardrobePrepResult,
@@ -13,7 +12,6 @@ import {
   resolveRegistryChildSource,
   resolveRegistryTargetName,
   runRegistry,
-  runRegistryBreedingInference,
   runRegistryDiaryInference,
   runRegistryOutfitInference,
   runRegistrySireExtraction,
@@ -23,6 +21,53 @@ import {
   runRegistrySkillInference,
   runRegistryWardrobeInference,
 } from './scripts/registry.js';
+import {
+  applyPersonPaceShared,
+  bindDebugPaceSection,
+  buildSharedBellyCloseupInput,
+  buildSharedBodySummaryRows,
+  CORE_INTEGRATION,
+  getBodyBuildTextV183,
+  getCharacterMetabolismImmune,
+  getCharacterMoodEnabled,
+  getCharacterPresence,
+  getFrameLabel,
+  getMuscleLabel,
+  getPersonProfileShared,
+  getSharedGrowthAvailability,
+  listUniqueRegisteredPeople,
+  normalizePhysique,
+  readSharedBodyBaseline,
+  readSharedDisplay,
+  removePersonIdentity,
+  renderDebugPaceSection,
+  resolveDefaultMoodEnabled,
+  resolvePersonIdentity,
+  runPersonRegistryShared,
+  setCharacterMetabolismImmune,
+  setCharacterMoodEnabled,
+  setCharacterPresence,
+  writeSharedBodyBaseline,
+} from './scripts/ui_v183_adapter.js';
+import {
+  createRegisterDraftStore,
+  detectRegistrationMode,
+  normalizeRegisterRole,
+  normalizeRegisterTabV183,
+  REGISTER_TABS_V183,
+  validateAndBuildRegisterPayload,
+} from './scripts/ui_v183_register.js';
+import {
+  MOOD_AXIS_LABELS_V183,
+  renderMoodToggleRow,
+  renderV183MoodTab,
+} from './scripts/ui_v183_mood.js';
+import {
+  applyAppearanceDraftToState,
+  createAppearanceDraftManager,
+  formatAppearanceBodyReadout,
+  renderSharedAppearanceEditorHtml,
+} from './scripts/ui_v183_appearance.js';
 import { describeEditGateUrlProblem, EDIT_GATE_TOPIC_LABELS, isEditGateConfigured, normalizeEditGateKeepFloors, normalizeEditGateThresholdPercent, requestEditGateDecision } from './scripts/edit_gate.js';
 import {
   DERIVED_TYPE_FLUX_PROFILES,
@@ -152,8 +197,8 @@ import { getIntimacyLevel, getIntimacyRanking, getSheathStretch, INTIMACY_SEED_F
 import { deleteLibraryEntry, importLibraryEntry, listLibraryEntries, saveEggToLibrary, saveSireToLibrary } from './scripts/character_library.js';
 import { FIRST_PARTNER_UNKNOWN, describeFirstPartner, getSireExperience, LOCKED_SIRE_FIELDS, SEMEN_VOLUMES, SEMEN_VOLUME_LABELS, normalizeSemenVolume, deleteSireRecord, describeSireCondition, describeSireSword, keepLockedFields, describeSpermQuality, formatSireRaceDescriptor, getGuardingSire, getSireQualityState, getSpermCycleFactor, getSpermQualityTier, getSireRecord, normalizeSireRecord, upsertSireRecord } from './scripts/sires.js';
 import { buildRaceCatalogHint, describeRaceFieldValue } from './scripts/prompts/rules.js';
-import { getAllocationAlpha, getAllocationText, getBodyBaseline, getBuildText, getCupLabel, getHipText, hasHumanFigure, shiftCareTarget } from './scripts/maternal_body.js';
-import { applyPaceAction, bindPacePanel, buildPaceView, renderPacePanel } from './scripts/pace_panel.js';
+import { getAllocationAlpha, getAllocationText, getBodyBaseline, getCupLabel, getHipText, hasHumanFigure, shiftCareTarget } from './scripts/maternal_body.js';
+import { buildPaceView } from './scripts/pace_panel.js';
 import { FETAL_EVENT_KINDS, describeFetalEventKind, describeFetalEventSummary, describePrenatalSummary, describeFetalResilience, describeCognitionSummary, getFetalHarmBreakdown, getFetalHealthRatio, getFetalHealthTier, getPrenatalCareKey, normalizeFetalEventList, PRENATAL_CARE_LEVELS } from './scripts/fetal_health.js';
 import { PSY_AXIS_LABELS } from './scripts/registry_psy_config.js';
 import { computeUterusLayout, getFetusSpriteSpec, getUterusGaugeColumns } from './scripts/uterus_layout.js';
@@ -174,9 +219,9 @@ import { SEASON_HEATS, averageYearDays, birthdayOf, dateAt, earthAgeForBirthday,
 import { CALENDAR_STAGE_GROUPS, buildStageTimeline, stageOnDay } from './scripts/story_calendar.js';
 import { getEggQualityTier } from './scripts/egg_quality.js';
 import { SELF_TEST_LEVELS } from './scripts/self_test.js';
-import { canPouchChild, describePouchCaregivers, describePouchProgress, listPouchedChildren, summarizePouchedYoung } from './scripts/pouch_care.js';
+import { canPouchChild, describePouchCaregivers, describePouchProgress, listPouchedChildren } from './scripts/pouch_care.js';
 import { countPouchedEggs, describeEggCare, describeEggStatus, getDisclosedFetusSex, hasEggTiming, isHatchableEgg, listRescueStates } from './scripts/egg_incubation.js';
-import { DEFAULT_DRUG_CATALOG, RELIABILITY_ONLY_EFFECTS, getDrugReliability, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
+import { DEFAULT_DRUG_CATALOG, RELIABILITY_ONLY_EFFECTS, getDrugReliability, REPRO_EFFECTS, REPRO_EFFECT_KEYS, REPRO_STRENGTHS, REPRO_STRENGTH_LABELS, SIRE_REPRO_EFFECTS, describeReproEffects, getActiveDrugCatalog, normalizeDrugCatalog, normalizeReproEffects, setDrugCatalogProvider } from './scripts/repro_effects.js';
 import { WORLD_PRESETS, applyDrugCatalogPreset, applyRaceCatalogPreset, applyReproductiveSettingsPreset, getWorldPreset } from './scripts/world_presets.js';
 import { getAllowedReproEffects } from './scripts/tracker.js';
 import { getFetalDailyActivity } from './scripts/fetal_activity.js';
@@ -487,20 +532,33 @@ const HYDRATE_RETRY_DELAYS_MS = [400, 1200, 2500, 5000];
 const MAINFLOW_CONTEXT_SNAPSHOT_KEY = '__bs_biotracker_mainflow_context_snapshot__';
 const DEBUG_LAST_MAINFLOW_SNAPSHOT_KEY = '__bs_biotracker_debug_last_mainflow_snapshot__';
 const FETCH_CAPTURE_READY_KEY = '__bs_biotracker_fetch_capture_ready__';
-let registryBreedingInferenceDraft = null;
 /**
  * 注册页正在进行中的异步操作。小手机只是隐藏弹窗而不销毁 DOM，
  * 但请求本身会跨越关闭／重开，所以进行中的状态必须记在模块层，
  * 重开时再还原按钮与提示，否则会看到空白状态并重复触发请求。
  */
 const registryPendingOps = new Map();
-/** 繁育推演编辑器当前内容属于哪个角色；用来在改名后清掉不再适用的结果 */
-let registryInferenceResultName = '';
 /** 注册页最后一次初始化对应的聊天，用来区分「重开弹窗」与「换聊天」 */
 let registerPageChatKey = null;
 let registerManualRaceDraft = '人类';
 let selectedRegisterChildSourceKey = '';
-let selectedSireName = '';
+let selectedRegisterRole = 'egg';
+let registerMoodManuallyToggled = false;
+const registerDraftStore = createRegisterDraftStore();
+let lastRegisterDraftPerson = '';
+const appearanceDraftManager = createAppearanceDraftManager();
+let selectedTrackSireSubpage = 'overview';
+const TRACK_SIRE_SUBPAGES = Object.freeze(['overview', 'description', 'experience', 'diary']);
+const selectedMoodContextByOwner = new Map();
+const sireCycleDetailsOpenByOwner = new Map();
+let appearancePreviewCanvas = null;
+let appearancePreviewContext = null;
+let appearancePreviewAnimator = null;
+let appearancePreviewState = null;
+let appearancePreviewPalette = null;
+let appearancePreviewPaletteKey = '';
+let appearancePreviewTick = 0;
+let appearancePreviewBg = 0;
 const ORIGINAL_FETCH_KEY = '__bs_biotracker_original_fetch__';
 const MAX_MAINFLOW_SNAPSHOT_MESSAGES = 48;
 const VITALITY_CAPS = { 1: 50, 2: 75, 3: 100, 4: 125, 5: 150, 6: 175, 7: 200 };
@@ -572,10 +630,6 @@ let debugGestationModifierDraft = {
   name: '',
   multiplier: '',
   description: '',
-};
-let debugFetalActivityDraft = {
-  owner: '',
-  text: '',
 };
 let debugFetalTalentDraft = {
   owner: '',
@@ -723,8 +777,18 @@ function applyExtensionSystemVisibility(settings) {
     const visibleTabs = registerTabs.querySelectorAll('[data-register-tab]:not([hidden])').length;
     registerTabs.style.setProperty('--bsbt-register-tab-columns', String(visibleTabs > 5 ? Math.ceil(visibleTabs / 2) : Math.max(1, visibleTabs)));
   }
+  syncBundleVisibility();
+  const activeTab = document.querySelector('#bs-bt-register-tabs [data-register-tab].is-active')?.getAttribute('data-register-tab');
+  if (activeTab === 'outfit' || activeTab === 'skills' || activeTab === 'diary') setRegisterTab(activeTab);
+  const view = document.getElementById(PANEL_ID)?.dataset.view;
+  if (view === 'wardrobe' || view === 'skill-catalog') setView(view);
+}
+
+function syncBundleVisibility(mode) {
   const bundleButton = document.getElementById('bs-bt-register-run-bundle');
-  const hasBundleParts = getRegisterBundleParts().length > 0;
+  // 卵方补登精方只增加身份，不会向模型请求整份资料。
+  if (bundleButton && mode) bundleButton.dataset.supplement = String(mode === 'supplement-sire');
+  const hasBundleParts = getRegisterBundleParts().length > 0 && bundleButton?.dataset.supplement !== 'true';
   if (bundleButton) bundleButton.hidden = !hasBundleParts;
   if (bundleButton && !bundleButton.disabled) bundleButton.textContent = REGISTRY_OP_UI.registerBundle.idleText;
   const bundleNote = document.getElementById('bs-bt-register-bundle-note');
@@ -732,10 +796,6 @@ function applyExtensionSystemVisibility(settings) {
     bundleNote.hidden = !hasBundleParts;
     bundleNote.textContent = hasBundleParts ? describeRegisterBundleScope() : '';
   }
-  const activeTab = document.querySelector('#bs-bt-register-tabs [data-register-tab].is-active')?.getAttribute('data-register-tab');
-  if (activeTab === 'outfit' || activeTab === 'skills' || activeTab === 'diary') setRegisterTab(activeTab);
-  const view = document.getElementById(PANEL_ID)?.dataset.view;
-  if (view === 'wardrobe' || view === 'skill-catalog') setView(view);
 }
 
 /** 一次注册会附带哪些子页，依系统页开关而定 */
@@ -755,12 +815,10 @@ function describeRegisterBundleScope() {
 const REGISTRY_OP_UI = {
   register: { buttonId: 'bs-bt-register-run', busyText: '注册中...', idleText: '注册当前角色', setStatus: (message, isError) => setRegisterStatus(message, isError) },
   registerBundle: { buttonId: 'bs-bt-register-run-bundle', busyText: '注册中...', get idleText() { return `一次注册（含${getRegisterBundleParts().map((part) => part.label).join('、')}）`; }, setStatus: (message, isError) => setRegisterStatus(message, isError) },
-  inference: { buttonId: 'bs-bt-breeding-inference-run', busyText: '推演中...', idleText: '繁育推演', setStatus: (message, isError) => setBreedingInferenceStatus(message, isError) },
   wardrobe: { buttonId: 'bs-bt-wardrobe-prep-run', busyText: '生成中...', idleText: '生成备装', setStatus: (message, isError) => setWardrobePrepStatus(message, isError) },
   outfit: { buttonId: 'bs-bt-register-outfit-generate', busyText: '生成中...', idleText: '生成着衣', setStatus: (message, isError) => setRegisterOutfitStatus(message, isError) },
   diary: { buttonId: 'bs-bt-diary-generate', busyText: '生成中...', idleText: '生成日记', setStatus: (message, isError) => setDiaryStatus(message, isError) },
   skill: { buttonId: 'bs-bt-register-skill-generate', busyText: '生成中...', idleText: '生成技能／天赋', setStatus: (message, isError) => setRegisterSkillStatus(message, isError) },
-  sire: { buttonId: 'bs-bt-sire-register', busyText: '注册中...', idleText: '注册精方', setStatus: (message, isError) => setSireStatus(message, isError) },
 };
 
 /**
@@ -789,10 +847,8 @@ const REGISTRY_OP_FLOWS = Object.freeze({
   wardrobe: ['wardrobe'],
   outfit: ['outfit'],
   diary: ['diary'],
-  inference: ['breeding'],
-  register: ['registry', 'breeding'],
-  registerBundle: ['registry', 'breeding'],
-  sire: ['sire'],
+  register: ['registry', 'sire'],
+  registerBundle: ['registry', 'sire'],
 });
 const registryBusyToasts = new Map();
 
@@ -860,37 +916,23 @@ function restorePendingRegistryOperations() {
   });
 }
 
-/** 注册成功后才清掉这份推演草稿与编辑器内容 */
-function clearBreedingInferenceDraftFor(registeredName) {
-  const name = String(registeredName || '').trim();
-  if (!name || registryBreedingInferenceDraft?.targetName !== name) return;
-  registryBreedingInferenceDraft = null;
-  registryInferenceResultName = '';
-  setBreedingInferenceEditor('尚未执行繁育推演。直接注册不会生成繁育心理人设。');
-  setBreedingInferenceTarget('');
-  setBreedingInferenceStatus('');
-}
-
 function resetRegisterPageState() {
   document.getElementById('bs-bt-initial-cognition-rows')?.replaceChildren();
-  registryBreedingInferenceDraft = null;
-  registryInferenceResultName = '';
-  selectedSireName = '';
-  setSireStatus('');
-  setRegisterTab('inference');
-  setBreedingInferenceEditor('尚未执行繁育推演。直接注册不会生成繁育心理人设。');
-  setBreedingInferenceTarget('');
-  setBreedingInferenceStatus('');
+  registerDraftStore.clearAll();
+  lastRegisterDraftPerson = '';
+  registerMoodManuallyToggled = false;
+  selectedRegisterRole = 'egg';
+  syncRegisterRoleUi();
+  setRegisterTab('registry');
   setWardrobePrepStatus('备装不会改变当前穿着；丢掉衣物前可在 JSON 的 remove 里删掉不想丢的。');
   setRegisterOutfitStatus('角色必须先完成注册。写入会把这套衣物收进衣柜并设为当前穿着。');
   setDiaryStatus('角色必须已注册，且同一故事日尚未写过日记。');
-  setRegisterStatus('输入名字与 Description 规则后发送注册请求，完成后可在“角色追踪”查看该角色状态变量。');
+  setRegisterStatus('输入名字与生殖身份后发送注册请求，完成后可在“角色追踪”与“完整变量”查看该角色状态。');
 }
 
 /**
- * 重开小手机时不再无条件清空注册页。弹窗只是被隐藏，DOM 与请求都还活着，
- * 之前每次打开都重置，等于把推演草稿、生成结果和「正在注册」的提示全抹掉。
- * 现在只有换聊天才回到初始文案；推演草稿在该角色注册成功后清空。
+ * 重开小手机时不再无条件清空注册页。弹窗只是被隐藏，DOM 与请求都还活着；
+ * 只有换聊天才回到初始文案并隔离草稿，同聊天重开保留进行中的请求与当前草稿。
  */
 function syncRegisterPageOnOpen(ctx) {
   const chatKey = getChatKey(ctx);
@@ -898,18 +940,19 @@ function syncRegisterPageOnOpen(ctx) {
   registerPageChatKey = chatKey;
   if (!isSameChat && !hasPendingRegistryOperations()) {
     resetRegisterPageState();
+    syncRegisterModeBanner(ctx);
     return;
   }
-  if (!isSameChat && registryBreedingInferenceDraft?.chatKey !== chatKey) {
-    registryBreedingInferenceDraft = null;
+  if (!isSameChat) {
+    registerDraftStore.clearAll();
+    appearanceDraftManager.clear();
   }
   restorePendingRegistryOperations();
+  syncRegisterModeBanner(ctx);
 }
 
 function setRegisterTab(tab) {
-  const requested = String(tab || 'inference');
-  const disabled = (requested === 'outfit' && !extensionSystems.wardrobe) || (requested === 'skills' && !extensionSystems.skill) || (requested === 'diary' && !extensionSystems.diary);
-  const next = disabled ? 'registry' : (['inference', 'registry', 'sire', 'outfit', 'diary', 'skills'].includes(requested) ? requested : 'inference');
+  const next = normalizeRegisterTabV183(tab, extensionSystems);
   document.querySelectorAll('#bs-bt-register-tabs [data-register-tab]').forEach((node) => {
     node.classList.toggle('is-active', String(node.getAttribute('data-register-tab') || '') === next);
   });
@@ -918,7 +961,6 @@ function setRegisterTab(tab) {
     node.classList.toggle('is-active', active);
     node.hidden = !active;
   });
-  // 「注册来源」卵方、精方都能用（1.4.2 起孩子也能注册成精方）
 }
 
 function setSkillCatalogStatus(message, isError = false) {
@@ -968,9 +1010,15 @@ function getSkillDefinitionDisplay(catalog, skillId) {
 
 function collectSkillDefinitionHolders(chatState, skillId) {
   const holders = [];
-  // 精方只有天赋；扶她的天赋在卵方那份，精方档案不算
+  // 双身份只读卵方的共用档案。纯精方的技能、天赋在顶层，成长记录在 profile。
   for (const [sireName, sire] of Object.entries(chatState.sires || {})) {
     if (Object.prototype.hasOwnProperty.call(chatState.characters || {}, sireName)) continue;
+    for (const skill of (Array.isArray(sire?.skills) ? sire.skills : [])) {
+      if (Number(skill?.skillId) === skillId) holders.push(`${sireName}（精方）：技能 Lv${skill.level}`);
+    }
+    for (const event of (Array.isArray(sire?.profile?.skillHistory) ? sire.profile.skillHistory : [])) {
+      if (Number(event?.skillId) === skillId) holders.push(`${sireName}（精方）：技能记录 Lv${event.fromLevel}→Lv${event.toLevel}`);
+    }
     for (const talent of (Array.isArray(sire?.talents) ? sire.talents : [])) {
       if (Number(talent?.skillId) === skillId) holders.push(`${sireName}（精方）：${getTalentLabel(talent)}`);
     }
@@ -1231,6 +1279,16 @@ function applyManualCharacterSkillChange(ctx, characterName, mutation, reason) {
   updateMainFlowPrompt(ctx);
 }
 
+function resolveAnyRegisteredTargetName(chatState, rawName) {
+  const fromChar = resolveRegisteredCharacterName(chatState, rawName);
+  if (fromChar) return fromChar;
+  const trimmed = String(rawName || '').trim();
+  if (!trimmed || !chatState?.sires) return '';
+  if (Object.prototype.hasOwnProperty.call(chatState.sires, trimmed)) return trimmed;
+  const hit = Object.keys(chatState.sires).find((key) => key.toLowerCase() === trimmed.toLowerCase());
+  return hit || '';
+}
+
 async function generateRegistrySkillSetup(ctx) {
   if (isRegistryOperationPending('skill')) {
     globalThis.toastr?.info?.('[BS BioTracker] 技能／天赋生成正在进行中，请等待完成');
@@ -1244,7 +1302,7 @@ async function generateRegistrySkillSetup(ctx) {
   readSettingsFromForm(ctx);
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegisteredCharacterName(chatState, values.targetName);
+  const targetName = resolveAnyRegisteredTargetName(chatState, values.targetName);
   if (!targetName) {
     setRegisterSkillStatus(`尚未找到已注册角色：${values.targetName}。请先完成角色注册。`, true);
     return;
@@ -1271,7 +1329,7 @@ function writeRegistrySkillSetup(ctx) {
   const values = getRegisterFormValues();
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegisteredCharacterName(chatState, values.targetName);
+  const targetName = resolveAnyRegisteredTargetName(chatState, values.targetName);
   if (!targetName) {
     setRegisterSkillStatus(`尚未找到已注册角色：${values.targetName || '(空白)'}。请先完成角色注册。`, true);
     return;
@@ -1410,7 +1468,7 @@ async function generateRegistryOutfit(ctx) {
   readSettingsFromForm(ctx);
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegisteredCharacterName(chatState, values.targetName);
+  const targetName = resolveAnyRegisteredTargetName(chatState, values.targetName);
   if (!targetName) {
     setRegisterOutfitStatus(`尚未找到已注册角色：${values.targetName}。请先完成角色注册。`, true);
     return;
@@ -1436,7 +1494,7 @@ function writeRegistryOutfit(ctx) {
   const values = getRegisterFormValues();
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegisteredCharacterName(chatState, values.targetName);
+  const targetName = resolveAnyRegisteredTargetName(chatState, values.targetName);
   if (!targetName) {
     setRegisterOutfitStatus(`尚未找到已注册角色：${values.targetName || '(空白)'}。请先完成角色注册。`, true);
     return;
@@ -1514,13 +1572,13 @@ function describeRegistryBundle(ctx, targetName, report) {
   if (skillEditor && report.skillsWritten) skillEditor.value = JSON.stringify(buildSkillSetupEditorValue(chatState, targetName), null, 2);
   const outfitEditor = document.getElementById('bs-bt-register-outfit-result');
   if (outfitEditor && report.outfit) outfitEditor.value = JSON.stringify(report.outfit, null, 2);
-  const character = chatState.characters?.[targetName];
+  const profile = resolvePersonIdentity(chatState, targetName).sharedProfile;
   const parts = [];
   if (report.outfit) parts.push(`已换上起始着衣「${describeStartingOutfit(report.outfit)}」`);
   else if (report.outfitError) parts.push(`起始着衣没有写入（${report.outfitError}），可到着衣页重新生成`);
   if (report.skillsWritten) {
     const fetusNote = report.fetusCount > 0 ? `、${report.fetusCount} 个胎儿的天赋` : '';
-    parts.push(`已写入 ${character?.profile?.skills?.length || 0} 项技能、${character?.profile?.talents?.length || 0} 项天赋${fetusNote}`);
+    parts.push(`已写入 ${profile?.skills?.length || 0} 项技能、${profile?.talents?.length || 0} 项天赋${fetusNote}`);
   }
   if (report.diary) parts.push(`已写入日记「${report.diary.time}」`);
   else if (report.diaryError) parts.push(`日记没有写入（${report.diaryError}），可到日记页重新生成`);
@@ -1538,7 +1596,7 @@ function applyRegistryDiary(ctx) {
     return;
   }
   const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegisteredCharacterName(chatState, values.targetName);
+  const targetName = resolveAnyRegisteredTargetName(chatState, values.targetName);
   if (!targetName) {
     setDiaryStatus('请先输入已注册角色名。', true);
     return;
@@ -1550,8 +1608,17 @@ function applyRegistryDiary(ctx) {
     setDiaryStatus(`日记 JSON 无法解析：${String(error?.message || error)}`, true);
     return;
   }
-  // 注册页是使用者亲手改写：同一个故事日已经有日记时直接取代那一篇
-  const result = writeDiaryEntry(chatState, targetName, { time: parsed?.time, content: parsed?.content }, { replaceSameDay: true });
+  // 注册页是使用者亲手改写：同一个故事日已经有日记时直接取代那一篇；纯精方若尚未走 core 的 writeDiaryEntry 则写入 sire.diary
+  let result = writeDiaryEntry(chatState, targetName, { time: parsed?.time, content: parsed?.content }, { replaceSameDay: true });
+  if (!result?.applied && resolvePersonIdentity(chatState, targetName).isPureSire) {
+    const sire = getSireRecord(chatState, targetName);
+    const contentText = String(parsed?.content || '').trim();
+    if (sire && contentText) {
+      sire.diary = Array.isArray(sire.diary) ? sire.diary : [];
+      sire.diary.push({ time: String(parsed?.time || '').trim() || '今日', content: contentText, minutesPassed: Number(chatState.minutesPassed) || 0 });
+      result = { applied: true, message: `已写入 ${targetName} 的日记` };
+    }
+  }
   if (!result?.applied) {
     setDiaryStatus(result?.message || '日记写入失败。', true);
     return;
@@ -1671,8 +1738,9 @@ function importFromLibrary(ctx) {
   if (!name) return setLibraryStatus('角色库是空的。', true);
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const result = importLibraryEntry(chatState, settings, name);
+  const result = importLibraryEntry(chatState, settings, name, { userName: ctx?.name1 });
   if (result.egg || result.sire) {
+    recordChatStateSnapshot(ctx, chatState, { reason: 'library_import' });
     saveSettings(ctx);
     renderStatusPanel(ctx);
     renderRegisterChildSourceOptions(ctx);
@@ -1827,25 +1895,11 @@ function renderRegisterChildSourceOptions(ctx) {
 }
 
 function setSireStatus(message, isError = false) {
-  const node = document.getElementById('bs-bt-sire-status');
-  if (!node) return;
-  node.textContent = String(message || '');
-  node.dataset.state = isError ? 'error' : 'normal';
+  setRegisterStatus(message, isError);
 }
 
-function syncSireButtons() {
-  const remove = document.getElementById('bs-bt-sire-delete');
-  if (remove instanceof HTMLButtonElement) remove.disabled = !selectedSireName;
-}
-
-function renderSireOptions(ctx) {
-  const select = document.getElementById('bs-bt-sire-select');
-  if (!select) return;
-  const names = Object.keys(getChatState(ctx, getSettings(ctx)).sires || {});
-  if (!names.includes(selectedSireName)) selectedSireName = '';
-  select.innerHTML = ['<option value="">新精方</option>', ...names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)].join('');
-  select.value = selectedSireName;
-  syncSireButtons();
+function renderSireOptions() {
+  // v1.8.3：精方分页已并入共用注册页，保留空函式供旧调用点相容
 }
 
 function formatGuideForEditor(guide) {
@@ -1861,30 +1915,175 @@ function setInputValue(id, value) {
 let pendingSirePrefill = null;
 
 /**
- * 精方表单：名字与种族沿用注册页上方两栏，其余交给模型读角色卡与「角色补充设定」判断，
- * 和卵方注册一样；只有精子品质由使用者精确指定。已有档案时带出它的种族与品质。
+ * 共用注册页：同步生殖身份（卵方／精方／双身份）的区段显隐与常驻心情受孕／授孕意愿轴。
+ * 切换身份不清空同人草稿，也不改变体格底模或连续骨架。
+ */
+function syncRegisterRoleUi() {
+  const role = normalizeRegisterRole(selectedRegisterRole);
+  selectedRegisterRole = role;
+  document.querySelectorAll('#bs-bt-register-role-tabs [data-register-role]').forEach((node) => {
+    const active = String(node.getAttribute('data-register-role') || '') === role;
+    node.classList.toggle('is-active', active);
+    node.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+  const showEgg = role === 'egg' || role === 'dual';
+  const showSire = role === 'sire' || role === 'dual';
+  document.querySelectorAll('[data-register-role-section="egg"]').forEach((node) => { node.hidden = !showEgg; });
+  document.querySelectorAll('[data-register-role-section="sire"]').forEach((node) => { node.hidden = !showSire; });
+  document.querySelectorAll('[data-register-mood-role="egg"]').forEach((node) => { node.hidden = !showEgg; });
+  document.querySelectorAll('[data-register-mood-role="sire"]').forEach((node) => { node.hidden = !showSire; });
+  const bodyBtn = document.getElementById('bs-bt-register-run-body');
+  if (bodyBtn) bodyBtn.hidden = !showEgg;
+}
+
+function syncRegisterMoodToggleForTarget(ctx, { forceDefault = false } = {}) {
+  const toggle = document.getElementById('bs-bt-register-mood-enabled');
+  if (!(toggle instanceof HTMLInputElement)) return;
+  const rawName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
+  const targetName = resolveRegistryTargetName(ctx, rawName);
+  const chatState = getChatState(ctx, getSettings(ctx));
+  const identity = resolvePersonIdentity(chatState, targetName);
+  if (identity.canonicalKind) {
+    // 已有档案：三处同步，读取该角色当前的繁育心情开关
+    toggle.checked = getCharacterMoodEnabled(chatState, targetName, ctx);
+    registerMoodManuallyToggled = false;
+  } else if (forceDefault || !registerMoodManuallyToggled) {
+    toggle.checked = resolveDefaultMoodEnabled(ctx, targetName, rawName);
+  }
+  const sliders = document.getElementById('bs-bt-register-mood-sliders');
+  if (sliders) sliders.classList.toggle('is-muted', !toggle.checked);
+}
+
+/**
+ * 同步补登提示横幅与提交按钮文案：
+ * 已有一侧身份时明示「为此角色补登另一身份」，列出既有共用资料供核对。
+ */
+function syncRegisterModeBanner(ctx) {
+  const banner = document.getElementById('bs-bt-register-supplement-banner');
+  const runBtn = document.getElementById('bs-bt-register-run');
+  const rawName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
+  const targetName = resolveRegistryTargetName(ctx, rawName);
+  const chatState = getChatState(ctx, getSettings(ctx));
+  const modeInfo = detectRegistrationMode(chatState, targetName, selectedRegisterRole);
+  syncBundleVisibility(modeInfo.mode);
+  if (banner) {
+    if (modeInfo.mode === 'supplement-sire' || modeInfo.mode === 'supplement-egg') {
+      const s = modeInfo.sharedSummary || {};
+      banner.hidden = false;
+      banner.innerHTML = `<div class="bs-bt-supplement-banner__title">${escapeHtml(modeInfo.banner)}</div>
+        <div class="bs-bt-supplement-banner__meta">既有共用资料：种族 ${escapeHtml(s.race || '人类')} · ${escapeHtml(s.physique || '')} · 骨架 ${escapeHtml(s.frame || '')} · 肌肉 ${escapeHtml(s.muscle || '')} · 体重 ${escapeHtml(String(s.build ?? 50))} · 胸 ${escapeHtml(String(s.bust ?? 40))} · 臀 ${escapeHtml(String(s.hip ?? 50))}</div>`;
+    } else {
+      banner.hidden = true;
+      banner.innerHTML = '';
+    }
+  }
+  if (runBtn && !runBtn.disabled) {
+    if (modeInfo.mode === 'supplement-sire') runBtn.textContent = '补登精方身份';
+    else if (modeInfo.mode === 'supplement-egg') runBtn.textContent = '补登卵方身份';
+    else if (selectedRegisterRole === 'dual') runBtn.textContent = '注册双身份角色';
+    else if (selectedRegisterRole === 'sire') runBtn.textContent = '注册精方角色';
+    else runBtn.textContent = '注册当前角色';
+  }
+  syncRegisterMoodToggleForTarget(ctx);
+}
+
+function captureRegisterDraftFromDom(ctx) {
+  const values = getRegisterFormValues(ctx);
+  return {
+    role: selectedRegisterRole,
+    declaredRace: values.declaredRace,
+    customNotes: values.customNotes,
+    physique: values.physique,
+    bodyOverrides: values.bodyOverrides,
+    moodEnabled: values.moodEnabled,
+    moodManuallyToggled: registerMoodManuallyToggled,
+    normalMoodOverrides: values.normalMoodOverrides,
+    sheathOffset: values.sheathOffset,
+    outletLayout: values.outletLayout,
+    pouch: values.pouch,
+    spermStorage: values.spermStorage,
+    eggQuality: values.eggQuality,
+    spermQuality: values.spermQuality,
+    swordOffset: values.swordOffset,
+    semenVolume: values.semenVolume,
+    laborSpeedMultiplier: values.laborSpeedMultiplier,
+    needSpeedMultiplier: values.needSpeedMultiplier,
+  };
+}
+
+function applyRegisterDraftToDom(draft) {
+  if (!draft || typeof draft !== 'object') return;
+  const setVal = (id, value) => { const el = document.getElementById(id); if (el) el.value = value ?? ''; };
+  if (draft.declaredRace !== undefined) setVal('bs-bt-register-race', draft.declaredRace || '人类');
+  if (draft.customNotes !== undefined) setVal('bs-bt-register-custom-notes', draft.customNotes || '');
+  setVal('bs-bt-register-physique', draft.physique || '');
+  for (const entry of REGISTER_BODY_SLIDERS) {
+    setOverrideSlider(entry.id, draft.bodyOverrides?.[entry.key] ?? null);
+  }
+  for (const entry of REGISTER_MOOD_SLIDERS) {
+    setOverrideSlider(entry.id, draft.normalMoodOverrides?.[entry.key] ?? null);
+  }
+  setOverrideSlider('bs-bt-register-sheath', draft.sheathOffset ?? null);
+  setOverrideSlider('bs-bt-register-egg-quality', draft.eggQuality ?? null);
+  setOverrideSlider('bs-bt-sire-quality', draft.spermQuality ?? null);
+  setOverrideSlider('bs-bt-sire-sword', draft.swordOffset ?? null);
+  setVal('bs-bt-sire-volume', draft.semenVolume !== null && draft.semenVolume !== undefined ? String(draft.semenVolume) : '');
+  const moodToggle = document.getElementById('bs-bt-register-mood-enabled');
+  if (moodToggle instanceof HTMLInputElement && typeof draft.moodEnabled === 'boolean') {
+    moodToggle.checked = draft.moodEnabled;
+    registerMoodManuallyToggled = Boolean(draft.moodManuallyToggled);
+  }
+}
+
+function resetRegisterSharedControlsToBlank() {
+  const setVal = (id, value) => { const el = document.getElementById(id); if (el) el.value = value; };
+  setVal('bs-bt-register-physique', '');
+  for (const entry of REGISTER_BODY_SLIDERS) setOverrideSlider(entry.id, null);
+  for (const entry of REGISTER_MOOD_SLIDERS) setOverrideSlider(entry.id, null);
+  setOverrideSlider('bs-bt-register-sheath', null);
+  setOverrideSlider('bs-bt-register-egg-quality', null);
+  setOverrideSlider('bs-bt-sire-quality', null);
+  setOverrideSlider('bs-bt-sire-sword', null);
+  setVal('bs-bt-sire-volume', '');
+  registerMoodManuallyToggled = false;
+}
+
+/**
+ * 名字栏变更时隔离不同角色的草稿：先把上一位草稿存起，再载入当前名字的草稿（没有则重置覆写）。
+ */
+function handleRegisterNameChanged(ctx) {
+  const chatKey = getChatKey(ctx);
+  const rawName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
+  const nextPerson = resolveRegistryTargetName(ctx, rawName);
+  if (lastRegisterDraftPerson && lastRegisterDraftPerson !== nextPerson) {
+    registerDraftStore.save(chatKey, lastRegisterDraftPerson, captureRegisterDraftFromDom(ctx));
+    const saved = nextPerson ? registerDraftStore.load(chatKey, nextPerson) : null;
+    if (saved) applyRegisterDraftToDom(saved);
+    else resetRegisterSharedControlsToBlank();
+  }
+  lastRegisterDraftPerson = nextPerson;
+  syncRegisterModeBanner(ctx);
+}
+
+/**
+ * 精方带入入口（族谱／胎儿卡）：切至共用注册页，未建档预选精方，已有卵方进入补登精方确认。
  */
 function loadSireIntoForm(ctx, name, prefill = null) {
   const chatState = getChatState(ctx, getSettings(ctx));
-  const record = getSireRecord(chatState, name);
-  selectedSireName = record ? String(name) : '';
+  const identity = resolvePersonIdentity(chatState, name);
+  const record = identity.sire;
   pendingSirePrefill = prefill && name ? { name: String(name), ...prefill } : null;
-  const source = record || prefill;
+  const source = record || identity.sharedBase || prefill;
+  lastRegisterDraftPerson = String(name || '').trim();
   setInputValue('bs-bt-register-name', String(name || ''));
   setInputValue('bs-bt-register-race', source ? formatSireRaceDescriptor(source) : '人类');
-  // 已有档案且不是预设值（品质 1、剑偏移 0）时把档案值放上拉杆；其余交给模型
+  selectedRegisterRole = identity.isPureEgg ? 'dual' : 'sire';
+  syncRegisterRoleUi();
   applySireRecordToControls(record);
-  sireControlsName = String(name || '');
-  const select = document.getElementById('bs-bt-sire-select');
-  if (select) select.value = selectedSireName;
   closeRacePalettePopover();
   refreshRegisterRacePalette();
-  syncSireButtons();
-  syncSireFutaLock(ctx);
+  syncRegisterModeBanner(ctx);
 }
-
-// 拉杆目前对应哪个名字：名字栏改成别人时要换掉，免得上一位的手动值套到新精方
-let sireControlsName = '';
 
 /** 精子品质、剑偏移拉杆：已有档案且不是预设值时带出档案值，其余交给模型。作弊开关在变量页的调试分页 */
 function applySireRecordToControls(record) {
@@ -1894,27 +2093,8 @@ function applySireRecordToControls(record) {
   if (volume) volume.value = record?.semenVolume ? String(record.semenVolume) : '';
 }
 
-/** 精方分页的名字栏被改：换成另一个名字就照那人的档案（没有就交给模型）重设拉杆 */
-function syncSireControlsToName(ctx) {
-  const name = getSireFormName();
-  if (name === sireControlsName) return;
-  sireControlsName = name;
-  applySireRecordToControls(name ? getSireRecord(getChatState(ctx, getSettings(ctx)), name) : null);
-}
-
 function getSireFormName() {
   return String(resolvePersonNameField(String(document.getElementById('bs-bt-register-name')?.value || '').trim()) || '').trim();
-}
-
-/** 名字是已注册卵方（扶她）时只存精子品质：不必请模型，补充设定也用不到 */
-function syncSireFutaLock(ctx) {
-  const name = getSireFormName();
-  const chatState = getChatState(ctx, getSettings(ctx));
-  const isFuta = Boolean(name) && Object.prototype.hasOwnProperty.call(chatState.characters || {}, name);
-  const note = document.getElementById('bs-bt-sire-futa-note');
-  if (note) note.hidden = !isFuta;
-  const notes = document.getElementById('bs-bt-sire-custom-notes');
-  if (notes) notes.disabled = isFuta;
 }
 
 /**
@@ -1948,15 +2128,19 @@ function syncOverrideSlider(id) {
     : id === 'bs-bt-sire-sword' ? describeSwordOffset(value, { short: true })
       : id === 'bs-bt-register-sheath' ? describeSheathOffset(value)
         : id === 'bs-bt-register-egg-quality' ? getEggQualityTier(value)
-        : (REGISTER_BODY_SLIDERS.find((entry) => entry.id === id)?.word?.(value) || '');
+        : (REGISTER_BODY_SLIDERS.find((entry) => entry.id === id)?.word?.(value)
+          || REGISTER_MOOD_SLIDERS.find((entry) => entry.id === id)?.word?.(value)
+          || '');
   const number = parts.node.dataset.scale === 'log2' ? `×${value}`
     : parts.node.dataset.scale === 'plain' ? `${value}` : `${value > 0 ? '+' : ''}${value}`;
   parts.output.textContent = word ? `${word}（${number}）` : number;
 }
 
-/** 注册页「身材（手动指定）」：拉杆 id、写进 base 的栏位与读数旁的文字 */
+/** 注册页「身材与体态（手动指定）」：含连续骨架 frame 与肌肉量 muscle，移除由活力判断肌肉的旧规则 */
 const REGISTER_BODY_SLIDERS = Object.freeze([
-  { id: 'bs-bt-register-build', key: 'build', word: (value) => getBuildText(value, 4) },
+  { id: 'bs-bt-register-frame', key: 'frame', word: (value) => getFrameLabel(value) },
+  { id: 'bs-bt-register-muscle', key: 'muscle', word: (value) => getMuscleLabel(value) },
+  { id: 'bs-bt-register-build', key: 'build', word: (value) => getBodyBuildTextV183(value, readOverrideSlider('bs-bt-register-muscle') ?? 50) },
   { id: 'bs-bt-register-bust', key: 'bust', word: (value) => `${getCupLabel(value)} 罩杯` },
   { id: 'bs-bt-register-hip', key: 'hip', word: (value) => getHipText(value) },
   { id: 'bs-bt-register-allocation', key: 'allocationBias', word: (value) => getAllocationText(value) },
@@ -1964,9 +2148,25 @@ const REGISTER_BODY_SLIDERS = Object.freeze([
   { id: 'bs-bt-register-hip-gain', key: 'hipGain', word: (value) => `约宽 ${value} 级` },
 ]);
 
-/** 勾了的拉杆才回传；全部没勾时为 null */
+/** 注册页「常驻繁育心情（手动指定）」：区分未指定（null）与明确指定 0 */
+const REGISTER_MOOD_SLIDERS = Object.freeze([
+  { id: 'bs-bt-register-mood-mastery', key: 'mastery', word: () => '' },
+  { id: 'bs-bt-register-mood-conception', key: 'conceptionDesire', word: () => '' },
+  { id: 'bs-bt-register-mood-impregnation', key: 'impregnationDesire', word: () => '' },
+  { id: 'bs-bt-register-mood-autonomy', key: 'autonomy', word: () => '' },
+  { id: 'bs-bt-register-mood-confidence', key: 'confidence', word: () => '' },
+]);
+
+/** 勾了的拉杆才回传（保留明确 0）；全部没勾时为 null */
 function readRegisterBodyOverrides() {
   const entries = REGISTER_BODY_SLIDERS
+    .map((entry) => [entry.key, readOverrideSlider(entry.id)])
+    .filter(([, value]) => value !== null);
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
+}
+
+function readRegisterMoodOverrides() {
+  const entries = REGISTER_MOOD_SLIDERS
     .map((entry) => [entry.key, readOverrideSlider(entry.id)])
     .filter(([, value]) => value !== null);
   return entries.length > 0 ? Object.fromEntries(entries) : null;
@@ -2032,153 +2232,6 @@ function bindOverrideSliders() {
     });
     sync();
   });
-}
-
-function finishSireRegistration(ctx, chatState, name, result) {
-  recordChatStateSnapshot(ctx, chatState, { reason: 'registry_sire' });
-  saveSettings(ctx);
-  resetPoller(ctx, trackerDeps);
-  renderStatusPanel(ctx);
-  selectedSireName = name;
-  renderSireOptions(ctx);
-  loadSireIntoForm(ctx, name);
-  setSireStatus(`${result.message}之后要改，到完整变量页。`);
-  globalThis.toastr?.success?.(`[BS BioTracker] ${result.message}`);
-}
-
-/**
- * 注册精方：和卵方注册一样请模型读角色卡、世界书、最近对话与「角色补充设定」，
- * 判断年龄、体型、在场与描述后直接建档；之后的修改到完整变量页。
- * 精子品质填了就以使用者为准，留空才用模型的推估（没推估就是 1，已有档案就保留）。
- */
-async function registerSireFromForm(ctx) {
-  if (isRegistryOperationPending('sire')) {
-    globalThis.toastr?.info?.('[BS BioTracker] 精方注册正在进行中，请等待完成');
-    return;
-  }
-  const name = getSireFormName();
-  if (!name) {
-    setSireStatus('请先在上方填写精方名字。', true);
-    return;
-  }
-  readSettingsFromForm(ctx);
-  const settings = getSettings(ctx);
-  const chatState = getChatState(ctx, settings);
-  const race = String(document.getElementById('bs-bt-register-race')?.value || '').trim() || '人类';
-  const typedQuality = readOverrideSlider('bs-bt-sire-quality');
-  const typedSword = readOverrideSlider('bs-bt-sire-sword');
-  // 精量（1.6.0）：选了就照选的，「交给模型」照模型判断，没判断保留原本的
-  const volumeChoice = String(document.getElementById('bs-bt-sire-volume')?.value || '');
-  const typedVolume = volumeChoice ? Number(volumeChoice) : null;
-  // 作弊开关不在注册页：重新注册保留档案原本的开关，到变量页的调试分页切换
-  const previous = getSireRecord(chatState, name);
-  if (Object.prototype.hasOwnProperty.call(chatState.characters || {}, name)) {
-    const herBase = chatState.characters[name]?.profile?.base || {};
-    const result = upsertSireRecord(chatState, name, {
-      spermQuality: typedQuality ?? previous?.spermQuality ?? 1,
-      swordOffset: typedSword ?? previous?.swordOffset ?? 0,
-      semenVolume: typedVolume ?? previous?.semenVolume ?? 1,
-      // 扶她第一次建精方档：剑的外形照她的种族建议（同长出阴茎）
-      ...(previous ? {} : getRaceSwordSuggestion(herBase.race || '人类', herBase.bloodline || null, herBase)),
-    });
-    if (!result.applied) return setSireStatus(result.message, true);
-    finishSireRegistration(ctx, chatState, name, result);
-    return;
-  }
-  const prefill = pendingSirePrefill?.name === name ? pendingSirePrefill : null;
-  // 注册来源选了孩子：种族、血统、衍生与天赋照孩子，孩子记下「已注册为」
-  const childSource = getSelectedRegisterChildSource(ctx);
-  if (childSource?.child?.registeredAs) {
-    setSireStatus(`这个孩子已经注册为 ${childSource.child.registeredAs}。`, true);
-    return;
-  }
-  beginRegistryOperation('sire', `正在注册精方 ${name}...`);
-  try {
-    const extracted = await runRegistrySireExtraction(ctx, {
-      targetName: name,
-      declaredRace: race,
-      userInstruction: String(document.getElementById('bs-bt-sire-custom-notes')?.value || '').trim(),
-      prefill,
-      sourceChild: childSource ? { motherName: childSource.motherName, childIndex: childSource.childIndex } : null,
-      birthday: readBirthdayPicker('bs-bt-sire-birthday'),
-    });
-    const latest = getChatState(ctx, getSettings(ctx));
-    const current = getSireRecord(latest, name);
-    const result = upsertSireRecord(latest, name, {
-      race,
-      age: extracted.age ?? current?.age ?? prefill?.age ?? null,
-      bodySize: extracted.bodySize ?? current?.bodySize ?? prefill?.bodySize ?? null,
-      spermQuality: typedQuality ?? extracted.spermQuality ?? current?.spermQuality ?? 1,
-      swordOffset: typedSword ?? extracted.swordOffset ?? current?.swordOffset ?? 0,
-      semenVolume: typedVolume ?? extracted.semenVolume ?? current?.semenVolume ?? 1,
-      // 剑的外形与锁住（1.6.0）：模型照设定判断；新建档时没写到的项照种族建议补，已有档案的保留原本的
-      ...(current ? {} : getRaceSwordSuggestion(race)),
-      ...(extracted.sword || {}),
-      isHere: extracted.isHere,
-      // 经历与关系（1.8.1）：已经记录的不被重新推估盖掉；初次只知道「不明」时，模型给得出名字就补上
-      ...(current?.virginity === undefined || (current.virginity === FIRST_PARTNER_UNKNOWN && extracted.virginity) ? { virginity: extracted.virginity } : {}),
-      ...(current?.latestSexPartner ? {} : { latestSexPartner: extracted.latestSexPartner }),
-      ...(current?.emotionalMates ? {} : { emotionalMates: extracted.emotionalMates }),
-      ...(current?.marriageMates ? {} : { marriageMates: extracted.marriageMates }),
-      // 天赋与技能：技能系统关着时模型不判断（null），保留原本的
-      ...(extracted.talents !== null ? { talents: extracted.talents } : {}),
-      ...(extracted.skills !== null && extracted.skills !== undefined ? { skills: extracted.skills } : {}),
-      // 模型没写出描述时保留原本的，不清空
-      descriptions: extracted.descriptions.length > 0
-        ? extracted.descriptions
-        : (current?.descriptions?.normalDescription || []).map((entry) => ({ name: entry.name, value: entry.value })),
-    });
-    if (!result.applied) {
-      setSireStatus(result.message, true);
-      return;
-    }
-    // 初始契合度（1.6.2）：设定写明和已注册卵方有长期的性关系，就补在那位卵方身上（对象是这个精方）
-    for (const { partner: female, level } of extracted.bodyFamiliarity || []) {
-      const profile = latest.characters?.[female]?.profile;
-      if (profile) seedIntimacy(profile, name, level, { minutesPassed: Number(latest.minutesPassed) || 0, reproductiveSettings: latest.reproductiveSettings });
-    }
-    if (childSource) {
-      const linked = applyRegistryChildToSire(latest, name, { motherName: childSource.motherName, childIndex: childSource.childIndex });
-      if (linked) result.message += `（来自 ${childSource.motherName} 的孩子 ${childSource.childIndex + 1}）`;
-    }
-    pendingSirePrefill = null;
-    if (extracted.skippedTalents?.length > 0) result.message += `（跳过对不上图鉴或身体不合的项目：${extracted.skippedTalents.join('、')}）`;
-    finishSireRegistration(ctx, latest, name, result);
-  } catch (error) {
-    setSireStatus(String(error?.message || error), true);
-    toastOperationFailure(error);
-  } finally {
-    endRegistryOperation('sire');
-  }
-}
-
-function deleteSelectedSire(ctx) {
-  if (!selectedSireName) return;
-  if (globalThis.confirm && !globalThis.confirm(`确定删除精方「${selectedSireName}」？既有胎儿与孩子保留当时的父方快照。`)) return;
-  const chatState = getChatState(ctx, getSettings(ctx));
-  // 由孩子注册来的精方：删掉档案时把孩子的「已注册为」一并清掉，孩子才能再注册
-  const childSource = getSireRecord(chatState, selectedSireName)?.childSource;
-  const sourceChild = childSource ? chatState.characters?.[childSource.motherName]?.profile?.children?.[childSource.childIndex] : null;
-  if (!Object.prototype.hasOwnProperty.call(chatState.characters || {}, selectedSireName)) {
-    toolsApi.removePersonFromEggs?.(chatState, selectedSireName);
-  }
-  const result = deleteSireRecord(chatState, selectedSireName);
-  if (result.applied && sourceChild && String(sourceChild.registeredAs || '') === selectedSireName) delete sourceChild.registeredAs;
-  if (!result.applied) {
-    setSireStatus(result.message, true);
-    return;
-  }
-  if (!Object.prototype.hasOwnProperty.call(chatState.characters || {}, selectedSireName)) {
-    purgeUnregisteredCrossState(chatState, selectedSireName);
-  }
-  recordChatStateSnapshot(ctx, chatState, { reason: 'registry_sire_delete' });
-  saveSettings(ctx);
-  resetPoller(ctx, trackerDeps);
-  renderStatusPanel(ctx);
-  selectedSireName = '';
-  renderSireOptions(ctx);
-  loadSireIntoForm(ctx, '');
-  setSireStatus(result.message);
 }
 
 /** 「直接写入」那两项各自需要的名字，勾了就必须填 */
@@ -2332,18 +2385,22 @@ function readOptionalNumber(id) {
 function getRegisterFormValues(ctx = getContextSafe()) {
   const sourceChildKey = String(document.getElementById('bs-bt-register-source')?.value || '');
   const rawTargetName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
+  const volumeChoice = String(document.getElementById('bs-bt-sire-volume')?.value || '');
+  const moodToggle = document.getElementById('bs-bt-register-mood-enabled');
   return {
+    role: normalizeRegisterRole(selectedRegisterRole),
     targetName: resolveRegistryTargetName(ctx, rawTargetName),
     rawTargetName,
     declaredRace: String(document.getElementById('bs-bt-register-race')?.value || '').trim(),
     customNotes: String(document.getElementById('bs-bt-register-custom-notes')?.value || '').trim(),
+    physique: normalizePhysique(document.getElementById('bs-bt-register-physique')?.value, null),
     initialCognitionRecords: readInitialCognitionRows(),
     specialFetus: getSpecialFetusRequest(),
     useGestationModifier: Boolean(document.getElementById('bs-bt-register-gestation-modifier')?.checked),
     gestationModifierMultiplier: Number(document.getElementById('bs-bt-register-gestation-multiplier')?.value ?? 1),
     gestationTargetDays: readOptionalNumber('bs-bt-register-gestation-days'),
     laborSpeedMultiplier: readOptionalNumber('bs-bt-register-labor-speed'),
-    needSpeedMultiplier: readOptionalNumber('bs-bt-register-need-speed'),
+    needSpeedMultiplier: document.getElementById('bs-bt-register-need-speed')?.validity.badInput ? NaN : readOptionalNumber('bs-bt-register-need-speed'),
     sheathOffset: readOverrideSlider('bs-bt-register-sheath'),
     outletLayout: String(document.getElementById('bs-bt-register-outlet')?.value || '') || null,
     pouch: ({ on: true, off: false })[String(document.getElementById('bs-bt-register-pouch')?.value || '')] ?? null,
@@ -2351,64 +2408,15 @@ function getRegisterFormValues(ctx = getContextSafe()) {
     eggQuality: readOverrideSlider('bs-bt-register-egg-quality'),
     birthday: readBirthdayPicker('bs-bt-register-birthday'),
     bodyOverrides: readRegisterBodyOverrides(),
-    breedingInferencePrompt: String(document.getElementById('bs-bt-breeding-inference-prompt')?.value || '').trim(),
+    moodEnabled: moodToggle instanceof HTMLInputElement ? Boolean(moodToggle.checked) : null,
+    normalMoodOverrides: readRegisterMoodOverrides(),
+    spermQuality: readOverrideSlider('bs-bt-sire-quality'),
+    swordOffset: readOverrideSlider('bs-bt-sire-sword'),
+    semenVolume: volumeChoice ? Number(volumeChoice) : null,
     skillPrompt: String(document.getElementById('bs-bt-register-skill-prompt')?.value || '').trim(),
     sourceChildKey,
     sourceChild: decodeRegisterChildSource(sourceChildKey),
   };
-}
-
-function setBreedingInferenceStatus(message, isError = false) {
-  const el = document.getElementById('bs-bt-breeding-inference-message');
-  if (!el) return;
-  el.textContent = message;
-  el.dataset.kind = isError ? 'error' : 'normal';
-}
-
-function setBreedingInferenceEditor(message, isError = false) {
-  const el = document.getElementById('bs-bt-breeding-inference-status');
-  if (!el) return;
-  if ('value' in el) el.value = message;
-  else el.textContent = message;
-  el.dataset.state = isError ? 'error' : 'normal';
-}
-
-function setBreedingInferenceTarget(targetName = '') {
-  const el = document.getElementById('bs-bt-breeding-inference-target');
-  if (!el) return;
-  const name = String(targetName || '').trim();
-  el.hidden = !name;
-  el.textContent = name ? `本次推演目标：${name}。新角色请到“注册”页注册；已注册角色可直接套用。` : '';
-}
-
-function formatBreedingInferencePreview(result) {
-  if (!result || typeof result !== 'object') return '尚未执行繁育推演。';
-  return JSON.stringify(result, null, 2);
-}
-
-function getApplicableBreedingInferenceDraft(values) {
-  const draft = registryBreedingInferenceDraft;
-  if (!draft?.result) return null;
-  if (draft.chatKey !== getChatKey(getContextSafe())) return null;
-  if (JSON.stringify(draft.initialCognitionRecords || []) !== JSON.stringify(values.initialCognitionRecords || [])) return null;
-  if (draft.targetName !== values.targetName) return null;
-  if (draft.declaredRace !== values.declaredRace) return null;
-  if (draft.customNotes !== values.customNotes) return null;
-  if (draft.breedingInferencePrompt !== values.breedingInferencePrompt) return null;
-  if (draft.sourceChildKey !== values.sourceChildKey) return null;
-  const editor = document.getElementById('bs-bt-breeding-inference-status');
-  const raw = String((editor && 'value' in editor ? editor.value : editor?.textContent) || '').trim();
-  if (!raw || raw === '尚未执行繁育推演。直接注册不会生成繁育心理人设。') return draft.result;
-  try {
-    const edited = JSON.parse(raw);
-    if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new Error('繁育推演 JSON 必须是对象');
-    // target_character 是展示与模型自检字段，目标一律以表单输入为准，
-    // 避免手动微调 JSON 时把另一角色的名称误带入注册流程。
-    edited.target_character = values.targetName;
-    return edited;
-  } catch (error) {
-    throw new Error(`繁育推演 JSON 无法解析：${String(error?.message || error)}`);
-  }
 }
 
 function getWorldbookFilterInputNames(ctx) {
@@ -4025,16 +4033,17 @@ function formatCharacterBodySizeLabel(base = {}) {
 }
 
 /**
- * 身材一行：体重×活力的文字、罩杯、臀部；孕期或产后附上相对孕前的变化。
+ * 身材一行：体重×肌肉的文字、罩杯、臀部；孕期或产后附上相对孕前的变化。
  * 滑鼠提示列出基准、增量与倾向的数值。
  */
 function formatBodyFigureLabel(profile = {}) {
   const base = profile.base || {};
   const baseline = getBodyBaseline(base);
   const body = getCurrentBody(profile);
-  // 非人形只看胖瘦；半人形与形体不定照人类等效值写
+  const muscle = baseline.muscle ?? base.muscle ?? 50;
+  // 非人形只看胖瘦；半人形与形体不定照人类等效值写（v1.8.3：不看 vitalityLevel）
   const human = hasHumanFigure(base);
-  const figure = (build, bust, hip) => (human ? `${getBuildText(build, base.vitalityLevel)}·${getCupLabel(bust)}罩杯·臀${getHipText(hip)}` : getBuildText(build, base.vitalityLevel));
+  const figure = (build, bust, hip) => (human ? `${getBodyBuildTextV183(build, muscle)}·${getCupLabel(bust)}罩杯·臀${getHipText(hip)}` : getBodyBuildTextV183(build, muscle));
   // 孕期与产后的变化另起一行，只写方向与幅度；母体倾向、增长倾向是隐藏数值，不上画面
   const inc = body.increments;
   const parts = [];
@@ -5521,12 +5530,15 @@ function applyIntimacySeedFromPanel(ctx, root) {
   globalThis.toastr?.success?.(`[BS BioTracker] ${name} 对 ${partner} 的契合度设为${level}`);
 }
 
-/** 追踪页的「忍着」：勾了没忍的开始忍、没勾但正在忍的放开（来源记为玩家手动） */
+/** 调试页的「忍着」（卵方、双身份、纯精方共用）：勾了没忍的开始忍、没勾但正在忍的放开（来源记为玩家手动） */
 function applyHoldingFromPanel(ctx, root) {
   const name = String(root?.dataset?.holdingFor || '');
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const profile = chatState.characters?.[name]?.profile;
+  const identity = resolvePersonIdentity(chatState, name);
+  const profile = identity.hasEgg
+    ? identity.character?.profile
+    : (identity.isPureSire ? (chatState.sires[name].profile ||= {}) : null);
   if (!profile) return;
   const reason = String(root.querySelector('[data-holding-reason]')?.value || '').trim();
   const checked = new Set([...root.querySelectorAll('[data-holding-need]')].filter((input) => input.checked).map((input) => input.dataset.holdingNeed));
@@ -5543,21 +5555,18 @@ function applyHoldingFromPanel(ctx, root) {
   globalThis.toastr?.success?.(start.length ? `[BS BioTracker] ${name} 忍着：${start.map((key) => HOLDING_NEED_LABELS[key]).join('、')}` : `[BS BioTracker] ${name} 不再忍着`);
 }
 
-/** 展开着「调适」的角色：套用后重画，面板维持展开 */
+/** 展开着「推进倍率与状态」的角色（旧路径相容） */
 const openPacePanels = new Set();
 
-/** 追踪页的「调适」：改个体倍率、新增／覆写／解除具名状态（来源记为玩家） */
+/** 调试页的「推进倍率与状态」（卵方三轴、纯精方需求单轴）：经核心 applyPersonPace 套用并存档 */
 function applyPaceFromPanel(ctx, name, action, fields) {
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const profile = chatState.characters?.[name]?.profile;
-  if (!profile) return;
-  const result = applyPaceAction(profile, action, fields, Math.max(0, Number(chatState.minutesPassed) || 0));
-  if (!result.ok) {
-    globalThis.toastr?.warning?.(`[BS BioTracker] ${result.message}`);
+  const result = applyPersonPaceShared(chatState, name, action, fields);
+  if (!result?.ok) {
+    globalThis.toastr?.warning?.(`[BS BioTracker] ${result?.message || '推进倍率设定失败'}`);
     return;
   }
-  profile.bio = { ...(profile.bio || {}), gestationEffectiveSpeed: getGestationEffectiveSpeed(profile) };
   recordChatStateSnapshot(ctx, chatState, { reason: 'manual_pace' });
   saveSettings(ctx);
   renderStatusPanel(ctx);
@@ -5593,103 +5602,6 @@ function formatDescriptionAge(minutes) {
     ? [`${days} 天`, ...(hours > 0 ? [`${hours} 小时`] : [])]
     : hours > 0 ? [`${hours} 小时`] : [`${value % 60} 分钟`];
   return `游戏时间 ${parts.join(' ')}前更新${days > 0 ? '（已超过一天，追踪会点名确认）' : ''}`;
-}
-
-function getPsychologyView(profile = {}) {
-  const preg = profile?.psychology?.preg || {};
-  const mens = profile?.base?.stage === '产后恢复' ? {} : profile?.psychology?.mens || {};
-  const stage = String(profile?.base?.stage || '');
-  if (psychologySide(stage) === 'preg') {
-    return {
-      title: '繁育心理',
-      items: [
-        { label: '信心', value: preg.confidence_value, prompt: preg.confidence_interpret || '未知／待推演' },
-        { label: '接受', value: preg.acceptance_value, prompt: preg.acceptance_interpret || '' },
-        { label: '展现', value: preg.stance_value, prompt: preg.stance_interpret || '' },
-      ],
-      flags: [
-      ],
-    };
-  }
-  return {
-    title: '繁育心理',
-    items: [
-      { label: '掌控', value: mens.mastery_value, prompt: mens.mastery_interpret || '' },
-      { label: '欲望', value: mens.desire_value, prompt: mens.desire_interpret || '' },
-      { label: '自主', value: mens.autonomy_value, prompt: mens.autonomy_interpret || '' },
-    ],
-    flags: [
-    ],
-  };
-}
-
-function hasBreedingPsychologyProfile(profile = {}) {
-  if (profile?.psychology?.enabled) return true;
-  const stageProfiles = profile?.psychology?.stageProfiles;
-  return Boolean(stageProfiles && typeof stageProfiles === 'object' && !Array.isArray(stageProfiles)
-    && Object.keys(stageProfiles).length > 0);
-}
-
-function buildRadarSvg(items) {
-  const cx = 90;
-  const cy = 88;
-  const radius = 58;
-  const points = items.map((item, index) => {
-    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / items.length;
-    const ratio = Math.max(0, Math.min(100, Number(item.value) || 0)) / 100;
-    return {
-      ...item,
-      x: cx + Math.cos(angle) * radius,
-      y: cy + Math.sin(angle) * radius,
-      px: cx + Math.cos(angle) * radius * ratio,
-      py: cy + Math.sin(angle) * radius * ratio,
-      lx: cx + Math.cos(angle) * (radius + 18),
-      ly: cy + Math.sin(angle) * (radius + 18),
-    };
-  });
-  const frame = points.map((item) => `${item.x},${item.y}`).join(' ');
-  const valuePolygon = points.map((item) => `${item.px},${item.py}`).join(' ');
-  const labels = points
-    .map(
-      (item) =>
-        `<text x="${item.lx}" y="${item.ly}" text-anchor="middle" dominant-baseline="middle" font-size="11">${escapeHtml(item.label)} ${item.value === null || item.value === undefined ? '未知' : Math.round(Number(item.value))}</text>`,
-    )
-    .join('');
-  const axes = points.map((item) => `<line x1="${cx}" y1="${cy}" x2="${item.x}" y2="${item.y}" stroke="currentColor" opacity="0.25" />`).join('');
-  return `<svg class="bs-bt-track-radar" viewBox="0 0 180 180" aria-label="psychology radar">
-    <polygon points="${frame}" fill="none" stroke="currentColor" opacity="0.35" />
-    ${axes}
-    <polygon points="${valuePolygon}" fill="currentColor" opacity="0.25" stroke="currentColor" />
-    <circle cx="${cx}" cy="${cy}" r="2.5" fill="currentColor" />
-    ${labels}
-  </svg>`;
-}
-
-function renderPsychologyPrompts(items) {
-  const prompts = (Array.isArray(items) ? items : [])
-    .map((item) => ({
-      label: String(item?.label || '').trim(),
-      value: item?.value,
-      prompt: String(item?.prompt || '').trim(),
-    }))
-    .filter((item) => item.prompt);
-  if (prompts.length === 0) {
-    return '<div class="bs-bt-track-description-empty bs-bt-track-psych-prompt-empty">暂无阶段提示</div>';
-  }
-  return `
-    <div class="bs-bt-track-psych-prompts">
-      ${prompts
-    .map(
-      (item) => `
-        <div class="bs-bt-track-psych-prompt">
-          <div class="bs-bt-track-description-title">${escapeHtml(item.label)} · ${escapeHtml(formatIntegerDisplay(item.value))}</div>
-          <div>${escapeHtml(item.prompt)}</div>
-        </div>
-      `,
-    )
-    .join('')}
-    </div>
-  `;
 }
 
 function getWardrobeItems(profile = {}) {
@@ -6066,7 +5978,11 @@ function renderWardrobePage(ctx) {
   const charactersPage = document.getElementById('bs-bt-wardrobe-characters-page');
   const prepPage = document.getElementById('bs-bt-wardrobe-prep-page');
   if (!container || !charactersPage) return;
-  const characters = Object.values(chatState.characters || {});
+  // v1.8.3 §6.1 / §6.2：精卵方共用衣柜清单，双身份只列一次
+  const people = listUniqueRegisteredPeople(chatState);
+  const characters = people.map((identity) => (identity.hasEgg
+    ? identity.character
+    : { name: identity.name, profile: identity.sharedProfile || identity.sire?.profile || {}, isPureSire: true }));
   // 先选角色，再在该角色底下看衣柜、新增衣物或补充衣柜
   const selected = characters.find((character) => character?.name === selectedWardrobeName) || null;
   if (!selected) {
@@ -6348,7 +6264,6 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       cognitionRecords: profile.cognitionRecords || [],
       cognitionEarlier: describeCognitionSummary(profile.cognitionSummary),
       crossViews: collectCrossPersonViews(chatState || runtimeChatState, character?.name || ''),
-      psychology: hasBreedingPsychologyProfile(profile) ? getPsychologyView(profile) : null,
     },
     pregnancy: {
       eggs,
@@ -6460,67 +6375,13 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
       fitLabel: base.penetrationState && base.penetrationState !== 'idle' ? String(base.penetrationFit?.label || '') : '',
       // 孕体特写的肤色与乳头色（完整变量页「外观」子页设定，只给画面用）
       displayColors: normalizeDisplay(profile.display),
-      // 孕体特写的输入：身体量一律用既有函式的结果，换算在 belly_state.js
-      closeup: {
-        drawable: hasHumanFigure(base),
-        race: base.race || '人类',
-        bloodline: base.bloodline || null,
-        derivedType: base.derivedType || null,
-        flux: Number(profile.metabolism?.flux) || 0,
-        tie: base,
-        // 外观（乳晕大小、肚脐、妊娠纹；颜色另走色表）
-        display: normalizeDisplay(profile.display),
-        // 上一次生下的胎量（妊娠纹的旧纹照它）
-        pastBulk: Number(base.postpartumBulk) || 0,
-        // 育儿袋（注册时决定，预设照种族）与袋里现在的幼体、团块和蛋（含替别人照顾的）
-        pouch: getPouchView(base, countPouchedEggs((chatState || runtimeChatState)?.characters, character?.name || ''),
-          summarizePouchedYoung((chatState || runtimeChatState)?.characters, character?.name || '', Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0)),
-        // 体型等级（量尺旁的数字）；可变或未知时没有
-        bodySizeValue: (() => { const resolved = resolveBodySize({ race: base.race, bloodline: base.bloodline, bodySize: base.bodySize }); return resolved.kind === 'fixed' ? resolved.size : null; })(),
-        sigma: getBodySizeSigma(base),
-        body: getCurrentBody(profile),
-        baseline: getBodyBaseline(base),
-        bellySize: getBellySize(profile),
-        stage,
-        laborPhase: pregnant.laborPhase || null,
-        laborEffort: pregnant.laborEffort || 'rest',
-        pushFatigue: Number(pregnant.pushFatigue) || 0,
-        stageProgress: getStageProgressRatio(profile),
-        effectiveDays: isPregnantStage(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage) ? Number(pregnant.effectivePregnantDays) || 0 : 0,
-        births: (Number(experience.naturalBirthExperience) || 0) + (Number(experience.cesareanExperience) || 0),
-        stats: {
-          vitality: { value: Number(base.vitality) || 0, cap: VITALITY_CAPS[Math.max(1, Math.min(7, Math.round(Number(base.vitalityLevel) || 4)))] || 125 },
-          libido: { value: Number(base.libido) || 0, cap: getLibidoCap(stage, profile) },
-          stress: { value: Number(base.psyStress) || 0, cap: PSY_STRESS_CAPS[Math.max(1, Math.min(7, Math.round(Number(base.psyStressLevel) || 4)))] || 110 },
-          uterine: { value: Number(base.uterinePressure) || 0, cap: getUterinePressureCap(stage, profile) },
-        },
+      // 孕体特写的输入：共用适配器构造，closeup.body 必含 physique、frame、muscle、build、hip、bust
+      closeup: buildSharedBellyCloseupInput(effectiveChatState, character?.name || '', {
+        outfitView,
         needs: getBellyNeeds(profile),
-        outfit: outfitView,
-        fetuses: (isPregnantStage(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage) ? rawFetuses : [])
-          .filter((fetus) => fetus && !fetus.pendingImplantation && isFetusKnownToCharacter(fetus))
-          .map((fetus) => ({
-            embryoId: fetus.embryoId,
-            ownAge: Math.max(0, (Number(pregnant.effectivePregnantDays) || 0) - (Number(fetus.conceivedAtDays) || 0)),
-            // 生长型份量（足月为 1）：特写的胎儿份量照它，胎动的开始时机仍照孕龄
-            growth: getFetalGrowth(Math.max(0, (Number(pregnant.effectivePregnantDays) || 0) - (Number(fetus.conceivedAtDays) || 0)), getFetusGrowthShape(profile, fetus)),
-            weight: Number(fetus.weight) || 1,
-            bulkRatio: getFetalBulkRatioByRace(fetus.race, fetus.bloodline),
-            healthRatio: getFetalHealthRatio(fetus),
-            // 入盆的胎儿不再自由活动
-            canMove: !(Number(fetus.descentStage) >= 0),
-            // 子宫图画不下的第 6 胎起，特写照它自己的层次定高低
-            descentStage: Number.isFinite(Number(fetus.descentStage)) ? Number(fetus.descentStage) : null,
-            // 孕中孕：还包在宿主体内的内胎，动静算在宿主身上
-            nestedInEmbryoId: fetus.nestedInEmbryoId ?? null,
-            nestedReleased: Boolean(fetus.nestedReleased),
-            // 今天的动静 0–3（安静／一般／好动／激烈）：与主线的胎动提示同一个值
-            vigor: getFetalDailyActivity(fetus, {
-              storyDay: Math.floor((Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0) / 1440),
-              effectiveDays: Number(pregnant.effectivePregnantDays) || 0,
-              stressRatio: (Number(base.psyStress) || 0) / Math.max(1, getPsyStressInitByLevel(base.psyStressLevel) * 2),
-            }),
-          })),
-      },
+        minutesPassed: Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0,
+      }) || { drawable: false },
+      bodySummaryRows: buildSharedBodySummaryRows(effectiveChatState, character?.name || ''),
       showPregnantFields: isPregnantStage(stage),
       showLaborFields: LABOR_STAGES.includes(stage),
       showLaborPainBadge: stage === '产兆前驱' || LABOR_STAGES.includes(stage),
@@ -6576,7 +6437,7 @@ function buildTrackCharacterViewModel(character, minutesPassed = null, chatState
     debug: {
       // 契合度（1.6.2）：调试页手动设定用的对象清单
       intimacyPartners: intimacyRanking.map((item) => ({ name: item.name, label: `${getIntimacyLevel(item.fit).name} ${Math.round(item.fit * 100)}%` })),
-      body: { ...getBodyBaseline(base), sheathOffset: normalizeSheathOffset(base.sheathOffset), bodyChangedAtAge: Number(base.bodyChangedAtAge), vitalityLevel: base.vitalityLevel, age: Number(base.age), nowMinutes: Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0 },
+      body: { ...getBodyBaseline(base), sheathOffset: normalizeSheathOffset(base.sheathOffset), bodyChangedAtMinute: base.bodyChangedAtMinute ?? null, age: Number(base.age), nowMinutes: Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0 },
       // 生殖药物（1.5.4）：生效中的药（文字与辨认用的键）＋名录（手动服用用）
       drugs: (() => {
         const now = Number(minutesPassed ?? runtimeChatState?.minutesPassed) || 0;
@@ -6863,7 +6724,6 @@ function renderTrackOverview(viewModel) {
         ${!hasBellyCloseup(viewModel) && viewModel.overview.bodySizeLabel ? `<div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">体型</span><span class="bs-bt-track-meta-value">${escapeHtml(viewModel.overview.bodySizeLabel)}${viewModel.overview.altFormBodySizeLabel ? `（变化态 ${escapeHtml(viewModel.overview.altFormBodySizeLabel)}）` : ''}</span></div>` : ''}
       </div>
     </div>
-    ${renderEnvHeatControl('female', viewModel.name, viewModel.overview.envHeat, viewModel.overview.nowMinutes)}
     <div class="bs-bt-track-section bs-bt-track-stage-progress${stageSectionClass}"${stageSectionStyle}>
       ${seasonBadge
         ? `<div class="bs-bt-track-section-title bs-bt-track-section-title--split"><span class="bs-bt-track-title-left">${renderTrackTitle('阶段')}</span>${seasonBadge}</div>`
@@ -6886,7 +6746,6 @@ function renderTrackOverview(viewModel) {
       ${renderMetabolismSummary(viewModel.overview.metabolismSummary)}
     </div>
     ${viewModel.overview.pouchHtml || ''}
-    ${renderPacePanel(viewModel.name, viewModel.overview.pace)}
     ${viewModel.futaSireHtml || ''}
     <div class="bs-bt-action-row">
       <button type="button" class="menu_button" data-character-full-state="${escapeHtml(viewModel.name)}">变量</button>
@@ -6911,33 +6770,21 @@ function renderBellyCloseupSection(viewModel) {
   return `<div class="bs-bt-track-section bs-bt-belly-section"><div class="bs-bt-belly" data-belly-host><div class="bs-bt-belly-slot" data-belly-slot></div>${label}</div></div>`;
 }
 
+function renderBodySummarySection(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return '';
+  return `<div class="bs-bt-track-section bs-bt-body-summary-section" data-body-summary>
+    <div class="bs-bt-track-section-title">体格与体态</div>
+    <div class="bs-bt-track-meta">${rows.map(([label, value]) => `<div class="bs-bt-track-meta-row"><span class="bs-bt-track-meta-label">${escapeHtml(label)}</span><span class="bs-bt-track-meta-value">${escapeHtml(value)}</span></div>`).join('')}</div>
+  </div>`;
+}
+
 function renderTrackDescription(viewModel) {
   const normalBlocks = Array.isArray(viewModel.description?.normalBlocks) ? viewModel.description.normalBlocks : [];
   return `
     ${renderBellyCloseupSection(viewModel)}
+    ${renderBodySummarySection(viewModel.pregnancy?.bodySummaryRows)}
     ${renderWardrobeDescriptionSection(viewModel)}
     ${renderDescriptionGroup('基本描述', normalBlocks)}
-  `;
-}
-
-function renderTrackPsychology(viewModel) {
-  const psychology = viewModel.description.psychology;
-  if (!psychology) return '';
-  const flags = Array.isArray(psychology.flags) ? psychology.flags : [];
-  return `
-    <div class="bs-bt-track-section">
-      <div class="bs-bt-track-section-title">${escapeHtml(psychology.title)}</div>
-      <div class="bs-bt-track-radar-wrap">${buildRadarSvg(psychology.items)}</div>
-      ${renderPsychologyPrompts(psychology.items)}
-      <div class="bs-bt-track-psych-flags">
-        ${flags
-      .map(
-        (item) =>
-          `<div class="bs-bt-track-tag${item.active ? ' is-active' : ''}">${escapeHtml(item.label)}: ${item.active ? '是' : '否'}</div>`,
-      )
-      .join('')}
-      </div>
-    </div>
   `;
 }
 
@@ -7727,14 +7574,17 @@ function drawBellyFrame(still) {
   bellyContext.putImageData(new ImageData(bytes, frame.width, rows), 0, 0);
 }
 
-/** 动画排程：画布在页面上、分页看得见、没关动画时每 120 毫秒一格；否则只画静止的一格 */
+/** 平时每 120 毫秒一帧，胸部晃动时缩短到 40 毫秒，避免跳过回弹峰值。 */
 function runBellyLoop() {
   if (bellyTimer) clearTimeout(bellyTimer);
   bellyTimer = 0;
   if (!bellyEngine || !bellyCanvas?.isConnected) return;
   const moving = bellyAnimated && !bellyReducedMotion.matches && document.visibilityState === 'visible';
   drawBellyFrame(!moving && !bellyEngine.animator.busy());
-  if (moving || bellyEngine.animator.busy()) bellyTimer = setTimeout(runBellyLoop, BELLY_FRAME_MS);
+  if (moving || bellyEngine.animator.busy()) {
+    const delay = bellyEngine.animator.chestMoving?.() ? 40 : BELLY_FRAME_MS;
+    bellyTimer = setTimeout(runBellyLoop, delay);
+  }
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runBellyLoop(); });
 
@@ -7828,6 +7678,119 @@ function mountBellyView(ctx, content, viewModel) {
     }
   }).catch((error) => {
     console.warn('[BS BioTracker] 孕体特写载入失败', error);
+    host.classList.add('is-failed');
+  });
+}
+
+/**
+ * 外观页实时像素预览：严格复用 buildBellyCloseupState、createBellyAnimator 与既有画布绘制管线，
+ * 传入 closeup.body 上的 physique、frame、muscle、build、hip、bust（叠加孕期/产后增量、不改写基准）。
+ */
+function renderBellyFrameToCanvas(engine, animator, canvas, context, palette, tickColor, bgColor) {
+  if (!engine || !animator || !canvas || !context) return;
+  const frame = animator.tick(performance.now(), { still: true });
+  const scene = animator.scene;
+  const rawRows = Math.max(1, Math.min(frame.height, scene.layers.view.h));
+  const top = frame.height - rawRows;
+  const rawBytes = new Uint8ClampedArray(frame.pixels.buffer.slice(top * frame.width * 4, frame.height * frame.width * 4));
+  const offsetY = scene.layers.offsetY - top;
+  const fig = scene.rest?.fig;
+  const grid = engine.layout.grid;
+  const navelRow = fig?.navel ? (fig.navel[1] - grid.y0) / grid.step + offsetY : null;
+  const compacted = compactBellyWaistRows(rawBytes, frame.width, rawRows, {
+    ubRow: scene.rows ? scene.rows.ubRow + offsetY : null,
+    hipRow: scene.rows ? scene.rows.hipRow + offsetY : null,
+    navelRow,
+    bulk: fig?.bulk || 0,
+  });
+  const rows = compacted.rows;
+  const bytes = compacted.bytes;
+  if (canvas.height !== rows || canvas.width !== frame.width) {
+    canvas.width = frame.width;
+    canvas.height = rows;
+    canvas.style.aspectRatio = `${frame.width} / ${rows}`;
+  }
+  if (tickColor) {
+    const view = new Uint32Array(bytes.buffer);
+    const background = view[0] === bgColor ? bgColor : null;
+    if (background !== null) {
+      const gap = [Math.floor(rows / 2) - 7, Math.floor(rows / 2) + 6];
+      for (let y = 2; y < rows - 2; y += 1) {
+        const cap = y === 2 || y === rows - 3;
+        if (!cap && y >= gap[0] && y <= gap[1]) continue;
+        for (let x = cap ? 2 : 4; x <= (cap ? 6 : 4); x += 1) { const at = y * frame.width + x; if (view[at] === background) view[at] = tickColor; }
+      }
+      for (let k = 0; k * 8 + 5 < rows; k += 1) {
+        const y = rows - 5 - k * 8;
+        const length = k % 2 ? 2 : 4;
+        for (let d = 0; d < length; d += 1) {
+          const at = y * frame.width + frame.width - 3 - d;
+          if (view[at] === background) view[at] = tickColor;
+        }
+      }
+    }
+  }
+  if (palette?.brush) applyBellyInkBrush(bytes, frame.width, rows, palette.brush);
+  context.putImageData(new ImageData(bytes, frame.width, rows), 0, 0);
+}
+
+function mountAppearanceBellyPreview(ctx, host, name, closeupInput, displayColors = {}) {
+  if (!host) return;
+  const settings = getSettings(ctx);
+  const keepOriginalColors = settings.keepOriginalColors === true;
+  const themeColors = readWombThemeColors(settings.theme, keepOriginalColors);
+  const wombPalette = getUterusPalette(themeColors);
+  const surface = closeupInput
+    ? buildBellySurfaceConfig({
+      race: closeupInput.race,
+      bloodline: closeupInput.bloodline,
+      tie: closeupInput.tie,
+      derivedType: closeupInput.derivedType,
+      flux: closeupInput.flux,
+      customSkin: displayColors.skinColor || null,
+      theme: themeColors.name,
+      wombWall: wombPalette.wall,
+      realistic: keepOriginalColors,
+    })
+    : null;
+  appearancePreviewState = buildBellyCloseupState(closeupInput ? { ...closeupInput, surface, womb: closeupInput.womb || null } : null);
+  if (!appearancePreviewState) {
+    host.innerHTML = '<div class="bs-bt-track-description-empty">非人形体态暂无像素预览</div>';
+    return;
+  }
+  if (!appearancePreviewCanvas) {
+    appearancePreviewCanvas = document.createElement('canvas');
+    appearancePreviewCanvas.className = 'bs-bt-belly-canvas';
+    appearancePreviewCanvas.setAttribute('role', 'img');
+    appearancePreviewCanvas.width = 136;
+    appearancePreviewCanvas.height = 99;
+    appearancePreviewContext = appearancePreviewCanvas.getContext('2d');
+  }
+  appearancePreviewCanvas.setAttribute('aria-label', `${name}的外观实时预览`);
+  const slot = host.querySelector('[data-appearance-belly-slot]');
+  if (slot) slot.replaceWith(appearancePreviewCanvas);
+  else if (!host.contains(appearancePreviewCanvas)) host.prepend(appearancePreviewCanvas);
+  const effectiveSkin = surface?.skin || displayColors.skinColor || null;
+  const paletteKey = JSON.stringify([themeColors, effectiveSkin, displayColors.nippleColor || null]);
+  if (paletteKey !== appearancePreviewPaletteKey) {
+    appearancePreviewPaletteKey = paletteKey;
+    appearancePreviewPalette = createBellyThemePalette(wombPalette, {
+      theme: themeColors.name,
+      realistic: keepOriginalColors,
+      skin: effectiveSkin,
+      nipple: displayColors.nippleColor || null,
+    });
+    appearancePreviewTick = hexToPixel(wombPalette.tick);
+    appearancePreviewBg = hexToPixel(appearancePreviewPalette.bg);
+  }
+  const state = appearancePreviewState;
+  loadBellyEngine().then((engine) => {
+    if (state !== appearancePreviewState) return;
+    if (!appearancePreviewAnimator) appearancePreviewAnimator = createBellyAnimator(engine.layout, engine.painter);
+    appearancePreviewAnimator.setState(state, appearancePreviewPalette);
+    renderBellyFrameToCanvas(engine, appearancePreviewAnimator, appearancePreviewCanvas, appearancePreviewContext, appearancePreviewPalette, appearancePreviewTick, appearancePreviewBg);
+  }).catch((error) => {
+    console.warn('[BS BioTracker] 外观预览载入失败', error);
     host.classList.add('is-failed');
   });
 }
@@ -9259,15 +9222,18 @@ function selectLineageNode(nodeId) {
     : '<div class="bs-bt-lineage__detail-title">选择一个人查看详情</div>';
 }
 
-/** 族谱上的父方 → 注册页精方分页，名字、种族、体型带进表单，由使用者确认后建档 */
-/** 族谱或胎儿卡的父方 → 注册页精方分页，名字、种族、体型带进表单，由使用者确认后建档 */
+/** 族谱或胎儿卡的父方 → 共用注册页（未建档预选精方，已有卵方进入补登精方确认） */
 function openSireFormWithPrefill(ctx, name, prefill, sourceLabel) {
   closeLineageWindow();
   setView('register');
   renderRegisterChildSourceOptions(ctx);
-  setRegisterTab('sire');
+  setRegisterTab('registry');
   loadSireIntoForm(ctx, name, prefill);
-  setSireStatus(`已带入 ${name} 在${sourceLabel}里的父方资料，注册时一并交给模型参考；按「注册精方」。`);
+  const chatState = getChatState(ctx, getSettings(ctx));
+  const identity = resolvePersonIdentity(chatState, name);
+  setRegisterStatus(identity.isPureEgg
+    ? `已带入 ${name} 在${sourceLabel}里的资料；该角色已有卵方档案，可直接补登精方身份（保留既有共用资料）。`
+    : `已带入 ${name} 在${sourceLabel}里的父方资料，已预选精方身份；确认后按「注册精方角色」。`);
 }
 
 function openSireFormFromLineage(ctx, nodeId) {
@@ -9288,15 +9254,16 @@ function openSireFormFromLineage(ctx, nodeId) {
   }, '子女记录');
 }
 
-/** 胎儿卡的父方按钮：已建档开精方单页，否则带这胎的父方快照开表单 */
+/** 胎儿卡的父方按钮：已建档开统一追踪页，否则带这胎的父方快照开表单 */
 function openSireFromFetusCard(ctx, name, embryoId) {
   const chatState = getChatState(ctx, getSettings(ctx));
   if (getSireRecord(chatState, name)) {
-    selectedTrackSireName = name;
-    selectedTrackKind = 'sire';
-    document.querySelectorAll('#bs-bt-track-kind-tabs [data-track-kind]').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.trackKind === 'sire'));
+    selectedTrackName = name;
+    if (resolvePersonIdentity(chatState, name).isPureSire && selectedTrackSubpage === 'pregnancy') {
+      selectedTrackSubpage = 'overview';
+    }
     renderStatusPanel(ctx);
-    setView('track-sire');
+    setView('track-char');
     return;
   }
   const fetuses = chatState.characters?.[selectedTrackName]?.profile?.pregnant?.fetuses || [];
@@ -9432,11 +9399,11 @@ function restoreCognitionTimeline(content, owner) {
   }
 }
 
-/** 认知纪录附带的心理变化：「心理：接纳联结 +5、信心 −2」 */
+/** 认知纪录附带的心理变化：「心理：受孕意愿 +5、育儿信心 −2」 */
 function describeCognitionPsychology(effects) {
   const entries = Object.entries(effects && typeof effects === 'object' ? effects : {}).filter(([, delta]) => Number(delta));
   if (entries.length === 0) return '';
-  return `心理：${entries.map(([field, delta]) => `${PSY_AXIS_LABELS[field] || field} ${Number(delta) > 0 ? '+' : '−'}${Math.abs(Number(delta))}`).join('、')}`;
+  return `心理：${entries.map(([field, delta]) => `${MOOD_AXIS_LABELS_V183[field] || PSY_AXIS_LABELS[field] || field} ${Number(delta) > 0 ? '+' : '−'}${Math.abs(Number(delta))}`).join('、')}`;
 }
 
 function renderCognitionTimeline(records, earlier = '') {
@@ -9470,31 +9437,32 @@ function renderDiaryPage(item, index, total) {
   </article>`;
 }
 
-function renderTrackDiary(viewModel) {
+function renderTrackDiary(viewModel, ctx = getContextSafe(), chatState = null) {
+  const effectiveChat = chatState || (ctx ? getChatState(ctx, getSettings(ctx)) : null);
   const diaryEnabled = viewModel.diary?.enabled !== false;
   const entries = Array.isArray(viewModel.diary?.entries) ? viewModel.diary.entries : [];
-  return `
-    ${viewModel.description?.psychology ? renderTrackPsychology(viewModel) : ''}
-    <div class="bs-bt-track-section" data-cognition-section="belief"><div class="bs-bt-track-section-title">本人认知现况</div>
-      ${renderBeliefOverview(viewModel.description?.belief, { stage: viewModel.base?.stage || '' })}
-    </div>
-    <div class="bs-bt-track-section" data-cognition-section="last-exam"><div class="bs-bt-track-section-title">最新产检（GM 对照）</div>
-      ${renderLastExamCard(viewModel.description?.lastExam)}
-    </div>
-    <div class="bs-bt-track-section" data-cognition-section="history"><div class="bs-bt-track-section-title">本人认知滚动历史</div>
-      ${renderCognitionTimeline(viewModel.description?.cognitionRecords || [], viewModel.description?.cognitionEarlier || '')}
-    </div>
-    <div class="bs-bt-track-section" data-cognition-section="cross-views"><div class="bs-bt-track-section-title">跨人怀孕认知（只读）</div>
-      ${renderCrossPersonViewsSection(viewModel.description?.crossViews, viewModel.name, { role: 'female', pinBadgeHtml: PIN_BADGE_HTML })}
-    </div>
-    ${diaryEnabled ? renderCardCarouselSection(
+  const ownerKey = `${ctx ? getChatKey(ctx) : ''}::${viewModel.name}`;
+  const selectedContextId = selectedMoodContextByOwner.get(ownerKey) || '';
+  const cognitionTimelineHtml = renderCognitionTimeline(viewModel.description?.cognitionRecords || [], viewModel.description?.cognitionEarlier || '');
+  const diarySectionHtml = diaryEnabled
+    ? renderCardCarouselSection(
       '日记',
       entries,
       (item, index) => renderDiaryPage(item, index, entries.length),
       '当前无日记记录',
       'diary',
-    ) : ''}
-  `;
+    )
+    : '';
+  return renderV183MoodTab({
+    chatState: effectiveChat,
+    ctx,
+    name: viewModel.name,
+    role: 'female',
+    selectedContextId,
+    cognitionTimelineHtml,
+    diarySectionHtml,
+    pinBadgeHtml: PIN_BADGE_HTML,
+  });
 }
 
 function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
@@ -9549,8 +9517,6 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const extensionCount = Math.max(0, Number(viewModel.pregnancy?.extensionCount) || 0);
   const uterineAtony = Math.max(0, Number(viewModel.pregnancy?.uterineAtony) || 0);
   const canSetProdromal = canEnterProdromal || isProdromal;
-  const canTriggerFetalActivity = Number(counts.fetuses) > 0
-    && ['胚前期', '孕早期', '孕中期', '孕晚期', '临产期', '逾期', '延产期', '产兆前驱', '第一产程', '第二产程', '第三产程'].includes(currentStage);
   const prodromalProgress = isProdromal && Number(viewModel.overview?.stageProgress?.max) > 0
     ? Math.round(Math.max(0, Math.min(100, (Number(viewModel.overview.stageProgress.value) / Number(viewModel.overview.stageProgress.max)) * 100)))
     : 0;
@@ -9619,7 +9585,6 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
   const modifierNameValue = escapeHtml(modifierDraftActive ? debugGestationModifierDraft.name : (gestationModifier.name || ''));
   const modifierMultiplierValue = escapeHtml(modifierDraftActive ? debugGestationModifierDraft.multiplier : String(gestationModifier.multiplier ?? 1));
   const modifierDescriptionValue = escapeHtml(modifierDraftActive ? debugGestationModifierDraft.description : (gestationModifier.description || ''));
-  const fetalActivityTextValue = escapeHtml(debugFetalActivityDraft.owner === selectedTrackName ? debugFetalActivityDraft.text : '');
   // 胎位调试列出全部胎儿（含未揭晓的），下标即完整阵列下标
   const positionFetusOptions = implantedFetuses.map((fetus) =>
     `<option value="${fetus.index}">胎 ${fetus.index + 1}｜${escapeHtml(fetus.positionText)}${fetus.isPresenting ? '（先露）' : ''}｜${Math.round(fetus.tendencyAngle)}°</option>`
@@ -9663,6 +9628,7 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
           <span class="bs-bt-track-debug-title">在场</span>
           <span class="bs-bt-track-debug-state">${isHere ? 'ON' : 'OFF'}</span>
         </button>
+        ${renderMoodToggleRow({ name: viewModel.name, enabled: getCharacterMoodEnabled(getChatState(getContextSafe(), getSettings(getContextSafe())), viewModel.name, getContextSafe()), entry: 'debug', compact: true })}
         <button type="button" class="bs-bt-track-debug-button" data-debug-clear="sperms">
           <span class="bs-bt-track-debug-title">淨空精液</span>
           <span class="bs-bt-track-debug-state">${Number(counts.sperms) || 0}</span>
@@ -9679,6 +9645,8 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
       <div class="bs-bt-track-debug-hint">淨空胎儿时，若当前已是着床后的妊娠状态，会追加一次流产经验；尚未着床的受精卵不计入。</div>
       ${sireCheatHtml}
     </div>
+    ${renderEnvHeatControl('female', viewModel.name, viewModel.overview?.envHeat, viewModel.overview?.nowMinutes)}
+    ${renderDebugPaceSection(viewModel.name, viewModel.overview?.pace)}
     ${renderBodyDebugSection(viewModel.debug?.body || {})}
     ${renderOutletLayoutDebugSection(viewModel.debug?.outletLayout || {})}
     ${renderBirthdayDebugSection(viewModel.debug?.body || {})}
@@ -9872,17 +9840,6 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
       <div class="bs-bt-track-debug-hint">已延产 ${extensionCount} 次，子宫乏力 ${uterineAtony} 级 <a class="bs-bt-doc-link" href="https://github.com/Liuuuu54/st_bs_biotracker/blob/main/docs/mechanics/pregnancy-and-labor.md#延產期" target="_blank" rel="noopener noreferrer" title="延产说明" aria-label="延产说明">?</a></div>
     </div>
     <div class="bs-bt-track-section" style="margin-top: 10px;">
-      <div class="bs-bt-track-section-title">胎儿自主活动调试</div>
-      <fieldset class="bs-bt-track-debug-form"${canTriggerFetalActivity ? '' : ' disabled'}>
-        <label class="bs-bt-track-debug-field">
-          <span class="bs-bt-track-debug-label">事件内容</span>
-          <textarea id="bs-bt-debug-fetal-activity" class="text_pole bs-bt-textarea" rows="3" placeholder="例如：腹中的双胎忽然一前一后踢动，腹部轮廓短暂隆起">${fetalActivityTextValue}</textarea>
-        </label>
-        <button type="button" class="menu_button" data-debug-action="fetal-activity">触发活动</button>
-      </fieldset>
-      <div class="bs-bt-track-debug-hint">${canTriggerFetalActivity ? '内容会追加写入 secondly，作为下一段故事可自然承接的胎儿活动事件。' : '只有已有胎儿且仍在妊娠或产程中的角色可以触发。'}</div>
-    </div>
-    <div class="bs-bt-track-section" style="margin-top: 10px;">
       <div class="bs-bt-track-section-title">胎位与下降调试</div>
       <fieldset class="bs-bt-track-debug-form"${implantedFetuses.length > 0 ? '' : ' disabled'}>
         <label class="bs-bt-track-debug-field">
@@ -9916,43 +9873,19 @@ function renderTrackDebug(viewModel, fetalTalentHtml = '', sireCheatHtml = '') {
     ${renderFluidDebug(viewModel.pregnancy?.womb?.gestationView, escapeHtml)}
     ${renderAfterbirthDebug(viewModel.pregnancy)}
     ${fetalTalentHtml}
-    <div class="bs-bt-track-section" style="margin-top: 10px;">
-      <div class="bs-bt-track-section-title">妊娠变速效果</div>
-      <fieldset class="bs-bt-track-debug-form">
-        <label class="bs-bt-track-debug-field">
-          <span class="bs-bt-track-debug-label">效果名称</span>
-          <input id="bs-bt-debug-gestation-name" class="text_pole" type="text" value="${modifierNameValue}" placeholder="例如：地母神的祝福" />
-        </label>
-        <div class="bs-bt-track-debug-field">
-          ${renderGestationSpeedSlider({ inputId: 'bs-bt-debug-gestation-multiplier', multiplier: modifierMultiplierValue, speciesSpeed: Number(gestationModifier.speciesSpeed) || 1 })}
-        </div>
-        <label class="bs-bt-track-debug-field">
-          <span class="bs-bt-track-debug-label">说明</span>
-          <textarea id="bs-bt-debug-gestation-description" class="text_pole bs-bt-textarea" rows="3" placeholder="例如：地母神赐与女性冒险者的祝福，十天就怀满十个月">${modifierDescriptionValue}</textarea>
-        </label>
-        <div class="bs-bt-track-inline-action bs-bt-track-inline-action-equal">
-          <button type="button" class="menu_button bs-bt-inline-button" data-debug-action="set-gestation-modifier">应用效果</button>
-          <button type="button" class="menu_button bs-bt-inline-button" data-debug-action="clear-gestation-modifier">清除效果</button>
-        </div>
-      </fieldset>
-      <div class="bs-bt-track-debug-hint">当前倍率 ${Number(gestationModifier.multiplier || 0).toFixed(3)}x，物种妊娠速度 ${Number(gestationModifier.speciesSpeed || 1).toFixed(3)}，当前生效速度 ${Number(gestationModifier.effectiveSpeed || 0).toFixed(3)}。</div>
-    </div>
   `;
 }
 
-function renderTrackCharacterContent(viewModel) {
+function renderTrackCharacterContent(viewModel, ctx = getContextSafe(), chatState = null) {
   if (selectedTrackSubpage === 'description') return renderTrackDescription(viewModel);
   if (selectedTrackSubpage === 'pregnancy') return renderTrackPregnancy(viewModel);
   if (selectedTrackSubpage === 'experience') return renderTrackExperience(viewModel);
-  if (selectedTrackSubpage === 'diary') return renderTrackDiary(viewModel);
+  if (selectedTrackSubpage === 'diary') return renderTrackDiary(viewModel, ctx, chatState);
   return renderTrackOverview(viewModel);
 }
 
-/** 变量页的身材拉杆：孕前基准、倾向与鞘偏移；孕期与产后的变化系统照算，不在这里改 */
+/** 变量页调试分栏的卵方倾向与鞘偏移（v1.8.3 §6.9：体格、骨架、体重、肌肉、胸臀已统一移至「外观」分栏，不留第二套身材滑杆） */
 const BODY_DEBUG_FIELDS = Object.freeze([
-  { key: 'build', label: '体重比例', min: 0, max: 100, step: 1, word: (value, body) => getBuildText(value, body.vitalityLevel) },
-  { key: 'bust', label: '胸部', min: 0, max: 100, step: 1, word: (value) => `${getCupLabel(value)} 罩杯` },
-  { key: 'hip', label: '臀部', min: 0, max: 100, step: 1, word: (value) => getHipText(value) },
   { key: 'allocationBias', label: '母体倾向', min: -1, max: 1, step: 0.05, word: (value) => getAllocationText(value) },
   { key: 'bustGain', label: '胸部增长倾向', min: 0, max: 3, step: 0.05, word: (value) => `平衡时约大 ${value} 个罩杯` },
   { key: 'hipGain', label: '臀部增长倾向', min: 0, max: 2, step: 0.05, word: (value) => `约宽 ${value} 级` },
@@ -9967,15 +9900,14 @@ function renderBodyDebugSection(body = {}) {
         <input type="range" data-body-debug="${field.key}" min="${field.min}" max="${field.max}" step="${field.step}" value="${value}" aria-label="${escapeHtml(field.label)}" />
       </div>`;
   }).join('');
-  const anchor = Number(body.bodyChangedAtAge);
   return `
     <div class="bs-bt-track-section" style="margin-top: 10px;">
-      <div class="bs-bt-track-section-title">身材</div>
-      <fieldset class="bs-bt-track-debug-form" data-body-debug-vitality="${escapeHtml(body.vitalityLevel ?? 4)}">
+      <div class="bs-bt-track-section-title">孕期倾向与鞘偏移</div>
+      <fieldset class="bs-bt-track-debug-form">
         ${rows}
-        <div class="bs-bt-track-inline-action"><button type="button" class="menu_button" data-debug-action="set-body">套用身材</button></div>
+        <div class="bs-bt-track-inline-action"><button type="button" class="menu_button" data-debug-action="set-body">套用倾向与鞘</button></div>
       </fieldset>
-      <div class="bs-bt-track-debug-hint">改的是孕前基准，孕期与产后的变化系统照算、叠在上面；手动修改不受 bsGrowBody 的一年门槛限制，也不更新它的锚点${Number.isFinite(anchor) ? `（上次身材变化在 ${Math.round(anchor * 100) / 100} 岁）` : ''}。</div>
+      <div class="bs-bt-track-debug-hint">体格、连续骨架、体重、肌肉、胸臀基准请至「外观」分栏实时预览与调整；此处仅保留卵方专属的孕期倾向与鞘偏移。</div>
     </div>`;
 }
 
@@ -10245,48 +10177,72 @@ function renderDrugDebugSection(drugs = {}) {
     </div>`;
 }
 
-function bindDrugDebugControls(ctx, root) {
+function buildSireDrugDebugView(record, now = 0) {
+  const pseudoProfile = { base: record || {} };
+  const labels = describeReproEffects(pseudoProfile, now);
+  const catalog = getActiveDrugCatalog()
+    .filter((drug) => {
+      const effects = Array.isArray(drug?.effects) ? drug.effects : [{ effect: drug?.effect }];
+      return effects.some((entry) => SIRE_REPRO_EFFECTS.includes(entry?.effect) || entry?.effect === 'cleanse');
+    })
+    .map((drug) => drug.name);
+  return {
+    active: normalizeReproEffects(record?.reproEffects, now).map((item, index) => ({
+      key: `${item.effect}|${item.name}|${item.fromMinutes}`,
+      label: labels[index] || item.name,
+    })),
+    catalog,
+  };
+}
+
+function bindDrugDebugControls(ctx, root, { targetName = '', isSire = false } = {}) {
   if (!root) return;
   const finish = (chatState, reason, message) => {
     recordChatStateSnapshot(ctx, chatState, { reason });
     saveSettings(ctx);
     renderStatusPanel(ctx);
     renderFullStatePage(ctx);
+    updateMainFlowPrompt(ctx);
     globalThis.toastr?.success?.(`[BS BioTracker] ${message}`);
   };
   const target = () => {
-    if (!selectedTrackName) return null;
+    const name = String(targetName || selectedTrackName || selectedFullStateName || '').trim();
+    if (!name) return null;
     const chatState = getChatState(ctx, getSettings(ctx));
-    const character = chatState.characters?.[selectedTrackName];
-    return character?.profile?.base ? { chatState, character } : null;
+    if (isSire && !chatState.characters?.[name]) {
+      const record = getSireRecord(chatState, name);
+      return record ? { chatState, name, profile: { base: record }, sireRecord: record } : null;
+    }
+    const character = chatState.characters?.[name];
+    return character?.profile?.base ? { chatState, name, profile: character.profile, sireRecord: null } : null;
   };
   root.querySelectorAll('[data-debug-drug-stop]').forEach((button) => button.addEventListener('click', () => {
     const found = target();
     if (!found) return;
     const key = button.getAttribute('data-debug-drug-stop');
-    const removed = removeReproEffects(found.character.profile, (item) => `${item.effect}|${item.name}|${item.fromMinutes}` === key, Number(found.chatState.minutesPassed) || 0);
-    if (removed) finish(found.chatState, 'debug_drug_stop', `${selectedTrackName} 停了这一笔药`);
+    const removed = removeReproEffects(found.profile, (item) => `${item.effect}|${item.name}|${item.fromMinutes}` === key, Number(found.chatState.minutesPassed) || 0);
+    if (removed) finish(found.chatState, 'debug_drug_stop', `${found.name} 停了这一笔药`);
   }));
   root.querySelectorAll('[data-debug-action="drug-clear"]').forEach((button) => button.addEventListener('click', () => {
     const found = target();
     if (!found) return;
-    const removed = removeReproEffects(found.character.profile, () => true, Number(found.chatState.minutesPassed) || 0);
-    if (removed) finish(found.chatState, 'debug_drug_clear', `${selectedTrackName} 身上的药效全部清除（${removed} 笔）`);
+    const removed = removeReproEffects(found.profile, () => true, Number(found.chatState.minutesPassed) || 0);
+    if (removed) finish(found.chatState, 'debug_drug_clear', `${found.name} 身上的药效全部清除（${removed} 笔）`);
   }));
   root.querySelectorAll('[data-debug-action="drug-take"]').forEach((button) => button.addEventListener('click', () => {
     const found = target();
     const drug = root.querySelector('[data-debug-drug-pick]')?.value;
     if (!found || !drug) return;
-    const result = applyToolCall(found.chatState, { name: 'bsReproductiveIntervention', arguments: { female: selectedTrackName, drug } });
+    const result = applyToolCall(found.chatState, { name: 'bsReproductiveIntervention', arguments: { female: found.name, drug } });
     if (!result?.applied) {
       globalThis.toastr?.warning?.(String(result?.message || '服用失败').replace(/^bsReproductiveIntervention skipped[^:]*: /, ''), '[BS BioTracker]');
       return;
     }
-    finish(found.chatState, 'debug_drug_take', `${selectedTrackName} 服用了${drug}`);
+    finish(found.chatState, 'debug_drug_take', `${found.name} 服用了${drug}`);
   }));
 }
 
-function bindBirthdayDebugControls(ctx, root) {
+function bindBirthdayDebugControls(ctx, root, targetName = '') {
   const node = root?.querySelector('[data-birthday-debug]');
   if (!node) return;
   bindBirthdayPicker(node);
@@ -10294,27 +10250,29 @@ function bindBirthdayDebugControls(ctx, root) {
   const calendar = getActiveCalendar();
   if (calendar) setBirthdayPickerValue(birthdayPickerParts(node), calendar, { month: Number(node.dataset.month), day: Number(node.dataset.day) });
   root.querySelectorAll('[data-debug-action="set-birthday"]').forEach((button) =>
-    button.addEventListener('click', () => applySelectedTrackBirthday(ctx, node)),
+    button.addEventListener('click', () => applySelectedTrackBirthday(ctx, node, targetName)),
   );
 }
 
-function applySelectedTrackBirthday(ctx, node) {
-  if (!selectedTrackName) return;
+function applySelectedTrackBirthday(ctx, node, targetName = '') {
+  const name = String(targetName || selectedTrackName || selectedFullStateName || '').trim();
+  if (!name) return;
   const calendar = getActiveCalendar();
   if (!calendar) return;
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const base = chatState.characters?.[selectedTrackName]?.profile?.base;
-  const age = Number(base?.age ?? NaN);
-  if (!base || !Number.isFinite(age)) return;
+  const identity = resolvePersonIdentity(chatState, name);
+  const ageOwner = identity.hasEgg ? identity.character?.profile?.base : (identity.isPureSire ? chatState.sires?.[name] : null);
+  const age = Number(ageOwner?.age ?? NaN);
+  if (!ageOwner || !Number.isFinite(age)) return;
   const parts = birthdayPickerParts(node);
   const birthday = { month: Number(parts.month.value), day: Number(parts.day.value) };
-  base.age = earthAgeForBirthday(legalAge(age, calendar), calendar, Number(chatState.minutesPassed) || 0, birthday);
+  ageOwner.age = earthAgeForBirthday(legalAge(age, calendar), calendar, Number(chatState.minutesPassed) || 0, birthday);
   recordChatStateSnapshot(ctx, chatState, { reason: 'debug_birthday' });
   saveSettings(ctx);
   renderStatusPanel(ctx);
   renderFullStatePage(ctx);
-  globalThis.toastr?.success?.(`[BS BioTracker] ${selectedTrackName} 的生日改成 ${formatBirthday(base.age, calendar, Number(chatState.minutesPassed) || 0)}`);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${name} 的生日改成 ${formatBirthday(ageOwner.age, calendar, Number(chatState.minutesPassed) || 0)}`);
 }
 
 /** 身材拉杆：拖动时更新读数，按「套用身材」才写入 */
@@ -10326,8 +10284,7 @@ function bindBodyDebugControls(ctx, root) {
     node.addEventListener('input', () => {
       const field = BODY_DEBUG_FIELDS.find((item) => item.key === node.dataset.bodyDebug);
       const word = root.querySelector(`[data-body-debug-word="${node.dataset.bodyDebug}"]`);
-      const vitality = Number(root.querySelector('[data-body-debug-vitality]')?.dataset.bodyDebugVitality) || 4;
-      if (field && word) word.textContent = `${field.word(Number(node.value), { vitalityLevel: vitality })}（${node.value}）`;
+      if (field && word) word.textContent = `${field.word(Number(node.value))}（${node.value}）`;
     }),
   );
   root.querySelectorAll('[data-debug-action="set-body"]').forEach((node) =>
@@ -10405,10 +10362,14 @@ function toggleSelectedTrackImmune(ctx, immuneKey) {
   if (!character?.profile) return;
 
   const nextValue = !Boolean(character.profile.immune?.[immuneKey]);
-  character.profile.immune = {
-    ...(character.profile.immune || {}),
-    [immuneKey]: nextValue,
-  };
+  if (immuneKey === 'metabolism') {
+    setCharacterMetabolismImmune(chatState, selectedTrackName, nextValue);
+  } else {
+    character.profile.immune = {
+      ...(character.profile.immune || {}),
+      [immuneKey]: nextValue,
+    };
+  }
   recordChatStateSnapshot(ctx, chatState, { reason: `debug_immune_${immuneKey}` });
   saveSettings(ctx);
   renderStatusPanel(ctx);
@@ -10817,29 +10778,20 @@ function setSelectedTrackFetalPosition(ctx, scope) {
   globalThis.toastr?.success?.(`[BS BioTracker] ${result.message}`);
 }
 
-function triggerSelectedTrackFetalActivity(ctx, activityText) {
-  if (!selectedTrackName) return;
-  const text = String(activityText || '').trim();
-  debugFetalActivityDraft = { owner: selectedTrackName, text };
+function toggleCharacterMoodEnabled(ctx, name) {
+  const target = String(name || '').trim();
+  if (!target) return;
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  const result = applyToolCall(chatState, {
-    name: 'bsDebugFetalActivity',
-    arguments: {
-      female: selectedTrackName,
-      activityText: text,
-    },
-  });
-  if (!result?.applied) {
-    globalThis.toastr?.warning?.(result?.message || '[BS BioTracker] 胎儿自主活动触发失败');
-    return;
-  }
-  debugFetalActivityDraft = { owner: selectedTrackName, text: '' };
-  recordChatStateSnapshot(ctx, chatState, { reason: 'debug_fetal_activity' });
+  const next = !getCharacterMoodEnabled(chatState, target, ctx);
+  if (!setCharacterMoodEnabled(chatState, target, next)) return;
+  recordChatStateSnapshot(ctx, chatState, { reason: 'toggle_breeding_mood' });
   saveSettings(ctx);
   renderStatusPanel(ctx);
   renderFullStatePage(ctx);
-  globalThis.toastr?.success?.(`[BS BioTracker] 已为 ${selectedTrackName} 触发胎儿自主活动`);
+  syncRegisterMoodToggleForTarget(ctx);
+  updateMainFlowPrompt(ctx);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${target} 的繁育心情已${next ? '开启' : '关闭'}`);
 }
 
 function clearSelectedTrackContainer(ctx, container) {
@@ -10993,6 +10945,18 @@ function bindDebugPanelControls(ctx, root, refresh = () => renderFullStatePage(c
       toggleSelectedTrackImmune(ctx, String(node.dataset.debugImmune || ''));
     }),
   );
+  root.querySelectorAll('[data-env-heat-set]').forEach((node) =>
+    node.addEventListener('click', () => {
+      applyEnvHeatChange(ctx, {
+        targetKind: node.getAttribute('data-env-heat-kind') || 'female',
+        name: node.getAttribute('data-env-heat-name') || selectedTrackName || selectedFullStateName,
+        envHeat: node.getAttribute('data-env-heat-set') || 'season',
+      });
+    }),
+  );
+  bindDebugPaceSection(root, {
+    onApply: (name, action, fields) => applyPaceFromPanel(ctx, name, action, fields),
+  });
   bindBodyDebugControls(ctx, root);
   root.querySelectorAll('[data-debug-action="inject-pregnancy"]').forEach((node) =>
     node.addEventListener('click', () => {
@@ -11056,10 +11020,9 @@ function bindDebugPanelControls(ctx, root, refresh = () => renderFullStatePage(c
   root.querySelectorAll('[data-debug-action="induce-pregnancy"]').forEach((node) =>
     node.addEventListener('click', () => applySelectedTrackExtension(ctx, 'induce')),
   );
-  root.querySelectorAll('[data-debug-action="fetal-activity"]').forEach((node) =>
+  root.querySelectorAll('[data-mood-toggle-entry="debug"]').forEach((node) =>
     node.addEventListener('click', () => {
-      const activityText = root.querySelector('#bs-bt-debug-fetal-activity')?.value || '';
-      triggerSelectedTrackFetalActivity(ctx, activityText);
+      toggleCharacterMoodEnabled(ctx, String(node.getAttribute('data-mood-toggle-name') || selectedTrackName || selectedFullStateName || ''));
     }),
   );
   root.querySelectorAll('[data-debug-action="set-fetal-position"]').forEach((node) =>
@@ -11119,10 +11082,6 @@ function bindDebugPanelControls(ctx, root, refresh = () => renderFullStatePage(c
   root.querySelector('#bs-bt-debug-prodromal-progress')?.addEventListener('input', (event) => {
     const output = root.querySelector('#bs-bt-debug-prodromal-output');
     if (output) output.textContent = `${String(event.target?.value || '0')}%`;
-  });
-  root.querySelector('#bs-bt-debug-fetal-activity')?.addEventListener('input', (event) => {
-    debugFetalActivityDraft.owner = selectedTrackName;
-    debugFetalActivityDraft.text = String(event.target?.value || '');
   });
   root.querySelector('#bs-bt-debug-gestation-name')?.addEventListener('input', (event) => {
     debugGestationModifierDraft.owner = selectedTrackName;
@@ -11420,10 +11379,6 @@ async function connectAndLoadModels(ctx) {
   }
 }
 
-// 追踪列表的分页：卵方或精方；精方单页看哪一位
-let selectedTrackKind = 'female';
-let selectedTrackSireName = '';
-
 /** 实际父方名单：嵌合体读 fatherSources，否则拆「A × B」 */
 function listGeneticFathers(record) {
   const sources = Array.isArray(record?.chimera?.fatherSources) && record.chimera.fatherSources.length > 0
@@ -11464,132 +11419,281 @@ function getSireTrackBase(chatState, name) {
   return { isFuta, base: isFuta ? (chatState.characters[name]?.profile?.base || {}) : getSireRecord(chatState, name) };
 }
 
-function appendSireTrackEntries(ctx, list, chatState) {
-  const sireNames = Object.keys(chatState.sires || {});
-  if (sireNames.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'bs-bt-connect-status';
-    empty.textContent = '还没有精方。到注册页的「精方」分页，或族谱点选父方建档。';
-    list.appendChild(empty);
-    return;
+function buildSireOverviewStats(chatState, name, identity, record) {
+  if (identity.hasEgg && identity.character?.profile) {
+    const base = identity.character.profile.base || {};
+    const stage = String(base.stage || '');
+    const profile = identity.character.profile;
+    return [
+      { label: '活力', value: Number(base.vitality) || 0, cap: VITALITY_CAPS[Math.max(1, Math.min(7, Math.round(Number(base.vitalityLevel) || 4)))] || 125 },
+      { label: '性欲', value: Number(base.libido) || 0, cap: getLibidoCap(stage, profile) },
+      { label: '情压', value: Number(base.psyStress) || 0, cap: PSY_STRESS_CAPS[Math.max(1, Math.min(7, Math.round(Number(base.psyStressLevel) || 4)))] || 110 },
+      { label: '宫压', value: Number(base.uterinePressure) || 0, cap: getUterinePressureCap(stage, profile) },
+    ];
   }
-  for (const name of sireNames) {
-    const { base } = getSireTrackBase(chatState, name);
-    const isOffscreen = base?.isHere === false;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `bs-bt-track-character-button${name === selectedTrackSireName ? ' is-active' : ''}${isOffscreen ? ' is-offscreen' : ''}`;
-    // 扶她（1.5.1）：精方那份并进卵方的分页，这里留一列、点了跳到卵方页
-    const isFuta = Object.prototype.hasOwnProperty.call(chatState.characters || {}, name);
-    button.innerHTML = `<span class="bs-bt-track-character-name">${escapeHtml(name)}</span><span class="bs-bt-track-character-stage">${escapeHtml(formatRaceLabel(base?.race, base?.derivedType))}${isFuta ? ' · 扶她（见卵方页）' : ''}${isOffscreen ? ' · 离场' : ''}</span>`;
-    button.addEventListener('click', () => {
-      if (isFuta) {
-        selectedTrackName = name;
-        selectedTrackSubpage = 'overview';
-        renderStatusPanel(ctx);
-        setView('track-char');
-        return;
-      }
-      selectedTrackSireName = name;
-      renderStatusPanel(ctx);
-      setView('track-sire');
-    });
-    list.appendChild(button);
-  }
+  const sireBase = identity.sharedBase || record || {};
+  const vitLevel = Math.max(1, Math.min(7, Math.round(Number(sireBase?.vitalityLevel) || 4)));
+  const psyLevel = Math.max(1, Math.min(7, Math.round(Number(sireBase?.psyStressLevel) || 4)));
+  const vitCap = VITALITY_CAPS[vitLevel] || 125;
+  const psyCap = PSY_STRESS_CAPS[psyLevel] || 110;
+  return [
+    { label: '活力', value: sireBase?.vitality != null && Number.isFinite(Number(sireBase.vitality)) ? Number(sireBase.vitality) : vitCap, cap: vitCap },
+    { label: '性欲', value: sireBase?.libido != null && Number.isFinite(Number(sireBase.libido)) ? Number(sireBase.libido) : 0, cap: 100 },
+    { label: '情压', value: sireBase?.psyStress != null && Number.isFinite(Number(sireBase.psyStress)) ? Number(sireBase.psyStress) : Math.round(psyCap * 0.5), cap: psyCap },
+  ];
 }
 
-/**
- * 精方单页：精方没有孕期、心情这些动态状态，不分分页，一页唯读资料；
- * 修改与卵方一样到变量页。
- */
-/** 上次画的是哪个聊天的哪一位 */
-let drawnSirePage = {};
+function renderSireReserveCollapsibleSection(chatState, name, record, base, metaRow, ownerKey) {
+  const state = getSireQualityState(chatState, name);
+  const sword = formatSwordLabel(base || {}, record.swordOffset);
+  const volumeVal = normalizeSemenVolume(record.semenVolume);
+  const volumeLabel = `${SEMEN_VOLUME_LABELS[volumeVal] || '一般'} ×${volumeVal}`;
+  const isOpen = sireCycleDetailsOpenByOwner.get(ownerKey) === true;
+  const reservePct = state ? Math.round(Math.max(0, Math.min(1, state.reserve)) * 100) : 100;
+  const recoveryText = state && Number.isFinite(Number(state.recoveryRate))
+    ? ` · 恢复 ×${Number(state.recoveryRate).toFixed(2)}${Number.isFinite(Number(state.halfLifeHours)) ? `（半衰期 ${Number(state.halfLifeHours).toFixed(1)}h）` : ''}`
+    : '';
+  const reserveSummary = state?.alwaysPeak
+    ? '恒定巅峰（满存量·作弊锁定）'
+    : `存量 ${reservePct}%${recoveryText}${state && state.restDays >= 1 ? ` · 上次射精约 ${Math.floor(state.restDays)} 天前` : ''}`;
+  const detailRows = [
+    ...renderSireQualityRows(chatState, name, record, metaRow),
+    metaRow('精量', volumeLabel),
+    ...(state && state.vitalityQuality != null ? [metaRow('活力品质倍率', `×${Number(state.vitalityQuality).toFixed(2)}`)] : []),
+    ...(state && state.stressQuality != null ? [metaRow('情压品质倍率', `×${Number(state.stressQuality).toFixed(2)}`)] : []),
+    ...(state && state.recoveryRate != null ? [metaRow('存量恢复倍率', `×${Number(state.recoveryRate).toFixed(2)}${state.halfLifeHours != null ? `（半衰期 ${Number(state.halfLifeHours).toFixed(1)}h）` : ''}`)] : []),
+    ...(state && state.amountHint != null ? [metaRow('性欲精量参考', `×${Number(state.amountHint).toFixed(2)}（仅供 LLM 参考）`)] : []),
+    ...(sword ? [metaRow('剑', sword.value, sword.title)] : []),
+    ...(record.alwaysPeak ? [metaRow('恒定巅峰', '作弊开启')] : []),
+    ...(record.fetalGuard ? [metaRow('胎儿守护', '作弊开启')] : []),
+  ].join('');
+  return `
+    <div class="bs-bt-track-section bs-bt-sire-reserve-summary">
+      <div class="bs-bt-track-section-title">精方存量与恢复</div>
+      <div class="bs-bt-track-meta">
+        ${metaRow('当前状态', reserveSummary)}
+      </div>
+      <details class="bs-bt-sire-reserve-details" data-sire-reserve-details="${escapeHtml(ownerKey)}"${isOpen ? ' open' : ''}>
+        <summary>展开查看精子品质、精量、剑偏移与周期明细</summary>
+        <div class="bs-bt-track-meta">${detailRows}</div>
+        ${renderSireCycleSections(chatState, name)}
+      </details>
+    </div>
+  `;
+}
 
-function renderTrackSirePage(chatState) {
-  const content = document.getElementById('bs-bt-track-sire-content');
+function renderSireSkillSection(chatState, name, identity) {
+  if (!extensionSystems.skill) return '';
+  const profile = identity.sharedProfile || (identity.hasEgg ? identity.character?.profile : identity.sire);
+  const skillCatalog = chatState?.skillCatalog || [];
+  const enrichSkill = (entry) => ({ ...entry, name: getSkillDefinitionDisplay(skillCatalog, entry.skillId).name });
+  const enrichTalent = (entry) => ({ ...entry, name: getSkillDefinitionDisplay(skillCatalog, entry.skillId).name, label: getTalentLabel(entry) });
+  return renderTrackSkillSection({
+    name,
+    experience: {
+      skills: normalizeSkillList(profile?.skills).map(enrichSkill),
+      talents: normalizeTalentList(profile?.talents).map(enrichTalent),
+      skillHistory: Array.isArray(profile?.skillHistory)
+        ? profile.skillHistory.map((ev) => ({ ...ev, skillName: getSkillDefinitionDisplay(skillCatalog, ev.skillId).name }))
+        : [],
+    },
+  });
+}
+
+function renderPureSireTrackContent(chatState, name, subpage, ctx, content) {
   if (!content) return;
-  const name = selectedTrackSireName;
-  if (!name || !getSireRecord(chatState, name)) {
-    content.innerHTML = '<div class="bs-bt-connect-status">请从人物清单的「精方」分页选择一位精方。</div>';
+  const activeTab = subpage === 'pregnancy' || !TRACK_SIRE_SUBPAGES.includes(subpage) ? 'overview' : subpage;
+  const record = getSireRecord(chatState, name);
+  if (!name || !record) {
+    content.innerHTML = '<div class="bs-bt-connect-status">请从人物清单选择一位角色。</div>';
+    trackContentRenderCache.delete(content);
     return;
   }
-  const { isFuta, base } = getSireTrackBase(chatState, name);
-  const record = getSireRecord(chatState, name);
+  const identity = resolvePersonIdentity(chatState, name);
+  const { sharedBase: base } = identity;
+  const sharedProfile = identity.sharedProfile || record;
   const minutesPassed = Number(chatState.minutesPassed) || 0;
-  const descriptions = isFuta ? [] : parseDescriptionBlocks(record.descriptions?.normalDescription, minutesPassed);
-  const lineage = collectSireLineage(chatState, name);
-  const sword = formatSwordLabel(base || {}, record.swordOffset);
+  const chatKey = ctx ? getChatKey(ctx) : '';
+  const ownerKey = `${chatKey}::${name}`;
+  const viewKey = JSON.stringify([ownerKey, 'sire', activeTab]);
+
   const metaRow = (label, value, title = '') => `<div class="bs-bt-track-meta-row"${title ? ` title="${escapeHtml(title)}"` : ''}><span class="bs-bt-track-meta-label">${escapeHtml(label)}</span><span class="bs-bt-track-meta-value">${escapeHtml(String(value))}</span></div>`;
   const section = (title, rows) => `<div class="bs-bt-track-section"><div class="bs-bt-track-section-title">${escapeHtml(title)}</div><div class="bs-bt-track-meta">${rows}</div></div>`;
-  // 同一聊天的同一位才保留还没送出的接手选择
-  const drafts = drawnSirePage.chatState === chatState && drawnSirePage.name === name ? rememberEggForms(content) : null;
-  drawnSirePage = { chatState, name };
-  content.innerHTML = [
-    section('精方概览', [
-      metaRow('姓名', name),
-      metaRow('在场', base?.isHere === false ? '离场' : '在场'),
-      metaRow('种族', formatRaceLabel(base?.race, base?.derivedType)),
-      metaRow('血脉', formatBloodlineLabel(base?.race, base?.bloodline, base?.bloodlineSource) || '未知'),
-      metaRow('年龄', base?.age !== null && base?.age !== undefined ? formatAgeWithBirthday(base.age, minutesPassed) : '未记录'),
-      ...(!isFuta && normalizeDerivedTransformLog(record.derivedTransforms).length
-        ? [metaRow('转化经历', normalizeDerivedTransformLog(record.derivedTransforms).slice(-2).map((item) => `${item.time ? `${item.time} ` : ''}${describeDerivedTransform(item)}`).join('；'))]
-        : []),
-      ...(sword
-        ? [metaRow('体型／剑', `${formatCharacterBodySizeLabel(base || {})}·剑${sword.value}`, sword.title)]
-        : [metaRow('体型', formatCharacterBodySizeLabel(base || {}))]),
-      ...(formatAltFormBodySizeLabel(base || {}) ? [metaRow('变化态体型', formatAltFormBodySizeLabel(base || {}))] : []),
-      ...renderSireQualityRows(chatState, name, record, metaRow),
-      ...(record.fetalGuard ? [metaRow('胎儿守护', '作弊开启', '在场（母体也在场）时，他的胎儿健康每小时回复 2%，回到平稳为止。到变量页这位精方的调试分页关闭')] : []),
-      // 天赋：会有 25% 先天遗传给孩子；扶她读卵方
-      metaRow('天赋', (isFuta ? normalizeTalentList(chatState.characters[name]?.profile?.talents) : (record.talents || []))
-        .filter((talent) => talent.level !== 0)
-        .map((talent) => `${getSkillDefinitionDisplay(chatState.skillCatalog, talent.skillId).name}（${getTalentLabel(talent)}）`)
-        .join('、') || '无'),
-      ...(isFuta ? [metaRow('卵方', '同名卵方已注册（扶她），资料与描述读卵方')] : []),
-    ].join('')),
-    renderEnvHeatControl('sire', name, getEnvHeatInfoView(chatState, name), minutesPassed, { readOnly: isFuta }),
-    renderPouchSection(chatState, name, base, minutesPassed),
-    // 转化中（1.5.1）：与卵方同一条独立进度条
-    !isFuta && record.transforming ? `<div class="bs-bt-track-section bs-bt-track-stage-progress"><div class="bs-bt-track-section-title">转化</div>${renderProgressList(getTransformProgressItems({ base: { transforming: record.transforming } }, minutesPassed))}</div>` : '',
-    section('经历与关系', renderSireExperienceRows(chatState, name, metaRow, isFuta)),
-    renderSireCycleSections(chatState, name),
-    !isFuta && listCouvadeBadges(chatState, name).length ? `<div class="bs-bt-track-section"><div class="bs-bt-symptom-bar"><span class="bs-bt-symptom-bar-label">症状</span>${renderSymptomBadges(listCouvadeBadges(chatState, name))}</div></div>` : '',
-    isFuta
-      ? section('基本描述', metaRow('描述', '同名卵方已注册（扶她），见卵方的描述页'))
-      : renderDescriptionGroup('基本描述', descriptions),
-    // 1.7.6 跨人怀孕认知（纯精方可作为持有人查看对他人怀孕的看法与方向历史；扶她归卵方心情页）
-    isFuta
-      ? section('跨人怀孕认知（只读）', metaRow('查看位置', '同名卵方已注册（扶她），见卵方的心情页'))
-      : `<div class="bs-bt-track-section" data-sire-cognition-section="cross-views"><div class="bs-bt-track-section-title">对他人的怀孕看法（只读）</div>${renderCrossPersonViewsSection(chatState, name, { role: 'sire', pinBadgeHtml: PIN_BADGE_HTML })}</div>`,
-    // 与卵方经历页的「血缘」同一个样子：子女只计数，详情点族谱
-    `<div class="bs-bt-track-section">
-      <div class="bs-bt-track-section-title">血缘</div>
-      <div class="bs-bt-track-meta">
-        <div class="bs-bt-track-meta-row bs-bt-track-lineage-row">
-          <span class="bs-bt-track-meta-label">${escapeHtml(lineage.childCount > 0 ? `共 ${lineage.childCount} 名子女` : '暂无子女记录')}</span>
-          <button type="button" class="menu_button bs-bt-library-save" data-library-kind="sire" data-library-name="${escapeHtml(name)}" title="把这名精方的基础资料存进全域角色库，别的聊天可在注册页带入">存入角色库</button>
-          <button type="button" class="menu_button bs-bt-lineage-open" data-lineage-center="${escapeHtml(name)}">族谱</button>
+
+  const outfitView = buildOutfitView(sharedProfile, chatState, name);
+  const bodySummaryRows = buildSharedBodySummaryRows(chatState, name);
+  const closeupInput = buildSharedBellyCloseupInput(chatState, name, {
+    outfitView,
+    minutesPassed,
+  });
+  const immuneMeta = getCharacterMetabolismImmune(chatState, name);
+  const stats = buildSireOverviewStats(chatState, name, identity, record);
+  const lineage = collectSireLineage(chatState, name);
+  const symptoms = listCouvadeBadges(chatState, name);
+
+  let markup = '';
+  if (activeTab === 'overview') {
+    const metabHtml = immuneMeta
+      ? '<div class="bs-bt-track-description-empty">代谢免疫已开启（可在变量页「调试」中解除，解除后显示适用需求与自理设置）</div>'
+      : renderMetabolismSummary(getMetabolismSummary(sharedProfile?.metabolism || {}, { metabolism: false }, base?.derivedType, null, null, null));
+    const transformSource = { base: { transforming: sharedProfile?.base?.transforming ?? record.transforming } };
+    const transformItems = transformSource?.base?.transforming ? getTransformProgressItems(transformSource, minutesPassed) : [];
+    const outfitCompactHtml = extensionSystems.wardrobe && outfitView.enabled
+      ? `<div class="bs-bt-track-section"><div class="bs-bt-track-section-title">穿着与衣柜</div><div class="bs-bt-track-meta">${metaRow('当前穿着', getOutfitSummary(outfitView))}</div><div class="bs-bt-action-row"><button type="button" class="menu_button" data-open-wardrobe-for="${escapeHtml(name)}">打开衣柜</button></div></div>`
+      : '';
+    markup = [
+      section('角色概览', [
+        metaRow('姓名', name),
+        metaRow('身份', '纯精方'),
+        metaRow('在场', base?.isHere === false ? '离场' : '在场'),
+        metaRow('种族', formatRaceLabel(base?.race, base?.derivedType)),
+        metaRow('血脉', formatBloodlineLabel(base?.race, base?.bloodline, base?.bloodlineSource) || '未知'),
+        metaRow('年龄', base?.age !== null && base?.age !== undefined ? formatAgeWithBirthday(base.age, minutesPassed) : '未记录'),
+        metaRow('体型', formatCharacterBodySizeLabel(base || {})),
+        ...(formatAltFormBodySizeLabel(base || {}) ? [metaRow('变化态体型', formatAltFormBodySizeLabel(base || {}))] : []),
+      ].join('')),
+      `<div class="bs-bt-track-section">
+        <div class="bs-bt-track-section-title">状态值</div>
+        <div class="bs-bt-track-progress-list">${renderProgressList(stats)}</div>
+        ${symptoms.length ? `<div class="bs-bt-symptom-bar"><span class="bs-bt-symptom-bar-label">症状</span>${renderSymptomBadges(symptoms)}</div>` : ''}
+      </div>`,
+      renderSireReserveCollapsibleSection(chatState, name, record, base, metaRow, ownerKey),
+      outfitCompactHtml,
+      `<div class="bs-bt-track-section"><div class="bs-bt-track-section-title">代谢需求</div>${metabHtml}</div>`,
+      renderPouchSection(chatState, name, base, minutesPassed),
+      transformItems.length ? `<div class="bs-bt-track-section bs-bt-track-stage-progress"><div class="bs-bt-track-section-title">转化进度</div>${renderProgressList(transformItems)}</div>` : '',
+      `<div class="bs-bt-action-row"><button type="button" class="menu_button" data-sire-full-state="${escapeHtml(name)}">变量</button></div>`,
+    ].join('');
+  } else if (activeTab === 'description') {
+    const rawNormalDesc = sharedProfile?.descriptions?.normalDescription ?? record?.descriptions?.normalDescription;
+    const descriptions = parseDescriptionBlocks(rawNormalDesc, minutesPassed);
+    const fakeViewModel = {
+      name,
+      overview: {
+        bodySizeLabel: formatCharacterBodySizeLabel(base || {}),
+        altFormBodySizeLabel: formatAltFormBodySizeLabel(base || {}),
+        bellySize: closeupInput?.bellySize || 0,
+        nowMinutes: minutesPassed,
+      },
+      outfit: outfitView,
+      pregnancy: {
+        closeup: closeupInput || { drawable: false },
+        displayColors: readSharedDisplay(chatState, name),
+        womb: null,
+      },
+    };
+    markup = [
+      renderBellyCloseupSection(fakeViewModel),
+      renderBodySummarySection(bodySummaryRows),
+      section('种族与血脉', [
+        metaRow('种族', formatRaceLabel(base?.race, base?.derivedType)),
+        metaRow('血脉', formatBloodlineLabel(base?.race, base?.bloodline, base?.bloodlineSource) || '未知'),
+        ...(normalizeDerivedTransformLog(sharedProfile?.derivedTransforms ?? record?.derivedTransforms).length
+          ? [metaRow('转化经历', normalizeDerivedTransformLog(sharedProfile?.derivedTransforms ?? record?.derivedTransforms).slice(-2).map((item) => `${item.time ? `${item.time} ` : ''}${describeDerivedTransform(item)}`).join('；'))]
+          : []),
+      ].join('')),
+      renderWardrobeDescriptionSection(fakeViewModel),
+      renderDescriptionGroup('基本描述', descriptions),
+    ].join('');
+  } else if (activeTab === 'experience') {
+    markup = [
+      section('经历与关系', renderSireExperienceRows(chatState, name, metaRow)),
+      renderSireSkillSection(chatState, name, identity),
+      `<div class="bs-bt-track-section">
+        <div class="bs-bt-track-section-title">血缘</div>
+        <div class="bs-bt-track-meta">
+          <div class="bs-bt-track-meta-row bs-bt-track-lineage-row">
+            <span class="bs-bt-track-meta-label">${escapeHtml(lineage.childCount > 0 ? `共 ${lineage.childCount} 名子女` : '暂无子女记录')}</span>
+            <button type="button" class="menu_button bs-bt-library-save" data-library-kind="sire" data-library-name="${escapeHtml(name)}" title="把这名精方的基础资料存进全域角色库，别的聊天可在注册页带入">存入角色库</button>
+            <button type="button" class="menu_button bs-bt-lineage-open" data-lineage-center="${escapeHtml(name)}">族谱</button>
+          </div>
+          ${lineage.fetuses.length > 0 ? `<details class="bs-bt-track-sire-fetuses"${sireFetusesOpen ? ' open' : ''}>
+            <summary title="亲生：他是遗传上的父亲；认定：母亲认定父亲是他，实际不是">孕中胎儿（${lineage.fetuses.length}）</summary>
+            ${lineage.fetuses.map((fetus) => metaRow(fetus.name, fetus.relation)).join('')}
+          </details>` : ''}
         </div>
-        ${lineage.fetuses.length > 0 ? `<details class="bs-bt-track-sire-fetuses"${sireFetusesOpen ? ' open' : ''}>
-          <summary title="亲生：他是遗传上的父亲；认定：母亲认定父亲是他，实际不是">孕中胎儿（${lineage.fetuses.length}）</summary>
-          ${lineage.fetuses.map((fetus) => metaRow(fetus.name, fetus.relation)).join('')}
-        </details>` : ''}
-      </div>
-    </div>`,
-    `<div class="bs-bt-action-row">
-      <button type="button" class="menu_button" data-sire-full-state="${escapeHtml(name)}">变量</button>
-    </div>`,
-  ].join('');
+      </div>`,
+    ].join('');
+  } else {
+    const cognitionRecords = Array.isArray(sharedProfile?.cognitionRecords) ? sharedProfile.cognitionRecords : [];
+    const cognitionEarlier = describeCognitionSummary(sharedProfile?.cognitionSummary);
+    const diaryEnabled = extensionSystems.diary;
+    const diaryEntries = Array.isArray(sharedProfile?.diary) ? sharedProfile.diary : [];
+    const selectedContextId = selectedMoodContextByOwner.get(ownerKey) || '';
+    const diarySectionHtml = diaryEnabled
+      ? renderCardCarouselSection('日记', diaryEntries, (item, index) => renderDiaryPage(item, index, diaryEntries.length), '当前无日记记录', `sire-diary:${name}`)
+      : '';
+    markup = renderV183MoodTab({
+      chatState,
+      ctx,
+      name,
+      role: 'sire',
+      selectedContextId,
+      cognitionTimelineHtml: renderCognitionTimeline(cognitionRecords, cognitionEarlier),
+      diarySectionHtml,
+      pinBadgeHtml: PIN_BADGE_HTML,
+    });
+  }
+
+  const cached = trackContentRenderCache.get(content);
+  if (cached?.viewKey === viewKey && cached.markup === markup) {
+    if (activeTab === 'diary' && content.querySelector('.bs-bt-cognition-timeline')?.dataset.cognitionRestorePending) {
+      restoreCognitionTimeline(content, ownerKey);
+    }
+    return;
+  }
+  const keepEggDrafts = cached?.viewKey === viewKey && content.querySelector('[data-egg-manage], .bs-bt-nest-manager, [data-pouch-form]');
+  const drafts = keepEggDrafts ? rememberEggForms(content) : null;
+  closeSymptomBubble();
+  content.innerHTML = markup;
   content.querySelectorAll(eggFormSelector).forEach((node) => eggFormMarkup.set(node, node.outerHTML));
   drafts?.();
-  bindSymptomBadges(content, isFuta ? [] : listCouvadeBadges(chatState, name));
+  trackContentRenderCache.set(content, { viewKey, markup });
+  restoreCognitionTimeline(content, ownerKey);
+  fitSkillNumerals(content);
+  bindSymptomBadges(content, symptoms);
+  if (activeTab === 'description' && closeupInput && ctx) {
+    mountBellyView(ctx, content, {
+      name,
+      pregnancy: {
+        closeup: closeupInput,
+        displayColors: readSharedDisplay(chatState, name),
+        womb: null,
+        visualCue: null,
+      },
+    });
+  }
+  content.querySelectorAll('[data-mood-context-select]').forEach((node) => {
+    node.addEventListener('change', () => {
+      selectedMoodContextByOwner.set(ownerKey, String(node.value || ''));
+      if (ctx) renderStatusPanel(ctx);
+    });
+  });
+  content.querySelectorAll('[data-open-wardrobe-for]').forEach((node) => {
+    node.addEventListener('click', () => {
+      selectedWardrobeName = String(node.getAttribute('data-open-wardrobe-for') || name);
+      selectedWardrobeSubpage = 'characters';
+      if (ctx) renderWardrobePage(ctx);
+      setView('wardrobe');
+    });
+  });
+  content.querySelectorAll('[data-card-nav]').forEach((node) => {
+    node.addEventListener('click', () => {
+      const kind = String(node.getAttribute('data-card-nav') || '').trim();
+      const step = Number(node.getAttribute('data-card-step') || 0);
+      const count = Number(node.getAttribute('data-card-count') || 0);
+      if (!kind || !step || !Number.isFinite(count) || count <= 1) return;
+      const currentIndex = getTrackCardIndex(kind, count);
+      setTrackCardIndex(kind, (currentIndex + step + count) % count, count);
+      if (ctx) renderStatusPanel(ctx);
+    });
+  });
 }
 
-/** 经历与关系（1.8.1）：初次是插入别人的初次；扶她的最近对象与关系在卵方经历页，这里只列初次 */
-function renderSireExperienceRows(chatState, name, metaRow, isFuta) {
+/** 经历与关系（1.8.3）：双身份从精方页查看直接呈现同一人的对象与关系，移除「见卵方页」占位文字 */
+function renderSireExperienceRows(chatState, name, metaRow) {
   const experience = getSireExperience(chatState, name);
   const first = metaRow('初次对象', describeFirstPartner(experience.virginity, '无（童贞）'), '插入别人的初次。未记录：旧档案没有记过，不等于童贞；到变量页的调试分页修改');
-  if (isFuta) return `${first}${metaRow('对象与关系', '同名卵方已注册（扶她），见卵方的经历页')}`;
   return [
     first,
     metaRow('最近对象', experience.latestSexPartner || '无'),
@@ -11761,6 +11865,32 @@ function rememberEggForms(content) {
   };
 }
 
+function renderTrackPersonRoleIcon(person) {
+  const kind = person?.isDual ? 'dual' : (person?.isPureSire ? 'sire' : 'egg');
+  if (kind === 'dual') {
+    return `<span class="bs-bt-track-character-role-icon" data-role-icon="dual" title="双身份（卵方＋精方）" aria-label="双身份"><svg viewBox="0 0 28 16" aria-hidden="true"><circle cx="7" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="8" r="1.9" fill="currentColor"/><ellipse cx="18.2" cy="8" rx="2.8" ry="2" fill="currentColor"/><path d="M20.9 8c1.3-1.8 2.3 1.8 3.6 0 0.6-0.7 1.1-0.6 1.5-0.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>`;
+  }
+  if (kind === 'sire') {
+    return `<span class="bs-bt-track-character-role-icon" data-role-icon="sire" title="精方" aria-label="精方"><svg viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="5.2" cy="8" rx="3" ry="2.2" fill="currentColor"/><path d="M8.1 8c1.5-1.9 2.6 1.9 4.1 0 0.7-0.8 1.3-0.7 1.8-0.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>`;
+  }
+  return `<span class="bs-bt-track-character-role-icon" data-role-icon="egg" title="卵方" aria-label="卵方"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/></svg></span>`;
+}
+
+function formatSireTrackCardStatus(chatState, person, isOffscreen) {
+  const name = person.name;
+  const record = person.sire || getSireRecord(chatState, name);
+  const state = getSireQualityState(chatState, name);
+  let status = '';
+  if (state?.alwaysPeak || record?.alwaysPeak) {
+    status = '品质锁定';
+  } else {
+    const reservePct = Math.round(Math.max(0, Math.min(1, Number(state?.reserve ?? record?.reserve ?? 1))) * 100);
+    const seasonText = state?.inSeason === true ? '繁殖季' : state?.inSeason === false ? '非繁殖季' : '';
+    status = seasonText ? `${seasonText} · 存量 ${reservePct}%` : `存量 ${reservePct}%`;
+  }
+  return `${status}${isOffscreen ? ' · 离场' : ''}`;
+}
+
 function renderStatusPanel(ctx) {
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
@@ -11805,66 +11935,81 @@ function renderStatusPanel(ctx) {
     }
   }
 
-  if (characters.length === 0) {
+  const people = listUniqueRegisteredPeople(chatState);
+  if (people.length === 0) {
     selectWombCardsOwner('');
     selectedTrackName = '';
     if (content) { content.innerHTML = ''; trackContentRenderCache.delete(content); }
-    if (selectedTrackKind === 'sire') appendSireTrackEntries(ctx, list, chatState);
-    else list.innerHTML = '<div class="bs-bt-connect-status">当前聊天没有已注册角色</div>';
-    renderTrackSirePage(chatState);
+    list.innerHTML = '<div class="bs-bt-connect-status">当前聊天没有已注册角色</div>';
     return;
   }
 
-  const characterNames = characters.map((item) => item?.name).filter(Boolean);
-  if (!characterNames.includes(selectedTrackName)) selectedTrackName = '';
+  const personNames = people.map((item) => item?.name).filter(Boolean);
+  if (!personNames.includes(selectedTrackName)) selectedTrackName = '';
   if (!TRACK_SUBPAGES.includes(selectedTrackSubpage)) selectedTrackSubpage = 'overview';
 
-  for (const item of (selectedTrackKind === 'sire' ? [] : characters)) {
-    const name = item.name;
-    const stage = String(item?.profile?.base?.stage || '未设定');
-    const isOffscreen = item?.profile?.base?.isHere === false;
+  for (const person of people) {
+    const name = person.name;
+    const isOffscreen = person.sharedBase?.isHere === false;
+    const stageLabel = person.isPureSire
+      ? formatSireTrackCardStatus(chatState, person, isOffscreen)
+      : `${String(person.character?.profile?.base?.stage || '未设定')}${isOffscreen ? ' · 离场' : ''}`;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `bs-bt-track-character-button${name === selectedTrackName ? ' is-active' : ''}${isOffscreen ? ' is-offscreen' : ''}`;
-    button.innerHTML = `<span class="bs-bt-track-character-name">${escapeHtml(name)}</span><span class="bs-bt-track-character-stage">${escapeHtml(stage)}${isOffscreen ? ' · 离场' : ''}</span>`;
+    button.dataset.trackPersonKind = person.isDual ? 'dual' : (person.isPureSire ? 'sire' : 'egg');
+    button.innerHTML = `<span class="bs-bt-track-character-name">${escapeHtml(name)}</span>${renderTrackPersonRoleIcon(person)}<span class="bs-bt-track-character-stage">${escapeHtml(stageLabel)}</span>`;
     button.addEventListener('click', () => {
+      const samePerson = selectedTrackName === name;
       selectedTrackName = name;
+      if (!samePerson) selectedTrackSubpage = 'overview';
+      if (person.isPureSire && selectedTrackSubpage === 'pregnancy') selectedTrackSubpage = 'overview';
       renderStatusPanel(ctx);
       setView('track-char');
     });
     list.appendChild(button);
   }
-  if (selectedTrackKind === 'sire') appendSireTrackEntries(ctx, list, chatState);
-  renderTrackSirePage(chatState);
 
   if (!content) return;
+  const selectedIdentity = selectedTrackName ? resolvePersonIdentity(chatState, selectedTrackName) : null;
+  if (selectedIdentity?.isPureSire && selectedTrackSubpage === 'pregnancy') {
+    selectedTrackSubpage = 'overview';
+  }
   tabs.forEach((node) => {
-    node.classList.toggle('is-active', node.dataset.trackTab === selectedTrackSubpage);
+    const isDisabled = Boolean(selectedIdentity?.isPureSire && node.dataset.trackTab === 'pregnancy');
+    node.disabled = isDisabled;
+    node.setAttribute('aria-disabled', isDisabled ? 'true' : 'false');
+    node.title = isDisabled ? '纯精方无妊娠分栏' : '';
+    node.classList.toggle('is-active', !isDisabled && node.dataset.trackTab === selectedTrackSubpage);
   });
 
-  if (!selectedTrackName) {
+  if (!selectedTrackName || !selectedIdentity || (!selectedIdentity.hasEgg && !selectedIdentity.hasSire)) {
     selectWombCardsOwner('');
     content.innerHTML = '';
     trackContentRenderCache.delete(content);
     return;
   }
 
-  const current = characters.find((item) => item.name === selectedTrackName);
+  if (selectedIdentity.isPureSire) {
+    selectWombCardsOwner('');
+    renderPureSireTrackContent(chatState, selectedTrackName, selectedTrackSubpage, ctx, content);
+    return;
+  }
+
+  const current = selectedIdentity.character;
   const viewModel = buildTrackCharacterViewModel(current, Number(chatState.minutesPassed) || 0, chatState);
   const owner = JSON.stringify([getChatKey(ctx), selectedTrackName]);
   selectWombCardsOwner(owner);
   const viewKey = JSON.stringify([owner, selectedTrackSubpage]);
   // 扶她（1.5.1）：概览接上精方那份（精子品质、剑、季节），不必再去精方页
   viewModel.futaSireHtml = selectedTrackSubpage === 'overview' ? renderFutaSireSection(chatState, selectedTrackName) : '';
-  const markup = renderTrackCharacterContent(viewModel);
+  const markup = renderTrackCharacterContent(viewModel, ctx, chatState);
   const cached = trackContentRenderCache.get(content);
   // Unchanged poll/status refreshes must not replace the reader's scroll/focus DOM.
   if (selectedTrackSubpage === 'diary' && cached?.viewKey === viewKey && cached.markup === markup) {
     if (content.querySelector('.bs-bt-cognition-timeline')?.dataset.cognitionRestorePending) restoreCognitionTimeline(content, owner);
     return;
   }
-  // 展开着「调适」而内容没变：例行刷新不重画，免得填到一半的表单被清掉
-  if (selectedTrackSubpage === 'overview' && cached?.viewKey === viewKey && cached.markup === markup && content.querySelector('.bs-bt-pace[open]')) return;
   // 相同聊天、角色和分页才保留草稿。蛋的操作选项有变化时使用新表单。
   const keepEggDrafts = cached?.viewKey === viewKey && content.querySelector('[data-egg-manage], .bs-bt-nest-manager, [data-pouch-form]');
   if (keepEggDrafts && cached.markup === markup) return;
@@ -11880,11 +12025,6 @@ function renderStatusPanel(ctx) {
   mountBellyView(ctx, content, viewModel);
   mountWombView(ctx, content, viewModel);
   bindDebugPregnancyDraftControls(content, () => renderStatusPanel(ctx));
-  bindPacePanel(content, {
-    onApply: (name, action, fields) => applyPaceFromPanel(ctx, name, action, fields),
-    isOpen: (name) => openPacePanels.has(name),
-    onToggle: (name, open) => (open ? openPacePanels.add(name) : openPacePanels.delete(name)),
-  });
   content.querySelectorAll('[data-card-nav]').forEach((node) =>
     node.addEventListener('click', () => {
       const kind = String(node.getAttribute('data-card-nav') || '').trim();
@@ -11948,12 +12088,13 @@ function renderStatusPanel(ctx) {
   content.querySelectorAll('[data-debug-action="set-fetal-position"]').forEach((node) =>
     node.addEventListener('click', () => setSelectedTrackFetalPosition(ctx, content)),
   );
-  content.querySelectorAll('[data-debug-action="fetal-activity"]').forEach((node) =>
-    node.addEventListener('click', () => {
-      const activityText = content.querySelector('#bs-bt-debug-fetal-activity')?.value || '';
-      triggerSelectedTrackFetalActivity(ctx, activityText);
-    }),
-  );
+  content.querySelectorAll('[data-mood-context-select]').forEach((node) => {
+    node.addEventListener('change', () => {
+      const owner = String(node.getAttribute('data-mood-context-owner') || selectedTrackName || '');
+      selectedMoodContextByOwner.set(`${getChatKey(ctx)}::${owner}`, String(node.value || ''));
+      renderStatusPanel(ctx);
+    });
+  });
   content.querySelectorAll('[data-debug-action="set-phase"]').forEach((node) =>
     node.addEventListener('click', () => {
       const stage = content.querySelector('#bs-bt-debug-phase-select')?.value;
@@ -11982,10 +12123,6 @@ function renderStatusPanel(ctx) {
   content.querySelector('#bs-bt-debug-prodromal-progress')?.addEventListener('input', (event) => {
     const output = content.querySelector('#bs-bt-debug-prodromal-output');
     if (output) output.textContent = `${String(event.target?.value || '0')}%`;
-  });
-  content.querySelector('#bs-bt-debug-fetal-activity')?.addEventListener('input', (event) => {
-    debugFetalActivityDraft.owner = selectedTrackName;
-    debugFetalActivityDraft.text = String(event.target?.value || '');
   });
   bindGestationSpeedSlider(content);
   content.querySelector('#bs-bt-debug-gestation-name')?.addEventListener('input', (event) => {
@@ -12109,80 +12246,165 @@ function updateFullStateControls(ctx) {
 }
 
 /**
- * 完整变量页「外观」子页：孕体特写的肤色与乳头色（profile.display）。只给画面用，不送提示词。
- * 色票、预设、自订取色；下面一排是目前主题下实际会用到的颜色（单色主题不套自订色）。
+ * 完整变量页「外观」子页（v1.8.3 §6.9）：卵方、纯精方、双身份统一共用。
+ * 含体格底模、连续骨架、体重、肌肉、胸臀基准编辑 + 肤色/乳头色 + 实时像素预览（复用 buildBellyCloseupState + createBellyAnimator）。
+ * 换人/换聊天隔离草稿；预览叠加当下孕期/产后增量，套用绝不将增量写回基准，也不消耗季度成长次数。
  */
-function renderFullStateAppearance(ctx, name, character) {
+function renderFullStateAppearance(ctx, name) {
   const host = document.getElementById('bs-bt-full-state-appearance');
-  if (!host) return;
-  const colors = normalizeDisplay(character?.profile?.display);
+  if (!host || !name) return;
   const settings = getSettings(ctx);
+  const chatState = getChatState(ctx, settings);
+  const chatKey = getChatKey(ctx);
+  const identity = resolvePersonIdentity(chatState, name);
+  if (!identity.canonicalKind) {
+    host.innerHTML = '<div class="bs-bt-connect-status">请选择角色后查看外观。</div>';
+    return;
+  }
+  const draft = appearanceDraftManager.ensure(chatKey, name, chatState);
+  const colors = normalizeDisplay(draft.display);
   const keepOriginalColors = settings.keepOriginalColors === true;
   const themeColors = readWombThemeColors(settings.theme, keepOriginalColors);
   const wombPalette = getUterusPalette(themeColors);
-  const base = character?.profile?.base || {};
+  const base = identity.sharedBase || {};
   const surfacePreview = buildBellySurfaceConfig({
     race: base.race || '人类',
     bloodline: base.bloodline || null,
     tie: base,
     derivedType: base.derivedType || null,
-    flux: Number(character?.profile?.metabolism?.flux) || 0,
+    flux: Number(identity.sharedProfile?.metabolism?.flux) || 0,
     customSkin: colors.skinColor || null,
     theme: themeColors.name,
     wombWall: wombPalette.wall,
     realistic: keepOriginalColors,
   });
-  const palette = createBellyThemePalette(wombPalette, { theme: themeColors.name, realistic: keepOriginalColors, skin: surfacePreview.skin || colors.skinColor, nipple: colors.nippleColor });
+  const palette = createBellyThemePalette(wombPalette, {
+    theme: themeColors.name,
+    realistic: keepOriginalColors,
+    skin: surfacePreview.skin || colors.skinColor,
+    nipple: colors.nippleColor,
+  });
   const mono = !keepOriginalColors && BELLY_THEME_MODES[themeColors.name] === 'mono';
-  const group = (key, title, presets) => {
-    const current = colors[key];
-    const chips = presets.map(({ color, label }) => {
-      const active = label === '预设' ? !current : current === color;
-      return `<button type="button" class="bs-bt-color-swatch${active ? ' is-active' : ''}" data-display-key="${key}" data-display-color="${label === '预设' ? '' : color}" style="background:${color}" title="${escapeHtml(label)}" aria-label="${escapeHtml(`${title}：${label}`)}"></button>`;
-    }).join('');
-    return `<div class="bs-bt-color-group">
-      <div class="bs-bt-color-title">${escapeHtml(title)}<span class="bs-bt-inline-status">${current ? `自订 ${current}` : '预设'}</span></div>
-      <div class="bs-bt-color-swatches">${chips}
-        <label class="bs-bt-color-custom" title="自订颜色"><input type="color" data-display-key="${key}" value="${current || presets.find((p) => p.label === '预设').color}" /><span>自订</span></label>
-      </div>
-    </div>`;
+  const lockedRowsHtml = identity.hasEgg ? renderLockedBodyRows(ctx, name, identity.character) : '';
+
+  host.innerHTML = renderSharedAppearanceEditorHtml({
+    chatState,
+    name,
+    draft,
+    palette,
+    keepOriginalColors,
+    mono,
+    lockedRowsHtml,
+  });
+
+  const refreshPreview = () => {
+    const latestDraft = appearanceDraftManager.ensure(chatKey, name, chatState);
+    const previewHost = host.querySelector('[data-appearance-belly-host]');
+    const badge = host.querySelector('[data-appearance-dirty-badge]');
+    if (badge) badge.textContent = latestDraft.dirty ? '有未套用草稿' : '与当前档案一致';
+    const outfitView = buildOutfitView(identity.sharedProfile || {}, chatState, name);
+    const closeupInput = buildSharedBellyCloseupInput(chatState, name, {
+      draftBody: latestDraft.body,
+      draftDisplay: latestDraft.display,
+      outfitView,
+      minutesPassed: Number(chatState.minutesPassed) || 0,
+    });
+    mountAppearanceBellyPreview(ctx, previewHost, name, closeupInput, latestDraft.display);
   };
-  const strip = (list) => list.map((color) => `<span class="bs-bt-color-chip" style="background:${color}"></span>`).join('');
-  // 选项组：预设值存 null
-  const choices = (key, title, options, hint = '', fallback = options[0].value) => {
-    const current = colors[key];
-    const buttons = options.map(({ value, label }) => {
-      const active = current === null ? value === fallback : current === value;
-      return `<button type="button" class="bs-bt-option-chip${active ? ' is-active' : ''}" data-display-option="${key}" data-display-value="${value === fallback ? '' : escapeHtml(String(value))}">${escapeHtml(label)}</button>`;
-    }).join('');
-    return `<div class="bs-bt-color-group"><div class="bs-bt-color-title">${escapeHtml(title)}${hint ? `<span class="bs-bt-inline-status">${escapeHtml(hint)}</span>` : ''}</div><div class="bs-bt-color-swatches">${buttons}</div></div>`;
-  };
-  host.innerHTML = `
-    ${group('skinColor', '肤色', DISPLAY_SKIN_PRESETS)}
-    ${group('nippleColor', '乳头色', DISPLAY_NIPPLE_PRESETS)}
-    ${choices('nippleSize', '乳晕大小', DISPLAY_NIPPLE_SIZES, '乳晕与乳头一起缩放', 1)}
-    ${choices('navel', '肚脐', DISPLAY_NAVELS, '照她自己怎么被生出来：卵生的可选淡疤或没有')}
-    ${choices('navelSize', '肚脐大小', DISPLAY_NAVEL_SIZES)}
-    ${choices('stretchMarks', '妊娠纹', DISPLAY_STRETCH_MARKS, '长在哪里因人而异：下腹沿腹下摺痕、脐周从肚脐往外；照胎量长，产后淡成银白')}
-    ${DISPLAY_VULVA_SCALES.map(({ key, label, low, high }) => {
-      const value = colors[key] ?? 50;
-      return `<div class="bs-bt-color-group"><div class="bs-bt-color-title">${escapeHtml(label)}<span class="bs-bt-inline-status">外阴分页：${escapeHtml(low)} ↔ ${escapeHtml(high)}，现在 ${value}</span></div>
-        <input type="range" min="0" max="100" step="5" value="${value}" data-display-scale="${key}" aria-label="${escapeHtml(label)}" style="width:100%" /></div>`;
-    }).join('')}
-    ${choices('anusShape', '肛门造型', DISPLAY_ANUS_SHAPES, '外阴分页的肛门，自选、不绑布局；泄殖腔没有独立的肛门')}
-    ${renderLockedBodyRows(ctx, name, character)}
-    <div class="bs-bt-color-group">
-      <div class="bs-bt-color-title">目前主题的实际颜色</div>
-      <div class="bs-bt-color-strip">${strip(palette.skin)}<span class="bs-bt-color-gap"></span>${strip([...palette.areolaPale, ...palette.areolaDark])}</div>
-    </div>
-    <div class="bs-bt-inline-status">只用于孕体特写与外阴分页的画面，不会送进提示词。${keepOriginalColors ? '目前已开启「身体与内视图保留原色」，维持所选原色。' : `颜色：全彩主题照所选颜色；半彩主题是所选颜色打上柔和的主题色光（色相往主题色轻偏、明暗照所选）${mono ? '；目前是单色主题，整张一个色调，不套自订色（可在系统页开启「身体与内视图保留原色」）' : '；单色主题不套自订色'}。`}乳晕、乳头怀孕时照常变深。</div>`;
-  host.querySelectorAll('button[data-display-key]').forEach((node) => node.addEventListener('click', () => setDisplayColor(ctx, name, node.dataset.displayKey, node.dataset.displayColor || null)));
-  host.querySelectorAll('input[type="color"][data-display-key]').forEach((node) => node.addEventListener('change', () => setDisplayColor(ctx, name, node.dataset.displayKey, node.value)));
-  host.querySelectorAll('input[data-display-scale]').forEach((node) => node.addEventListener('change', () => setDisplayColor(ctx, name, node.dataset.displayScale, Number(node.value))));
+
+  refreshPreview();
+
+  host.querySelectorAll('[data-appearance-physique]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextPhysique = String(btn.getAttribute('data-appearance-physique') || '');
+      appearanceDraftManager.updateBody(chatKey, name, chatState, { physique: nextPhysique });
+      host.querySelectorAll('[data-appearance-physique]').forEach((el) => {
+        const active = el.getAttribute('data-appearance-physique') === nextPhysique;
+        el.classList.toggle('is-active', active);
+        el.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      refreshPreview();
+    });
+  });
+
+  host.querySelectorAll('[data-appearance-frame-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.getAttribute('data-appearance-frame-preset'));
+      if (!Number.isFinite(val)) return;
+      const latest = appearanceDraftManager.updateBody(chatKey, name, chatState, { frame: val });
+      const range = host.querySelector('[data-appearance-body="frame"]');
+      if (range instanceof HTMLInputElement) {
+        range.value = String(val);
+        syncRangeFill(range);
+      }
+      const word = host.querySelector('[data-appearance-body-word="frame"]');
+      if (word) word.textContent = formatAppearanceBodyReadout('frame', latest.body);
+      host.querySelectorAll('[data-appearance-frame-preset]').forEach((chip) => {
+        chip.classList.toggle('is-active', Number(chip.getAttribute('data-appearance-frame-preset')) === val);
+      });
+      refreshPreview();
+    });
+  });
+
+  host.querySelectorAll('[data-appearance-body]').forEach((range) => {
+    range.addEventListener('input', () => {
+      const key = String(range.getAttribute('data-appearance-body') || '');
+      const val = Number(range.value);
+      if (!key || !Number.isFinite(val)) return;
+      const latest = appearanceDraftManager.updateBody(chatKey, name, chatState, { [key]: val });
+      const word = host.querySelector(`[data-appearance-body-word="${key}"]`);
+      if (word) word.textContent = formatAppearanceBodyReadout(key, latest.body);
+      if (key === 'muscle') {
+        const buildWord = host.querySelector('[data-appearance-body-word="build"]');
+        if (buildWord) buildWord.textContent = formatAppearanceBodyReadout('build', latest.body);
+      }
+      if (key === 'frame') {
+        host.querySelectorAll('[data-appearance-frame-preset]').forEach((chip) => {
+          chip.classList.toggle('is-active', Number(chip.getAttribute('data-appearance-frame-preset')) === Math.round(val));
+        });
+      }
+      refreshPreview();
+    });
+  });
+
+  host.querySelector('[data-appearance-apply]')?.addEventListener('click', () => {
+    const latestDraft = appearanceDraftManager.ensure(chatKey, name, chatState);
+    const result = applyAppearanceDraftToState(chatState, name, latestDraft);
+    if (!result?.applied) {
+      globalThis.toastr?.warning?.(`[BS BioTracker] ${result?.message || '外观没有变动。'}`);
+      return;
+    }
+    latestDraft.dirty = false;
+    recordChatStateSnapshot(ctx, chatState, { reason: 'appearance' });
+    saveSettings(ctx);
+    renderStatusPanel(ctx);
+    renderFullStatePage(ctx);
+    updateMainFlowPrompt(ctx);
+    globalThis.toastr?.success?.(`[BS BioTracker] ${result.message || `已套用 ${name} 的外观与体态基准`}`);
+  });
+
+  host.querySelector('[data-appearance-reset]')?.addEventListener('click', () => {
+    appearanceDraftManager.reset(chatKey, name, chatState);
+    renderFullStateAppearance(ctx, name);
+  });
+
+  host.querySelectorAll('button[data-display-key]').forEach((node) => node.addEventListener('click', () => {
+    appearanceDraftManager.updateDisplay(chatKey, name, chatState, node.dataset.displayKey, node.dataset.displayColor || null);
+    renderFullStateAppearance(ctx, name);
+  }));
+  host.querySelectorAll('input[type="color"][data-display-key]').forEach((node) => node.addEventListener('change', () => {
+    appearanceDraftManager.updateDisplay(chatKey, name, chatState, node.dataset.displayKey, node.value);
+    renderFullStateAppearance(ctx, name);
+  }));
+  host.querySelectorAll('input[data-display-scale]').forEach((node) => node.addEventListener('change', () => {
+    appearanceDraftManager.updateDisplay(chatKey, name, chatState, node.dataset.displayScale, Number(node.value));
+    refreshPreview();
+  }));
   host.querySelectorAll('button[data-display-option]').forEach((node) => node.addEventListener('click', () => {
     const key = node.dataset.displayOption;
     const raw = node.dataset.displayValue || null;
-    setDisplayColor(ctx, name, key, raw === null ? null : key === 'nippleSize' ? Number(raw) : raw);
+    appearanceDraftManager.updateDisplay(chatKey, name, chatState, key, raw === null ? null : key === 'nippleSize' ? Number(raw) : raw);
+    renderFullStateAppearance(ctx, name);
   }));
 }
 
@@ -12219,16 +12441,13 @@ function setDisplayColor(ctx, name, key, value) {
 
 function updateFullStateSubpage() {
   if (!FULL_STATE_SUBPAGES.includes(selectedFullStateSubpage)) selectedFullStateSubpage = 'variables';
-  // 精方的调试分页只有作弊开关
+  // v1.8.3 §6.9：精卵方统一提供「变量、调试、快照、外观」四页
   const debugTab = document.querySelector('#bs-bt-full-state-tabs [data-full-state-tab="debug"]');
   if (debugTab) debugTab.hidden = false;
-  // 外观（特写的肤色、乳头色）只有卵方有：精方没有孕体特写
   const appearanceTab = document.querySelector('#bs-bt-full-state-tabs [data-full-state-tab="appearance"]');
-  const showAppearance = selectedFullStateKind !== 'sire';
-  if (appearanceTab) appearanceTab.hidden = !showAppearance;
-  if (!showAppearance && selectedFullStateSubpage === 'appearance') selectedFullStateSubpage = 'variables';
+  if (appearanceTab) appearanceTab.hidden = false;
   const tabRow = document.getElementById('bs-bt-full-state-tabs');
-  if (tabRow) tabRow.style.gridTemplateColumns = `repeat(${showAppearance ? 4 : 3}, minmax(0, 1fr))`;
+  if (tabRow) tabRow.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
   const hasSelectedCharacter = Boolean(selectedFullStateName);
   const tabs = document.getElementById('bs-bt-full-state-tabs');
   const varsPanel = document.getElementById('bs-bt-full-state-vars-panel');
@@ -12652,7 +12871,17 @@ function renderFutaSireCheats(record) {
       </div>${renderSireVolumeChips(record)}${renderSireExperienceEditor(record, true)}`;
 }
 
-function renderSireDebug(record) {
+function renderSireDebug(record, { chatState = null, name = '', ctx = null } = {}) {
+  const metabImmune = chatState && name ? getCharacterMetabolismImmune(chatState, name) : (record?.immune?.metabolism !== false);
+  const lactatingImmune = Boolean(record?.profile?.immune?.lactating);
+  const moodEnabled = chatState && name ? getCharacterMoodEnabled(chatState, name, ctx) : false;
+  const isHere = chatState && name ? getCharacterPresence(chatState, name) : (record?.isHere !== false);
+  const nowMinutes = Number(chatState?.minutesPassed) || 0;
+  const sireProfile = record?.profile && typeof record.profile === 'object' ? record.profile : {};
+  const sireHoldingProfile = {
+    base: { ...(sireProfile.base || {}), derivedType: record?.derivedType ?? sireProfile.base?.derivedType },
+    metabolism: sireProfile.metabolism || {},
+  };
   const buttons = SIRE_CHEATS.map(({ key, label, title }) => `
         <button type="button" class="bs-bt-track-debug-button${record?.[key] ? ' is-active' : ''}" data-debug-sire-cheat="${key}" title="${escapeHtml(title)}">
           <span class="bs-bt-track-debug-title">${label}</span>
@@ -12660,12 +12889,31 @@ function renderSireDebug(record) {
         </button>`).join('');
   return `
     <div class="bs-bt-track-section">
-      <div class="bs-bt-track-section-title">作弊</div>
-      <div class="bs-bt-track-debug-list">${buttons}
+      <div class="bs-bt-track-section-title">快捷调试</div>
+      <div class="bs-bt-track-debug-list">
+        <button type="button" class="bs-bt-track-debug-button${metabImmune ? ' is-active' : ''}" data-debug-sire-immune="metabolism" title="代谢免疫：开启时停止日常需求累积与自理；关闭后启用完整需求系统">
+          <span class="bs-bt-track-debug-title">代谢免疫</span>
+          <span class="bs-bt-track-debug-state">${metabImmune ? 'ON' : 'OFF'}</span>
+        </button>
+        <button type="button" class="bs-bt-track-debug-button${lactatingImmune ? ' is-active' : ''}" data-debug-sire-immune="lactating" title="产乳体质：不怀孕也照产后的量产乳">
+          <span class="bs-bt-track-debug-title">产乳体质</span>
+          <span class="bs-bt-track-debug-state">${lactatingImmune ? 'ON' : 'OFF'}</span>
+        </button>
+        <button type="button" class="bs-bt-track-debug-button${isHere ? ' is-active' : ''}" data-debug-sire-presence="true">
+          <span class="bs-bt-track-debug-title">在场</span>
+          <span class="bs-bt-track-debug-state">${isHere ? 'ON' : 'OFF'}</span>
+        </button>
+        ${renderMoodToggleRow({ name, enabled: moodEnabled, entry: 'debug', compact: true })}
+        ${buttons}
       </div>
       ${renderSireVolumeChips(record)}
       ${renderSireExperienceEditor(record)}
-    </div>`;
+    </div>
+    ${chatState && name ? renderEnvHeatControl('sire', name, getEnvHeatInfoView(chatState, name), nowMinutes, { readOnly: false }) : ''}
+    ${name ? renderDebugPaceSection(name, buildPaceView(chatState ? getPersonProfileShared(chatState, name) : sireProfile, { now: nowMinutes }), { needOnly: true }) : ''}
+    ${renderBirthdayDebugSection({ age: record?.age, nowMinutes })}
+    ${renderDrugDebugSection(buildSireDrugDebugView(record, nowMinutes))}
+    ${!metabImmune && name ? renderHoldingControl(name, buildHoldingView(sireHoldingProfile)) : ''}`;
 }
 
 /** 调试页的经历与关系（1.8.1）；扶她只有插入方的初次，其余在卵方变量里 */
@@ -12786,8 +13034,26 @@ function purgeUnregisteredCrossState(chatState, name) {
   }
 }
 
+function tryRemoveDualSireIdentity(ctx, chatState, name) {
+  if (!CORE_INTEGRATION.person || !resolvePersonIdentity(chatState, name).isDual) return false;
+  const result = removePersonIdentity(chatState, name, 'sire');
+  if (!result.applied) { globalThis.toastr?.warning?.(`[BS BioTracker] ${result.message}`); return true; }
+  recordChatStateSnapshot(ctx, chatState, { reason: 'registry_sire_delete' });
+  saveSettings(ctx);
+  selectedFullStateName = name;
+  selectedFullStateKind = 'character';
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  renderSireOptions(ctx);
+  updateMainFlowPrompt(ctx);
+  resetPoller(ctx, trackerDeps);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${result.message}`);
+  return true;
+}
+
 function deleteFullStateSire(ctx, name) {
   const chatState = getChatState(ctx, getSettings(ctx));
+  if (tryRemoveDualSireIdentity(ctx, chatState, name)) return;
   if (!Object.prototype.hasOwnProperty.call(chatState.characters || {}, name)) {
     toolsApi.removePersonFromEggs?.(chatState, name);
   }
@@ -12843,27 +13109,64 @@ function openFullStateConfirm(ctx) {
     globalThis.toastr?.warning?.('[BS BioTracker] 请先选择角色');
     return;
   }
+  const chatState = getChatState(ctx, getSettings(ctx));
+  const identity = resolvePersonIdentity(chatState, selectedFullStateName);
   const box = document.getElementById('bs-bt-full-state-confirm');
   const textEl = document.getElementById('bs-bt-full-state-confirm-text');
   if (textEl) textEl.textContent = selectedFullStateKind === 'sire'
-    ? `确定要删除精方 ${selectedFullStateName} 吗？既有胎儿与孩子保留当时的父方快照。`
-    : `确定要注销角色 ${selectedFullStateName} 吗？${toolsApi.describeUnregisterLoss?.(getChatState(ctx, getSettings(ctx)), selectedFullStateName) || ''}`;
+    ? (identity.isDual
+      ? `确定要移除双身份角色 ${selectedFullStateName} 的精方身份吗？身体、衣柜、日记与心情会保留在卵方。`
+      : `确定要删除精方 ${selectedFullStateName} 吗？既有胎儿与孩子保留当时的父方快照。`)
+    : (identity.isDual
+      ? `确定要移除双身份角色 ${selectedFullStateName} 的卵方身份吗？身体、衣柜、日记与心情会保留在精方。${toolsApi.describeUnregisterLoss?.(chatState, selectedFullStateName) || ''}`
+      : `确定要注销角色 ${selectedFullStateName} 吗？${toolsApi.describeUnregisterLoss?.(chatState, selectedFullStateName) || ''}`);
   if (box) {
     box.style.display = '';
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 }
 
+async function tryRemoveDualEggIdentity(ctx, settings, chatState, name, previousChatState) {
+  if (!CORE_INTEGRATION.person || !Object.prototype.hasOwnProperty.call(chatState.sires || {}, name)) return false;
+  const chatKey = getChatKey(ctx);
+  const targetName = String(name ?? '').trim();
+  const removed = removePersonIdentity(chatState, name, 'egg');
+  if (!removed.applied) {
+    globalThis.toastr?.warning?.(`[BS BioTracker] ${removed.message}`);
+    return true;
+  }
+  if (Array.isArray(chatState.pregnancyViews)) {
+    const keptViews = chatState.pregnancyViews.filter((item) => String(item?.subject ?? '').trim() !== targetName);
+    if (keptViews.length) chatState.pregnancyViews = keptViews;
+    else delete chatState.pregnancyViews;
+  }
+  try {
+    recordChatStateSnapshot(ctx, chatState, { reason: 'unregister_character' });
+    await saveSettingsNow(ctx);
+  } catch (error) {
+    settings.chatStates[chatKey] = previousChatState;
+    globalThis.toastr?.error?.(`[BS BioTracker] 移除卵方身份后保存失败，已恢复：${error?.message || error}`);
+    return true;
+  }
+  selectedTrackName = '';
+  selectedFullStateName = name;
+  selectedFullStateKind = 'sire';
+  renderStatusPanel(ctx);
+  renderFullStatePage(ctx);
+  renderRegisterChildSourceOptions(ctx);
+  updateMainFlowPrompt(ctx);
+  resetPoller(ctx, trackerDeps);
+  globalThis.toastr?.success?.(`[BS BioTracker] ${removed.message}`);
+  return true;
+}
+
 async function unregisterCharacter(ctx, name) {
   const settings = getSettings(ctx);
   const chatState = getChatState(ctx, settings);
-  if (!chatState.characters[name]) {
-    globalThis.toastr?.warning?.(`[BS BioTracker] 找不到角色 ${name}`);
-    return;
-  }
+  if (!chatState.characters[name]) { globalThis.toastr?.warning?.(`[BS BioTracker] 找不到角色 ${name}`); return; }
   const chatKey = getChatKey(ctx);
   const previousChatState = cloneValue(chatState);
-  // 1.8.2：删除前先从待孵蛋结算并解除该人，避免丢失代孵者体温与衣着环境
+  if (typeof tryRemoveDualEggIdentity === 'function' && await tryRemoveDualEggIdentity(ctx, settings, chatState, name, previousChatState)) return;
   const hadEggRemovalApi = typeof toolsApi.removePersonFromEggs === 'function';
   if (hadEggRemovalApi) toolsApi.removePersonFromEggs(chatState, name);
   delete chatState.characters[name];
@@ -13309,13 +13612,69 @@ function renderFullStatePage(ctx) {
     setFullStateEditStatus('精方档案：可直接编辑 JSON，应用时会正规化，格式不对的栏位改回预设。剑的大小与外形注册后锁住，改了不算数。');
     if (debugPanel) {
       const sireName = selectedFullStateName;
-      debugPanel.innerHTML = renderSireDebug(getSireRecord(chatState, sireName));
+      debugPanel.innerHTML = renderSireDebug(getSireRecord(chatState, sireName), { chatState, name: sireName, ctx });
       debugPanel.querySelectorAll('[data-debug-sire-cheat]').forEach((node) =>
         node.addEventListener('click', () => toggleSireCheat(ctx, sireName, String(node.dataset.debugSireCheat || ''))));
+      debugPanel.querySelectorAll('[data-debug-sire-immune="metabolism"]').forEach((node) =>
+        node.addEventListener('click', () => {
+          const latest = getChatState(ctx, getSettings(ctx));
+          const next = !getCharacterMetabolismImmune(latest, sireName);
+          setCharacterMetabolismImmune(latest, sireName, next);
+          recordChatStateSnapshot(ctx, latest, { reason: 'debug_sire_immune_metabolism' });
+          saveSettings(ctx);
+          renderStatusPanel(ctx);
+          renderFullStatePage(ctx);
+          updateMainFlowPrompt(ctx);
+          globalThis.toastr?.success?.(`[BS BioTracker] ${sireName} 的代谢免疫已${next ? '开启' : '关闭'}`);
+        }));
+      debugPanel.querySelectorAll('[data-debug-sire-immune="lactating"]').forEach((node) =>
+        node.addEventListener('click', () => {
+          const latest = getChatState(ctx, getSettings(ctx));
+          const sire = getSireRecord(latest, sireName);
+          if (!sire) return;
+          sire.profile = sire.profile && typeof sire.profile === 'object' ? sire.profile : {};
+          sire.profile.immune = sire.profile.immune && typeof sire.profile.immune === 'object' ? sire.profile.immune : {};
+          const next = !sire.profile.immune.lactating;
+          sire.profile.immune.lactating = next;
+          recordChatStateSnapshot(ctx, latest, { reason: 'debug_sire_immune_lactating' });
+          saveSettings(ctx);
+          renderStatusPanel(ctx);
+          renderFullStatePage(ctx);
+          updateMainFlowPrompt(ctx);
+          globalThis.toastr?.success?.(`[BS BioTracker] ${sireName} 的产乳体质已${next ? '开启' : '关闭'}`);
+        }));
+      debugPanel.querySelectorAll('[data-debug-sire-presence]').forEach((node) =>
+        node.addEventListener('click', () => {
+          const latest = getChatState(ctx, getSettings(ctx));
+          const next = !getCharacterPresence(latest, sireName);
+          setCharacterPresence(latest, sireName, next);
+          recordChatStateSnapshot(ctx, latest, { reason: 'debug_sire_presence' });
+          saveSettings(ctx);
+          renderStatusPanel(ctx);
+          renderFullStatePage(ctx);
+          updateMainFlowPrompt(ctx);
+          globalThis.toastr?.success?.(`[BS BioTracker] ${sireName} 已设为${next ? '在场' : '离场'}`);
+        }));
+      debugPanel.querySelectorAll('[data-mood-toggle-entry="debug"]').forEach((node) =>
+        node.addEventListener('click', () => toggleCharacterMoodEnabled(ctx, sireName)));
+      debugPanel.querySelectorAll('[data-env-heat-set]').forEach((node) =>
+        node.addEventListener('click', () => applyEnvHeatChange(ctx, {
+          targetKind: 'sire',
+          name: node.getAttribute('data-env-heat-name') || sireName,
+          envHeat: node.getAttribute('data-env-heat-set') || 'season',
+        })));
+      bindDebugPaceSection(debugPanel, {
+        onApply: (n, action, fields) => applyPaceFromPanel(ctx, n, action, fields),
+      });
+      bindBirthdayDebugControls(ctx, debugPanel, sireName);
+      bindDrugDebugControls(ctx, debugPanel, { targetName: sireName, isSire: true });
+      debugPanel.querySelectorAll('[data-holding-apply]').forEach((node) =>
+        node.addEventListener('click', () => applyHoldingFromPanel(ctx, node.closest('[data-holding-for]'))));
       debugPanel.querySelectorAll('[data-debug-sire-volume]').forEach((node) =>
         node.addEventListener('click', () => setSireVolume(ctx, sireName, node.dataset.debugSireVolume)));
       debugPanel.querySelector('[data-sire-experience-apply]')?.addEventListener('click', () => applySireExperience(ctx, sireName, debugPanel));
     }
+    renderFullStateAppearance(ctx, selectedFullStateName);
   } else if (selectedFullStateName && chatState.characters[selectedFullStateName]) {
     const current = chatState.characters[selectedFullStateName];
     selectedTrackName = selectedFullStateName;
@@ -13323,7 +13682,7 @@ function renderFullStatePage(ctx) {
     setFullStateEditStatus('可直接编辑 JSON，应用前会检查格式与基础结构。外口布局与育儿袋注册后锁住，改了不算数。');
     if (debugPanel) {
       const futaSire = getSireRecord(chatState, selectedFullStateName);
-      debugPanel.innerHTML = renderTrackDebug(buildTrackCharacterViewModel(current), renderFetalTalentDebugEditor(chatState, current), renderFutaSireCheats(futaSire));
+      debugPanel.innerHTML = renderTrackDebug(buildTrackCharacterViewModel(current, Number(chatState.minutesPassed) || 0, chatState), renderFetalTalentDebugEditor(chatState, current), renderFutaSireCheats(futaSire));
       const futaName = selectedFullStateName;
       debugPanel.querySelectorAll('[data-debug-sire-cheat]').forEach((node) =>
         node.addEventListener('click', () => toggleSireCheat(ctx, futaName, String(node.dataset.debugSireCheat || ''))));
@@ -13333,7 +13692,7 @@ function renderFullStatePage(ctx) {
       bindFetalTalentDebugControls(ctx, debugPanel);
       bindDebugPanelControls(ctx, debugPanel, () => renderFullStatePage(ctx));
     }
-    renderFullStateAppearance(ctx, selectedFullStateName, current);
+    renderFullStateAppearance(ctx, selectedFullStateName);
   } else {
     output.value = '请选择角色查看完整变量。';
     setFullStateEditStatus('请选择角色后再编辑。');
@@ -13367,14 +13726,10 @@ function renderFullStateFocusHeader(ctx, list, chatState) {
     else showFullState(ctx, name);
   }));
   head.querySelector('[data-full-state-back]')?.addEventListener('click', () => {
-    // 扶她的精方档也回卵方页（1.5.1 起精方并在卵方的分页里）
-    if (selectedFullStateKind === 'sire' && !chatState.characters?.[name]) {
-      selectedTrackSireName = name;
-      renderStatusPanel(ctx);
-      setView('track-sire');
-      return;
-    }
     selectedTrackName = name;
+    if (resolvePersonIdentity(chatState, name).isPureSire && selectedTrackSubpage === 'pregnancy') {
+      selectedTrackSubpage = 'overview';
+    }
     renderStatusPanel(ctx);
     setView('track-char');
   });
@@ -13389,7 +13744,7 @@ function renderFullStateFocusHeader(ctx, list, chatState) {
 function collapseFullStateSections(root) {
   if (!root) return;
   root.querySelectorAll('#bs-bt-full-state-debug-panel .bs-bt-track-section, #bs-bt-full-state-appearance .bs-bt-track-section').forEach((section) => {
-    if (section.querySelector(':scope > details.bs-bt-full-state-fold')) return;
+    if (section.tagName === 'DETAILS' || section.querySelector(':scope > details.bs-bt-full-state-fold')) return;
     const title = section.querySelector(':scope > .bs-bt-track-section-title');
     if (!title) return;
     const key = title.textContent.trim();
@@ -13652,11 +14007,11 @@ function updateSignalIndicator(settings = getSettings(getContextSafe())) {
 function setView(view) {
   const root = document.getElementById(PANEL_ID);
   if (!root) return;
-  const requestedView = view === 'time-lapse' ? 'story-calendar' : view;
+  const requestedView = view === 'time-lapse' ? 'story-calendar' : view === 'track-sire' ? 'track-char' : view;
   const normalizedView = (requestedView === 'wardrobe' && !extensionSystems.wardrobe) || (requestedView === 'skill-catalog' && !extensionSystems.skill)
     ? 'home'
     : requestedView;
-  const next = ['home', 'help', 'theme', 'system', 'register', 'worldbook-filter', 'track-list', 'track-char', 'track-sire', 'full-state', 'story-calendar', 'race-encyclopedia', 'tracker-preset', 'wardrobe', 'skill-catalog', 'edit-gate'].includes(normalizedView) ? normalizedView : 'home';
+  const next = ['home', 'help', 'theme', 'system', 'register', 'worldbook-filter', 'track-list', 'track-char', 'full-state', 'story-calendar', 'race-encyclopedia', 'tracker-preset', 'wardrobe', 'skill-catalog', 'edit-gate'].includes(normalizedView) ? normalizedView : 'home';
   if (root.dataset.view !== next && racePaletteState.isOpen) {
     closeRacePalettePopover();
     refreshRegisterRacePalette();
@@ -13685,10 +14040,18 @@ function setView(view) {
 /** 追踪页的修改后重追判断：勾上才显示设置入口；重追判断页与系统页的状态行提示决策接口填好没有 */
 function renderEditGateStatus(settings) {
   const entry = document.getElementById('bs-bt-edit-gate-entry');
-  if (entry) entry.hidden = settings?.editGateEnabled !== true;
-  let problem = describeEditGateUrlProblem(settings?.editGateApiUrl);
-  if (!problem && settings?.editGateEnabled === true && !isEditGateConfigured(settings)) {
-    problem = '系统页的决策接口还没填好（地址、API Key 或模型名）：改了楼层会照常重新追踪。';
+  const disabled = settings.retrackOnEdit === false || settings.trackSkipLatest === true;
+  const gate = document.getElementById('bs-bt-edit-gate-enabled');
+  if (gate) gate.disabled = disabled;
+  if (entry) entry.hidden = disabled || settings.editGateEnabled !== true;
+  const source = settings.editGateSource || 'systemone';
+  for (const name of ['systemone', 'gemini', 'openai', 'tracker']) {
+    const fields = document.getElementById('bs-bt-edit-' + name);
+    if (fields) fields.hidden = source !== name;
+  }
+  let problem = ['tracker', 'gemini'].includes(source) ? '' : describeEditGateUrlProblem(source === 'openai' ? settings.editChatUrl : settings.editGateApiUrl);
+  if (!problem && !disabled && settings.editGateEnabled && !isEditGateConfigured(settings)) {
+    problem = '所选决策来源尚未设好，判断不了时会照常重新追踪。';
   }
   // 重追判断页与系统页的决策接口区各有一行状态，内容相同
   for (const id of ['bs-bt-edit-gate-status', 'bs-bt-decision-api-status']) {
@@ -13704,7 +14067,8 @@ function getLastPagerView() {
   try {
     const value = String(globalThis.localStorage?.getItem(LAST_VIEW_STORAGE_KEY) || '').trim();
     if (value === 'time-lapse') return 'story-calendar';
-    if (['home', 'help', 'theme', 'system', 'register', 'worldbook-filter', 'track-list', 'track-char', 'track-sire', 'full-state', 'story-calendar', 'race-encyclopedia', 'tracker-preset', 'wardrobe', 'skill-catalog', 'edit-gate'].includes(value)) {
+    if (value === 'track-sire') return 'track-char';
+    if (['home', 'help', 'theme', 'system', 'register', 'worldbook-filter', 'track-list', 'track-char', 'full-state', 'story-calendar', 'race-encyclopedia', 'tracker-preset', 'wardrobe', 'skill-catalog', 'edit-gate'].includes(value)) {
       return value;
     }
   } catch {}
@@ -13764,6 +14128,12 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-enabled', settings.enabled);
   setValue('bs-bt-auto-track', settings.autoTrackEnabled !== false);
   setValue('bs-bt-time-flow', settings.timeFlowEnabled !== false);
+  setValue('bs-bt-retrack-edit', settings.retrackOnEdit !== false);
+  setValue('bs-bt-edit-source', settings.editGateSource || 'systemone');
+  setValue('bs-bt-edit-gemini-key', settings.editGeminiKey || '');
+  setValue('bs-bt-edit-chat-url', settings.editChatUrl || '');
+  setValue('bs-bt-edit-chat-key', settings.editChatKey || '');
+  setValue('bs-bt-edit-chat-model', settings.editChatModel || '');
   setValue('bs-bt-edit-gate-enabled', settings.editGateEnabled === true);
   setValue('bs-bt-track-skip-latest', settings.trackSkipLatest === true);
   setValue('bs-bt-edit-gate-url', settings.editGateApiUrl || '');
@@ -13821,7 +14191,6 @@ function applySettingsToForm(ctx) {
   setValue('bs-bt-registry-normal-description', formatGuideForEditor(settings.registryDescriptionGuides?.normalDescription));
   setValue('bs-bt-registry-pregnant-description', formatGuideForEditor(settings.registryDescriptionGuides?.pregnantDescription));
   setValue('bs-bt-registry-sire-description', formatGuideForEditor(settings.registryDescriptionGuides?.sireDescription));
-  setValue('bs-bt-sire-custom-notes', settings.registrySireCustomNotes);
   setValue('bs-bt-diary-writing-prompt', settings.diaryWritingPrompt);
   setValue('bs-bt-wardrobe-prep-prompt', settings.wardrobePrepPrompt);
   populateModelList(settings);
@@ -14440,7 +14809,6 @@ function readSettingsFromForm(ctx) {
   else settings.trackerGlobalWorldbookExcludeNames = globalFilterNames;
   settings.systemPrompt = String(getValue('bs-bt-system-prompt')).trim() || DEFAULT_SYSTEM_PROMPT;
   settings.registryCustomNotes = String(getValue('bs-bt-register-custom-notes')).trim();
-  settings.registrySireCustomNotes = String(getValue('bs-bt-sire-custom-notes')).trim();
   settings.registrySkillPrompt = String(getValue('bs-bt-register-skill-prompt')).trim();
   settings.registryOutfitPrompt = String(getValue('bs-bt-register-outfit-prompt')).trim();
   settings.registryDescriptionGuides = {
@@ -15079,6 +15447,7 @@ async function ensureModal(ctx) {
   wardrobeList?.addEventListener('pointerleave', closeWardrobeItemBubble);
   document.querySelectorAll('#bs-bt-track-tabs .bs-bt-track-tab').forEach((node) =>
     node.addEventListener('click', () => {
+      if (node.disabled || node.getAttribute('aria-disabled') === 'true') return;
       const nextTab = String(node.dataset.trackTab || 'overview');
       if (!TRACK_SUBPAGES.includes(nextTab)) return;
       selectedTrackSubpage = nextTab;
@@ -15094,6 +15463,7 @@ async function ensureModal(ctx) {
       updateFullStateSubpage();
       if (nextTab === 'debug') renderFullStatePage(ctx);
       if (nextTab === 'history') renderFullStateHistory(ctx);
+      if (nextTab === 'appearance') renderFullStateAppearance(ctx, selectedFullStateName);
     }),
   );
   document.getElementById('bs-bt-history-snapshot')?.addEventListener('change', (event) => {
@@ -15252,29 +15622,23 @@ async function ensureModal(ctx) {
     setView('home');
   });
   document.getElementById('bs-bt-track-back')?.addEventListener('click', () => setView('track-list'));
-  document.getElementById('bs-bt-track-sire-back')?.addEventListener('click', () => setView('track-list'));
-  // 卵方概览底部的「变量」：与精方单页一样跳到完整变量页（追踪页整段重绘，用委派）
+  // 统一追踪页底部的「变量」入口及表单事件委派
   const trackContentEl = document.getElementById('bs-bt-track-content');
   trackContentEl?.addEventListener('change', (event) => {
     if (event.target.matches('[data-egg-recipient]')) updateEggRecipient(event.target);
   });
-  trackContentEl?.addEventListener('toggle', rememberPouchToggle, true);
+  trackContentEl?.addEventListener('toggle', (event) => {
+    rememberPouchToggle(event);
+    if (event.target?.classList?.contains('bs-bt-track-sire-fetuses')) sireFetusesOpen = event.target.open;
+    const reserveKey = event.target?.getAttribute?.('data-sire-reserve-details');
+    if (reserveKey) sireCycleDetailsOpenByOwner.set(reserveKey, Boolean(event.target.open));
+  }, true);
   trackContentEl?.addEventListener('click', (event) => {
     if (handlePouchClick(ctx, event)) return;
     const quick = event.target?.closest?.('[data-egg-quick-action]');
     if (quick) {
       event.preventDefault();
       quickEggCare(ctx, quick);
-      return;
-    }
-    const envBtn = event.target?.closest?.('[data-env-heat-set]');
-    if (envBtn) {
-      event.preventDefault();
-      applyEnvHeatChange(ctx, {
-        targetKind: envBtn.getAttribute('data-env-heat-kind') || 'female',
-        name: envBtn.getAttribute('data-env-heat-name') || selectedTrackName,
-        envHeat: envBtn.getAttribute('data-env-heat-set') || 'season',
-      });
       return;
     }
     const eggButton = event.target?.closest?.('[data-egg-action]');
@@ -15349,6 +15713,8 @@ async function ensureModal(ctx) {
     }
     const button = event.target?.closest?.('[data-character-full-state]');
     if (button) showFullState(ctx, button.dataset.characterFullState);
+    const sireFullBtn = event.target?.closest?.('[data-sire-full-state]');
+    if (sireFullBtn) showFullStateSire(ctx, sireFullBtn.dataset.sireFullState);
     const sireButton = event.target?.closest?.('[data-fetus-sire]');
     if (sireButton) {
       event.preventDefault();
@@ -15365,32 +15731,6 @@ async function ensureModal(ctx) {
         awareBox.checked,
       );
     }
-  });
-  document.querySelectorAll('#bs-bt-track-kind-tabs [data-track-kind]').forEach((node) => {
-    node.addEventListener('click', () => {
-      selectedTrackKind = node.dataset.trackKind === 'sire' ? 'sire' : 'female';
-      document.querySelectorAll('#bs-bt-track-kind-tabs [data-track-kind]').forEach((tab) => tab.classList.toggle('is-active', tab === node));
-      renderStatusPanel(ctx);
-    });
-  });
-  document.getElementById('bs-bt-track-sire-content')?.addEventListener('toggle', (event) => {
-    rememberPouchToggle(event);
-    if (event.target?.classList?.contains('bs-bt-track-sire-fetuses')) sireFetusesOpen = event.target.open;
-  }, true);
-  document.getElementById('bs-bt-track-sire-content')?.addEventListener('click', (event) => {
-    if (handlePouchClick(ctx, event)) return;
-    const envBtn = event.target?.closest?.('[data-env-heat-set]');
-    if (envBtn) {
-      event.preventDefault();
-      applyEnvHeatChange(ctx, {
-        targetKind: 'sire',
-        name: envBtn.getAttribute('data-env-heat-name') || selectedTrackSireName,
-        envHeat: envBtn.getAttribute('data-env-heat-set') || 'season',
-      });
-      return;
-    }
-    const button = event.target?.closest?.('[data-sire-full-state]');
-    if (button) showFullStateSire(ctx, button.dataset.sireFullState);
   });
   document.getElementById('bs-bt-api-profile-select')?.addEventListener('change', (event) => {
     const name = String(event.target?.value || '');
@@ -15765,6 +16105,7 @@ async function ensureModal(ctx) {
   document.getElementById('bs-bt-track-skip-latest')?.addEventListener('change', (event) => {
     const settings = getSettings(ctx);
     settings.trackSkipLatest = Boolean(event.currentTarget?.checked);
+    renderEditGateStatus(settings);
     saveSettings(ctx);
   });
   document.getElementById('bs-bt-edit-gate-enabled')?.addEventListener('change', (event) => {
@@ -15773,7 +16114,21 @@ async function ensureModal(ctx) {
     saveSettings(ctx);
     renderEditGateStatus(settings);
   });
-  const editGateFields = [['bs-bt-edit-gate-url', 'editGateApiUrl'], ['bs-bt-edit-gate-key', 'editGateApiKey'], ['bs-bt-edit-gate-model', 'editGateModel']];
+  document.getElementById('bs-bt-retrack-edit')?.addEventListener('change', (event) => {
+    const settings = getSettings(ctx);
+    settings.retrackOnEdit = event.currentTarget.checked;
+    saveSettings(ctx);
+    renderEditGateStatus(settings);
+  });
+  document.getElementById('bs-bt-edit-example')?.addEventListener('change', (event) => {
+    document.getElementById('bs-bt-edit-custom').hidden = event.currentTarget.value !== 'custom';
+    document.getElementById('bs-bt-edit-gate-test-status').textContent = '';
+  });
+  const editGateFields = [
+    ['bs-bt-edit-gemini-key', 'editGeminiKey'],
+    ['bs-bt-edit-source', 'editGateSource'], ['bs-bt-edit-chat-url', 'editChatUrl'],
+    ['bs-bt-edit-chat-key', 'editChatKey'], ['bs-bt-edit-chat-model', 'editChatModel'],
+    ['bs-bt-edit-gate-url', 'editGateApiUrl'], ['bs-bt-edit-gate-key', 'editGateApiKey'], ['bs-bt-edit-gate-model', 'editGateModel']];
   const readEditGateFields = () => {
     const settings = getSettings(ctx);
     for (const [id, key] of editGateFields) {
@@ -15814,23 +16169,27 @@ async function ensureModal(ctx) {
       status.textContent = text;
     };
     if (!isEditGateConfigured(settings)) {
-      show('先填好接口地址、API Key 和模型名。', 'error');
+      show(settings.editGateSource === 'gemini' ? '请填写 Google AI Studio API Key。' : '请先配置所选决策来源。', 'error');
       return;
     }
+    const examples = {
+      style: ['雨滴落在屋顶上。', '雨点轻敲屋顶。', false],
+      image: ['窗外下着雨。她在看书。', '窗外下着雨。<image tags="rain, window">她在看书。', false],
+      time: ['一小时后，她醒了。', '一天后，她醒了。', true],
+      clothes: ['她穿着大衣走进房间。', '她脱下大衣走进房间。', true],
+      custom: ['before', 'after'].map(id => document.getElementById('bs-bt-edit-' + id).value),
+    };
+    const [before, after, expected] = examples[document.getElementById('bs-bt-edit-example').value];
+    if (before === after) return show('请输入不同的修改前后内容。', 'error');
     if (button) button.disabled = true;
-    show('正在发示例改动……');
+    show('正在判断这组修改……');
     const startedAt = Date.now();
     try {
-      const decision = await requestEditGateDecision(
-        settings,
-        '雷恩没有戴避孕套，最后在她体内射精。艾琳喘息着抱紧了他。',
-        '雷恩没有戴避孕套，最后及时抽出，射在了她的小腹上。艾琳喘息着抱紧了他。',
-      );
-      const top = Object.entries(decision.scores).sort((a, b) => b[1] - a[1])[0];
-      const topText = top ? `${EDIT_GATE_TOPIC_LABELS[top[0]] || top[0]} ${Math.round(top[1] * 100)}%` : '';
-      show(decision.retrack
-        ? `接口正常（${Date.now() - startedAt} 毫秒）：示例改动判为要重新追踪，变化最明显的一项是${topText}。`
-        : `接口能用，但示例改动被判为不用重新追踪（最高一项${topText}），这个模型可能不适合做修改判断。`, decision.retrack ? '' : 'error');
+      const decision = await requestEditGateDecision(settings, before, after);
+      const [topic, score] = Object.entries(decision.scores).sort((a, b) => b[1] - a[1])[0];
+      const result = decision.retrack ? '重新追踪' : '沿用上次结果';
+      const mismatch = expected !== undefined && expected !== decision.retrack;
+      show(`判断为${result}${mismatch ? '（与预期不符）' : ''}，最高分为${EDIT_GATE_TOPIC_LABELS[topic] || topic} ${Math.round(score * 100)}%，用时 ${Date.now() - startedAt} 毫秒。`, mismatch ? 'error' : '');
     } catch (error) {
       show(`测试失败：${String(error?.message || error)}`, 'error');
     } finally {
@@ -15876,8 +16235,45 @@ async function ensureModal(ctx) {
   });
   document.querySelectorAll('#bs-bt-register-tabs [data-register-tab]').forEach((node) => {
     node.addEventListener('click', () => {
-      setRegisterTab(String(node.getAttribute('data-register-tab') || 'inference'));
+      setRegisterTab(String(node.getAttribute('data-register-tab') || 'registry'));
     });
+  });
+  document.querySelectorAll('#bs-bt-register-role-tabs [data-register-role]').forEach((node) => {
+    node.addEventListener('click', () => {
+      const nextRole = normalizeRegisterRole(node.getAttribute('data-register-role'));
+      const rawName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
+      const targetName = resolveRegistryTargetName(ctx, rawName);
+      if (targetName) {
+        registerDraftStore.save(getChatKey(ctx), targetName, captureRegisterDraftFromDom(ctx));
+      }
+      selectedRegisterRole = nextRole;
+      syncRegisterRoleUi();
+      syncRegisterModeBanner(ctx);
+    });
+  });
+  document.querySelectorAll('[data-register-frame-preset]').forEach((node) => {
+    node.addEventListener('click', () => {
+      const val = Number(node.getAttribute('data-register-frame-preset'));
+      if (!Number.isFinite(val)) return;
+      setOverrideSlider('bs-bt-register-frame', val);
+    });
+  });
+  document.getElementById('bs-bt-register-mood-enabled')?.addEventListener('change', (event) => {
+    const checked = Boolean(event.target?.checked);
+    registerMoodManuallyToggled = true;
+    const sliders = document.getElementById('bs-bt-register-mood-sliders');
+    if (sliders) sliders.classList.toggle('is-muted', !checked);
+    const rawName = String(document.getElementById('bs-bt-register-name')?.value || '').trim();
+    const targetName = resolveRegistryTargetName(ctx, rawName);
+    const chatState = getChatState(ctx, getSettings(ctx));
+    if (targetName && resolvePersonIdentity(chatState, targetName).canonicalKind) {
+      setCharacterMoodEnabled(chatState, targetName, checked);
+      recordChatStateSnapshot(ctx, chatState, { reason: 'register_mood_toggle' });
+      saveSettings(ctx);
+      renderStatusPanel(ctx);
+      renderFullStatePage(ctx);
+      updateMainFlowPrompt(ctx);
+    }
   });
   for (const [id, action] of [
     ['bs-bt-card-skills-import', 'import'], ['bs-bt-card-skills-save', 'save'], ['bs-bt-card-skills-remove', 'remove'],
@@ -16010,16 +16406,9 @@ async function ensureModal(ctx) {
   setupRegisterOutletSelects();
   bindOverrideSliders();
   bindRangeFill();
-  // 改角色名后，上一个角色的推演结果就不再适用；留着会被误认为是这个角色的结果。
-  // 以「编辑器内容属于谁」为准而不是 draft 是否存在——使用者看到的是编辑器内容。
+  syncRegisterRoleUi();
   document.getElementById('bs-bt-register-name')?.addEventListener('input', () => {
-    if (!registryInferenceResultName) return;
-    const currentName = resolveRegistryTargetName(ctx, document.getElementById('bs-bt-register-name')?.value || '');
-    if (registryInferenceResultName === currentName) return;
-    registryBreedingInferenceDraft = null;
-    setBreedingInferenceEditor('尚未执行繁育推演。直接注册不会生成繁育心理人设。');
-    setBreedingInferenceTarget('');
-    setBreedingInferenceStatus('角色名已变更，先前的繁育推演结果已清除。');
+    handleRegisterNameChanged(ctx);
   });
   document.querySelectorAll('#bs-bt-encyclopedia-tabs [data-encyclopedia-tab]').forEach((node) => {
     node.addEventListener('click', () => {
@@ -16033,95 +16422,6 @@ async function ensureModal(ctx) {
   document.getElementById('bs-bt-wardrobe-prep-apply')?.addEventListener('click', () => applyWardrobePrep(ctx));
   document.getElementById('bs-bt-diary-generate')?.addEventListener('click', () => generateRegistryDiary(ctx));
   document.getElementById('bs-bt-diary-apply')?.addEventListener('click', () => applyRegistryDiary(ctx));
-  document.getElementById('bs-bt-breeding-inference-run')?.addEventListener('click', async () => {
-    if (isRegistryOperationPending('inference')) {
-      globalThis.toastr?.info?.('[BS BioTracker] 繁育推演正在进行中，请等待完成');
-      return;
-    }
-    const values = { ...getRegisterFormValues(), customNotes: '', skillPrompt: '' };
-    if (!values.targetName) {
-      setBreedingInferenceStatus('请先输入要推演的角色名。', true);
-      globalThis.toastr?.warning?.('[BS BioTracker] 请先输入角色名');
-      return;
-    }
-    readSettingsFromForm(ctx);
-    // 先清掉上一次的结果：推演失败时只会更新状态栏，编辑器若留着旧内容，
-    // 看起来就像「推演 B 却返回了 A 的 JSON」。
-    registryBreedingInferenceDraft = null;
-    registryInferenceResultName = '';
-    setBreedingInferenceEditor(`正在推演 ${values.targetName}...`);
-    setBreedingInferenceTarget(values.targetName);
-    beginRegistryOperation('inference', `正在推演 ${values.targetName} 的繁育心理...`);
-    try {
-      const result = await runRegistryBreedingInference(ctx, values);
-      registryBreedingInferenceDraft = {
-        ...values,
-        chatKey: getChatKey(ctx),
-        result,
-      };
-      registryInferenceResultName = values.targetName;
-      setBreedingInferenceEditor(formatBreedingInferencePreview(result));
-      setBreedingInferenceStatus('推演完成。可以直接在上方 JSON 文本框微调，再注册或套用。');
-      globalThis.toastr?.success?.(`[BS BioTracker] 已完成 ${values.targetName} 的繁育推演`);
-    } catch (error) {
-      registryBreedingInferenceDraft = null;
-      console.error('[BS BioTracker] runRegistryBreedingInference failed', error);
-      const message = String(error?.message || error);
-      // 失败后编辑器要回到空态，不能留下任何看似「本次结果」的内容
-      setBreedingInferenceEditor('尚未执行繁育推演。直接注册不会生成繁育心理人设。');
-      setBreedingInferenceTarget('');
-      setBreedingInferenceStatus(message, true);
-      toastOperationFailure(error);
-    } finally {
-      endRegistryOperation('inference');
-    }
-  });
-  document.getElementById('bs-bt-breeding-inference-apply')?.addEventListener('click', () => {
-    const values = { ...getRegisterFormValues(), customNotes: '', skillPrompt: '' };
-    let breedingInference = null;
-    try {
-      breedingInference = getApplicableBreedingInferenceDraft(values);
-    } catch (error) {
-      const message = String(error?.message || error);
-      setBreedingInferenceStatus(message, true);
-      globalThis.toastr?.error?.(message, '[BS BioTracker]');
-      return;
-    }
-    if (!values.targetName) {
-      setBreedingInferenceStatus('请先输入要套用推演的角色名。', true);
-      globalThis.toastr?.warning?.('[BS BioTracker] 请先输入角色名');
-      return;
-    }
-    if (!breedingInference) {
-      setBreedingInferenceStatus('没有可套用的繁育推演，或当前角色名／种族／额外推演提示已和推演时不同。', true);
-      globalThis.toastr?.warning?.('[BS BioTracker] 请先为当前输入执行繁育推演');
-      return;
-    }
-    const settings = getSettings(ctx);
-    const chatState = getChatState(ctx, settings);
-    if (!chatState.characters?.[values.targetName]) {
-      setBreedingInferenceStatus(`尚未找到已注册角色：${values.targetName}。若这是新角色，请切到“注册”分頁按“注册当前角色”；注册会自动套用这份推演。`, true);
-      setRegisterTab('registry');
-      globalThis.toastr?.info?.('[BS BioTracker] 新角色请用注册分頁套用推演');
-      return;
-    }
-    try {
-      const character = applyRegistryBreedingInference(ctx, {
-        targetName: values.targetName,
-        breedingInference,
-      });
-      renderStatusPanel(ctx);
-      renderFullStatePage(ctx);
-      updateMainFlowPrompt(ctx);
-      setBreedingInferenceStatus(`已套用到：${character.name}`);
-      globalThis.toastr?.success?.(`[BS BioTracker] 已套用 ${character.name} 的繁育推演`);
-    } catch (error) {
-      console.error('[BS BioTracker] applyRegistryBreedingInference failed', error);
-      const message = String(error?.message || error);
-      setBreedingInferenceStatus(message, true);
-      globalThis.toastr?.error?.(message, '[BS BioTracker]');
-    }
-  });
   // 勾了才展开该项的设定，收起来时六项就只是一份可读的清单
   document.querySelector('.bs-bt-special-fetus')?.addEventListener('change', (event) => {
     const toggle = event.target;
@@ -16132,106 +16432,375 @@ async function ensureModal(ctx) {
     if (body) body.hidden = !toggle.checked;
     if (toggle.checked) body?.querySelector('input')?.focus();
   });
+
+  const applySharedPostRegisterOverrides = (chatState, name, sharedPayload, { isSupplemental = false, preservedShared = null } = {}) => {
+    const identity = resolvePersonIdentity(chatState, name);
+    if (!identity.canonicalKind) return;
+    if (preservedShared && identity.hasEgg && identity.character?.profile) {
+      // 精方补登卵方：保留原有共用体态、心情开关、常驻心情、衣柜、日记与认知纪录
+      const base = identity.character.profile.base;
+      for (const key of ['physique', 'frame', 'muscle', 'build', 'bust', 'hip', 'bodyChangedAtMinute']) {
+        if (preservedShared.body[key] !== undefined && preservedShared.body[key] !== null) base[key] = preservedShared.body[key];
+      }
+      if (preservedShared.display) identity.character.profile.display = preservedShared.display;
+      if (preservedShared.wardrobe) identity.character.profile.wardrobe = preservedShared.wardrobe;
+      if (preservedShared.outfit) identity.character.profile.outfit = preservedShared.outfit;
+      if (Array.isArray(preservedShared.diary) && preservedShared.diary.length) identity.character.profile.diary = preservedShared.diary;
+      if (Array.isArray(preservedShared.cognitionRecords) && preservedShared.cognitionRecords.length) identity.character.profile.cognitionRecords = preservedShared.cognitionRecords;
+      if (preservedShared.psychology) identity.character.profile.psychology = preservedShared.psychology;
+      if (preservedShared.immune && typeof preservedShared.immune.metabolism === 'boolean') {
+        identity.character.profile.immune = { ...(identity.character.profile.immune || {}), metabolism: preservedShared.immune.metabolism };
+      }
+      return;
+    }
+    if (isSupplemental) return;
+    if (sharedPayload.bodyOverrides) {
+      writeSharedBodyBaseline(chatState, name, sharedPayload.bodyOverrides);
+    }
+    setCharacterMoodEnabled(chatState, name, sharedPayload.moodEnabled);
+    if (sharedPayload.normalMoodOverrides) {
+      const targetHolder = identity.hasEgg
+        ? identity.character.profile
+        : (identity.sire.profile = identity.sire.profile && typeof identity.sire.profile === 'object' ? identity.sire.profile : {});
+      targetHolder.psychology = targetHolder.psychology && typeof targetHolder.psychology === 'object' ? targetHolder.psychology : {};
+      targetHolder.psychology.version = 183;
+      targetHolder.psychology.constant = {
+        ...(targetHolder.psychology.constant || {}),
+        ...sharedPayload.normalMoodOverrides,
+      };
+    }
+  };
+
   const registerFromForm = async ({ bundle = false, bodyOnly = false } = {}) => {
-    // 注册没有节流会重复发送：小手机关掉再打开时按钮看似可点，实际上上一轮还在跑
     if (isRegistryOperationPending('register') || isRegistryOperationPending('registerBundle')) {
       globalThis.toastr?.info?.('[BS BioTracker] 注册请求正在进行中，请等待完成');
       return;
     }
-    const { targetName, declaredRace, customNotes, initialCognitionRecords, sourceChild, specialFetus, useGestationModifier, gestationModifierMultiplier, gestationTargetDays, laborSpeedMultiplier, needSpeedMultiplier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides } = getRegisterFormValues();
-    if (specialFetus?.error) {
-      setRegisterStatus(specialFetus.error, true);
-      globalThis.toastr?.warning?.(specialFetus.error, '[BS BioTracker]');
+    const formValues = getRegisterFormValues(ctx);
+    const currentChatState = getChatState(ctx, getSettings(ctx));
+    const validation = validateAndBuildRegisterPayload(formValues, { chatState: currentChatState, ctx });
+    if (!validation.ok) {
+      setRegisterStatus(validation.error, true);
+      globalThis.toastr?.warning?.(validation.error, '[BS BioTracker]');
       return;
     }
-    const specialFetusRequest = specialFetus?.request || null;
-    if (!targetName) {
-      setRegisterStatus('请先输入要注册的角色名。', true);
-      globalThis.toastr?.warning?.('[BS BioTracker] 请先输入角色名');
-      return;
-    }
-    readSettingsFromForm(ctx);
-    let breedingInference = null;
-    try {
-      const breedingInferencePrompt = String(document.getElementById('bs-bt-breeding-inference-prompt')?.value || '').trim();
-      breedingInference = getApplicableBreedingInferenceDraft({ ...getRegisterFormValues(), targetName, declaredRace, customNotes: '', breedingInferencePrompt });
-    } catch (error) {
-      const message = String(error?.message || error);
-      setRegisterStatus(message, true);
-      globalThis.toastr?.error?.(message, '[BS BioTracker]');
-      return;
-    }
-    if (bodyOnly && !getChatState(ctx, getSettings(ctx))?.characters?.[targetName]?.initialized) {
+    const { role, mode, shared, egg, sire } = validation.payload;
+    const targetName = shared.targetName;
+    if (bodyOnly && !currentChatState?.characters?.[targetName]?.initialized) {
       setRegisterStatus(`「只补身材」需要已注册的角色：${targetName}`, true);
       return;
     }
-    const busyMessage = bodyOnly ? `正在补 ${targetName} 的身材..` : `${breedingInference ? `正在使用繁育推演注册 ${targetName}` : `正在注册 ${targetName}`}${bundle ? `（含${getRegisterBundleParts().map((part) => part.label).join('、')}）` : ''}...`;
-    if (bundle) beginRegistryOperation('registerBundle', busyMessage);
-    else beginRegistryOperation('register', busyMessage);
-    // 一次注册：着衣页的细则、日记页的写作规则与日期、技能页的额外提示随同这次请求送出
-    const bundleOptions = bundle ? {
-      outfitPrompt: String(document.getElementById('bs-bt-register-outfit-prompt')?.value || '').trim(),
-      diaryWritingPrompt: String(document.getElementById('bs-bt-diary-writing-prompt')?.value || '').trim(),
-      requestedDate: String(document.getElementById('bs-bt-diary-date')?.value || '').trim(),
-      skillPrompt: String(document.getElementById('bs-bt-register-skill-prompt')?.value || '').trim(),
-    } : null;
-    const bundleReport = {};
+    readSettingsFromForm(ctx);
+
+    // 优先走核心正式统一注册入口 runPersonRegistry（含卵方、精方、双身份与双向补登，整批验证与失败自动回滚）
+    if (!bodyOnly && CORE_INTEGRATION.personRegistry) {
+      const opKey = bundle ? 'registerBundle' : 'register';
+      const identityArg = mode === 'supplement-sire' ? 'sire' : mode === 'supplement-egg' ? 'egg' : role;
+      const busyMessage = mode === 'supplement-sire'
+        ? `正在为 ${targetName} 补登精方身份...`
+        : mode === 'supplement-egg'
+          ? `正在为 ${targetName} 补登卵方身份...`
+          : role === 'sire'
+            ? `正在注册精方 ${targetName}...`
+            : role === 'dual'
+              ? `正在注册双身份角色 ${targetName}...`
+              : `正在注册 ${targetName}${bundle ? `（含${getRegisterBundleParts().map((part) => part.label).join('、')}）` : ''}...`;
+      beginRegistryOperation(opKey, busyMessage);
+      try {
+        const prefill = pendingSirePrefill?.name === targetName ? pendingSirePrefill : null;
+        const childSource = getSelectedRegisterChildSource(ctx);
+        const bundleOptions = bundle ? {
+          outfitPrompt: String(document.getElementById('bs-bt-register-outfit-prompt')?.value || '').trim(),
+          diaryWritingPrompt: String(document.getElementById('bs-bt-diary-writing-prompt')?.value || '').trim(),
+          requestedDate: String(document.getElementById('bs-bt-diary-date')?.value || '').trim(),
+          skillPrompt: String(document.getElementById('bs-bt-register-skill-prompt')?.value || '').trim(),
+        } : undefined;
+        const bundleReport = {};
+        const isSupplement = mode === 'supplement-sire' || mode === 'supplement-egg';
+        const person = await runPersonRegistryShared(ctx, {
+          identity: identityArg,
+          needSpeedMultiplier: shared.needSpeedMultiplier ?? null,
+          targetName,
+          declaredRace: shared.declaredRace,
+          customNotes: shared.customNotes,
+          ...(isSupplement ? {} : {
+            body: shared.bodyOverrides || undefined,
+            mood: {
+              enabled: shared.moodEnabled,
+              ...(shared.normalMoodOverrides ? { constant: shared.normalMoodOverrides } : {}),
+            },
+          }),
+          ...(egg ? {
+            egg: {
+              initialCognitionRecords: shared.initialCognitionRecords,
+              sourceChild: shared.sourceChild,
+              specialFetus: egg.specialFetus || null,
+              useGestationModifier: Boolean(egg.useGestationModifier),
+              sheathOffset: egg.sheathOffset ?? null,
+              outletLayout: egg.outletLayout ?? null,
+              pouch: shared.pouch,
+              spermStorage: egg.spermStorage ?? null,
+              eggQuality: egg.eggQuality ?? null,
+              birthday: shared.birthday,
+              ...(egg.useGestationModifier ? { gestationModifierMultiplier: egg.gestationModifierMultiplier, gestationTargetDays: egg.gestationTargetDays } : {}),
+              laborSpeedMultiplier: egg.laborSpeedMultiplier ?? null,
+            },
+          } : {}),
+          ...(sire ? {
+            sire: {
+              ...(!isSupplement && identityArg === 'sire' && typeof shared.pouch === 'boolean' ? { pouch: shared.pouch } : {}),
+              ...(sire.spermQuality != null ? { spermQuality: sire.spermQuality } : {}),
+              ...(sire.swordOffset != null ? { swordOffset: sire.swordOffset } : {}),
+              ...(sire.semenVolume != null ? { semenVolume: sire.semenVolume } : {}),
+              ...(prefill ? { prefill } : {}),
+              ...(childSource ? { sourceChild: { motherName: childSource.motherName, childIndex: childSource.childIndex } } : {}),
+              ...(shared.birthday ? { birthday: shared.birthday } : {}),
+            },
+          } : {}),
+          ...(bundleOptions ? { bundle: bundleOptions, bundleReport } : {}),
+        });
+        pendingSirePrefill = null;
+        registerDraftStore.clearPerson(getChatKey(ctx), person?.name || targetName);
+        resetPoller(ctx, trackerDeps);
+        renderStatusPanel(ctx);
+        renderFullStatePage(ctx);
+        renderSkillCatalogPage(ctx);
+        renderRegisterChildSourceOptions(ctx);
+        syncRegisterModeBanner(ctx);
+        updateMainFlowPrompt(ctx);
+        const resolvedName = person?.name || targetName;
+        const missingSpecial = person?.character ? describeMissingSpecialFetus(egg?.specialFetus || null, person.character) : '';
+        const bundleNote = bundle ? describeRegistryBundle(ctx, resolvedName, bundleReport) : '';
+        const followupPages = getRegisterBundleParts().map((part) => part.page);
+        setRegisterStatus([
+          mode === 'supplement-sire' ? `已为 ${resolvedName} 补登精方身份，原有共用资料、衣柜、日记与心情均已保留。`
+            : mode === 'supplement-egg' ? `已为 ${resolvedName} 补登卵方身份，既有共用资料已保留。`
+              : role === 'sire' ? `精方注册完成：${resolvedName}。`
+                : role === 'dual' ? `双身份注册完成：${resolvedName}。`
+                  : `注册完成：${resolvedName}。`,
+          bundleNote || (mode !== 'supplement-sire' && followupPages.length ? `可到${followupPages.join('、')}继续设定。` : ''),
+          missingSpecial,
+        ].filter(Boolean).join(' '));
+        globalThis.toastr?.success?.(`[BS BioTracker] 已完成 ${resolvedName} 的注册`);
+      } catch (error) {
+        console.error('[BS BioTracker] registerFromForm failed', error);
+        const message = String(error?.message || error);
+        setRegisterStatus(message, true);
+        toastOperationFailure(error);
+      } finally {
+        endRegistryOperation(opKey);
+      }
+      return;
+    }
+
+    // 以下为独立 UI 分支未合入核心 runPersonRegistry 时的兼容路径（或 bodyOnly）
+    // 卵方补登精方：不重跑卵方或重建共用资料，只新增精方一侧
+    if (mode === 'supplement-sire' && sire) {
+      const herBase = currentChatState.characters[targetName]?.profile?.base || {};
+      const previous = getSireRecord(currentChatState, targetName);
+      const result = upsertSireRecord(currentChatState, targetName, {
+        spermQuality: sire.spermQuality ?? previous?.spermQuality ?? 1,
+        swordOffset: sire.swordOffset ?? previous?.swordOffset ?? 0,
+        semenVolume: sire.semenVolume ?? previous?.semenVolume ?? 1,
+        ...(previous ? {} : getRaceSwordSuggestion(herBase.race || '人类', herBase.bloodline || null, herBase)),
+      });
+      if (!result.applied) {
+        setRegisterStatus(result.message, true);
+        return;
+      }
+      recordChatStateSnapshot(ctx, currentChatState, { reason: 'registry_supplement_sire' });
+      saveSettings(ctx);
+      resetPoller(ctx, trackerDeps);
+      renderStatusPanel(ctx);
+      renderFullStatePage(ctx);
+      renderRegisterChildSourceOptions(ctx);
+      syncRegisterModeBanner(ctx);
+      updateMainFlowPrompt(ctx);
+      setRegisterStatus(`已为 ${targetName} 补登精方身份，原有共用资料、衣柜、日记与心情均已保留。`);
+      globalThis.toastr?.success?.(`[BS BioTracker] 已为 ${targetName} 补登精方身份`);
+      return;
+    }
+
+    const opKey = bundle ? 'registerBundle' : 'register';
+    const busyMessage = bodyOnly
+      ? `正在补 ${targetName} 的身材...`
+      : mode === 'supplement-egg'
+        ? `正在为 ${targetName} 补登卵方身份...`
+        : role === 'sire'
+          ? `正在注册精方 ${targetName}...`
+          : role === 'dual'
+            ? `正在注册双身份角色 ${targetName}...`
+            : `正在注册 ${targetName}${bundle ? `（含${getRegisterBundleParts().map((part) => part.label).join('、')}）` : ''}...`;
+    beginRegistryOperation(opKey, busyMessage);
+
+    // 若为精方补登卵方，先拍下原有共用资料（优先读 sire.profile，兼容平面栏位），防止补登过程覆盖既有体态/日记/心情/衣柜
+    const existingSireBefore = mode === 'supplement-egg' ? structuredClone(getSireRecord(currentChatState, targetName)) : null;
+    const existingSireProfile = existingSireBefore?.profile && typeof existingSireBefore.profile === 'object' ? existingSireBefore.profile : existingSireBefore;
+    const existingSireBase = existingSireProfile?.base && typeof existingSireProfile.base === 'object' ? existingSireProfile.base : existingSireBefore;
+    const preservedShared = existingSireBefore
+      ? {
+        body: {
+          physique: existingSireBase?.physique ?? existingSireBefore.physique,
+          frame: existingSireBase?.frame ?? existingSireBefore.frame,
+          muscle: existingSireBase?.muscle ?? existingSireBefore.muscle,
+          build: existingSireBase?.build ?? existingSireBefore.build,
+          bust: existingSireBase?.bust ?? existingSireBefore.bust,
+          hip: existingSireBase?.hip ?? existingSireBefore.hip,
+          bodyChangedAtMinute: existingSireBase?.bodyChangedAtMinute ?? existingSireBefore.bodyChangedAtMinute,
+        },
+        display: existingSireProfile?.display ?? existingSireBefore.display,
+        wardrobe: existingSireProfile?.wardrobe ?? existingSireBefore.wardrobe,
+        outfit: existingSireProfile?.outfit ?? existingSireBefore.outfit,
+        diary: existingSireProfile?.diary ?? existingSireBefore.diary,
+        cognitionRecords: existingSireProfile?.cognitionRecords ?? existingSireBefore.cognitionRecords,
+        psychology: existingSireProfile?.psychology ?? existingSireBefore.psychology,
+        immune: existingSireProfile?.immune ?? existingSireBefore.immune,
+      }
+      : null;
+
+    const hadEggBefore = Boolean(currentChatState?.characters?.[targetName]);
     try {
+      if (role === 'sire' && sire && !egg) {
+        const prefill = pendingSirePrefill?.name === targetName ? pendingSirePrefill : null;
+        const childSource = getSelectedRegisterChildSource(ctx);
+        if (childSource?.child?.registeredAs) {
+          throw new Error(`这个孩子已经注册为 ${childSource.child.registeredAs}。`);
+        }
+        const extracted = await runRegistrySireExtraction(ctx, {
+          targetName,
+          declaredRace: shared.declaredRace,
+          userInstruction: shared.customNotes,
+          prefill,
+          sourceChild: childSource ? { motherName: childSource.motherName, childIndex: childSource.childIndex } : null,
+          birthday: shared.birthday,
+        });
+        const latest = getChatState(ctx, getSettings(ctx));
+        const current = getSireRecord(latest, targetName);
+        const result = upsertSireRecord(latest, targetName, {
+          race: shared.declaredRace,
+          age: extracted.age ?? current?.age ?? prefill?.age ?? null,
+          bodySize: extracted.bodySize ?? current?.bodySize ?? prefill?.bodySize ?? null,
+          spermQuality: sire.spermQuality ?? extracted.spermQuality ?? current?.spermQuality ?? 1,
+          swordOffset: sire.swordOffset ?? extracted.swordOffset ?? current?.swordOffset ?? 0,
+          semenVolume: sire.semenVolume ?? extracted.semenVolume ?? current?.semenVolume ?? 1,
+          ...(current ? {} : getRaceSwordSuggestion(shared.declaredRace)),
+          ...(extracted.sword || {}),
+          isHere: extracted.isHere,
+          ...(current?.virginity === undefined || (current.virginity === FIRST_PARTNER_UNKNOWN && extracted.virginity) ? { virginity: extracted.virginity } : {}),
+          ...(current?.latestSexPartner ? {} : { latestSexPartner: extracted.latestSexPartner }),
+          ...(current?.emotionalMates ? {} : { emotionalMates: extracted.emotionalMates }),
+          ...(current?.marriageMates ? {} : { marriageMates: extracted.marriageMates }),
+          ...(extracted.talents !== null ? { talents: extracted.talents } : {}),
+          ...(extracted.skills !== null && extracted.skills !== undefined ? { skills: extracted.skills } : {}),
+          descriptions: extracted.descriptions.length > 0
+            ? extracted.descriptions
+            : (current?.descriptions?.normalDescription || []).map((entry) => ({ name: entry.name, value: entry.value })),
+        });
+        if (!result.applied) throw new Error(result.message || '精方建档失败');
+        applySharedPostRegisterOverrides(latest, targetName, shared);
+        if (childSource) {
+          applyRegistryChildToSire(latest, targetName, { motherName: childSource.motherName, childIndex: childSource.childIndex });
+        }
+        pendingSirePrefill = null;
+        registerDraftStore.clearPerson(getChatKey(ctx), targetName);
+        recordChatStateSnapshot(ctx, latest, { reason: 'registry_sire' });
+        saveSettings(ctx);
+        resetPoller(ctx, trackerDeps);
+        renderStatusPanel(ctx);
+        renderFullStatePage(ctx);
+        renderSkillCatalogPage(ctx);
+        renderRegisterChildSourceOptions(ctx);
+        syncRegisterModeBanner(ctx);
+        updateMainFlowPrompt(ctx);
+        setRegisterStatus(`精方注册完成：${targetName}。`);
+        globalThis.toastr?.success?.(`[BS BioTracker] 已注册精方 ${targetName}`);
+        return;
+      }
+
+      // 卵方或双身份注册
+      const bundleOptions = bundle ? {
+        outfitPrompt: String(document.getElementById('bs-bt-register-outfit-prompt')?.value || '').trim(),
+        diaryWritingPrompt: String(document.getElementById('bs-bt-diary-writing-prompt')?.value || '').trim(),
+        requestedDate: String(document.getElementById('bs-bt-diary-date')?.value || '').trim(),
+        skillPrompt: String(document.getElementById('bs-bt-register-skill-prompt')?.value || '').trim(),
+      } : null;
+      const bundleReport = {};
       const character = await runRegistry(ctx, {
-        targetName, customNotes, initialCognitionRecords, declaredRace, breedingInference, sourceChild, specialFetus: specialFetusRequest, useGestationModifier, sheathOffset, outletLayout, pouch, spermStorage, eggQuality, birthday, bodyOverrides, bodyOnly,
-        ...(useGestationModifier ? { gestationModifierMultiplier, gestationTargetDays } : {}),
-        laborSpeedMultiplier, needSpeedMultiplier,
+        targetName,
+        customNotes: shared.customNotes,
+        initialCognitionRecords: shared.initialCognitionRecords,
+        declaredRace: shared.declaredRace,
+        sourceChild: shared.sourceChild,
+        specialFetus: egg?.specialFetus || null,
+        useGestationModifier: Boolean(egg?.useGestationModifier),
+        sheathOffset: egg?.sheathOffset ?? null,
+        outletLayout: egg?.outletLayout ?? null,
+        pouch: shared.pouch,
+        spermStorage: egg?.spermStorage ?? null,
+        eggQuality: egg?.eggQuality ?? null,
+        birthday: shared.birthday,
+        bodyOverrides: shared.bodyOverrides,
+        bodyOnly,
+        ...(egg?.useGestationModifier ? { gestationModifierMultiplier: egg.gestationModifierMultiplier, gestationTargetDays: egg.gestationTargetDays } : {}),
+        laborSpeedMultiplier: egg?.laborSpeedMultiplier ?? null,
+        needSpeedMultiplier: shared.needSpeedMultiplier ?? null,
         ...(bundleOptions ? { bundle: bundleOptions, bundleReport } : {}),
       });
+      const latest = getChatState(ctx, getSettings(ctx));
+      applySharedPostRegisterOverrides(latest, character.name, shared, {
+        isSupplemental: mode === 'supplement-egg',
+        preservedShared,
+      });
+
+      if (role === 'dual' && sire) {
+        const herBase = latest.characters[character.name]?.profile?.base || {};
+        const previousSire = getSireRecord(latest, character.name);
+        const sireRes = upsertSireRecord(latest, character.name, {
+          spermQuality: sire.spermQuality ?? previousSire?.spermQuality ?? 1,
+          swordOffset: sire.swordOffset ?? previousSire?.swordOffset ?? 0,
+          semenVolume: sire.semenVolume ?? previousSire?.semenVolume ?? 1,
+          ...(previousSire ? {} : getRaceSwordSuggestion(herBase.race || '人类', herBase.bloodline || null, herBase)),
+        });
+        if (!sireRes.applied) {
+          // 双身份原子回滚：若精方建档失败且卵方是本次新建的，清除卵方避免只建一半
+          if (!hadEggBefore) delete latest.characters[character.name];
+          throw new Error(sireRes.message || '双身份精方侧建档失败，已回滚');
+        }
+      }
+      saveSettings(ctx);
+      registerDraftStore.clearPerson(getChatKey(ctx), character.name);
       renderStatusPanel(ctx);
       renderFullStatePage(ctx);
       renderSkillCatalogPage(ctx);
       renderRegisterChildSourceOptions(ctx);
+      syncRegisterModeBanner(ctx);
       updateMainFlowPrompt(ctx);
-      // 角色已经注册进去了，这份推演草稿才算用完，可以清空
-      clearBreedingInferenceDraftFor(character.name);
-      // 勾了特殊来历却没产生妊娠时要讲出来：默默当成功，玩家会以为设定生效了
-      const missingSpecial = describeMissingSpecialFetus(specialFetusRequest, character);
+      const missingSpecial = describeMissingSpecialFetus(egg?.specialFetus || null, character);
       const bundleNote = bundle ? describeRegistryBundle(ctx, character.name, bundleReport) : '';
       const followupPages = getRegisterBundleParts().map((part) => part.page);
       setRegisterStatus([
         bodyOnly ? `身材已更新：${character.name}。`
-          : breedingInference
-            ? `注册完成：${character.name}（已套用繁育推演）。`
-            : `注册完成：${character.name}。`,
+          : mode === 'supplement-egg' ? `已为 ${character.name} 补登卵方身份，既有共用资料已保留。`
+            : role === 'dual' ? `双身份注册完成：${character.name}。`
+              : `注册完成：${character.name}。`,
         bundleNote || (followupPages.length ? `可到${followupPages.join('、')}继续设定。` : ''),
         missingSpecial,
       ].filter(Boolean).join(' '));
       globalThis.toastr?.success?.(`[BS BioTracker] 已注册 ${character.name}`);
     } catch (error) {
-      console.error('[BS BioTracker] runRegistry failed', error);
+      console.error('[BS BioTracker] registerFromForm failed', error);
       const message = String(error?.message || error);
       setRegisterStatus(message, true);
       toastOperationFailure(error);
     } finally {
-      if (bundle) endRegistryOperation('registerBundle');
-      else endRegistryOperation('register');
+      endRegistryOperation(opKey);
     }
   };
   document.getElementById('bs-bt-register-run')?.addEventListener('click', () => registerFromForm());
   document.getElementById('bs-bt-register-run-bundle')?.addEventListener('click', () => registerFromForm({ bundle: true }));
   document.getElementById('bs-bt-register-run-body')?.addEventListener('click', () => registerFromForm({ bodyOnly: true }));
-  document.getElementById('bs-bt-sire-select')?.addEventListener('change', (event) => {
-    loadSireIntoForm(ctx, String(event.target?.value || ''));
-    setSireStatus('');
-  });
-  document.getElementById('bs-bt-sire-register')?.addEventListener('click', () => registerSireFromForm(ctx));
   document.getElementById('bs-bt-library-import')?.addEventListener('click', () => importFromLibrary(ctx));
   document.getElementById('bs-bt-library-delete')?.addEventListener('click', () => deleteFromLibrary(ctx));
-  // 名字改成已注册卵方时马上锁住精方栏位；只在精方分页作用，卵方注册不受影响
-  document.getElementById('bs-bt-register-name')?.addEventListener('input', () => {
-    if (!document.querySelector('[data-register-page="sire"]')?.hidden) {
-      syncSireControlsToName(ctx);
-      syncSireFutaLock(ctx);
-    }
-  });
-  document.querySelector('#bs-bt-register-tabs [data-register-tab="sire"]')?.addEventListener('click', () => syncSireFutaLock(ctx));
-  document.getElementById('bs-bt-sire-delete')?.addEventListener('click', () => deleteSelectedSire(ctx));
   document.querySelector('#bs-bt-view-register .bs-bt-race-picker-wrap')?.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;

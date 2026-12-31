@@ -15,15 +15,20 @@
 </head>
 <body>
 <div id="harness-info">
-  <b>BioTracker UI Harness</b>（mock 宿主，非真实 SillyTavern；含 1.7.6／1.8.0／1.8.2 新增 199 族、四维衣着与孵蛋巢穴样本）。点击右下角悬浮球打开手机面板。使用者：旅人。
+  <b>BioTracker UI Harness</b>（mock 宿主，非真实 SillyTavern；含 1.7.6／1.8.0／1.8.2／1.8.3 双体格连续骨架、肌肉量、共用四页注册、精卵统一五页只读追踪、双雷达心情与共用外观预览样本）。点击右下角悬浮球打开手机面板。使用者：旅人。
   <div id="harness-links">
+    <a href="/tests/ui-harness.html?sire=霜华&tab=description">1.8.3 女体格纯精方（霜华）</a>
+    <a href="/tests/ui-harness.html?sire=凯&appearance=1">1.8.3 男体格高肌外观预览（凯）</a>
+    <a href="/tests/ui-harness.html?char=汐&tab=description">1.8.3 男体格男孕（汐）</a>
+    <a href="/tests/ui-harness.html?char=月衡&tab=diary">1.8.3 双身份双雷达心情（月衡）</a>
+    <a href="/tests/ui-harness.html?view=register">1.8.3 共用四页注册</a>
     <a href="/previews/belly-race-surface-preview.html">180 族孕肚／外阴／子宫三图预览</a>
     <a href="/previews/races-180/index.html">180 族图标总览</a>
     <a href="/tests/ui-harness.html?lineage=1">族谱多血统模式</a>
     <a href="/tests/ui-harness.html?realistic=1">写实世界模式</a>
     <a href="/tests/ui-harness.html?progress=1">阶段进度矩阵</a>
   </div>
-  <details id="harness-roster"><summary>种子角色（一人一个主题，含 1.7.6／1.8.0／1.8.2 样本，展开查看）</summary><ul id="harness-roster-list"></ul></details>
+  <details id="harness-roster"><summary>种子角色（一人一个主题，含 1.7.6／1.8.0／1.8.2／1.8.3 样本，展开查看）</summary><ul id="harness-roster-list"></ul></details>
   <div id="harness-anim" style="margin-top:6px">动画台：
     <select id="harness-anim-who"></select>
     <select id="harness-anim-cue"></select>
@@ -124,7 +129,7 @@
   ];
   const whoSelect = document.getElementById('harness-anim-who');
   const cueSelect = document.getElementById('harness-anim-cue');
-  for (const name of Object.keys(ROSTER_NOTES)) whoSelect.add(new Option(name, name));
+  for (const name of Object.keys(chatState.characters || {})) whoSelect.add(new Option(name, name));
   for (const [type, label] of ANIM_CUES) cueSelect.add(new Option(label, type));
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   document.querySelectorAll('#harness-anim [data-anim-tab]').forEach((button) => button.addEventListener('click', async () => {
@@ -226,15 +231,26 @@
   // 启动后自动打开手机面板：悬浮球初始隐藏且只认 pointer 事件，这里合成一次点击。
   const qs = harnessQs;
   const openTargetChar = async () => {
-    const targetChar = qs.get('char');
+    const targetView = qs.get('view');
+    if (targetView) {
+      document.querySelector(`#bs-biotracker-settings [data-nav-view="${targetView}"]`)?.click();
+      return;
+    }
+    const targetName = qs.get('sire') || qs.get('char');
     const targetTab = qs.get('tab');
-    if (!targetChar) return;
+    const openAppearance = qs.get('appearance') === '1';
+    if (!targetName) return;
     document.querySelector('#bs-biotracker-settings [data-nav-view="track-list"]')?.click();
     await sleep(120);
     [...document.querySelectorAll('.bs-bt-track-character-button')]
-      .find((node) => node.querySelector('.bs-bt-track-character-name')?.textContent === targetChar)?.click();
-    if (targetTab) {
-      await sleep(120);
+      .find((node) => node.querySelector('.bs-bt-track-character-name')?.textContent === targetName)?.click();
+    if (openAppearance) {
+      await sleep(160);
+      document.querySelector('#bs-bt-track-content [data-character-full-state], #bs-bt-track-content [data-sire-full-state]')?.click();
+      await sleep(160);
+      document.querySelector('#bs-bt-full-state-tabs [data-full-state-tab="appearance"]')?.click();
+    } else if (targetTab) {
+      await sleep(140);
       document.querySelector(`#bs-bt-track-tabs .bs-bt-track-tab[data-track-tab="${targetTab}"]`)?.click();
     }
   };

@@ -8,7 +8,7 @@ import * as skillConfig from '../scripts/skill_config.js';
 import { getTrackerToolDefinitions, isFailedAutoRetryBlocked } from '../scripts/tracker.js';
 import { buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
 import { applyToolCall } from '../scripts/tools.js';
-import { applyInitialSkillTalentConfig, applyRegistryChildInheritance, applyRegistrySkillSetup, buildRegistrySkillSystemPrompt, buildRegistrySystemPrompt, buildWardrobePrepSystemPrompt, normalizeBreedingInferenceResult, resolveRegistryChildSource } from '../scripts/registry.js';
+import { applyInitialSkillTalentConfig, applyRegistryChildInheritance, applyRegistrySkillSetup, buildRegistrySkillSystemPrompt, buildRegistrySystemPrompt, buildWardrobePrepSystemPrompt, resolveRegistryChildSource } from '../scripts/registry.js';
 
 function resetGlobals() {
   delete globalThis.__TAURITAVERN__;
@@ -465,14 +465,14 @@ test('wardrobe supplement stays small and uses semantic clothing fields', () => 
 test('psychology has no tool of its own: shifts ride on bsRecordExperience cognition', () => {
   const settings = { diaryRecentLimit: 0 };
   const tools = getTrackerToolDefinitions(settings, {
-    Alice: { profile: { psychology: { stageProfiles: { mens: { mastery: { 0: '自定义表现' } } } } } },
+    Alice: { profile: { psychology: { version: 183, enabled: true } } },
   });
   assert.equal(tools.some((tool) => tool.name === 'bsUpdatePsychology'), false);
   const record = tools.find((tool) => tool.name === 'bsRecordExperience');
   assert.ok(record.input_schema.properties.psychology.properties.acceptance);
 });
 
-test('tracker prompt omits psychology guidance when no breeding inference exists', () => {
+test('tracker prompt omits mood guidance when nobody has it enabled', () => {
   const prompt = buildTrackerSystemPrompt('', null, {
     diary_enabled: true,
     wardrobe_enabled: false,
@@ -482,7 +482,7 @@ test('tracker prompt omits psychology guidance when no breeding inference exists
   assert.equal(prompt.includes('bsUpdatePsychology'), false);
 });
 
-test('wardrobe is automatic while psychology still requires inferred stage profiles', () => {
+test('wardrobe is automatic while mood shifts require the switch', () => {
   const chatState = state.createEmptyChatState();
   chatState.characters.Alice = state.createDefaultFemaleState('Alice');
   assert.equal(applyToolCall(chatState, {
@@ -493,7 +493,8 @@ test('wardrobe is automatic while psychology still requires inferred stage profi
     name: 'bsRecordExperience',
     arguments: { female: 'Alice', action: 'cognition', time: '一日', method: 'perception', content: '她觉得自己越来越懂身体的节奏', psychology: { mastery: 'slight_increase' } },
   });
-  assert.match(result.message, /还没有推演繁育心理/);
+  assert.equal(result.applied, true);
+  assert.match(result.message, /繁育心情已关闭/);
   assert.equal(chatState.characters.Alice.profile.cognitionRecords.at(-1).psychology, undefined);
 });
 
@@ -509,14 +510,6 @@ test('the first description update can initialize a blank registered field', () 
   assert.deepEqual(chatState.characters.Alice.profile.descriptions.pregnantDescription, [{ name: '胎况', value: '已着床，等待后续观察', updatedAt: 0 }]);
 });
 
-test('breeding inference accepts psychology-wrapped stage profiles', () => {
-  const stageProfiles = { mens: { mastery: { 0: '自定义表现' } } };
-  const normalized = normalizeBreedingInferenceResult({
-    profile: { psychology: { mens: { mastery_value: 42 }, stageProfiles } },
-  });
-  assert.equal(normalized.mens.mastery_value, 42);
-  assert.equal(normalized.stageProfiles, stageProfiles);
-});
 
 test('registry prompt delegates diary writing to the dedicated diary flow', () => {
   const prompt = buildRegistrySystemPrompt({}, { includeBreedingPsychology: false });

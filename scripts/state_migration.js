@@ -2,7 +2,9 @@ import { adoptLegacyPouchCare } from './pouch_care.js';
 import { getPresetSkillBody } from './skill_config.js';
 import { normalizeFetalHealthFields } from './fetal_health.js';
 import { normalizeDisplay } from './display_colors.js';
-import { ensureBodyBaseFields } from './maternal_body.js';
+import { ensureBodyBaseFields, fillPhysiqueFields } from './maternal_body.js';
+import { normalizeGrowthMinute } from './growth_season.js';
+import { migratePsychology } from './mood_axes.js';
 import { normalizeExperience, psychologySide } from './reproductive.js';
 import { DESCRIPTION_FIELDS, normalizeDescriptionList } from './descriptions.js';
 import {
@@ -32,7 +34,7 @@ import { normalizeTransientOutfitItems, normalizeWardrobeItem } from './wardrobe
  * 聊天存档结构版本。1.0.0～1.0.5 的存档没有这个栏位，视为 1。
  * 升版时在这里加一段 v(n) → v(n+1) 的角色迁移，并让 CHAT_STATE_SCHEMA_VERSION 跟着加一。
  */
-export const CHAT_STATE_SCHEMA_VERSION = 28;
+export const CHAT_STATE_SCHEMA_VERSION = 29;
 
 /**
  * 1.0.6 之前的内置承载耐受。那时产后恢复天数除以承载耐受，
@@ -683,6 +685,20 @@ function migrateCharacterV27ToV28(character, { minutesPassed = 0 } = {}) {
   });
 }
 
+/**
+ * v28 → v29（1.8.3）：补体格、骨架、肌肉量（照体格预设，不看活力），季度成长一律当没用过；
+ * 心情换成新轴与开关。身材数值与旧的 bodyChangedAtAge 不动，也不拿来推算使用时间。
+ */
+function migrateCharacterV28ToV29(character, { minutesPassed = 0, userName = '' } = {}) {
+  const profile = character?.profile;
+  if (!profile || typeof profile !== 'object') return;
+  if (profile.base && typeof profile.base === 'object') {
+    fillPhysiqueFields(profile.base, 'female');
+    profile.base.bodyChangedAtMinute = normalizeGrowthMinute(profile.base.bodyChangedAtMinute);
+  }
+  profile.psychology = migratePsychology(profile, { name: character.name, userName, minutesPassed });
+}
+
 /** v16 → v17：技能图鉴里照名字对到内置预设的，补上适用身体（性器、子宫开发为卵方专属） */
 export function assignPresetSkillBodies(catalog) {
   if (!Array.isArray(catalog)) return;
@@ -718,6 +734,7 @@ const CHARACTER_MIGRATIONS = Object.freeze({
   25: migrateCharacterV25ToV26,
   26: migrateCharacterV26ToV27,
   27: migrateCharacterV27ToV28,
+  28: migrateCharacterV28ToV29,
 });
 
 export function getChatStateSchemaVersion(chatState) {

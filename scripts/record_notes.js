@@ -7,6 +7,7 @@ import { buildRecordNotesSystemPrompt } from './prompts/rules.js';
 import {
   COGNITION_METHOD_LABELS, RECORD_NOTES_MAX_CHARS, describeFetalEventChange, describeFetalEventKind, labelFetalEventTarget,
 } from './fetal_health.js';
+import { getSharedProfile, listSharedProfiles } from './person.js';
 import { isFetusKnownToCharacter } from './tools.js';
 
 const pendingOf = (summary) => (Array.isArray(summary?.pending) ? summary.pending : []);
@@ -61,15 +62,22 @@ function cleanNotes(value) {
  */
 export function applyRecordNotesResult(profile, payload, result) {
   const applied = [];
-  const settle = (summary, sent, notes, label) => {
+  const settle = (summary, sentPart, notes, label) => {
+    const folded = sentPart?.folded;
+    const sent = folded?.length || 0;
     if (!summary || !sent || notes === null) return;
+    // 过期的回包：等待期间旧要点已经换过，这份是照更旧的写的
+    if (String(summary.notes || '') !== String(sentPart.previous_notes || '')) return;
+    // 过期的回包：队伍最前面已经不是送出去的那几条，就不能清
+    const queue = pendingOf(summary);
+    if (folded.some((item, index) => queue[index]?.content !== item.content || queue[index]?.time !== item.time)) return;
     summary.notes = notes;
     summary.pending = pendingOf(summary).slice(sent);
     if (summary.pending.length === 0) delete summary.pending;
     applied.push(label);
   };
-  settle(profile?.pregnant?.fetalEventSummary, payload?.fetal_events?.folded?.length || 0, cleanNotes(result?.fetal_event_notes), 'fetal_events');
-  settle(profile?.cognitionSummary, payload?.cognition?.folded?.length || 0, cleanNotes(result?.cognition_notes), 'cognition');
+  settle(profile?.pregnant?.fetalEventSummary, payload?.fetal_events, cleanNotes(result?.fetal_event_notes), 'fetal_events');
+  settle(profile?.cognitionSummary, payload?.cognition, cleanNotes(result?.cognition_notes), 'cognition');
   // 孩子的孕期 log：只换掉这次送出去、模型也回了的那几个；没回的维持固定格式，下次再送
   const rewrites = Array.isArray(result?.birth_logs) ? result.birth_logs : [];
   for (const sent of Array.isArray(payload?.birth_logs) ? payload.birth_logs : []) {
@@ -87,13 +95,14 @@ export function applyRecordNotesResult(profile, payload, result) {
 /** isCurrent()：请求回来时聊天与楼层还是同一个，否则结果作废 */
 export async function summarizePendingRecords(settings, chatState, isCurrent = () => true) {
   const systemPrompt = buildRecordNotesSystemPrompt({ maxChars: RECORD_NOTES_MAX_CHARS });
-  for (const [name, character] of Object.entries(chatState?.characters || {})) {
-    const payload = buildRecordNotesPayload(name, character?.profile);
+  // 纯精方也有自己的认知堆（1.8.3）；双身份只列一次
+  for (const { name, profile: source } of listSharedProfiles(chatState)) {
+    const payload = buildRecordNotesPayload(name, source);
     if (!payload) continue;
     try {
       const result = await callOpenAICompatible(settings, payload, systemPrompt, { flow: 'notes' });
       if (!isCurrent()) return;
-      const profile = chatState.characters?.[name]?.profile;
+      const profile = getSharedProfile(chatState, name);
       if (profile) applyRecordNotesResult(profile, payload, result);
     } catch (error) {
       console.warn(`[BS BioTracker] ${name} 的纪录摘要整理失败，下次追踪再试`, error);

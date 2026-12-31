@@ -310,15 +310,19 @@ try {
   await sleep(800);
   results.S3 = await pageA.evaluate(`(async()=>{
     document.querySelectorAll('.bs-bt-apilog').forEach(n => n.remove());
-    const button = document.getElementById('bs-bt-open-api-log');
+    const button = document.getElementById('bs-bt-track-open-api-log');
     if (!button) return 'button missing';
     button.click(); await __p.wait(500);
     const close = document.querySelector('.bs-bt-apilog [data-apilog-close].menu_button');
     if (!close) return 'viewer not opened';
     const rect = close.getBoundingClientRect();
-    const inside = rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
-    document.querySelectorAll('.bs-bt-apilog').forEach(n => n.remove());
-    return { inside, top: Math.round(rect.top), bottom: Math.round(rect.bottom), viewport: [innerWidth, innerHeight] };
+    const dialog = close.closest('.bs-bt-apilog-dialog').getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const inside = rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth
+      && dialog.height > innerHeight / 2 && close.contains(hit);
+    if (inside) hit.click();
+    const closed = close.closest('.bs-bt-apilog').hidden;
+    return { inside: inside && closed, dialogHeight: dialog.height, closed, top: Math.round(rect.top), bottom: Math.round(rect.bottom), viewport: [innerWidth, innerHeight] };
   })()`);
   await pageA.rpc('Emulation.clearDeviceMetricsOverride');
 
@@ -331,7 +335,7 @@ try {
     D1: r1.dormant.length === 1 && r1.stage === '假孕期' && a1.dormant === 1,
     D2: a1.mainPromptLength > 0 && a1.mainPromptLeaks.length === 0 && a1.pageLeaks === 0 && a2.mainPromptLeaks.length === 0,
     D3: !!a1.calendarWakes?.熊人族 && results.ui.calendarDiapauseBox,
-    D4: r2.dormant === 0 && (r2.stage === '孕早期' || r2.stage === '假孕期') && a2.dormant === 0 && a2.stage === r2.stage,
+    D4: r2.dormant === 0 && (r2.stage === '孕早期' || (r2.stage === '胚前期' && a2.fetuses > 0) || r2.stage === '假孕期') && a2.dormant === 0 && a2.stage === r2.stage,
   };
   if (Object.values(results.verdict).some(v => v !== true)) process.exitCode = 1;
 

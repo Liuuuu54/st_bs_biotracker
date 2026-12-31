@@ -4,7 +4,7 @@
 
 ## 角色從哪裡來
 
-角色需先初始化／註冊；沒有已註冊角色時追蹤直接跳過。[runRegistry](../../scripts/registry.js)讀取指定目標、角色卡、世界書與既有資料，呼叫 API，再由 [applyRegistryResult](../../scripts/registry.js)寫入角色。目標名稱由呼叫端決定，不能靠模型輸出重新命名。技能初始化、心理推論、衣櫃準備、日記補建是註冊流程中各自的子流程；不是每次追蹤都重新初始化。相關入口見 [registry.js](../../scripts/prompts/rules.js)。
+角色需先初始化／註冊；沒有已註冊角色時追蹤直接跳過。[runRegistry](../../scripts/registry.js)讀取指定目標、角色卡、世界書與既有資料，呼叫 API，再由 [applyRegistryResult](../../scripts/registry.js)寫入角色。目標名稱由呼叫端決定，不能靠模型輸出重新命名。技能初始化、衣櫃準備、日記補建是註冊流程中各自的子流程；不是每次追蹤都重新初始化。相關入口見 [registry.js](../../scripts/prompts/rules.js)。
 
 每個聊天有獨立的 `chatState`，包含角色字典、累積時間、技能目錄、場景摘要、最後結果與快照。角色的 `profile` 再分成 `base`、`pregnant`、`experience`、`psychology`、`bio`、`metabolism`、`wardrobe` 等區塊；另有 `runtime` 儲存時間零頭與生理原值。[預設結構](../../scripts/state.js)中的角色字典使用無原型物件，避免特殊角色名碰到 JavaScript 內建屬性。
 
@@ -40,7 +40,7 @@
 | 生殖與分娩 | `bsAddSperm`、`bsDrainSperm`、`bsImplantEmbryo`、`bsAbortion`、`bsChildbirth`、`bsIncubateEgg`、`bsAssistFetalPosition`、`bsFetalEvent`（`treatment`／`eggTransition` 等）、`bsReproductiveCare`（含 `target=policy` 產前護理方針）、`bsReproductiveExam`、`bsWombReturn` |
 | 記錄與描述 | `bsWriteDiary`、`bsRecordExperience`（`cognition` 含 `belief` 與 `psychology`、關係、`child`、`claim`、`companion`）、`bsSetDescription` |
 | 技能與衣物 | `bsTrainSkill`（含 `define` 登記新技能）、`bsAddWardrobeItem`、`bsChangeOutfit`（含 `discardItemIds` 刪衣物） |
-| 測試／診斷 | `bsDebugInjectPregnancy`、`bsDebugClearContainers`、`bsDebugSetGestationModifier`、`bsDebugFetalActivity`、`bsDebugSetProdromal`、`bsDebugSetFetalPosition` |
+| 測試／診斷 | `bsDebugInjectPregnancy`、`bsDebugClearContainers`、`bsDebugSetGestationModifier`、`bsDebugSetProdromal`、`bsDebugSetFetalPosition`、`bsDebugSetGestationFluid`、`bsDebugSetAfterbirth` |
 
 實際支援的名稱以[分派器](../../scripts/tools.js)為準；可送給追蹤模型的清單還會依設定及角色狀態過濾，見 [getTrackerToolDefinitions](../../scripts/tracker.js)。
 
@@ -69,6 +69,7 @@
 - 待孵蛋的進度保存在產下者的 `profile.hatchingEggs`。追蹤用 `hatchingEggList` 提供可操作的蛋與待保育成員，代孵者不另存一份。失去的成員進 `profile.lostEggs`。[體外孵蛋](pregnancy-and-labor.md#體外孵蛋)
 - 袋內育幼存在孩子自己的 `pouchCare`：出生分鐘、離袋天數、生母、現任照護者與各人累計。代育者不另存一份。可移交的幼體列在追蹤用的 `pouchChildList`，主線只收到袋裡有幾名與進度。[袋內育幼](pregnancy-and-labor.md#袋內育幼)
 - 1.8.2 起，巢穴與設備存在聊天頂層的 `nests`，隨快照回溯。角色身邊的冷熱存在卵方 `profile` 或精方檔案的 `envHeat`，另記到期時間。感溫的內部抽樣值不送給模型。[環境與巢穴](../../scripts/environment.js)
+- 1.8.3 起，純精方的日常資料存在 `sires[名字].profile`，隨快照回溯。卵方與雙身份的正本仍是 `characters[名字].profile`，雙身份不存兩份。程式一律從[人物入口](../../scripts/person.js)讀寫，不必判斷資料放在哪一邊。在場的純精方會把身材、狀態、衣著、認知與開著的心情送給模型；需求免疫時不送需求，離場時完整資料不送。
 - `self_test` 說明世界設定。最近兩則非系統訊息提到驗孕時，主線才可能收到 `self_test_results`。結果不會自動寫進角色認知。[自行驗孕](reproductive-tracking.md#自行驗孕)
 
 1.7.2 的追蹤模型會收到各可見胎的白話 `memories`，手足用角色已知的「第 N 胎」稱呼。每胎最多送 5 條；可見胎數 ≥ 5，每胎只送強度最高的 3 條。這只裁切這次送出的文字，存檔仍保留對人 3 格、自身與宮內環境 2 格。相殘危機出現時，`pregnant.broodCrisis` 只提示腹中幼體缺乳躁動。[胎兒記憶投影](../../scripts/tracker.js)、[相殘危機](pregnancy-and-labor.md#同胞相殘危機)。
@@ -108,6 +109,18 @@
 DeepSeek、Gemini 等服務會自動快取「從開頭起完全相同」的提示內容，命中的部分計價便宜得多。所以追蹤請求的順序是刻意排的（1.5.4）：系統提示詞只放同一個聊天裡不變的規則（今天的日期、優先角色的名字改放 payload），payload 先放工具定義、設定、藥物名錄、曆法本身與角色卡，接著是會隨關鍵字變的世界書，最後才是在場精方、角色狀態、今天（`calendar_today`）與最近對話。連續兩輪之間從開頭起相同的部分約 97%。角色卡的描述與世界書只送一份。[buildTrackerPayload](../../scripts/tracker.js)。
 
 ## 快照與宿主保存
+
+1.8.3 將存檔結構從 v28 升到 v29，聊天、停用的身體檔與每一層快照一併處理：
+
+| 資料 | 升級後 |
+|---|---|
+| 身材 | 補上體格、骨架 50、肌肉量 50。卵方補女體格，純精方補男體格。已有的體重、胸、臀不動，不看活力推算。 |
+| 長期變化 | 當作還沒用過，升級當季就能記一次。`bodyChangedAtAge` 保留但不再使用。 |
+| 心理 | 換成[繁育心情](reproductive-tracking.md#舊存檔)，舊推演內容留在 `psychology.legacy`。 |
+| 純精方 | 補上自己的 `profile`，代謝需求預設免疫。 |
+| 雙身份 | 以卵方那份為準，精方檔只留精方專屬欄位。 |
+
+遷移是單向的。1.8.2 不認得 v29 的欄位，升級後不要再用舊版開啟；要退回請還原升級前的備份。
 
 1.8.2 將存檔結構從 v27 升到 v28，聊天、停用的身體檔與快照各自按當時的時間處理：甲殼族與蚊族改成新名、衣物換成新四維、待孵蛋照舊倍率結算到當下，袋內幼體改成逐名計時。已懷上的胎兒保留原性別，修格斯與伊斯族的舊胎保留原胚型與孕速。1.8.1 不認得 v28 的衣物欄位，會改回預設檔位，所以升級後不要再用舊版開啟。
 

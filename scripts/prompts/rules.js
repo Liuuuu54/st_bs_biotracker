@@ -3,7 +3,7 @@
 // 各节：
 //   一、追踪模型：系统提示、变量语义说明、追踪与主线提示词的组装、主线叙事提醒、格式化输出与重答指示
 //   二、种族与胚胎设定：种族名录、种族生理、伴生卵、胚胎类型 lore
-//   三、注册与心情推演：注册初始化、单侧心情推演、精方档案、特殊胎儿来历、初始技能、日记、一次注册附带项
+//   三、注册：注册初始化、精方档案、特殊胎儿来历、初始技能、日记、一次注册附带项
 //   四、衣柜：备装与起始着衣
 //   五、描述范本与日记写作的预设
 //   六、纪录摘要整理：胎儿事件堆与认知纪录压缩时的要点整理
@@ -12,7 +12,7 @@
 //   - 工具执行后回给模型的系统通知（notify、advisory、工具回传讯息），在 tools.js 各工具里
 //   - 手动改楼后的重追判断（edit_gate.js）：给决策接口的选项说明，按改动内容组句
 //   - 追踪视角里数值换成的文字刻度（健康、亲密度等），在 tracker.js 的视角投影
-import { PSY_MENS_BOOL_FIELDS, PSY_MENS_FIELDS, PSY_PREG_BOOL_FIELDS, PSY_PREG_FIELDS, PSY_STAGE_KEYS } from '../registry_psy_config.js';
+import { MOOD_CONSTANT_AXES, MOOD_PREGNANCY_AXES, getConstantAxisKeys } from '../mood_axes.js';
 import { BODY_SIZE_INDIVIDUAL, BODY_SIZE_LEVEL_NAMES, computePostpartumRecoveryDays, DERIVED_TYPE_RACES, deriveFetusAncestry, formatBloodline, getAllRaces, getCompanionEggsMeanByRace, getDerivedTypeDisplayName, getDerivedTypeFluxProfile, getDerivedTypeIntroductionLine, getDerivedTypeMetabolismExemptions, getEmbryoTypeByRace, getMergedMetabolismPace, METABOLISM_TYPES, getFetalBulkRatioByRace, getFetalGrowthShapeByRace, getMergedRacePhysiologyProfile, getRaceComponents, getRaceDisplayName, getRaceGroupsByEmbryoType, getRaceInheritanceMode, getRaceIntroductionLine, getRacePhysiologyProfile, getRecoveryCoefficientByRace, isPaternalTie, isRaceInCatalogSelection, normalizeRaceCatalogSelection, RACE_BODY_PLAN_LABELS } from '../race_config.js';
 import { deriveFetusTags, describeFetusTags } from '../fetus_tags.js';
 import { FETAL_GROWTH_SHAPE_HINTS, FETAL_GROWTH_SHAPE_LABELS, normalizeFetalGrowthShape } from '../fetal_growth.js';
@@ -86,7 +86,7 @@ export const DEFAULT_SYSTEM_PROMPT = [
   '血脉／衍生转化、身体转化（长出或失去阴茎／子宫）、胎儿性转与身体步调具名状态统一使用 bsPhysiology（action=derived / body / fetus / state），不要再用 bsRecordExperience。',
   '如果只是描述文字变化，使用 bsSetDescription。',
   '剧情中出现穿上、脱下、更衣、借穿、被脱除、淋湿更换、洗浴后重新着装等衣着变化时，必须用 bsChangeOutfit 同步当前穿着；只更新衣着描述文字而不换装是错误的。角色获得新长期衣物用 bsAddWardrobeItem，永久失去衣物用 bsChangeOutfit 的 discardItemIds。',
-  '可受孕生殖道的插入／精液沉积／拔出用 bsAddSperm 状态机；排出既有残留精液用 bsDrainSperm；增减生理需求用 bsAdjustMetabolism。',
+  '可受孕生殖道的插入／精液沉积／拔出用 bsAddSperm 状态机，精方射在体外用它的 action=external；排出既有残留精液用 bsDrainSperm；增减生理需求用 bsAdjustMetabolism。',
   '跨日、重大事件或 notify 提醒时，可用 bsWriteDiary 为角色追加主观日记。',
   '吃药、法术、外力改变生殖状态（事后避孕、避孕药、调经、促排卵、助孕、促分裂、促嵌合），或月经阶段要切换、要照正文对齐时，用 bsReproductiveIntervention；不要用它覆盖正在进行的受精、真妊娠或产程。',
   '剧情以特殊手段让逾期的妊娠延后不生用 bsExtendPregnancy（action=extend），结束延产用 action=induce；延产期间不能用 bsAbortion 或 bsChildbirth。',
@@ -221,7 +221,9 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- age: 角色年龄，单位为年。',
   '- bodySize: 角色常态（人态）的个体体型，1–7 级，人类为 4；缺省时按种族平均。变化态体型由系统按种族推算。',
   '- sheath: 鞘（阴道）实际舒适的深度与同体型的人相比（偏浅、很浅、偏深、很深），只读；没有这栏代表适中。',
-  '- figure: 当下的身材（体重与肉或肌肉、罩杯、臀部），是人类等效值：半人形指人身上半部或化人形时，形体不定指平常的拟人形，非人形只写胖瘦；孕期与产后已含变化，只读，描写须一致。胸部大小与奶量无关：大胸可能奶少，平胸也可能奶多。每次生产后会留下一部分变化（经产的痕迹：胸、臀、体重都略大），其余在产后恢复期间退去；长期改变（发育、节食、锻炼、发福）用 bsGrowBody，bodyChangedAtAge 是上次改变时的岁数。吃增重、减重药是 bsReproductiveIntervention 的 gain、lose，药效期间系统每天自己改体重，不另用 bsGrowBody。',
+  '- figure: 当下的身材（男或女体格、骨架、体重与肉或肌肉、罩杯、臀部），是人类等效值：半人形指人身上半部或化人形时，形体不定指平常的拟人形，非人形只写胖瘦；孕期与产后已含变化，只读，描写须一致。体格只是外形，和有没有子宫、阴茎无关：男体格也可能怀孕，女体格也可能是精方。胸部大小与奶量无关：大胸可能奶少，平胸也可能奶多。每次生产后会留下一部分变化（经产的痕迹：胸、臀、体重都略大），其余在产后恢复期间退去；吃增重、减重药是 bsReproductiveIntervention 的 gain、lose，药效期间系统每天自己改体重，不另用 bsGrowBody。',
+  '- bodyGrowth: 长期身材变化（发育、节食、锻炼、发福，用 bsGrowBody 记）这一季还能不能记。每人每个季度最多一次；写着已记过就等下次，换季也不必特地去记。',
+  '- amountHint: 双身份或精方这次射精大约多还是少（照射精前的性欲），只供你写 bsAddSperm amount 时参考。',
   '- race: 当前保存的种族字符串，可能带子类或混血，不再带 [derived] 前缀。',
   '- derivedType: 衍生类型字符串，如 不死-僵尸；没有则为 null。',
   '- sperms: 体内残留精液来源列表。残留每天自动衰减 10、归零即消失，通常 1-3 天内自然清空；当下总有效量越高，本次受孕越容易，胜出来源的有效量也会提高高产物种的伴生卵数量。受精成功本身不会扣除或清空残留，不需要每轮重复描写流出。',
@@ -331,12 +333,9 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '- 察觉分娩同理：产兆前驱、产程是系统结果，不等于她知道自己在生。认出之前，阵痛可能被当成腹痛、经痛、吃坏肚子或便意。何时认出照剧情与状态判断：经产妇（experience 有生产次数）通常一进第一产程就认得出；初产妇常要等到破水或宫缩变得规律密集；第二产程很难不察觉，但仍可能误以为是便意；急产可能来不及反应；连怀孕都不知道的人更难联想到分娩。她认出来时记一条认知（身体自觉 perception、被人点破 informed、产婆或医师判断 prenatal，并更新 belief.laborBelief），写明怎么认出来，重要的钉选。直到生下来都没认出也可以，分娩照常结算，事后补记。',
   '',
   '[psychology]',
-  '- psychology 分为 mens (常规/生理) 与 preg (妊娠相关) 两大组心理指数。',
-  ...Object.entries(PSY_MENS_FIELDS).map(([k, v]) => `- [mens] ${k} (0-100+): ${v.definition}`),
-  ...Object.entries(PSY_PREG_FIELDS).map(([k, v]) => `- [preg] ${k} (0-100+): ${v.definition}`),
-  '- 非怀孕时主要看 psychology.mens；怀孕、假孕、产兆前驱、产程时主要看 psychology.preg。',
-  '- 心理阶段从 0 到 100+。变化挂在认知纪录上：bsRecordExperience（action=cognition）的 psychology 每轴给程度（slight／significant／severe，约 2／5／10 点），只能动当前这一侧的三轴，同一轴同一个故事日只算一次。不限于怀孕的心境经历（性爱里的主导或被迫、看到别人的孩子、爱人的话、失去孩子的阴影）用 method=experience 记。没有值得记下的经历就不要动心理。',
-  '- 每个心理项由 *_value 和 *_interpret 组成。*_value 是 0-100 数值本体，*_interpret 是系统对应生成的心理解释。',
+  '- psychology 是这个人的繁育心情，每轴 0–100，附当下的文字；只有开着心情的人才有这一栏，没有的人不要替他推测心情。constant 是常态，跨次妊娠保留；pregnancy 是本人这一次怀孕的心情，自己知道或怀疑怀孕时才有。对别人怀孕的亲职心情在 payload.pregnancy_views 的 parental。',
+  '- unknownAxes 是还不知道的轴，不等于 0。能怀孕与能使人怀孕是两个方向，conceptionDesire（希望自己受孕）与 impregnationDesire（希望使他人受孕）互不推算，也都不等于性欲 libido。',
+  '- 变化挂在认知纪录上：bsRecordExperience（action=cognition）的 psychology 每轴给程度（slight／significant／severe，2／5／10 点），同一轴同一个故事日只算一次；unknownAxes 里的轴照表现给 0～100 的初值。不限于怀孕的心境经历（性爱里的主导或被迫、看到别人的孩子、爱人的话、失去孩子的阴影）用 method=experience 记。只写本人已经知道、已经反应的事，没有值得记下的经历就不要动心情。',
   '',
   '[skills / talents]',
   '- skills 是角色后天技能列表；每项为 {skillId, level, exp}。技能从 Lv1 觉醒，最高 Lv10，只进不退。',
@@ -410,7 +409,7 @@ export const TRACKER_VARIABLE_GUIDE_PROMPT = [
   '',
   '[environment]',
   '- environment 是角色身边现在的冷热（冷、适中、热）与来源，只是客观条件；怕不怕冷热照种族与个性写。没列就是适中。',
-  '- 剧情明写角色进了冷热不同的地方（温泉、火山、暖房、冰窖、雪地）并待着，才用 bsUpdateCharacterStatus 的 options.envHeat（cool/mild/hot），已建档的精方改给 male。设定只到当天故事午夜，隔天还在同一处要再设；离开了给 season 改回跟季节。它要排在那段时间的 bsPassedTime 之前。只是天气描写、喝热汤、发烧都不算。',
+  '- 剧情明写角色进了冷热不同的地方（温泉、火山、暖房、冰窖、雪地）并待着，才用 bsUpdateCharacterStatus 的 options.envHeat（cool/mild/hot），纯精方改给 male。设定只到当天故事午夜，隔天还在同一处要再设；离开了给 season 改回跟季节。它要排在那段时间的 bsPassedTime 之前。只是天气描写、喝热汤、发烧都不算。',
   '',
   '[wardrobe / outfit]',
   '- wardrobe.items 是长期衣柜；outfit 是当前穿着。衣柜无需预先准备。',
@@ -699,6 +698,13 @@ function collectRealtimeDescriptionLines(payload = {}, descriptionGuides = null)
   return lines;
 }
 
+/** 纯精方与卵方共用的那些状态（1.8.3） */
+const SIRE_PERSON_NOTES = Object.freeze([
+  '- 在场精方的 figure、vitality、psyStress、libido、metabolism、wardrobe、outfit、cognitionRecords、psychology、diary、skills、notify 与卵方同名栏位同义，规则照用；活力、情压、性欲用 bsUpdateCharacterStatus，衣着用 bsChangeOutfit 与 bsAddWardrobeItem，技能用 bsTrainSkill，日记用 bsWriteDiary，都以 male 指名；认知用 bsRecordExperience action=cognition，female 填他的名字。',
+  '- 他没有宫压、经期与本人的妊娠，不要给 uterinePressure。immune.metabolism=true 时没有需求，metabolism 不会送，也不要调用 bsAdjustMetabolism。',
+  '- 射精用 bsAddSperm 记：射进产道或肛门是 deposit，明写射在体外用 action=external。射精不等于高潮；剧情写到他高潮再用 bsUpdateCharacterStatus options.orgasm=true，活力与情压照剧情另外给，系统不自动扣。condition 已算进活力、情压对精液品质与恢复的影响，不要自己再打折。',
+]);
+
 /** 已注册精方：在场的附描述，不在场的只是本轮相关的一行摘要 */
 function buildSireTrackerBlock(payload, descriptionGuides) {
   const sires = Array.isArray(payload?.registered_sires) ? payload.registered_sires : [];
@@ -709,7 +715,7 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
     return [
       '[已注册精方]',
       '- payload.registered_sires 是已建档的精方，都不在场，只是本轮相关者的摘要（当前胎儿的父亲或认定父亲，或最近讯息提到）。',
-      '- 他们在新讯息里登场时用 bsSetCharacterPresence {"female":"精方名字","isPresent":true}；bsAddSperm 的 male 写精方名字即可，种族与体型由档案带入。他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（对象也有档案时 female 填任一方，记一次双方同步；否则填精方名字）；不要为精方调用其他工具。',
+      '- 他们在新讯息里登场时用 bsSetCharacterPresence {"female":"精方名字","isPresent":true}；bsAddSperm 的 male 写精方名字即可，种族与体型由档案带入。他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（对象也有档案时 female 填任一方，记一次双方同步；否则填精方名字）；他在镜头外得知或误会的事用 cognition 记。',
     ].join('\n');
   }
   return [
@@ -718,7 +724,8 @@ function buildSireTrackerBlock(payload, descriptionGuides) {
     '- bsAddSperm 的 male 写精方名字时，种族、衍生类型、体型与精子品质由档案带入：race 照填档案种族，maleBodySize 省略；传了不同的 race 也以档案为准。',
     '- virility 是精方天生的体质（精力与繁殖力），condition 是他此刻的状态（刚射过存量偏低、繁殖季与否、精力高峰），都只供叙事参考；精液此刻的稀稠与多寡以 condition 为准，没有 condition 就照常；condition 写存量偏低或很低时，这次射精的 bsAddSperm amount 要比他平时少（偏低约七成、很低约一半），描写也写成较稀；没有这些栏代表一般。sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小；没有这栏代表与体型相称）与外形，体型契合由系统按剑对鞘计算；sword 里的「精量多／很多…」是他每次射得比一般人多几倍，描写照它，bsAddSperm 的 amount 仍照平常给（系统会乘）。',
     `- 在场精方的描述用 bsSetDescription（female 填精方名字，只有 normalDescription），只传剧情影响到的字段${fieldNames.length > 0 ? `；描述还空着时按这些字段名建立：${fieldNames.join('、')}` : ''}。`,
-    '- 精方进出场景照样用 bsSetCharacterPresence（female 填精方名字）：isHere=true 的精方在新讯息里出门、告别或已不在这一幕，就传 {"female":"精方名字","isPresent":false}；在场精方的完整档案每轮都会送，离场不切会一直占用提示词。精方不追踪生理需求、经期或妊娠；他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（对象也有档案时 female 填任一方，记一次双方同步；否则填精方名字），其余工具不要为精方调用。',
+    '- 精方进出场景照样用 bsSetCharacterPresence（female 填精方名字）：isHere=true 的精方在新讯息里出门、告别或已不在这一幕，就传 {"female":"精方名字","isPresent":false}；在场精方的完整档案每轮都会送，离场不切会一直占用提示词。他的交往与婚姻变动用 bsRecordExperience 的 date／breakup／marry／divorce（对象也有档案时 female 填任一方，记一次双方同步；否则填精方名字）。',
+    ...SIRE_PERSON_NOTES,
     ...(sires.some(hasSireExperience) ? [`- ${SIRE_EXPERIENCE_NOTE}初次与最近对象由系统照 bsAddSperm 记录。`] : []),
   ].join('\n');
 }
@@ -759,7 +766,7 @@ function dropUnavailableToolMentions(prompt, payload) {
   if (!Array.isArray(payload?.available_tools)) return prompt;
   const available = new Set(payload.available_tools.map((tool) => tool?.name));
   const text = UNAVAILABLE_TOOL_MENTIONS.reduce((current, [name, texts]) => (available.has(name) ? current : texts.reduce(dropExactText, current)), prompt);
-  // 没有人推演过繁育心理时，bsRecordExperience 不带 psychology 参数，这里也不提
+  // 没有人开着繁育心情时，bsRecordExperience 不带 psychology 参数，这里也不提
   const experience = payload.available_tools.find((tool) => tool?.name === 'bsRecordExperience');
   return experience?.input_schema?.properties?.psychology ? text : text.replace('，并在 psychology 给变化程度；没有独立的心理工具。', '；没有独立的心理工具。');
 }
@@ -981,7 +988,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
       lines.push('- outfit.currentWearText 是当前穿着；mainItemId=null 表示衣着未记录，不代表裸体。pregFit.gap 低于 0 表示衣物已吃紧，只写成体感，不写数字。');
     }
     if (profiles.some((profile) => profile.psychology)) {
-      lines.push('- psychology 各项的 *_interpret 是心理解释，优先依它描写。');
+      lines.push(MOOD_NARRATIVE_NOTE);
     }
     return lines.join('\n');
   }
@@ -1034,7 +1041,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
     lines.push('- outfit.currentWearText 是当前穿着；mainItemId=null 表示衣着未记录，不代表裸体。pregFit.gap 低于 0 表示该维度（藏肚、容身）已被孕期变化压过，只写成体感，不写数字。');
   }
   if (profiles.some((profile) => profile.psychology)) {
-    lines.push('- psychology 各项的 *_interpret 是心理解释，优先依它描写。');
+    lines.push(MOOD_NARRATIVE_NOTE);
   }
   return lines.join('\n');
 }
@@ -1091,12 +1098,14 @@ function compactNarrativeFetuses(state) {
   return state;
 }
 
+const MOOD_NARRATIVE_NOTE = '- psychology 是本人目前的繁育心情（constant 常态、pregnancy 本胎），只是倾向，依它描写言行即可；不代表已经说出口，也不代表别人知道。没列的轴是未知。';
+
 export function buildMainFlowStatePrompt(payload = {}) {
   const trackedState = payload?.existing_state && typeof payload.existing_state === 'object' ? payload.existing_state : {};
   const presentSires = (Array.isArray(payload?.registered_sires) ? payload.registered_sires : [])
     .filter((sire) => sire?.isHere)
-    .map(({ staleFields: _staleFields, isHere: _isHere, bodyChangedAtAge: _bodyChangedAtAge, ...sire }) => sire);
-  if (Object.keys(trackedState).length === 0) return '';
+    .map(({ staleFields: _staleFields, isHere: _isHere, bodyGrowth: _bodyGrowth, amountHint: _amountHint, notify: _notify, ...sire }) => sire);
+  if (Object.keys(trackedState).length === 0 && presentSires.length === 0) return '';
   const density = ['story', 'balanced', 'immersive'].includes(payload?.narrative_density) ? payload.narrative_density : 'balanced';
   const perspective = normalizeNarrativePerspective(payload?.narrative_perspective);
   const isCharacterMode = perspective === 'character';
@@ -1163,7 +1172,7 @@ export function buildMainFlowStatePrompt(payload = {}) {
       '每笔只是 holder 自己对 subject 是否怀孕、孕龄、胎数等的看法，可能有误；只用来写 holder 的言行，不得当成事实，也不代表 subject 本人或其他人知道。没列出的看法一律视为未知。',
       serializeStateForPrompt(views),
     ] : []),
-    ...(presentSires.length > 0 ? ['[在场精方]', '已建档的精方（精液提供者）；只读，描写须与描述一致。virility 是天生的精力与繁殖力，condition 是此刻的状态（存量、繁殖季、精力高峰；存量偏低时射精较稀、量较少），精液的稀稠多寡以 condition 为准；sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小）；没有这些栏代表一般、与体型相称。', ...(presentSires.some(hasSireExperience) ? [SIRE_EXPERIENCE_NOTE] : []), serializeStateForPrompt(presentSires)] : []),
+    ...(presentSires.length > 0 ? ['[在场精方]', '已建档的精方（精液提供者）；只读，描写须与描述一致。virility 是天生的精力与繁殖力，condition 是此刻的状态（存量、繁殖季、精力高峰；存量偏低时射精较稀、量较少），精液的稀稠多寡以 condition 为准；sword 是阳物与同体型的人相比（偏大、硕大、偏小、短小）；没有这些栏代表一般、与体型相称。figure、活力、情压、性欲、需求、穿着、认知与日记和上面角色状态的同名栏位同义；日记与认知是他本人的，别人不会知道。', ...(presentSires.some((sire) => sire.psychology) ? [MOOD_NARRATIVE_NOTE] : []), ...(presentSires.some(hasSireExperience) ? [SIRE_EXPERIENCE_NOTE] : []), serializeStateForPrompt(presentSires)] : []),
     ...(!isCharacterMode && payload.recent_operation_results?.length ? ['[上轮已结算的生殖操作结果]', '可据此描写合理可见的后果（例如破套可能当场被发现），不要求本轮处理；这不是角色已知的事实，不得让角色无依据得知受孕、胎数或胎父，也不能自动写入认知。', serializeStateForPrompt(payload.recent_operation_results.map(({ name, applied, message }) => ({ name, applied, message })))] : []),
     fetusTagBlock,
     '</bs_biotracker>',
@@ -1263,9 +1272,9 @@ export function projectNarrativeState(existingState = {}, recentResults = [], { 
     delete profile.fluidRound;
     // 点名过期字段是给追踪模型的，主线不需要
     delete profile.staleDescriptionFields;
-    // 身材上次改变时的年龄只给追踪模型判断能不能用 bsGrowBody
-    if (profile.base?.bodyChangedAtAge !== undefined) {
-      const { bodyChangedAtAge: _bodyChangedAtAge, ...narrativeBase } = profile.base;
+    // 本季能不能用 bsGrowBody、射精量提示只给追踪模型
+    if (profile.base) {
+      const { bodyGrowth: _bodyGrowth, amountHint: _amountHint, ...narrativeBase } = profile.base;
       profile.base = narrativeBase;
     }
     if (profile.belief) {
@@ -2471,10 +2480,10 @@ export function getEmbryoTypeReferenceText(embryoType) {
   return EMBRYO_TYPE_REFERENCE[String(embryoType || '').trim()] || '';
 }
 
-// ═══ 三、注册与心情推演 ══════════════════════════════════════════
+// ═══ 三、注册 ══════════════════════════════════════════
 
 /**
- * 注册与心情推演是一次写完整份档案：描述范本要求写「胎动的状态」，模型在孕 12 周也照写胎动。
+ * 注册是一次写完整份档案：描述范本要求写「胎动的状态」，模型在孕 12 周也照写胎动。
  * 追踪期的系统胎动在孕早期本来就不发生，这里补上同样的界线。孕周一律按人类产科孕周换算。
  */
 export const QUICKENING_RULE = '胎动感知（硬性）：看胎量（肚子里的胎儿长到多大）而不是孕龄。状态里有 pregnant.fetalMovementFelt 时以它为准：true 才感觉得到。没有这一栏时按人类产科孕周换算：人类型的胎儿母体通常要到孕 18–20 周（经产妇约 16–18 周，多胎大致相同）才感觉得到胎动；物种胎儿生长型为早熟型的更早、晚成型或胎儿份量小的更晚。在此之前胎儿虽会动，母体察觉不到，只有产检、超声或世界观里的诊察手段（魔法、占卜等）看得到；描述、心情与认知都不得写母体感到胎动、踢动或腹中有东西在动。过了这个时间点，感觉得到不等于认得出：角色还不知道自己怀孕（cognitionRecords 没有知孕纪录）或拒绝承认时，只会以为是胀气、肠胃蠕动、抽筋之类。描述可以写客观的胎儿活动，但写到母体的感受，以及心情与认知，都照她的理解写，不得写成她认出那是胎动。';
@@ -2496,27 +2505,28 @@ export const CHILD_SOURCE_BACKGROUND_RULE = '孩子来源的背景（硬性）�
   + 'source_child.parents 是这个孩子的父母（母亲、父亲），不管他们现在在不在场都要参考：外貌、体型、种族特征可以像父母；'
   + '家庭背景、与父母的关系照角色卡与剧情，卡上没写时可以从父母的设定合理推想，但不要替父母编新的经历。';
 
-export function buildBreedingInferenceSystemPrompt(settings, options = {}) {
-  const side = options.psychologySide || null;
+/** 注册与精方抽取共用的体格说明（1.8.3）：逐栏独立，活力不决定肌肉 */
+const BODY_FRAME_LINES = Object.freeze([
+  '- physique: 体格外形，male 男体格或 female 女体格。照外观判断，与身份、有没有子宫或阴茎无关：男性孕夫是 male，女性外形的精方是 female。',
+  '- frame: 骨架 0–100，0 纤巧、25 纤细、50 标准、75 宽厚、100 魁梧。看肩、胸廓与骨盆的宽窄，不看胖瘦、肌肉或身高。',
+  '- muscle: 肌肉量 0–100：20 以下极低、20–39 偏低、40–59 标准、60–79 发达、80–94 高度发达、95 以上极度发达。照外观与锻炼写，不从活力、体能等级或体重推。',
+]);
+const BODY_JUDGE_LINE = '- 体格各栏逐项判断：角色本人的外观描述优先，种族的一般印象只作线索；看不出来的那一栏省略，系统补预设。0 是有效值。';
+
+const describeMoodAxis = (path, key, { label, question, low, high }) => `- ${path}.${key} ${label}：${question} 0 ${low} → 100 ${high}`;
+const MOOD_FILL_LINE = '- 每轴 0–100 整数，照角色卡与剧情里本人的表现判断；看不出来填 null（未知不等于 0）。各轴互不推算，希望受孕不等于接受这次怀孕，生过孩子不等于想再生，也不要从性欲或种族推。';
+
+/** 注册的繁育心情段；开关关着时整段不送 */
+function buildRegistryMoodLines(kind) {
   return [
-    buildWorldBaselineBlock(settings?.worldBaselinePrompt),
-    '你是 AIRP 角色单侧心情推演器。只推指定的当前侧，不预先生成另一侧。',
-    `本次唯一目标是「${String(options.targetName || '').trim()}」，target_character 必须逐字一致。`,
-    side ? `本次只输出 ${side}，另一侧省略。` : '当前非孕用 mens，真孕/假孕/产程/回归用 preg；只选一侧。恢复期无当前有效侧，不提前建立下一轮 mens。',
-    '依据角色资料、关系、处境、近期剧情、当前 cognitionRecords、日记、孩子和长期经验建立新侧，不能复用上一胎心理。',
-    '知道怀孕、接受本次怀孕、母职信心与展现倾向分开。不把模型看到的实际父源/胎数/孕程当成角色已知。',
-    '尚未感知妊娠时，不凭空生成孕妇心态，无依据的轴保持 null；null 不等于 0。知情后才补推缺项。',
-    QUICKENING_RULE,
-    '想受孕不等于接纳每次妊娠；生过孩子不等于想再生。已知或相信敌对父源可影响态度，秘密真相不可影响。',
-    'confidence 是母职信心，不是产科知识或认知准确度；acceptance 是对这次怀孕本身的接受（想不想要它），不是她和胎儿之间的感情（那是胎儿亲和度），不强制恋孕、自我牺牲或决定留下孩子；stance 是展现倾向，不等于已告知谁。',
-    '本次初始化不受日常 ±1～3 的 delta 限制。数值为 0～100 或 null，不写心理 bool，不改 cognitionRecords。',
-    ...Object.entries(PSY_MENS_FIELDS).map(([key, field]) => `mens.${key}_value: ${field.definition}`),
-    ...Object.entries(PSY_PREG_FIELDS).map(([key, field]) => `preg.${key}_value: ${field.definition}`),
-    `只生成当前侧三轴 × 六阶段的 stageProfiles，阶段键 ${PSY_STAGE_KEYS.join(', ')}。每段为角色专属表现，不照抄默认标签。`,
-    '只输出 JSON：{target_character,pregnancy_status:"mens|preg|unknown",confidence:0,evidence:[],mens或preg:{对应三项 *_value:数值或null},stageProfiles:{当前侧:{各轴:{各阶段键:表现文字}}},notes:"说明"}。另一侧不输出。',
-    options.customNotes ? `角色补充设定：${sanitizePromptText(options.customNotes)}` : '',
-    options.breedingInferencePrompt ? `额外推演提示：${sanitizePromptText(options.breedingInferencePrompt)}` : '',
-  ].filter(Boolean).join('\n');
+    '【3. 繁育心情】',
+    MOOD_FILL_LINE,
+    '- psychology.constant 是长期倾向，不是当下情绪：',
+    ...getConstantAxisKeys(kind).map((key) => describeMoodAxis('psychology.constant', key, MOOD_CONSTANT_AXES[key])),
+    ...(kind === 'dual' ? [] : ['- 这名角色同时有阴茎（base.hasPenis）时，另填 psychology.constant.impregnationDesire 授孕意愿：有多希望使他人受孕？0 极力避免 → 100 极度渴望。']),
+    '- psychology.pregnancy 只在开场就怀孕、而且本人知道或怀疑时填，不能把实际胎数、父方当成本人知道的事：',
+    ...Object.entries(MOOD_PREGNANCY_AXES).map(([key, axis]) => describeMoodAxis('psychology.pregnancy', key, axis)),
+  ];
 }
 
 /**
@@ -2536,10 +2546,16 @@ export function buildSireExtractionSystemPrompt(settings, options = {}) {
     '- age: 实际年龄（岁）。没有明确岁数填 null，不按外貌推算。成年与否依角色设定。',
     '- birthday: 设了对话历法、角色卡或世界书写明生日时给 { "month": 月份序号（从 1 起）, "day": 日 }；没写就不要给。',
     '- bodySize: 常态（人态）的个体体型，1–7 级，人类为 4，可带一位小数。依写明的身高或身材换算：约 120 cm＝2.5、150 cm＝3.5、170 cm＝4、190 cm＝4.5、220 cm＝5、250 cm＝5.5、4 m＝6、6 m 以上＝7，锚点之间按比例内插。能变形的种族只填常态。卡上没写身材填 null，系统用种族平均。',
+    ...BODY_FRAME_LINES,
+    '- build: 体重比例 0–100，50 匀称、20 纤瘦、80 肥硕，只管身上的量。bust: 胸部 0–100，0 平坦，每 10 一个罩杯（40＝C）。hip: 臀部 0–100，50 适中。',
+    BODY_JUDGE_LINE,
+    `- vitalityLevel: 长期的基础体能 1–7。${VITALITY_LEVEL_LABELS.map((label, index) => `${index + 1} 级 ${label}`).join('；')}。看不出来填 null。`,
+    `- psyStressLevel: 长期的情绪反应强度 1–7。${PSY_STRESS_LEVEL_LABELS.map((label, index) => `${index + 1} 级 ${label}`).join('；')}。看不出来填 null。`,
+    ...(options.moodEnabled ? ['- mood: 此人长期的繁育心情。' + MOOD_FILL_LINE.slice(2), ...getConstantAxisKeys('sire').map((key) => describeMoodAxis('mood', key, MOOD_CONSTANT_AXES[key]))] : []),
     '- isHere: 最近对话里此人是否在场；看不出来填 true。',
     '- bodyFamiliarity（选填）: 已注册的卵方里，谁的身体和此人已经很熟，[{"female":"名字","level":"初识|熟悉|默契|刻骨"}]；名字只能用 payload.registered_females 里的。只在设定写明有长期的性关系时给：交往后有过几次给熟悉、多年夫妻或长期情人给默契、身体完全被对方调教熟透给刻骨；只是认识、没有过性关系的不给（例如青梅竹马）。看的是现在还有的性生活，不看名分：公关夫妇、形式婚姻、协议婚姻没有真的同床的不给，夫妻但已经很久没做（分居、冷战多年、无性婚姻）的也不给。这是身体的记忆，不是感情。',
     ...(options.withTalents ? ['- talents: 此人的天赋（资质），阵列 [{"skill":"技能名","level":整数}]，level 为 -5～5，正为擅长、负为苦手；技能名只能用 payload.skill_catalog 里的。天赋是与生俱来的资质，会有一部分遗传给孩子；只写设定里明确的长处或短处，没有就给空阵列。',
-      '- skills: 此人后天练成的技能，阵列 [{"skill":"技能名","level":1～10}]；只能用 payload.skill_catalog 里 body 为 any 或 sword 的（精方没有子宫，body 为 womb 的不能有）。只写设定里明确练过、熟练的，没有就给空阵列；精方之后不会自动成长，只能手动改。'] : []),
+      '- skills: 此人后天练成的技能，阵列 [{"skill":"技能名","level":1～10}]；只能用 payload.skill_catalog 里 body 为 any 或 sword 的（精方没有子宫，body 为 womb 的不能有）。只写设定里明确练过、熟练的，没有就给空阵列；之后照剧情成长。'] : []),
     '- virginity: 此人插入别人的初次给了谁：写初次对象的名字；有过经验但不知道是谁写「不明」；设定写明或明显没有过性经验才写「童贞」；看不出来填 null（null 是没提到，不会当成童贞）。',
     '- latestSexPartner: 最近一次性对象的名字，看不出来填 null。emotionalMates: 正在交往的对象名单；marriageMates: 配偶名单；没有就给空阵列，单方面的暗恋不算。',
     '- payload.father_snapshot 若有，是这人当年在子女或胎儿记录里留下的父方资料（种族、血脉、体型），可作体型参考，以角色卡与设定为准。',
@@ -2552,7 +2568,7 @@ export function buildSireExtractionSystemPrompt(settings, options = {}) {
     '[描述规则]',
     guide,
     ...(instruction ? ['[使用者补充]', sanitizePromptText(instruction)] : []),
-    `只输出 JSON：{"age":数字或null,"bodySize":数字或null,"swordOffset":数字或null,"spermQuality":数字或null,"semenVolume":数字或null,"sword":{"tip":"tapered","knot":true,"lock":true}或null,"isHere":true,"virginity":"名字、不明、童贞或null","latestSexPartner":"名字或null","emotionalMates":[],"marriageMates":[],"bodyFamiliarity":[],${options.withTalents ? '"talents":[],"skills":[],' : ''}"descriptions":{"字段名":"内容"}}`,
+    `只输出 JSON：{"age":数字或null,"bodySize":数字或null,"physique":"male、female或null","frame":数字或null,"muscle":数字或null,"build":数字或null,"bust":数字或null,"hip":数字或null,"vitalityLevel":数字或null,"psyStressLevel":数字或null,${options.moodEnabled ? `"mood":{${getConstantAxisKeys('sire').map((key) => `"${key}":数字或null`).join(',')}},` : ''}"swordOffset":数字或null,"spermQuality":数字或null,"semenVolume":数字或null,"sword":{"tip":"tapered","knot":true,"lock":true}或null,"isHere":true,"virginity":"名字、不明、童贞或null","latestSexPartner":"名字或null","emotionalMates":[],"marriageMates":[],"bodyFamiliarity":[],${options.withTalents ? '"talents":[],"skills":[],' : ''}"descriptions":{"字段名":"内容"}}`,
   ].join('\n');
 }
 
@@ -2573,7 +2589,8 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     ? Number(options.gestationModifierMultiplier)
     : NaN;
   const targetDays = useGestationModifier ? normalizeTargetDays(options.gestationTargetDays) : null;
-  const includeBreedingPsychology = Boolean(options.includeBreedingPsychology);
+  const moodEnabled = options.moodEnabled === true;
+  const kind = options.identity === 'dual' ? 'dual' : 'egg';
   const guides = {
     ...DEFAULT_REGISTRY_DESCRIPTION_GUIDES,
     ...(settings?.registryDescriptionGuides || {}),
@@ -2591,16 +2608,6 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     withHints: true,
     selection: settings?.raceCatalogSelection || null,
   });
-  const psyMensLines = Object.entries(PSY_MENS_FIELDS).flatMap(([key, value]) => [
-    `- psychology.mens.${key}_value: ${value.definition}`,
-    `  阶段预览: ${value.preview}`,
-  ]);
-  const psyMensBoolLines = Object.entries(PSY_MENS_BOOL_FIELDS).map(([key, value]) => `- psychology.mens.${key}: ${value.definition}`);
-  const psyPregLines = Object.entries(PSY_PREG_FIELDS).flatMap(([key, value]) => [
-    `- psychology.preg.${key}_value: ${value.definition}`,
-    `  阶段预览: ${value.preview}`,
-  ]);
-  const psyPregBoolLines = Object.entries(PSY_PREG_BOOL_FIELDS).map(([key, value]) => `- psychology.preg.${key}: ${value.definition}`);
   const prompt = [
     buildWorldBaselineBlock(settings?.worldBaselinePrompt),
     racePhysiologyPrompt,
@@ -2611,15 +2618,13 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '根据角色卡、用户要求、已有资料，输出角色初始化 JSON。',
     sourceChild ? '本次注册来源为已有角色的孩子。payload.source_child 是固定事实：base.race 必须沿用其 race／derivedType；其 talents 会由系统确定性继承。你只能参考这些天赋塑造初始化内容，不得删除、改名、换向或重算天赋。' : '',
     sourceChild ? CHILD_SOURCE_BACKGROUND_RULE : '',
-    includeBreedingPsychology
-      ? 'payload.breeding_inference 是已确认的繁育推演。必须优先把它当作繁育心理初稿，再结合角色资料校正，不要无故忽略。'
-      : '本次未启用繁育心理推演：不要输出、补全或推断任何繁育阶段人格字段，保留角色卡原有的阶段人设与表现。',
+    moodEnabled ? '' : '本次未启用繁育心情：不要输出、补全或推断任何心情栏位。',
     '你只需要填写角色注册时真正需要声明的内容，不需要补充其他无关信息。',
     '不要扩写额外分类，不要发散到注册步骤之外的内容。',
     '你只需要填写以下声明内容：',
-    '1. 角色基础注册：base.age、base.race、base.bodySize、base.sheathOffset、base.outletLayout、base.hasPenis、base.spermStorageDays、base.pouch、base.build、base.bust、base.hip、base.allocationBias、base.bustGain、base.hipGain、base.vitalityLevel、base.eggQuality、base.psyStressLevel、base.libido、base.uterinePressure、base.latestSexDays、base.penetrationState、base.penetrationSource、base.sperms、metabolism',
+    '1. 角色基础注册：base.age、base.race、base.bodySize、base.sheathOffset、base.outletLayout、base.hasPenis、base.spermStorageDays、base.pouch、base.physique、base.frame、base.muscle、base.build、base.bust、base.hip、base.allocationBias、base.bustGain、base.hipGain、base.vitalityLevel、base.eggQuality、base.psyStressLevel、base.libido、base.uterinePressure、base.latestSexDays、base.penetrationState、base.penetrationSource、base.sperms、metabolism',
     '2. 情感与妊娠经验：experience',
-    ...(includeBreedingPsychology ? ['3. 繁育心理：psychology.mens 或 psychology.preg（二选一，互斥）'] : []),
+    ...(moodEnabled ? ['3. 繁育心情：psychology.constant；开场就怀孕再加 psychology.pregnancy'] : []),
     '4. 既有孩子记录：children',
     '5. 初登场即怀孕：pregnant.gestationalAgeDays（或 pregnantDays）、pregnant.fetusesCount、pregnant.fetuses；正在延产再加 pregnant.extensionCount',
     '6. 文字描述栏位：descriptions',
@@ -2641,8 +2646,10 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '- base.spermStorageDays: 储精（1.6.3），选填，只在角色卡明写她能（或不能）把精子存在体内、之后再用时才给：数字是存着的精子多少天减半（鸟约 7、爬虫 60–240、虫后可达数百），0＝不能。没写就省略（照种族：鸟、爬虫、虫系、媚魔、星繭族等能储精，人类不能）。',
     '- base.pouch: 有没有育儿袋（下腹的袋子，产后幼体在袋里），true／false。只在角色卡明写时给，没写就省略（照种族预设：袋兽族、虾蟹族与奇美拉系等有）。注册后锁住。',
     '- base.selfCareLevel: 自理档位，日常吃喝拉撒在镜头外拖到哪一级才处理：diligent 勤快（有点需要就去）、normal 一般、lax 拖延（邋遢、懒、专注时顾不上）、enduring 忍耐（羞耻、好强、怕麻烦，习惯憋到极限）。照角色卡的个性判断，没写就给 normal。',
-    '- base.build: 体重比例 0–100，50 匀称、20 纤瘦、80 丰满肥硕。只管身上的量；是肉还是肌肉看 vitalityLevel。卡上没写身材就填 50。',
-    '- base.bust: 胸部丰满度 0–100，每 10 一个罩杯：0＝AAA、10＝AA、20＝A、30＝B、40＝C、50＝D、60＝E、70＝F、80＝G、90＝H、100＝I。写明罩杯照换算；只写大小就估（平胸约 15、普通约 40、丰满约 60、巨乳 80 以上）；没写填 40。孕期变化系统自己算，这里填孕前的常态。',
+    ...BODY_FRAME_LINES.map((line) => line.replace('- ', '- base.')),
+    BODY_JUDGE_LINE,
+    '- base.build: 体重比例 0–100，50 匀称、20 纤瘦、80 丰满肥硕。只管身上的量，肌肉写在 muscle。卡上没写身材就填 50。',
+    '- base.bust: 胸部丰满度 0–100，每 10 一个罩杯：0＝AAA、10＝AA、20＝A、30＝B、40＝C、50＝D、60＝E、70＝F、80＝G、90＝H、100＝I。写明罩杯照换算；只写大小就估（平胸约 15、普通约 40、丰满约 60、巨乳 80 以上）；没写时女体格填 40、男体格填 0。孕期变化系统自己算，这里填孕前的常态。',
     '- base.hip: 臀部饱满度 0–100（骨盆加臀），50 适中、25 窄、75 丰满。没写填 50。',
     '- base.allocationBias: 母体倾向 −1～+1，怀孕时养分偏给自己还是胎儿。卡上写「一怀孕就发福、丰腴、臀腿变厚」往负；写「怀孕反而消瘦、被胎儿榨干、只长肚子」往正。没写就省略，系统抽样。',
     '- base.bustGain: 胸部增长倾向 0–3，平衡时单胎足月胸部大几个罩杯（荷尔蒙体质，和胖瘦无关）。卡上写「一怀孕胸就涨得很夸张」约 2.5–3，「胸部几乎没变」约 0–0.5；没写就省略，系统抽样（平均 1.5）。',
@@ -2683,22 +2690,7 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '- 媚魔女仆: {"experience":{"virginity":"前任主人","emotionalMates":[],"pregnantExperience":5,"naturalBirthExperience":3,"surgicalBirthExperience":0,"miscarriageExperience":2}}',
     '- 守贞人妻: {"experience":{"virginity":"丈夫","latestSexPartner":"丈夫","emotionalMates":["丈夫"],"marriageMates":["丈夫"],"pregnantExperience":3,"naturalBirthExperience":0,"surgicalBirthExperience":2,"miscarriageExperience":0}}',
     '- 刚做爱开局: {"base":{"latestSexDays":0,"sperms":[{"male":"丈夫","race":"[不死-僵尸]人类","value":30}]},"experience":{"latestSexPartner":"丈夫"}}',
-    '【3. 繁育心理】',
-    '参数说明：',
-    '- 若 payload.breeding_inference 存在，先采用其中对应 mens 或 preg 的数值作为心理起始点；只有当角色资料与繁育推演明显冲突时才调整。',
-    '- 若 payload.breeding_inference.stageProfiles 存在，必须原样写入 profile.psychology.stageProfiles，除非需要修正明显错误或空缺。',
-    '- 繁育心理是角色长期繁育人格底盘，不是临时情绪。注册时应让它能支撑后续随认知纪录的小幅推演。',
-    '- psychology.mens 与 psychology.preg 互斥，不要同时填写。',
-    '- 你主要填写 *_value，数值范围为 0-100；*_interpret 可省略，系统会按阶段自动补全。没有依据的值填 null，不能把未知补成 0。不再使用心理布林旗标。',
-    '- psychology.stageProfiles 用来保存该角色专属 当前侧 3 轴 × 6 阶段解释。结构为 psychology.stageProfiles.mens.{mastery,desire,autonomy}.{0,1_25,26_50,51_75,76_100,100_plus} 与 psychology.stageProfiles.preg.{confidence,acceptance,stance}.{0,1_25,26_50,51_75,76_100,100_plus}。',
-    '非怀孕使用以下定义与阶段预览：',
-    ...psyMensLines,
-    ...psyMensBoolLines,
-    '怀孕使用以下定义与阶段预览：',
-    ...psyPregLines,
-    ...psyPregBoolLines,
-    '- 非孕侧 mastery（掌控）、desire（欲望）、autonomy（自主）；孕侧 confidence（母职信心）、bonding（接纳与联结）、stance（社会展现）。恢复期不初始化任何一侧。',
-    '- 只初始化实际当前侧并输出该侧三轴的全部六阶段专属解释；不得预写另一侧。角色主观判断仅依 initial_cognition_records 与可知剧情，不能把实际胎数、父方当作角色知识。',
+    ...(moodEnabled ? buildRegistryMoodLines(kind) : []),
     '【4. 既有孩子记录】',
     '参数说明：每个孩子对象包含 name、fathers、gender、race、age。',
     '示例：',
@@ -2768,9 +2760,9 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     stripDescriptionGuideStars(String(guides.normalDescription || DEFAULT_REGISTRY_DESCRIPTION_GUIDES.normalDescription)),
     '[pregnantDescription]',
     stripDescriptionGuideStars(String(guides.pregnantDescription || DEFAULT_REGISTRY_DESCRIPTION_GUIDES.pregnantDescription)),
-    `【${includeBreedingPsychology ? 7 : 6}. 角色补充设定】`,
+    `【${moodEnabled ? 7 : 6}. 角色补充设定】`,
     customNotes ? customNotes : '无',
-    '若提供了角色补充设定，必须优先视为该角色已明确声明的特征，并在推演与注册相关字段中如实体现；不要忽略，也不要擅自扩写超出原意的内容。',
+    '若提供了角色补充设定，必须优先视为该角色已明确声明的特征，并在注册相关字段中如实体现；不要忽略，也不要擅自扩写超出原意的内容。',
     ...(useGestationModifier ? [
       '若角色补充设定明确描述的是一种未来也会持续生效、且倍率不为 1 的妊娠体质、祝福、诅咒、冻结或延长效果，即使角色当前未怀孕，也必须写入 bio.gestationModifierMultiplier、bio.gestationModifierName、bio.gestationModifierDescription；普通妊娠不得补写 bio。',
     ] : []),
@@ -2787,6 +2779,9 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '      "race": "string",',
     '      "bodySize": 4,',
     '      "sheathOffset": 0,',
+    '      "physique": "female|male",',
+    '      "frame": 50,',
+    '      "muscle": 50,',
     '      "build": 50,',
     '      "bust": 40,',
     '      "hip": 50,',
@@ -2831,12 +2826,12 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '      "abortionExperience": 0',
     '    },',
     '    "bodyFamiliarity": [{ "partner": "string", "level": "初识|熟悉|默契|刻骨" }],',
-    ...JSON.stringify({ psychology: (() => {
-      const side = options.breedingInference?.preg ? 'preg' : 'mens';
-      const config = side === 'preg' ? PSY_PREG_FIELDS : PSY_MENS_FIELDS;
-      return { [side]: Object.fromEntries(Object.keys(config).map((axis) => [`${axis}_value`, null])),
-        stageProfiles: { [side]: Object.fromEntries(Object.keys(config).map((axis) => [axis, Object.fromEntries(PSY_STAGE_KEYS.map((key) => [key, '角色专属解释']))])) } };
-    })() }, null, 2).split('\n').slice(1, -1).map((line, index, lines) => `    ${line}${index === lines.length - 1 ? ',' : ''}`),
+    ...(moodEnabled ? [
+      '    "psychology": {',
+      `      "constant": { ${getConstantAxisKeys(kind).map((key) => `"${key}": null`).join(', ')} },`,
+      `      "pregnancy": { ${Object.keys(MOOD_PREGNANCY_AXES).map((key) => `"${key}": null`).join(', ')} }`,
+      '    },',
+    ] : []),
     '    "metabolism": {',
     '      "excretion": 0,',
     '      "hunger": 0,',
@@ -2857,14 +2852,13 @@ export function buildRegistrySystemPrompt(settings, options = {}) {
     '如果角色没有孩子，children 返回 [] 或省略。',
     '如果角色没有明确经验背景，experience 只填能确定的部分。',
   ].join('\n');
-  const finalPrompt = includeBreedingPsychology ? prompt : stripBreedingPsychologySections(prompt);
+  const finalPrompt = moodEnabled ? prompt : renumberWithoutMood(prompt);
   return realisticWorld ? dropRealisticRegistryLines(finalPrompt) : finalPrompt;
 }
 
-function stripBreedingPsychologySections(prompt) {
+/** 没有心情那一段时，后面的段号往前补 */
+function renumberWithoutMood(prompt) {
   return prompt
-    .replace(/【3\. 繁育心理】[\s\S]*?(?=【4\. 既有孩子记录】)/, '')
-    .replace(/\n\s*"psychology": \{[\s\S]*?\n\s*\},\n\s*"metabolism": \{/, '\n    "metabolism": {')
     .replace('4. 既有孩子记录：children', '3. 既有孩子记录：children')
     .replace('5. 初登场即怀孕：', '4. 初登场即怀孕：')
     .replace('6. 文字描述栏位：descriptions', '5. 文字描述栏位：descriptions')
@@ -2937,7 +2931,9 @@ function buildSkillRuleLines(options = {}) {
     emptyCatalog
       ? '每个新定义必须同时提供 name 与明确说明技能范围的 description，缺一不可。'
       : '只有现有图鉴确实无法表达所需技能时，才能放入 skillDefinitions；每个新定义必须同时提供 name 与明确说明技能范围的 description。可另给 body：womb 卵方专属（要有阴道、子宫）、sword 精方专属（要有阴茎）、any 通用（省略即 any）。',
-    '角色的身体决定能有哪些技能：卵方都有子宫；只有扶她（同名也是精方）才能有 body 为 sword 的技能，其余会被丢弃。天赋不分身体。',
+    options.pureSire
+      ? '角色的身体决定能有哪些技能：这个人是精方，没有子宫，body 为 womb 的技能会被丢弃。天赋不分身体。'
+      : '角色的身体决定能有哪些技能：卵方都有子宫；只有扶她（同名也是精方）才能有 body 为 sword 的技能，其余会被丢弃。天赋不分身体。',
     'initialSkills 与 initialTalents 的 skill 必须使用图鉴中的精确 name/id，或本次 skillDefinitions 中的新技能精确 name。',
     '【天赋同样需要技能作为载体】天赋不是独立的性格标签，而是「对某个技能的先天擅长／苦手」。'
       + '因此 initialTalents 引用的技能若不在 payload.skill_catalog 中，必须先在本次 skillDefinitions 里定义它，否则该天赋会被丢弃。'
@@ -3000,23 +2996,24 @@ export function buildRegistryBundlePrompt(options = {}) {
   const includeOutfit = options.includeOutfit === true;
   const includeSkills = options.includeSkills !== false;
   const includeDiary = options.includeDiary !== false;
+  const pureSire = options.pureSire === true;
   const parts = [includeOutfit ? '起始着衣' : '', includeDiary ? '第一篇日记' : '', includeSkills ? '初始技能／天赋' : ''].filter(Boolean);
   if (!parts.length) return '';
   return [
     `【附带：${parts.join('、')}】`,
-    `这次注册同时要产出这名角色的${parts.join('、')}，放在同一个 JSON 的顶层（与 name、profile 并列），${parts.length > 1 ? '每一项都必须输出' : '必须输出'}：`,
+    `这次注册同时要产出这名角色的${parts.join('、')}，放在同一个 JSON 的顶层（与 ${pureSire ? 'age、descriptions' : 'name、profile'} 并列），${parts.length > 1 ? '每一项都必须输出' : '必须输出'}：`,
     includeOutfit ? `"currentOutfit": ${STARTING_OUTFIT_SAMPLE}` : '',
     includeDiary ? '"diary": {"time":"日期标题","content":"日记正文"}' : '',
-    includeSkills ? '"skillSetup": {"skillDefinitions":[{"name":"string","description":"string"}],"initialSkills":[{"skill":"技能精确名称或ID","level":1,"exp":0}],"initialTalents":[{"skill":"技能精确名称或ID","level":0,"exp":0}],"fetusTalents":[{"fetusIndex":0,"talents":[{"skill":"技能精确名称或ID","level":1,"exp":0}]}]}' : '',
+    includeSkills ? '"skillSetup": {"skillDefinitions":[{"name":"string","description":"string"}],"initialSkills":[{"skill":"技能精确名称或ID","level":1,"exp":0}],"initialTalents":[{"skill":"技能精确名称或ID","level":0,"exp":0}]' + (pureSire ? '}' : ',"fetusTalents":[{"fetusIndex":0,"talents":[{"skill":"技能精确名称或ID","level":1,"exp":0}]}]}') : '',
     ...(includeOutfit ? ['[起始着衣规则]', ...buildStartingOutfitRuleLines(options.outfitPrompt)] : []),
     ...(includeDiary ? [
       '[日记规则]',
       ...buildDiaryRuleLines(options.requestedDate),
-      `日记写的是注册当下这名角色的事后回顾，内容必须与你这次输出的 profile 一致（阶段、怀孕与否、${includeOutfit ? '衣着、' : ''}处境）。`,
+      `日记写的是注册当下这名角色的事后回顾，内容必须与你这次输出的${pureSire ? '档案' : ' profile '}一致（${pureSire ? '身体、' : '阶段、怀孕与否、'}${includeOutfit ? '衣着、' : ''}处境）。`,
     ] : []),
     ...(includeSkills ? [
       '[技能／天赋规则]',
-      ...buildSkillRuleLines({ ...options, hasFetuses: true, fetusSource: 'output' }),
+      ...buildSkillRuleLines({ ...options, hasFetuses: !pureSire, fetusSource: 'output' }),
       'skillSetup 里没有项目的数组也必须输出为空数组。',
     ] : []),
   ].filter(Boolean).join('\n');

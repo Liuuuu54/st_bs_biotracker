@@ -7,15 +7,22 @@
 //   纪录与摘要每个方向各一堆，不混进持有人自己的 cognitionRecords／cognitionEarlier。
 //
 // 只记看法：不碰持有人与对象的生理、心理、护理、真实胎父，也不算持有人自己的假孕资格。
+// 亲职心情五轴（1.8.3）附在同一笔上：holder 是精方、本人心情开着、而且已经知道自己与这胎的关系才建立。
+//   parental 五轴数值；parentalMeta { preg, basis, births, daily, pseudo }；parentalArchives 是结束后的封存，不送模型。
+//
 // 送提示词一律走 listPregnancyViewRows：两人都在场、而且写过，才有一行。
 import { applyBeliefPatch, advanceBelief, archivePregnancyBelief, describeBelief, getPregnancyView, getViewedPregnancyBelief, normalizeBelief, suspectsPregnancy } from './cognition.js';
-import { compactCognitionRecords } from './fetal_health.js';
+import { VIEW_RECORD_BATCH, compactCognitionRecords, getStoryDayIndex } from './fetal_health.js';
+import { MOOD_PARENTAL_AXES, applyMoodChanges, countBirths, getMoodText, getPregnancyOutcome, isMoodChange, normalizeMoodArchives, normalizeParentalMood } from './mood_axes.js';
+import { getPersonKind, getSharedProfile } from './person.js';
 import { COGNITION_METHODS, normalizeCognitionRecords, pushCognitionRecord } from './reproductive.js';
 import { describeCouvadeBonds, getRealPregnancyKey, isCouvadePartnerHere, isCouvadePartnerRegistered } from './couvade.js';
 
 /** 对别人只开放这些；周期、避孕、生产方式之类仍只能写自己的 */
 export const VIEW_BELIEF_FIELDS = Object.freeze(['pregnancyBelief', 'gestationDays', 'fetusCount', 'dueDate', 'pregnancyHealth', 'fetuses']);
-const VIEW_ARG_KEYS = new Set(['female', 'subject', 'action', 'time', 'method', 'content', 'pin', 'belief']);
+const VIEW_ARG_KEYS = new Set(['female', 'subject', 'action', 'time', 'method', 'content', 'pin', 'belief', 'psychology', 'parentalBasis']);
+/** 建立亲职心情的根据：自认可能有亲缘、被告知是家长、主动认领、承担共同亲职。只知道朋友怀孕不算 */
+export const PARENTAL_BASES = Object.freeze(['believesKin', 'named', 'claims', 'coparent']);
 /** 一次最多送几行（最近写过的优先）；只送在场的人，平常远用不到 */
 export const VIEW_ROW_LIMIT = 20;
 /** 备注超过这个字数就整条不送：截一段出来，后半的「其实是假的」会不见，意思反过来。存档照留全文 */
@@ -55,15 +62,21 @@ export function normalizePregnancyViews(raw) {
     // 旧档没有 past 标记：封存句（系统写的）以前的都是上一次怀孕的
     markPast(records, records.findLastIndex((record) => record.source === 'system' && record.content.startsWith(archiveLead(subject))) + 1);
     const summary = item.cognitionSummary && typeof item.cognitionSummary === 'object' ? { ...item.cognitionSummary } : null;
-    if (!belief && !records.length && !summary) return null;
-    return { holder, subject, ...(nameOf(item.preg) ? { preg: nameOf(item.preg) } : {}), ...(belief ? { belief } : {}), cognitionRecords: records, ...(summary ? { cognitionSummary: summary } : {}) };
+    const parental = normalizeParentalMood(item.parental);
+    const meta = item.parentalMeta && typeof item.parentalMeta === 'object' ? item.parentalMeta : {};
+    const archives = normalizeMoodArchives(item.parentalArchives, MOOD_PARENTAL_AXES);
+    if (!belief && !records.length && !summary && !parental && !archives.length) return null;
+    return { holder, subject, ...(nameOf(item.preg) ? { preg: nameOf(item.preg) } : {}), ...(belief ? { belief } : {}), cognitionRecords: records, ...(summary ? { cognitionSummary: summary } : {}),
+      ...(parental ? { parental, parentalMeta: { preg: nameOf(meta.preg) || nameOf(item.preg), basis: PARENTAL_BASES.includes(meta.basis) ? meta.basis : 'coparent', births: Math.max(0, Number(meta.births) || 0),
+        daily: Object.fromEntries(Object.entries(meta.daily || {}).filter(([, day]) => Number.isFinite(day))), ...(meta.pseudo === true ? { pseudo: true } : {}) } } : {}),
+      ...(archives.length ? { parentalArchives: archives } : {}) };
   }).filter(Boolean);
   return views.length ? views : null;
 }
 
 /** 每个方向自己的堆；摘要不等模型整理要点，所以不留待整理的原文 */
 function compactView(view, settings) {
-  compactCognitionRecords(view, settings);
+  compactCognitionRecords(view, settings, { batch: VIEW_RECORD_BATCH });
   if (view.cognitionSummary) delete view.cognitionSummary.pending;
 }
 
@@ -106,10 +119,53 @@ export function recordPregnancyView(chatState, args, source = '', { resolveFetus
     view.belief = pickBelief(draft.belief);
     if (!view.belief) delete view.belief;
   }
+  const mood = args.psychology === undefined ? null : shiftParentalMood(chatState, view, args);
+  if (mood?.error) return skip(mood.error);
   pushCognitionRecord(view, { time, method: args.method, content: nameOf(args.content), minutesPassed, source: source || 'manual', pin: args.pin === true }, chatState.reproductiveSettings);
+  if (mood && Object.keys(mood.effects).length) view.cognitionRecords.at(-1).psychology = mood.effects;
   compactView(view, chatState.reproductiveSettings);
   chatState.pregnancyViews = [...viewsOf(chatState).filter((item) => item !== existing), view];
-  return { applied: true, message: `bsRecordExperience cognition applied: ${holder} 对 ${subject} 怀孕的看法已记录；不代表内容正确，也不改 ${subject} 自己的认知。` };
+  return { applied: true, message: `bsRecordExperience cognition applied: ${holder} 对 ${subject} 怀孕的看法已记录；不代表内容正确，也不改 ${subject} 自己的认知。${mood?.text || ''}` };
+}
+
+/** 亲职心情的变动（1.8.3）：不合资格就整笔不收，数值没动只附注原因 */
+function shiftParentalMood(chatState, view, args) {
+  const changes = args.psychology;
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) return { error: 'psychology 须为 {亲职轴: 变化}。' };
+  const unknown = Object.keys(changes).filter((key) => !Object.hasOwn(MOOD_PARENTAL_AXES, key));
+  if (unknown.length) return { error: `对别人怀孕的心情只有 ${Object.keys(MOOD_PARENTAL_AXES).join('、')}，没有 ${unknown.join('、')}。` };
+  if (!Object.values(changes).every(isMoodChange)) return { error: 'psychology 的值须为 slight/significant/severe 加 _increase/_decrease，未知的轴给 0～100 的初值。' };
+  if (args.parentalBasis !== undefined && !PARENTAL_BASES.includes(args.parentalBasis)) return { error: `parentalBasis 须为 ${PARENTAL_BASES.join('、')}。` };
+  if (getPersonKind(chatState, view.holder) === 'egg') return { error: `${view.holder}不是精方，没有亲职心情；自己的心情不要带 subject。` };
+  if (getSharedProfile(chatState, view.holder)?.psychology?.enabled !== true) return { error: `${view.holder}的繁育心情已关闭，不要给 psychology。` };
+  if (view.belief?.pregnancyBelief === 'unaware' || view.belief?.pregnancyBelief === 'denied') return { error: `${view.holder}还不认为${view.subject}怀孕，没有亲职心情。` };
+  const preg = getRealPregnancyKey(chatState, view.subject);
+  if (!preg) return { error: `${view.subject}目前没有妊娠。` };
+  if (!view.parental && !args.parentalBasis) return { error: `第一次记${view.holder}对${view.subject}这一胎的亲职心情要给 parentalBasis（${PARENTAL_BASES.join('、')}）；只知道对方怀孕不算。` };
+  const target = profileOf(chatState, view.subject);
+  const values = view.parental || normalizeParentalMood({});
+  const meta = view.parentalMeta || { preg, basis: args.parentalBasis, births: countBirths(target), daily: {}, ...(target.base?.stage === '假孕期' ? { pseudo: true } : {}) };
+  if (args.parentalBasis) meta.basis = args.parentalBasis;
+  const result = applyMoodChanges(values, meta.daily, changes, getStoryDayIndex(nowOf(chatState)), { axes: MOOD_PARENTAL_AXES });
+  view.parental = values;
+  view.parentalMeta = meta;
+  const parts = [...Object.entries(result.effects).map(([key, delta]) => `${key} ${delta > 0 ? '+' : ''}${delta}`), ...Object.entries(result.initial).map(([key, value]) => `${key}＝${value}`)];
+  return { effects: result.effects, text: `${parts.length ? `亲职心情：${parts.join('、')}。` : ''}${result.notes.length ? `没有套用：${result.notes.join('；')}。` : ''}` };
+}
+
+/** 这一胎结束或换了一次：封存亲职心情。只留在纪录里，不替持有人知道结果 */
+function settleParental(chatState, view, profile, key) {
+  if (!view.parental) return;
+  const meta = view.parentalMeta;
+  if (key && key === meta.preg) {
+    if (profile.base?.stage === '假孕期') meta.pseudo = true;
+    else delete meta.pseudo;
+    return;
+  }
+  const outcome = getPregnancyOutcome(profile, meta);
+  view.parentalArchives = normalizeMoodArchives([...(view.parentalArchives || []), { preg: meta.preg, outcome, endedAtMinute: nowOf(chatState), values: view.parental }], MOOD_PARENTAL_AXES);
+  delete view.parental;
+  delete view.parentalMeta;
 }
 
 /** 对上对象目前的妊娠：换了一次就封存旧看法；只是结束了则标陈旧，不替持有人知道 */
@@ -118,6 +174,7 @@ function bindView(chatState, view, time = '换了一次妊娠') {
   // 被吞进别人体内时整个冻结，这次妊娠还在
   if (!profile || isFrozen(profile)) return;
   const key = getRealPregnancyKey(chatState, view.subject);
+  settleParental(chatState, view, profile, key);
   if (key === (view.preg || '')) return;
   if (!key) { if (suspectsPregnancy(view)) view.belief.stale = true; return; }
   if (view.preg) archiveView(view, nowOf(chatState), chatState.reproductiveSettings, time);
@@ -166,6 +223,12 @@ function currentNote(view) {
   return [...latest.content].length > VIEW_NOTE_LIMIT ? LONG_NOTE : latest.content;
 }
 
+/** 送模型的亲职心情：本人开关开着才有，封存的不送（送了会说破已经出生） */
+function describeParental(chatState, view) {
+  if (!view.parental || getSharedProfile(chatState, view.holder)?.psychology?.enabled !== true) return null;
+  return Object.fromEntries(Object.keys(MOOD_PARENTAL_AXES).map((key) => [key, view.parental[key] === null ? null : { value: view.parental[key], text: getMoodText(MOOD_PARENTAL_AXES[key], view.parental[key]) }]));
+}
+
 /**
  * 送提示词的行：两人都在场、而且写过看法才有，一个方向一行。tracker 带主观胎儿的 id 与可见序号（更新同一笔要用）；
  * character 视角不带陈旧标记，也不提「没想过」（那会说破有事），companion 写过知情的照「相信」给，和局部看法并成一行；
@@ -184,8 +247,9 @@ export function listPregnancyViewRows(chatState, { mode = 'gm', visibleIndexOf =
     if (character && (!belief || belief.pregnancyBelief === 'unaware')) continue;
     if (at >= 0) informed.splice(at, 1);
     const note = currentNote(view);
-    if (!belief && !note) continue;
-    rows.push({ holder: view.holder, subject: view.subject, ...(belief ? { belief } : {}), ...(note ? { note } : {}) });
+    const parental = describeParental(chatState, view);
+    if (!belief && !note && !parental) continue;
+    rows.push({ holder: view.holder, subject: view.subject, ...(belief ? { belief } : {}), ...(note ? { note } : {}), ...(parental ? { parental } : {}) });
   }
   for (const row of informed) rows.push({ ...row, belief: { pregnancyBelief: 'convinced' } });
   return rows.slice(0, VIEW_ROW_LIMIT);

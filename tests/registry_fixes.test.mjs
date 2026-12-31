@@ -6,13 +6,11 @@ import * as state from '../scripts/state.js';
 import * as registry from '../scripts/registry.js';
 import {
   applyRegistrySkillSetup,
-  buildBreedingInferenceSystemPrompt,
   buildRegistrySkillSystemPrompt,
   buildRegistrySystemPrompt,
   normalizeInitialSkillTalentConfig,
   resolveRegistryTargetName,
   runRegistry,
-  runRegistryBreedingInference,
 } from '../scripts/registry.js';
 import { writeDiaryEntry } from '../scripts/tools.js';
 
@@ -385,51 +383,7 @@ test('an empty catalog is called out because every reference must be defined in-
   assert.match(normal, /只有现有图鉴确实无法表达所需技能时/);
 });
 
-function makeCompleteStageProfiles() {
-  const stages = ['0', '1_25', '26_50', '51_75', '76_100', '100_plus'];
-  const makeAxis = (axis) => Object.fromEntries(stages.map((stage) => [stage, `测试角色在 ${axis} ${stage} 的长期表现。`]));
-  return {
-    mens: Object.fromEntries(['mastery', 'desire', 'autonomy'].map((axis) => [axis, makeAxis(axis)])),
-    preg: Object.fromEntries(['confidence', 'bonding', 'stance'].map((axis) => [axis, makeAxis(axis)])),
-  };
-}
 
-test('breeding inference pins target_character to the typed name instead of user or card name', async () => {
-  const ctx = {
-    chatId: 'breeding-target-chat',
-    name1: '陆素素',
-    name2: '卡片角色',
-    characterId: 0,
-    characters: [{ name: '卡片角色', description: '角色卡描述', avatar: 'card.png' }],
-    chat: [{ is_user: true, name: 'user', mes: '一段剧情。' }],
-    extensionSettings: {},
-    saveSettingsDebounced() {},
-  };
-  globalThis.SillyTavern = { getContext: () => ctx };
-  const settings = state.getSettings(ctx);
-  settings.apiUrl = 'https://example.test/v1';
-  settings.model = 'test-model';
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    async text() {
-      return JSON.stringify({
-        choices: [{ message: { content: JSON.stringify({
-          target_character: 'user',
-          pregnancy_status: 'mens',
-          mens: { mastery_value: 50, desire_value: 50, autonomy_value: 50, isChaste: false, hasContraception: false },
-          preg: null,
-          stageProfiles: makeCompleteStageProfiles(),
-        }) } }],
-      });
-    },
-  });
-
-  const prompt = buildBreedingInferenceSystemPrompt(settings, { targetName: '陆素素' });
-  assert.match(prompt, /唯一目标是「陆素素」/);
-  const result = await runRegistryBreedingInference(ctx, { targetName: '{{user}}', declaredRace: '人类' });
-  assert.equal(result.target_character, '陆素素');
-});
 test('registry target resolves ST user aliases to the current user name', () => {
   const ctx = { name1: '沈祁苓' };
   for (const alias of ['user', '{user}', '{{user}}', '<user>']) {
@@ -514,72 +468,6 @@ test('an already-pregnant registration reconstructs omitted derived inheritance 
   applyRegistryResult(chatState, result);
   const fetus = chatState.characters['魔导孕母'].profile.pregnant.fetuses[0];
   assert.equal(fetus.maternalDerivedTypeProgress, 75);
-});
-
-function breedingCtx() {
-  const ctx = {
-    chatId: 'breeding-shape-chat', name1: '陆素素', name2: '卡片角色', characterId: 0,
-    characters: [{ name: '卡片角色', description: '角色卡描述', avatar: 'card.png' }],
-    chat: [{ is_user: true, name: 'user', mes: '一段剧情。' }],
-    extensionSettings: {}, saveSettingsDebounced() {},
-  };
-  globalThis.SillyTavern = { getContext: () => ctx };
-  const settings = state.getSettings(ctx);
-  settings.apiUrl = 'https://example.test/v1';
-  settings.model = 'test-model';
-  return ctx;
-}
-
-const reply = (body) => ({ ok: true, status: 200, async text() { return JSON.stringify({ choices: [{ message: { content: JSON.stringify(body) } }] }); } });
-const mensValues = { mastery_value: 50, desire_value: 50, autonomy_value: 50 };
-const dashedMens = () => Object.fromEntries(Object.entries(makeCompleteStageProfiles().mens).map(([axis, stages]) => [axis,
-  Object.fromEntries(Object.entries(stages).map(([key, text]) => [key === '100_plus' ? '100+' : key.replace('_', '-'), text]))]));
-
-test('breeding inference accepts stageProfiles without the side level, inside the side block, or with dashed stage keys', async () => {
-  const shapes = [
-    { mens: mensValues, stageProfiles: makeCompleteStageProfiles().mens },
-    { mens: { ...mensValues, stageProfiles: makeCompleteStageProfiles().mens } },
-    { mens: mensValues, stageProfiles: { mens: dashedMens() } },
-  ];
-  for (const shape of shapes) {
-    const ctx = breedingCtx();
-    let calls = 0;
-    globalThis.fetch = async () => { calls += 1; return reply({ target_character: '陆素素', pregnancy_status: 'mens', ...shape }); };
-    const result = await runRegistryBreedingInference(ctx, { targetName: '陆素素' });
-    assert.equal(calls, 1, '形状可解析时不重问');
-    assert.equal(result.stageProfiles.mens.mastery['100_plus'], '测试角色在 mastery 100_plus 的长期表现。');
-  }
-});
-
-test('breeding inference asks once more when stageProfiles are missing, and only then fails', async () => {
-  let ctx = breedingCtx();
-  const prompts = [];
-  globalThis.fetch = async (_url, init) => {
-    prompts.push(JSON.parse(init.body).messages[0].content);
-    return reply(prompts.length === 1
-      ? { target_character: '陆素素', pregnancy_status: 'mens', mens: mensValues }
-      : { target_character: '陆素素', pregnancy_status: 'mens', mens: mensValues, stageProfiles: makeCompleteStageProfiles() });
-  };
-  const result = await runRegistryBreedingInference(ctx, { targetName: '陆素素' });
-  assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /上一次输出缺少 stageProfiles 的 18 项/);
-  assert.ok(result.stageProfiles.mens.autonomy['0']);
-
-  ctx = breedingCtx();
-  let calls = 0;
-  globalThis.fetch = async () => { calls += 1; return reply({ target_character: '陆素素', pregnancy_status: 'mens', mens: mensValues }); };
-  await assert.rejects(runRegistryBreedingInference(ctx, { targetName: '陆素素' }), /繁育推演缺少当前侧 3x6 stageProfiles/);
-  assert.equal(calls, 2);
-});
-
-test('a failed breeding inference shows the start of what the model returned, for bug reports', async () => {
-  const ctx = breedingCtx();
-  globalThis.fetch = async () => reply({ target_character: '陆素素', pregnancy_status: 'mens', mens: mensValues, stageProfiles: { 奇怪的形状: true } });
-  await assert.rejects(runRegistryBreedingInference(ctx, { targetName: '陆素素' }), (error) => {
-    assert.match(error.message, /共 18 项/);
-    assert.match(error.message, /模型回传开头：\{.*奇怪的形状/);
-    return true;
-  });
 });
 
 test('1.5.3 注册时卡上写的生日：法定岁数照模型写的整数，下一个生日落在那天', async () => {

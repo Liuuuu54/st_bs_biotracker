@@ -9,27 +9,19 @@ function calendarDiaryDate(chatState) {
   const date = dateAt(calendar, Number(chatState?.minutesPassed) || 0);
   return calendar.mode === 'custom' ? `${date.monthName}${date.day}日` : `${date.month}月${date.day}日`;
 }
-import { normalizeExperience, initializeCognitionRecords, normalizePaternityClaims, normalizeReproductiveSettings, psychologySide } from './reproductive.js';
+import { normalizeExperience, initializeCognitionRecords, normalizePaternityClaims, normalizeReproductiveSettings } from './reproductive.js';
 import { getWorldbookEntryActivationMode, worldbookEntryKeywordsMatch } from './worldbook_match.js';
 import { callOpenAICompatible, resolveMainflowCopyCharLimit } from './api.js';
 import { buildStartingOutfitSubmitTool, buildWardrobePrepSubmitTool } from './native_tools.js';
 import { getEffectiveSettings } from './card_settings.js';
-import { buildBreedingInferenceSystemPrompt, buildDiaryRuleLines, buildRegistryBundlePrompt, buildRegistrySkillSystemPrompt, buildRegistrySystemPrompt, buildSireExtractionSystemPrompt, buildSpecialFetusNotes, buildStartingOutfitSystemPrompt, buildWardrobePrepSystemPrompt, DEFAULT_DIARY_WRITING_PROMPT, QUICKENING_RULE, SPECIAL_FETUS_HINTS, WARDROBE_FIT_CONSISTENCY_RULE } from './prompts/rules.js';
-import { clampIndividualBodySize, getExpectedBodySize, normalizeSheathOffset, normalizeSwordOffset, sampleBodySize } from './body_size.js';
+import { buildDiaryRuleLines, buildRegistryBundlePrompt, buildRegistrySkillSystemPrompt, buildRegistrySystemPrompt, buildSireExtractionSystemPrompt, buildSpecialFetusNotes, buildStartingOutfitSystemPrompt, buildWardrobePrepSystemPrompt, DEFAULT_DIARY_WRITING_PROMPT, QUICKENING_RULE, SPECIAL_FETUS_HINTS, WARDROBE_FIT_CONSISTENCY_RULE } from './prompts/rules.js';
+import { SWORD_OFFSET_MAX, SWORD_OFFSET_MIN, clampIndividualBodySize, getExpectedBodySize, normalizeSheathOffset, normalizeSwordOffset, sampleBodySize } from './body_size.js';
 import { findSeasonReference } from './season_phase.js';
-import { BUST_GAIN_MAX, HIP_GAIN_MAX, sampleBodyTraits } from './maternal_body.js';
-import { descriptionListToObject, normalizeDescriptionList } from './descriptions.js';
-import { SEMEN_VOLUMES, SWORD_SHAFTS, SWORD_TIPS, getSireRecord, normalizeSireExperience, normalizeSpermQuality, pruneFutaSireRecord, upsertSireRecord } from './sires.js';
-import {
-  buildEmptyPsychologyGroup,
-  normalizePsychologyGroup,
-  normalizePsychologyStageProfiles,
-  PSY_STAGE_KEYS,
-  PSY_MENS_FIELDS,
-  PSY_MENS_BOOL_FIELDS,
-  PSY_PREG_FIELDS,
-  PSY_PREG_BOOL_FIELDS,
-} from './registry_psy_config.js';
+import { BODY_VALUE_FIELDS, BUST_GAIN_MAX, HIP_GAIN_MAX, PHYSIQUE_DEFAULTS, normalizePhysique, sampleBodyTraits } from './maternal_body.js';
+import { MOOD_CONSTANT_AXES, MOOD_PREGNANCY_AXES, getConstantAxisKeys, getOwnPregnancyKey, projectOwnMood, readMoodValue, resolveDefaultMoodEnabled, writeOwnMoodValues } from './mood_axes.js';
+import { getPerson, getPersonKind, getPersonProfile, getSharedProfile, updatePersonProfile, withSireAsCharacter } from './person.js';
+import { normalizeDescriptionList } from './descriptions.js';
+import { FIRST_PARTNER_UNKNOWN, SEMEN_VOLUMES, SPERM_QUALITY_MAX, SPERM_QUALITY_MIN, SWORD_SHAFTS, SWORD_TIPS, SWORD_TRAIT_FIELDS, createEmptySires, getSireRecord, normalizeSireExperience, normalizeSpermQuality, pruneFutaSireRecord, upsertSireRecord } from './sires.js';
 import {
   computePostpartumRecoveryDays,
   getEmbryoTypeByRace,
@@ -44,6 +36,8 @@ import {
   getRaceSwordSuggestion,
   ANAL_BIRTH_CANAL_LAYOUTS,
   getCharacterOutletLayout,
+  BODY_SIZE_MAX,
+  BODY_SIZE_MIN,
   parseRaceDescriptor,
   rollCompanionEggCount,
   SPERM_STORAGE_DAYS_MAX,
@@ -67,8 +61,7 @@ import {
   getActiveGlobalWorldBookNames,
   getCharacterAdditionalWorldBookNames,
   getChatFileKey,
-  getChatKey,
-  getChatSignatureKey,
+    getChatSignatureKey,
   getChatState,
   getPsyStressInitByLevel,
   getSettings,
@@ -88,7 +81,7 @@ import {
 import { sanitizeFetusTagList } from './fetus_tags.js';
 import { getDisclosedFetusSex, isSexSetByHeat } from './egg_incubation.js';
 import { MAX_IDENTICAL_SPLIT, normalizeIdenticalSplit, reconcileNourishment } from './nourishment.js';
-import { canLoadHostWorldInfo, getHostChat, getHostWorldBook, loadHostWorldInfo } from './host.js';
+import { canLoadHostWorldInfo, getHostWorldBook, loadHostWorldInfo } from './host.js';
 import {
   SKILL_BODY_LABELS,
   canBodyHaveSkill,
@@ -105,12 +98,10 @@ import { resolveWardrobeItemRef, sanitizeWearState } from './wardrobe_config.js'
 import { applyToolCall, TOOL_DEFINITIONS, BACK_SIDES, describeBirthRecord, describeFetalMemories, calculateDerivedInheritanceProgress, canHostNestedPregnancy, deriveFetusGender, ensureNaturalNoticeSample, isFetusKnownToCharacter, withoutDiaryReminder, writeDiaryEntry } from './tools.js';
 import { GESTATION_MODIFIER_MAX, normalizeTargetDays, SPEED_AXIS_MAX } from './speed_states.js';
 import { EXTENSION_MONTH_DAYS, EXTENSION_ATONY_FREE_DAYS, FIRST_TRIMESTER_END_DAYS, GESTATION_SPEED_MAX, GESTATION_SPEED_MIN, MENSTRUAL_STAGES, POSTTERM_START_DAYS, PREGNANCY_STAGE_DAYS } from './stage_config.js';
-export { QUICKENING_RULE, buildBreedingInferenceSystemPrompt, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
+export { QUICKENING_RULE, WARDROBE_FIT_CONSISTENCY_RULE, buildWardrobePrepSystemPrompt, buildStartingOutfitSystemPrompt, buildSireExtractionSystemPrompt, buildRegistrySystemPrompt, SPECIAL_FETUS_HINTS, buildSpecialFetusNotes, buildRegistrySkillSystemPrompt, buildRegistryBundlePrompt };
 
 const DEBUG_LAST_REGISTRY_REQUEST_KEY = '__bs_biotracker_debug_last_registry_request__';
 const DEBUG_LAST_REGISTRY_RESULT_KEY = '__bs_biotracker_debug_last_registry_result__';
-const DEBUG_LAST_BREEDING_INFERENCE_REQUEST_KEY = '__bs_biotracker_debug_last_breeding_inference_request__';
-const DEBUG_LAST_BREEDING_INFERENCE_RESULT_KEY = '__bs_biotracker_debug_last_breeding_inference_result__';
 const ST_USER_TARGET_ALIASES = new Set(['user', '{user}', '{{user}}', '<user>']);
 
 /**
@@ -293,27 +284,6 @@ function recordRegistryResultDebug(result, error = null) {
   };
 }
 
-function recordBreedingInferenceRequestDebug(systemPrompt, payload) {
-  globalThis[DEBUG_LAST_BREEDING_INFERENCE_REQUEST_KEY] = {
-    capturedAt: Date.now(),
-    systemPrompt,
-    payload,
-    messages: [
-      { role: 'system', content: String(systemPrompt || '') },
-      { role: 'user', content: JSON.stringify(payload, null, 2) },
-    ],
-  };
-}
-
-function recordBreedingInferenceResultDebug(result, error = null) {
-  globalThis[DEBUG_LAST_BREEDING_INFERENCE_RESULT_KEY] = {
-    capturedAt: Date.now(),
-    ok: !error,
-    result: result ?? null,
-    error: error ? String(error?.message || error) : null,
-  };
-}
-
 /** 起始着衣的结构检查；接受外层包着 currentOutfit 的写法 */
 export function sanitizeStartingOutfit(raw) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) && raw.currentOutfit !== undefined ? raw.currentOutfit : raw;
@@ -330,11 +300,43 @@ export function sanitizeStartingOutfit(raw) {
   };
 }
 
+/** 卵方照旧；纯精方暂时换成同形的角色跑同一段程序，成功才写回他的档案 */
+function runOnPerson(chatState, name, run) {
+  return getPersonKind(chatState, name) === 'sire' ? withSireAsCharacter(chatState, name, run) : run(chatState);
+}
+
+/** 注册流程送给模型看的那份角色资料：卵方是原本那份，纯精方是合并后的副本 */
+function readPersonCharacter(chatState, name) {
+  if (Object.hasOwn(chatState.characters || {}, name)) return chatState.characters[name];
+  return getPersonKind(chatState, name) === 'sire' ? { name, initialized: true, profile: getPersonProfile(chatState, name) } : null;
+}
+
+/** 已注册的卵方或精方；都没有回空字串 */
+function resolvePersonName(chatState, requested) {
+  const egg = resolveRegisteredCharacterName(chatState, requested);
+  if (egg) return egg;
+  const name = String(requested || '').trim();
+  return getPersonKind(chatState, name) === 'sire' ? name : '';
+}
+
+/** 心情关着：值、旧推演、认知纪录上的心情变动都不送；开着只送目前的轴 */
+function hidePsychology(character, kind) {
+  if (!character?.profile) return character;
+  const { psychology: _psychology, ...profile } = character.profile;
+  const mood = projectOwnMood(character.profile, kind);
+  const cognitionRecords = (profile.cognitionRecords || []).map(({ psychology, ...record }) => (mood && psychology ? { ...record, psychology } : record));
+  return { ...character, profile: { ...profile, ...(profile.cognitionRecords ? { cognitionRecords } : {}), ...(mood ? { psychology: mood } : {}) } };
+}
+
 /**
  * 把起始着衣写成角色当前穿着：衣物以名称收进长期衣柜（同名即更新），再整套换上，配件以这份清单为准。
  * 任一步失败就整份不写
  */
 export function applyStartingOutfit(chatState, targetName, raw) {
+  return runOnPerson(chatState, targetName, (state) => writeStartingOutfit(state, targetName, raw));
+}
+
+function writeStartingOutfit(chatState, targetName, raw) {
   const outfit = sanitizeStartingOutfit(raw);
   if (!chatState.characters?.[targetName]) throw new Error(`起始着衣需要已注册角色：${targetName}`);
   const workingState = { ...chatState, characters: { ...chatState.characters } };
@@ -366,7 +368,7 @@ export async function runRegistryOutfitInference(ctx, options = {}) {
   const chatState = getChatState(ctx, settings);
   const requestedTargetName = String(options.targetName || '').trim();
   if (!requestedTargetName) throw new Error('起始着衣生成需要 targetName');
-  const targetName = resolveRegisteredCharacterName(chatState, requestedTargetName);
+  const targetName = resolvePersonName(chatState, requestedTargetName);
   if (!targetName) throw new Error(`起始着衣生成需要已注册角色：${requestedTargetName}`);
   const outfitPrompt = String(options.outfitPrompt !== undefined ? options.outfitPrompt : (settings.registryOutfitPrompt || '')).trim();
   const payload = await buildRegistryPayload(ctx, settings, chatState, {
@@ -400,6 +402,10 @@ export function sanitizeWardrobePrepResult(result) {
  * 任一新增失败就整份不写
  */
 export function applyWardrobePrepResult(chatState, targetName, raw) {
+  return runOnPerson(chatState, targetName, (state) => writeWardrobePrep(state, targetName, raw));
+}
+
+function writeWardrobePrep(chatState, targetName, raw) {
   const prep = sanitizeWardrobePrepResult(raw);
   const character = chatState.characters?.[targetName];
   if (!character?.profile) throw new Error(`备装需要已注册角色：${targetName}`);
@@ -433,107 +439,6 @@ export function applyWardrobePrepResult(chatState, targetName, raw) {
   }
   chatState.characters[targetName] = workingState.characters[targetName];
   return report;
-}
-
-async function runBreedingInference(settings, payload, options = {}) {
-  const systemPrompt = options.breedingInferenceSystemPrompt || buildBreedingInferenceSystemPrompt(settings, options);
-  recordBreedingInferenceRequestDebug(systemPrompt, payload);
-  try {
-    const rawResult = await callBreedingWithStageRetry(settings, payload, systemPrompt, options);
-    const result = normalizeBreedingInferenceResult(rawResult);
-    // 角色卡、最近对话中会同时出现 user 与其他人物；target_character 是 UI 的
-    // 明确输入，不能把模型回传的猜测当成目标来源，否则结果会显示成 user。
-    if (result && typeof result === 'object' && !Array.isArray(result)) {
-      result.target_character = String(payload?.target_character || '').trim();
-    }
-    const side = options.psychologySide || (result?.preg ? 'preg' : result?.mens ? 'mens' : null);
-    if (!side) throw new Error('繁育推演缺少当前心理侧。');
-    if (!result[side] || typeof result[side] !== 'object') throw new Error('繁育推演未输出指定侧。');
-    const stageProfiles = pickBreedingStageProfiles(result, side);
-    delete result[side === 'preg' ? 'mens' : 'preg'];
-    result.pregnancy_status = side;
-    const missing = getMissingPsychologyStageProfileKeys(stageProfiles, side);
-    if (missing.length > 0) {
-      throw new Error(`繁育推演缺少当前侧 3x6 stageProfiles：${missing.slice(0, 6).join(', ')}${missing.length > 6 ? `…共 ${missing.length} 项` : ''}。模型回传开头：${JSON.stringify(rawResult ?? null).slice(0, 240)}`);
-    }
-    const labelLeaks = getPsychologyStageProfileLabelLeaks(stageProfiles);
-    if (labelLeaks.length > 0) {
-      throw new Error(`繁育推演 stageProfiles 使用了默认阶段标签，请重新诠释：${labelLeaks.slice(0, 12).join(', ')}${labelLeaks.length > 12 ? '...' : ''}`);
-    }
-    result.stageProfiles = stageProfiles;
-    recordBreedingInferenceResultDebug(result);
-    return result && typeof result === 'object' && !Array.isArray(result) ? result : null;
-  } catch (error) {
-    recordBreedingInferenceResultDebug(null, error);
-    throw error;
-  }
-}
-
-export function normalizeBreedingInferenceResult(result) {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
-  const psychology = result.psychology && typeof result.psychology === 'object' && !Array.isArray(result.psychology)
-    ? result.psychology
-    : {};
-  const profilePsychology = result.profile?.psychology && typeof result.profile.psychology === 'object' && !Array.isArray(result.profile.psychology)
-    ? result.profile.psychology
-    : {};
-  return {
-    ...result,
-    ...(result.mens === undefined && (psychology.mens || profilePsychology.mens) ? { mens: psychology.mens || profilePsychology.mens } : {}),
-    ...(result.preg === undefined && (psychology.preg || profilePsychology.preg) ? { preg: psychology.preg || profilePsychology.preg } : {}),
-    ...(result.stageProfiles === undefined && (psychology.stageProfiles || profilePsychology.stageProfiles)
-      ? { stageProfiles: psychology.stageProfiles || profilePsychology.stageProfiles }
-      : {}),
-  };
-}
-
-function getMissingPsychologyStageProfileKeys(stageProfiles, side) {
-  const missing = [];
-  const groups = [
-    ['mens', PSY_MENS_FIELDS],
-    ['preg', PSY_PREG_FIELDS],
-  ];
-  for (const [groupKey, fieldConfig] of groups) {
-    if (groupKey !== side) continue;
-    for (const field of Object.keys(fieldConfig || {})) {
-      for (const stageKey of PSY_STAGE_KEYS) {
-        if (!String(stageProfiles?.[groupKey]?.[field]?.[stageKey] || '').trim()) {
-          missing.push(`${groupKey}.${field}.${stageKey}`);
-        }
-      }
-    }
-  }
-  return missing;
-}
-
-function getPsychologyStageProfileLabelLeaks(stageProfiles) {
-  const leaks = [];
-  const groups = [
-    ['mens', PSY_MENS_FIELDS],
-    ['preg', PSY_PREG_FIELDS],
-  ];
-  for (const [groupKey, fieldConfig] of groups) {
-    for (const [field, config] of Object.entries(fieldConfig || {})) {
-      for (const stageKey of PSY_STAGE_KEYS) {
-        const label = String(config?.stages?.[stageKey]?.meaning || '').trim();
-        const text = String(stageProfiles?.[groupKey]?.[field]?.[stageKey] || '').trim();
-        if (!label || !text) continue;
-        const normalizedText = text.replace(/^[「『“"']+/, '').trim();
-        if (
-          normalizedText === label
-          || normalizedText.startsWith(`${label}，`)
-          || normalizedText.startsWith(`${label},`)
-          || normalizedText.startsWith(`${label}。`)
-          || normalizedText.startsWith(`${label}：`)
-          || normalizedText.startsWith(`${label}:`)
-          || normalizedText.startsWith(`${label} `)
-        ) {
-          leaks.push(`${groupKey}.${field}.${stageKey}=${label}`);
-        }
-      }
-    }
-  }
-  return leaks;
 }
 
 /**
@@ -608,7 +513,7 @@ async function buildRegistryPayload(ctx, settings, chatState, options = {}) {
   // 附加知识书（charLore.extraBooks）与主世界书分离，旧版只读主书会漏掉
   const payloadAdditionalWorldbooks = await getCharacterAdditionalWorldbooksForRegistry(ctx, settings, recentMessages);
   const sourceChild = buildRegistrySourceChild(chatState, options.sourceChildContext);
-  let existingState = chatState.characters[targetName] || null;
+  let existingState = hidePsychology(readPersonCharacter(chatState, targetName), getPersonKind(chatState, targetName));
   if (existingState?.profile && !isDiarySystemEnabled(settings)) {
     const { diary: _diary, notify, ...profile } = existingState.profile;
     existingState = { ...existingState, profile: { ...profile, notify: withoutDiaryReminder(notify) } };
@@ -649,7 +554,7 @@ export async function runRegistryWardrobeInference(ctx, options = {}) {
   const chatState = getChatState(ctx, settings);
   const requestedTargetName = String(options.targetName || '').trim();
   if (!requestedTargetName) throw new Error('备装需要 targetName');
-  const targetName = resolveRegisteredCharacterName(chatState, requestedTargetName);
+  const targetName = resolvePersonName(chatState, requestedTargetName);
   if (!targetName) throw new Error(`备装需要已注册角色：${requestedTargetName}`);
   const customNotes = String(options.customNotes !== undefined ? options.customNotes : (settings.registryCustomNotes || '')).trim();
   const declaredRace = String(options.declaredRace || '').trim();
@@ -663,8 +568,9 @@ export async function runRegistryWardrobeInference(ctx, options = {}) {
     userInstruction: wardrobePrepPrompt,
   });
   payload.wardrobe_prep_prompt = wardrobePrepPrompt;
-  payload.existing_wardrobe = chatState.characters[targetName]?.profile?.wardrobe || null;
-  payload.existing_outfit = chatState.characters[targetName]?.profile?.outfit || null;
+  const current = readPersonCharacter(chatState, targetName)?.profile;
+  payload.existing_wardrobe = current?.wardrobe || null;
+  payload.existing_outfit = current?.outfit || null;
   const systemPrompt = options.wardrobePrepSystemPrompt || buildWardrobePrepSystemPrompt(settings, { ...options, wardrobePrepPrompt });
   const result = await callOpenAICompatible(settings, payload, systemPrompt, {
     flow: 'wardrobe',
@@ -686,6 +592,11 @@ export function sanitizeSwordExtraction(raw) {
 }
 
 /** 模型回传的精方档案 → 精方表单的值；数值不合理就当没给 */
+const readScale = (value, min, max) => {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value))) return null;
+  return Math.max(min, Math.min(max, Math.round(Number(value))));
+};
+
 export function sanitizeSireExtractionResult(result) {
   const value = result && typeof result === 'object' && !Array.isArray(result) ? result : {};
   const age = Number(value.age);
@@ -709,6 +620,13 @@ export function sanitizeSireExtractionResult(result) {
     // 剑的外形与锁住（1.6.0）：只收设定写到的项，没写的留给档案原本的值
     sword: sanitizeSwordExtraction(value.sword),
     isHere: value.isHere !== false,
+    // 身体与心情（1.8.3）：没写的给 null，由注册流程补预设或保留原本的
+    physique: normalizePhysique(value.physique) || null,
+    ...Object.fromEntries(BODY_VALUE_FIELDS.map((key) => [key, readScale(value[key], 0, 100)])),
+    vitalityLevel: readScale(value.vitalityLevel, 1, 7),
+    psyStressLevel: readScale(value.psyStressLevel, 1, 7),
+    mood: value.mood && typeof value.mood === 'object' && !Array.isArray(value.mood)
+      ? Object.fromEntries(getConstantAxisKeys('sire').map((key) => [key, readScale(value.mood[key], 0, 100)])) : null,
     // 经历与关系（1.8.1）：写「童贞」才是没有过，null 是设定没提到（未记录）
     ...normalizeSireExperience({ ...value, virginity: ((text) => (text === '童贞' ? null : text))(String(value.virginity ?? '').trim()) }),
     // 初始契合度（1.6.2）：[{ female, level }]，名字对不上已注册卵方的在套用时略过
@@ -736,7 +654,11 @@ export async function runRegistrySireExtraction(ctx, options = {}) {
   });
   // 卵方状态与精方无关；有旧档案时附上，让模型在原有描述上补
   payload.existing_state = null;
-  payload.existing_sire = getSireRecord(chatState, targetName);
+  // 共用资料只给身体与体能，衣柜、日记、心情不送
+  const { profile: shared, ...existing } = getSireRecord(chatState, targetName) || {};
+  payload.existing_sire = Object.keys(existing).length
+    ? { ...existing, ...pickObjectFields(shared?.base, ['physique', ...BODY_VALUE_FIELDS, 'vitalityLevel', 'psyStressLevel']) }
+    : null;
   // 初始契合度（1.6.2）：模型只能从已注册的卵方里挑
   payload.registered_females = Object.keys(chatState.characters || {});
   payload.father_snapshot = options.prefill ? {
@@ -746,11 +668,17 @@ export async function runRegistrySireExtraction(ctx, options = {}) {
     bodySize: options.prefill.bodySize ?? null,
   } : null;
   // 天赋只能用这个聊天的技能图鉴；技能系统关着就不问
-  const withTalents = isSkillSystemEnabled(settings) && Array.isArray(chatState.skillCatalog) && chatState.skillCatalog.length > 0;
+  const bundle = options.bundle && typeof options.bundle === 'object' ? options.bundle : null;
+  const bundleRequest = prepareBundleRequest(settings, chatState, bundle, payload, { pureSire: true });
+  // 附带技能时由 skillSetup 一次给完，不再另外问天赋
+  const withTalents = !bundleRequest.skills && isSkillSystemEnabled(settings) && Array.isArray(chatState.skillCatalog) && chatState.skillCatalog.length > 0;
   if (withTalents) payload.skill_catalog = chatState.skillCatalog.map((skill) => ({ name: skill.name, description: skill.description, body: skill.body || 'any' }));
-  const systemPrompt = buildSireExtractionSystemPrompt(settings, { declaredRace, userInstruction, withTalents });
+  const moodEnabled = resolveRegistryMoodEnabled(chatState, targetName, options.mood?.enabled, ctx?.name1);
+  const systemPrompt = [buildSireExtractionSystemPrompt(settings, { declaredRace, userInstruction, withTalents, moodEnabled }), bundleRequest.prompt].filter(Boolean).join('\n\n');
   const result = await callOpenAICompatible(settings, payload, systemPrompt, { flow: 'sire' });
   const sanitized = sanitizeSireExtractionResult(result);
+  if (!moodEnabled) sanitized.mood = null;
+  if (bundle) sanitized.bundle = takeRegistryBundle(result, bundleRequest);
   // 生日（1.5.3）：与卵方注册同一条——卡上写明照它，没写在这一岁里随机落一天，重新注册岁数没变就沿用
   if (sanitized.age !== null) {
     const calendar = getActiveCalendar();
@@ -773,7 +701,7 @@ export async function runRegistryDiaryInference(ctx, options = {}) {
   const chatState = getChatState(ctx, settings);
   const requestedTargetName = String(options.targetName || '').trim();
   if (!requestedTargetName) throw new Error('日记生成需要 targetName');
-  const targetName = resolveRegisteredCharacterName(chatState, requestedTargetName);
+  const targetName = resolvePersonName(chatState, requestedTargetName);
   if (!targetName) throw new Error(`日记生成需要已注册角色：${requestedTargetName}`);
   const diaryWritingPrompt = String(options.diaryWritingPrompt || settings.diaryWritingPrompt || DEFAULT_DIARY_WRITING_PROMPT).trim();
   const requestedDate = String(options.requestedDate || '').trim() || calendarDiaryDate(chatState);
@@ -785,7 +713,7 @@ export async function runRegistryDiaryInference(ctx, options = {}) {
   });
   payload.diary_writing_prompt = diaryWritingPrompt;
   payload.requested_diary_date = requestedDate || null;
-  payload.existing_character_state = chatState.characters[targetName];
+  payload.existing_character_state = payload.existing_state;
   const systemPrompt = [
     '你是 AIRP 角色主观日记写作者。',
     ...buildDiaryRuleLines(requestedDate),
@@ -797,120 +725,6 @@ export async function runRegistryDiaryInference(ctx, options = {}) {
   const content = String(result?.content || '').trim();
   if (!time || !content) throw new Error('日记生成结果缺少 time 或 content');
   return { time, content };
-}
-
-export async function runRegistryBreedingInference(ctx, options = {}) {
-  const settings = getEffectiveSettings(ctx, getSettings(ctx));
-  const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegistryTargetName(ctx, options.targetName);
-  const initialProfile = chatState.characters[targetName]?.profile;
-  const initialSide = initialProfile ? psychologySide(initialProfile.base?.stage) : null;
-  const initialGeneration = initialProfile?.psychology?.generation;
-  if (initialProfile && !initialSide) throw new Error('恢复期不初始化心理，请等待恢复结束');
-  if (initialSide) options = { ...options, psychologySide: initialSide };
-  const liveProvider = globalThis.SillyTavern?.getContext;
-  const useLiveContext = typeof liveProvider === 'function' && getChatKey(liveProvider()) === getChatKey(ctx);
-  const captureAnchor = (context) => JSON.stringify({ chat: getChatKey(context),
-    length: getHostChat(context).length, swipe: getHostChat(context).at(-1)?.swipe_id,
-    messages: buildRecentMessages(context, settings) });
-  const anchor = captureAnchor(ctx);
-  const requireCurrent = () => {
-    const liveContext = useLiveContext ? liveProvider() : ctx;
-    const current = chatState.characters[targetName]?.profile;
-    if (captureAnchor(liveContext) !== anchor || (initialProfile &&
-      (psychologySide(current?.base?.stage) !== initialSide || current?.psychology?.generation !== initialGeneration))) {
-      const error = new Error('繁育推演期间聊天、分支或适用侧已变化，结果已丢弃，请重新推演');
-      error.code = 'BS_REPRODUCTIVE_STALE';
-      throw error;
-    }
-  };
-  if (!targetName) throw new Error('繁育推演需要 targetName');
-  const customNotes = String(options.customNotes !== undefined ? options.customNotes : (settings.registryCustomNotes || '')).trim();
-  const requestedSource = options.sourceChild || null;
-  const sourceChildContext = requestedSource ? resolveRegistryChildSource(chatState, requestedSource) : null;
-  if (requestedSource && !sourceChildContext) throw new Error('找不到选择的孩子来源，请重新选择。');
-  const declaredRace = sourceChildContext
-    ? `${sourceChildContext.child.derivedType ? `[${sourceChildContext.child.derivedType}]` : ''}${String(sourceChildContext.child.race || '未知')}`
-    : String(options.declaredRace || '').trim();
-  const breedingInferencePrompt = String(options.breedingInferencePrompt || '').trim();
-  const payload = await buildRegistryPayload(ctx, settings, chatState, {
-    ...options,
-    targetName,
-    reason: options.reason || 'breeding_inference',
-    customNotes,
-    declaredRace,
-    breedingInferencePrompt,
-    sourceChildContext,
-    userInstruction: breedingInferencePrompt,
-  });
-  payload.breeding_inference_prompt = breedingInferencePrompt;
-  const subject = chatState.characters[targetName]?.profile;
-  if (subject) payload.existing_state = { name: targetName, profile: {
-    base: { stage: subject.base?.stage },
-    // 胎动感知看孕周：只给阶段的话，孕中期 14–20 周分不出来
-    ...(Number(subject.pregnant?.effectivePregnantDays) > 0 ? { pregnant: { gestationalWeeks: Math.floor(Number(subject.pregnant.effectivePregnantDays) / 7) } } : {}),
-    cognitionRecords: subject.cognitionRecords || [],
-    ...(isDiarySystemEnabled(settings) ? { diary: subject.diary || [] } : {}),
-    experience: subject.experience || {},
-    children: (subject.children || []).map(({ name, selectedFather, age }) => ({ name, selectedFather, age })),
-    psychology: initialSide ? { [initialSide]: subject.psychology?.[initialSide] || {} } : undefined,
-    descriptions: { normalDescription: descriptionListToObject(subject.descriptions?.normalDescription) },
-  } };
-  payload.initial_cognition_records = options.initialCognitionRecords || [];
-  payload.psychology_side = options.psychologySide || null;
-  requireCurrent();
-  const result = await runBreedingInference(settings, payload, {
-    ...options,
-    targetName,
-    customNotes,
-    declaredRace,
-    breedingInferencePrompt,
-    sourceChildContext,
-  });
-  requireCurrent();
-  return result;
-}
-
-const pendingPsychologyRequests = new Set();
-
-// Triggered by a successful tracking event, never by loading an old chat.
-export async function inferPendingPsychology(ctx, settings, chatState, isCurrent = () => true) {
-  for (const [name, character] of Object.entries(chatState.characters || {})) {
-    const psychology = character.profile?.psychology;
-    const side = psychology?.pendingSide;
-    if (!psychology?.enabled || !side || character.profile.base?.isHere === false) continue;
-    const generation = psychology.generation || 0;
-    const key = `${getChatKey(ctx)}:${name}:${generation}`;
-    if (pendingPsychologyRequests.has(key)) continue;
-    pendingPsychologyRequests.add(key);
-    try {
-      const result = await runRegistryBreedingInference(ctx, { targetName: name, psychologySide: side });
-      const current = chatState.characters[name]?.profile?.psychology;
-      if (!isCurrent() || current?.generation !== generation || current?.pendingSide !== side
-        || psychologySide(chatState.characters[name]?.profile?.base?.stage) !== side) continue;
-      const config = side === 'preg' ? PSY_PREG_FIELDS : PSY_MENS_FIELDS;
-      const normalized = normalizePsychologyGroup(result[side], config, { stageProfiles: result.stageProfiles[side] });
-      if (current.supplementOnly) {
-        for (const field of Object.keys(config)) {
-          if (current[side]?.[`${field}_value`] !== null && current[side]?.[`${field}_value`] !== undefined) {
-            normalized[`${field}_value`] = current[side][`${field}_value`];
-          }
-        }
-      }
-      current[side] = normalizePsychologyGroup(normalized, config, { stageProfiles: result.stageProfiles[side] });
-      current.stageProfiles = { ...(current.stageProfiles || {}), [side]: result.stageProfiles[side] };
-      current.activeSide = side;
-      current.pendingSide = null;
-      delete current.supplementOnly;
-      delete current.inferenceError;
-    } catch (error) {
-      const current = chatState.characters[name]?.profile?.psychology;
-      if (error.code !== 'BS_REPRODUCTIVE_STALE' && isCurrent() && current?.generation === generation) current.inferenceError = '单侧推演失败，保持未知；下次追踪可重试。';
-      console.warn('[BS BioTracker] 单侧心理推演失败', error);
-    } finally {
-      pendingPsychologyRequests.delete(key);
-    }
-  }
 }
 
 const EXPERIENCE_FIELDS = [
@@ -1470,25 +1284,6 @@ function normalizeRegisteredPregnancy(profile, chatState) {
   profile.pregnant = pregnant;
 }
 
-function sanitizePsy(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const stageProfiles = normalizePsychologyStageProfiles(value.stageProfiles);
-  const mens = normalizePsychologyGroup(value.mens, PSY_MENS_FIELDS, {
-    includeDefaults: false,
-    booleanFields: PSY_MENS_BOOL_FIELDS,
-    stageProfiles: stageProfiles.mens,
-  });
-  const preg = normalizePsychologyGroup(value.preg, PSY_PREG_FIELDS, {
-    includeDefaults: false,
-    booleanFields: PSY_PREG_BOOL_FIELDS,
-    stageProfiles: stageProfiles.preg,
-  });
-  const hasStageProfiles = Object.keys(stageProfiles).length > 0;
-  if (preg) return { preg, ...(hasStageProfiles ? { stageProfiles } : {}) };
-  if (mens) return { mens, ...(hasStageProfiles ? { stageProfiles } : {}) };
-  return hasStageProfiles ? { stageProfiles } : null;
-}
-
 function sanitizeMeter(value, { min = 0, max = 999 } = {}) {
   const next = Number(value);
   if (!Number.isFinite(next)) return null;
@@ -1540,9 +1335,10 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
     // 自理档位（1.6.2 叙事导演）：注册时照角色卡的个性判断，认不得的不收（照预设「一般」）；之后完整变量页可改，不锁
     if (['diligent', 'normal', 'lax', 'enduring'].includes(String(profile.base.selfCareLevel || ''))) nextBase.selfCareLevel = String(profile.base.selfCareLevel);
     // 身材（1.3.1）：模型照角色卡填，没写就省略；给了就夹值
+    if (normalizePhysique(profile.base.physique)) nextBase.physique = profile.base.physique;
     for (const [key, min, max] of REGISTRY_BODY_FIELDS) {
       const value = profile.base[key];
-      if (value === undefined || value === null || value === '') continue;
+      if (value === undefined || value === null || value === '' || typeof value === 'boolean') continue;
       const number = Number(value);
       if (Number.isFinite(number)) nextBase[key] = Math.round(clampNumber(number, min, max, number) * 100) / 100;
     }
@@ -1603,11 +1399,6 @@ function sanitizeRegistryProfile(profile, baseProfile, nowMinutes = 0, { previou
     if (Object.keys(nextMetabolism).length > 0) sanitized.metabolism = nextMetabolism;
   }
 
-  if (profile.psychology !== undefined) {
-    const psychology = sanitizePsy(profile.psychology);
-    if (psychology) sanitized.psychology = psychology;
-  }
-
   if (profile.children !== undefined) sanitized.children = sanitizeChildren(profile.children);
 
   if (profile.pregnant !== undefined) sanitized.pregnant = sanitizePregnant(profile.pregnant);
@@ -1655,28 +1446,92 @@ function getRegisteredRecoveryDays(profile) {
 
 /** 注册可写的身材栏位与范围（maternal_body.js） */
 const REGISTRY_BODY_FIELDS = Object.freeze([
-  ['build', 0, 100], ['bust', 0, 100], ['hip', 0, 100],
+  ['frame', 0, 100], ['muscle', 0, 100], ['build', 0, 100], ['bust', 0, 100], ['hip', 0, 100],
   ['allocationBias', -1, 1], ['bustGain', 0, BUST_GAIN_MAX], ['hipGain', 0, HIP_GAIN_MAX],
 ]);
 const REGISTRY_BODY_TRAITS = Object.freeze(['allocationBias', 'bustGain', 'hipGain']);
 
+/** 已注册的人不请模型重估的体格（1.8.3）：存着的为准，只有使用者指定或「只补身材」才改 */
+const REGISTRY_KEPT_BODY_FIELDS = Object.freeze(['physique', 'frame', 'muscle']);
+
 /**
- * 身材的合并：模型给了就用；没给时，已注册过的角色保留原值，第一次注册的角色抽一次倾向
- * （母体倾向、胸臀增长倾向；体重、胸、臀维持预设）。
+ * 身材的合并：使用者指定的 > 模型给的 > 原值或预设，逐栏判断，0 是有效值。
+ * 第一次注册时没给的体格照男女体格补预设，母体倾向与胸臀增长倾向抽一次；已注册过的保留原值。
  */
-function resolveRegistryBodyFields(sanitizedBase = {}, currentBase = {}, isFirstRegistration = false, random = Math.random, { beast = false } = {}) {
+function resolveRegistryBodyFields(sanitizedBase = {}, currentBase = {}, isFirstRegistration = false, random = Math.random, { beast = false, fixed = {}, keep = !isFirstRegistration } = {}) {
   // 非人形没有胸臀可言：没给就不长（增长倾向 0），只抽母体倾向
   const sampled = isFirstRegistration ? { ...sampleBodyTraits(random), ...(beast ? { bustGain: 0, hipGain: 0 } : {}) } : null;
-  const next = {};
+  const pickField = (key) => {
+    if (fixed[key] !== undefined) return fixed[key];
+    if (keep && REGISTRY_KEPT_BODY_FIELDS.includes(key) && currentBase[key] !== undefined) return currentBase[key];
+    if (sanitizedBase[key] !== undefined) return sanitizedBase[key];
+    return undefined;
+  };
+  const physique = pickField('physique') ?? (isFirstRegistration ? 'female' : normalizePhysique(currentBase.physique) || 'female');
+  const next = { physique };
   for (const [key] of REGISTRY_BODY_FIELDS) {
-    if (sanitizedBase[key] !== undefined) next[key] = sanitizedBase[key];
+    const value = pickField(key);
+    if (value !== undefined) next[key] = value;
     else if (sampled && REGISTRY_BODY_TRAITS.includes(key)) next[key] = sampled[key];
+    else if (isFirstRegistration && BODY_VALUE_FIELDS.includes(key)) next[key] = PHYSIQUE_DEFAULTS[physique][key];
     else if (currentBase[key] !== undefined) next[key] = currentBase[key];
   }
   return next;
 }
 
-export function applyRegistryResult(chatState, result, { allowBreedingPsychology = true, allowDiary = true, useGestationModifier = true, gestationModifierMultiplier = null, gestationTargetDays = null, laborSpeedMultiplier = null, needSpeedMultiplier = null, initialCognitionRecords = undefined, bodySizeParents = [], random = Math.random } = {}) {
+/** 使用者指定的体格：不合法直接报错，免得悄悄换成别的值 */
+export function readBodyOverrides(source) {
+  const fixed = {};
+  for (const [key, value] of Object.entries(source && typeof source === 'object' ? source : {})) {
+    if (value === undefined || value === null || value === '') continue;
+    if (key === 'physique') {
+      if (!normalizePhysique(value)) throw new Error('physique 只能是 male 或 female。');
+      fixed.physique = value;
+      continue;
+    }
+    const field = REGISTRY_BODY_FIELDS.find(([name]) => name === key);
+    if (!field) continue;
+    const number = typeof value === 'boolean' ? NaN : Number(value);
+    if (!Number.isFinite(number) || number < field[1] || number > field[2]) throw new Error(`${key} 须为 ${field[1]}～${field[2]} 的数字。`);
+    fixed[key] = number;
+  }
+  return fixed;
+}
+
+/** 注册时的开关：手动选择 > 这个人原本的设定 > 玩家关、NPC 开 */
+function resolveRegistryMoodEnabled(chatState, name, choice, userName) {
+  if (typeof choice === 'boolean') return choice;
+  if (getPersonKind(chatState, name)) return getSharedProfile(chatState, name)?.psychology?.enabled === true;
+  return resolveDefaultMoodEnabled(name, userName);
+}
+
+/**
+ * 写入注册的心情：开关、使用者填的值，再用模型判断的值补还没有数值的轴（已知的不盖，包含 0）。
+ * 关着时模型的值一律不收；使用者自己填的照存。
+ */
+function applyRegistryMood(chatState, name, { enabled, constant = {}, pregnancy = {} } = {}, inferred = null) {
+  const kind = getPersonKind(chatState, name);
+  const allowed = getConstantAxisKeys(kind);
+  updatePersonProfile(chatState, name, (profile) => {
+    if (typeof enabled === 'boolean') profile.psychology.enabled = enabled;
+    const carrying = getOwnPregnancyKey(profile) !== '';
+    const fill = (axes, keys, source, known) => Object.fromEntries(keys.map((key) => [key, readMoodValue(source?.[key])])
+      .filter(([key, value]) => value !== null && value >= 0 && value <= 100 && (known?.[key] ?? null) === null).map(([key, value]) => [key, Math.round(value)]));
+    const guess = profile.psychology.enabled ? inferred : null;
+    const known = profile.psychology;
+    const error = writeOwnMoodValues(profile, {
+      constant: { ...fill(MOOD_CONSTANT_AXES, allowed, guess?.constant, known.constant), ...constant },
+      pregnancy: carrying ? { ...(profile.belief?.pregnancyBelief === 'unaware' ? {} : fill(MOOD_PREGNANCY_AXES, Object.keys(MOOD_PREGNANCY_AXES), guess?.pregnancy, known.pregnancy)), ...pregnancy } : pregnancy,
+    }, kind);
+    if (error) throw new Error(error);
+  });
+}
+
+/**
+ * mood：{ enabled, constant, pregnancy, userName }；没给就只照预设决定开关，不收模型的心情值。
+ * sire：这次同时登记精方身份时的精方栏位（{} 也算），没给就只看种族与外口布局。
+ */
+export function applyRegistryResult(chatState, result, { mood = null, bodyOverrides = {}, sire = null, allowDiary = true, useGestationModifier = true, gestationModifierMultiplier = null, gestationTargetDays = null, laborSpeedMultiplier = null, needSpeedMultiplier = null, initialCognitionRecords = undefined, bodySizeParents = [], random = Math.random } = {}) {
   const name = String(result?.name || '').trim();
   if (!name) throw new Error('注册结果缺少角色名称');
   const current = chatState.characters[name];
@@ -1685,7 +1540,9 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     previousAge: current?.initialized ? current.profile?.base?.age : null,
     random,
   });
-  if (!allowBreedingPsychology) delete sanitizedProfile.psychology;
+  const moodEnabled = resolveRegistryMoodEnabled(chatState, name, mood?.enabled, mood?.userName);
+  const pureSire = getPersonKind(chatState, name) === 'sire' ? getSireRecord(chatState, name) : null;
+  const fixedBody = readBodyOverrides(bodyOverrides);
   // 注册页没勾「使用妊娠变速」：模型就算写了变速也不采用，倍率会在下面重设回 1
   const targetDays = useGestationModifier ? normalizeTargetDays(gestationTargetDays) : null;
   if (!useGestationModifier) delete sanitizedProfile.bio;
@@ -1718,38 +1575,6 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
     ?? (effectiveRace === base.profile.base.race ? base.profile.base.bloodline : null),
     sanitizedProfile.base?.bloodlineSource ?? base.profile.base.bloodlineSource);
   const mergedRaceProfile = getMergedRacePhysiologyProfile(effectiveRace, ancestry.bloodline);
-  const basePsychology = normalizeCharacterPsychologyState(base).profile.psychology;
-  const stageProfiles = Object.keys(sanitizedProfile.psychology?.stageProfiles || {}).length > 0
-    ? sanitizedProfile.psychology.stageProfiles
-    : (basePsychology.stageProfiles || {});
-  const nextPsychology = sanitizedProfile.psychology?.preg
-    ? {
-      stageProfiles,
-      mens: buildEmptyPsychologyGroup(PSY_MENS_FIELDS, PSY_MENS_BOOL_FIELDS),
-      preg: {
-        ...buildEmptyPsychologyGroup(PSY_PREG_FIELDS, PSY_PREG_BOOL_FIELDS),
-        ...normalizePsychologyGroup(sanitizedProfile.psychology.preg, PSY_PREG_FIELDS, {
-          booleanFields: PSY_PREG_BOOL_FIELDS,
-          stageProfiles: stageProfiles.preg,
-        }),
-      },
-    }
-    : sanitizedProfile.psychology?.mens
-      ? {
-        stageProfiles,
-        mens: {
-          ...buildEmptyPsychologyGroup(PSY_MENS_FIELDS, PSY_MENS_BOOL_FIELDS),
-          ...normalizePsychologyGroup(sanitizedProfile.psychology.mens, PSY_MENS_FIELDS, {
-            booleanFields: PSY_MENS_BOOL_FIELDS,
-            stageProfiles: stageProfiles.mens,
-          }),
-        },
-        preg: buildEmptyPsychologyGroup(PSY_PREG_FIELDS, PSY_PREG_BOOL_FIELDS),
-      }
-      : {
-        ...basePsychology,
-        stageProfiles,
-      };
   // 胎儿会从 1 重新编号：主观胎儿（自己的与别人对她的看法）断开关联，免得对上另一胎
   if (sanitizedProfile.pregnant) for (const belief of [base.profile.belief, ...(chatState.pregnancyViews || []).filter((view) => view.subject === name).map((view) => view.belief)]) {
     for (const fetus of belief?.fetuses || []) delete fetus.embryoId;
@@ -1769,11 +1594,7 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
         bodySize: sanitizedProfile.base?.bodySize
           ?? (effectiveRace === base.profile.base.race ? clampIndividualBodySize(base.profile.base.bodySize) : null)
           ?? sampleBodySize(getExpectedBodySize(effectiveRace, ancestry.bloodline, bodySizeParents), random),
-        ...resolveRegistryBodyFields(sanitizedProfile.base || {}, base.profile.base || {}, !current?.initialized, random, { beast: mergedRaceProfile?.bodyPlan === 'beast' }),
-        // 身材上次改变的年龄（bsGrowBody 的门槛）：第一次注册从注册时的年龄起算，重新注册保留
-        bodyChangedAtAge: current?.initialized && base.profile.base?.bodyChangedAtAge != null && Number.isFinite(Number(base.profile.base.bodyChangedAtAge))
-          ? Number(base.profile.base.bodyChangedAtAge)
-          : (sanitizedProfile.base?.age ?? base.profile.base.age ?? null),
+        ...resolveRegistryBodyFields(sanitizedProfile.base || {}, base.profile.base || {}, !current?.initialized, random, { beast: mergedRaceProfile?.bodyPlan === 'beast', fixed: fixedBody }),
         vitality: getVitalityInitByLevel(sanitizedProfile.base?.vitalityLevel ?? base.profile.base.vitalityLevel),
         // 卵子品质（1.5.3）：模型照角色卡判断；没写时，第一次注册照活力等级换算，重新注册保留原本的
         ...(() => {
@@ -1797,7 +1618,6 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
       diary: (allowDiary ? sanitizedProfile.diary : undefined) ?? base.profile.diary,
       skills: normalizeSkillList(base.profile.skills),
       talents: normalizeTalentList(base.profile.talents),
-      psychology: nextPsychology,
       // 模型给的是 { 字段名: 内容 }（旧字串格式也接受），存档统一转成带 updatedAt 的阵列；重新注册以新结果取代该栏
       descriptions: {
         ...base.profile.descriptions,
@@ -1858,20 +1678,6 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
   const synchronized = syncCharacterStageFromProfile(nextCharacter, { seasonPhase: seasonReference ? seasonReference.phase : null });
   // 供养器官（1.7.0）：开场就怀着的胎儿照胚型补器官；同卵组照分裂树定胎盘与胎囊
   reconcileNourishment(synchronized.profile);
-  if (allowBreedingPsychology && Object.keys(nextPsychology.stageProfiles || {}).length) {
-    const side = psychologySide(synchronized.profile.base?.stage);
-    nextPsychology.enabled = true;
-    nextPsychology.activeSide = side;
-    nextPsychology.pendingSide = null;
-    if (side) {
-      const opposite = side === 'preg' ? 'mens' : 'preg';
-      nextPsychology[opposite] = {};
-      delete nextPsychology.stageProfiles[opposite];
-    } else {
-      nextPsychology.mens = {};
-      nextPsychology.preg = {};
-    }
-  }
   chatState.characters[name] = normalizeCharacterPsychologyState(synchronized);
   // 初始契合度（1.6.2）：角色卡写明身体和谁很熟（多年夫妻、长期情人）就补上，对象不必是已建档的精方
   for (const { partner, level } of normalizeIntimacySeeds(result?.profile?.bodyFamiliarity)) {
@@ -1880,13 +1686,28 @@ export function applyRegistryResult(chatState, result, { allowBreedingPsychology
   ensureNaturalNoticeSample(chatState.characters[name].profile, chatState.reproductiveSettings);
   const registeredBase = chatState.characters[name].profile.base;
   const hasPenis = result?.profile?.base?.hasPenis === true || ['penile', 'anal'].includes(registeredBase.outletLayout);
-  if (hasPenis && !getSireRecord(chatState, name)) {
-    const traits = getRaceSwordSuggestion(registeredBase.race, registeredBase.bloodline, registeredBase);
-    upsertSireRecord(chatState, name, traits, { source: 'card' });
-  } else {
-    // 已有同名精方档案时沿用其专属资料。
-    pruneFutaSireRecord(chatState, name);
+  // 已有同名精方档案时沿用其专属资料，共用资料先搬过来
+  pruneFutaSireRecord(chatState, name);
+  const hadSire = Boolean(getSireRecord(chatState, name));
+  if (sire || (hasPenis && !hadSire)) {
+    const traits = hadSire ? {} : getRaceSwordSuggestion(registeredBase.race, registeredBase.bloodline, registeredBase);
+    upsertSireRecord(chatState, name, { ...traits, ...(sire || {}) }, { source: sire ? 'manual' : 'card' });
   }
+  // 补登卵方（1.8.3）：是同一个人，年龄与体型也照他原本的；使用者这次指定的体格最后盖上
+  if (pureSire) {
+    const own = chatState.characters[name].profile;
+    if (pureSire.age !== null && pureSire.age !== undefined) own.base.age = pureSire.age;
+    if (pureSire.bodySize) own.base.bodySize = pureSire.bodySize;
+    Object.assign(own.base, fixedBody);
+    // 需求倍率也是：这次有填就照填的，没填沿用他当精方时的
+    if (needSpeedMultiplier !== null && needSpeedMultiplier !== undefined && needSpeedMultiplier !== '' && Number.isFinite(Number(needSpeedMultiplier))) {
+      const speed = clampNumber(needSpeedMultiplier, 0, SPEED_AXIS_MAX.need, 1);
+      if (speed === 1) delete own.bio.needSpeedMultiplier;
+      else own.bio.needSpeedMultiplier = speed;
+    }
+    if (seededRecords?.length) own.cognitionRecords = [...own.cognitionRecords, ...seededRecords.map((record, index) => ({ ...record, sequence: (own.cognitionRecords.at(-1)?.sequence || 0) + index + 1 }))];
+  }
+  applyRegistryMood(chatState, name, { ...(mood || {}), enabled: moodEnabled }, mood ? result?.profile?.psychology : null);
   return chatState.characters[name];
 }
 
@@ -1898,7 +1719,7 @@ function getVisibleRegistryFetuses(character) {
 
 /** 把角色目前的技能、天赋与可见胎儿的天赋写成技能页可编辑、可再写入的 JSON（技能以名称表示） */
 export function buildSkillSetupEditorValue(chatState, targetName) {
-  const character = chatState.characters?.[targetName];
+  const character = readPersonCharacter(chatState, targetName);
   const catalog = normalizeSkillCatalog(chatState.skillCatalog);
   const named = (list) => (Array.isArray(list) ? list : []).map((entry) => ({
     skill: resolveSkillDefinition(catalog, entry.skillId)?.name ?? entry.skillId,
@@ -1936,7 +1757,7 @@ export async function runRegistrySkillInference(ctx, options = {}) {
   const chatState = getChatState(ctx, settings);
   const requestedTargetName = String(options.targetName || '').trim();
   if (!requestedTargetName) throw new Error('技能／天赋生成需要 targetName');
-  const targetName = resolveRegisteredCharacterName(chatState, requestedTargetName);
+  const targetName = resolvePersonName(chatState, requestedTargetName);
   if (!targetName) throw new Error(`技能／天赋生成需要已注册角色：${requestedTargetName}`);
   const skillPrompt = String(options.skillPrompt !== undefined ? options.skillPrompt : (settings.registrySkillPrompt || '')).trim();
   const payload = await buildRegistryPayload(ctx, settings, chatState, {
@@ -1949,13 +1770,15 @@ export async function runRegistrySkillInference(ctx, options = {}) {
   payload.initial_skill_prompt = skillPrompt;
   payload.skill_baseline_prompt = String(chatState.skillBaselinePrompt || '').trim();
   payload.skill_catalog = normalizeSkillCatalog(chatState.skillCatalog);
+  const pureSire = getPersonKind(chatState, targetName) === 'sire';
+  const current = readPersonCharacter(chatState, targetName);
   payload.existing_skill_setup = {
-    skills: normalizeSkillList(chatState.characters[targetName]?.profile?.skills),
-    talents: normalizeTalentList(chatState.characters[targetName]?.profile?.talents),
+    skills: normalizeSkillList(current?.profile?.skills),
+    talents: normalizeTalentList(current?.profile?.talents),
   };
-  const inheritedTalentsLocked = Boolean(chatState.characters[targetName]?.profile?.childSource);
+  const inheritedTalentsLocked = Boolean(pureSire ? getSireRecord(chatState, targetName).childSource : current?.profile?.childSource);
   payload.inherited_talents_locked = inheritedTalentsLocked;
-  const visibleFetuses = getVisibleRegistryFetuses(chatState.characters[targetName]);
+  const visibleFetuses = getVisibleRegistryFetuses(current);
   if (visibleFetuses.length > 0) {
     payload.target_fetuses = visibleFetuses.map((fetus, fetusIndex) => ({
       fetusIndex,
@@ -1976,6 +1799,7 @@ export async function runRegistrySkillInference(ctx, options = {}) {
       // 图鉴为空＝本次是这个聊天的第一个角色，所有引用都只能来自本次 skillDefinitions
       emptyCatalog: payload.skill_catalog.length === 0,
       hasFetuses: visibleFetuses.length > 0,
+      pureSire,
     });
   const result = await callOpenAICompatible(settings, payload, systemPrompt, { flow: 'skill' });
   return sanitizeRegistrySkillInferenceResult(result);
@@ -2022,12 +1846,16 @@ export function normalizeInitialSkillTalentConfig(config, catalog, body = null) 
   return { skills, talents, skipped };
 }
 
-/** 卵方角色的身体：都有子宫；同名也是精方（扶她）才有阴茎 */
+/** 卵方角色的身体：都有子宫；同名也是精方（扶她）才有阴茎。纯精方借过来跑时 stage 是 null，没有子宫 */
 function getCharacterSkillBody(chatState, name) {
-  return { hasWomb: true, hasSword: Boolean(chatState?.sires && Object.prototype.hasOwnProperty.call(chatState.sires, String(name || '').trim())) };
+  return { hasWomb: chatState?.characters?.[String(name || '').trim()]?.profile?.base?.stage !== null, hasSword: Boolean(chatState?.sires && Object.prototype.hasOwnProperty.call(chatState.sires, String(name || '').trim())) };
 }
 
 export function applyInitialSkillTalentConfig(chatState, targetName, config, report = null) {
+  return runOnPerson(chatState, String(targetName || '').trim(), (state) => writeInitialSkillTalentConfig(state, targetName, config, report));
+}
+
+function writeInitialSkillTalentConfig(chatState, targetName, config, report) {
   const name = String(targetName || '').trim();
   const current = chatState.characters?.[name];
   if (!name || !current) throw new Error(`找不到已注册角色：${name || '(空白)'}`);
@@ -2049,6 +1877,15 @@ export function applyInitialSkillTalentConfig(chatState, targetName, config, rep
 
 export function applyRegistrySkillSetup(chatState, targetName, result, report = null) {
   const name = String(targetName || '').trim();
+  return runOnPerson(chatState, name, (state) => {
+    // 孩子长大的精方：来源记在精方档案，继承的天赋一样锁着
+    const childSource = state === chatState ? null : getSireRecord(chatState, name).childSource;
+    if (childSource) state.characters[name].profile.childSource = { ...childSource };
+    return writeRegistrySkillSetup(state, name, result, report);
+  });
+}
+
+function writeRegistrySkillSetup(chatState, name, result, report) {
   if (!name || !chatState.characters?.[name]) throw new Error(`找不到已注册角色：${name || '(空白)'}`);
   const workingState = {
     ...chatState,
@@ -2130,42 +1967,6 @@ export function applyRegistrySkillSetup(chatState, targetName, result, report = 
   chatState.skillCatalog = workingState.skillCatalog;
   chatState.nextSkillId = workingState.nextSkillId;
   chatState.characters[name] = character;
-  return character;
-}
-
-export function applyBreedingInferenceResult(chatState, targetName, inference) {
-  const name = String(targetName || '').trim();
-  if (!name) throw new Error('applyBreedingInferenceResult 需要 targetName');
-  const current = chatState.characters?.[name];
-  if (!current) throw new Error(`找不到已注册角色：${name}`);
-  if (!inference || typeof inference !== 'object' || Array.isArray(inference)) throw new Error('缺少可套用的繁育推演');
-
-  const next = normalizeCharacterPsychologyState(JSON.parse(JSON.stringify(current)));
-  const side = psychologySide(next.profile.base?.stage);
-  if (!side) throw new Error('恢复期不初始化月经或妊娠心理');
-  if (!inference[side]) throw new Error('繁育推演与当前生理侧不符，请重新推演');
-  const stageProfiles = normalizePsychologyStageProfiles({ [side]: inference.stageProfiles?.[side] });
-  const missing = getMissingPsychologyStageProfileKeys(stageProfiles, side);
-  if (missing.length) throw new Error('繁育推演缺少当前侧 3x6 阶段解释');
-  const config = side === 'preg' ? PSY_PREG_FIELDS : PSY_MENS_FIELDS;
-  next.profile.psychology = {
-    enabled: true, activeSide: side, pendingSide: null,
-    generation: (Number(next.profile.psychology.generation) || 0) + 1,
-    mens: {}, preg: {}, stageProfiles,
-    [side]: normalizePsychologyGroup(inference[side], config, { stageProfiles: stageProfiles[side] }),
-  };
-  next.updatedAt = Date.now();
-  chatState.characters[name] = next;
-  return chatState.characters[name];
-}
-
-export function applyRegistryBreedingInference(ctx, options = {}) {
-  const settings = getEffectiveSettings(ctx, getSettings(ctx));
-  const chatState = getChatState(ctx, settings);
-  const targetName = resolveRegistryTargetName(ctx, options.targetName);
-  const character = applyBreedingInferenceResult(chatState, targetName, options.breedingInference);
-  recordChatStateSnapshot(ctx, chatState, { reason: 'breeding_inference_apply' });
-  saveSettings(ctx);
   return character;
 }
 
@@ -2388,18 +2189,67 @@ export function applyRegistryChildInheritance(chatState, targetName, source = {}
 }
 
 /** 从注册结果拿出一次注册附带的日记与技能（不让它们混进角色资料） */
-function takeRegistryBundle(result) {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return { diary: null, skillSetup: null, currentOutfit: null };
+function takeRegistryBundle(result, request) {
+  const include = { includeOutfit: request.outfit, includeDiary: request.diary };
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return { diary: null, skillSetup: null, currentOutfit: null, ...include };
   const pick = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : null);
   const diary = pick(result.diary);
-  const skillSetup = pick(result.skillSetup);
+  const skillSetup = request.skills ? pick(result.skillSetup) : null;
   // 模型偶尔会把着衣塞进 profile 里，一并取出
   const currentOutfit = pick(result.currentOutfit) || pick(result.profile?.currentOutfit);
   delete result.diary;
   delete result.skillSetup;
   delete result.currentOutfit;
   if (pick(result.profile)) delete result.profile.currentOutfit;
-  return { diary, skillSetup, currentOutfit };
+  return { diary, skillSetup, currentOutfit, ...include };
+}
+
+/** 附带的着衣、日记、技能：把要给模型的栏位放进 payload，回传各项要不要做与附在提示词后面的规则 */
+function prepareBundleRequest(settings, chatState, bundle, payload, { pureSire = false } = {}) {
+  const request = { outfit: false, skills: false, diary: false, prompt: '' };
+  if (!bundle) return request;
+  request.outfit = isWardrobeSystemEnabled(settings);
+  request.skills = isSkillSystemEnabled(settings);
+  request.diary = isDiarySystemEnabled(settings);
+  if (request.outfit) payload.outfit_prompt = String(bundle.outfitPrompt || '').trim();
+  if (request.skills) {
+    payload.skill_baseline_prompt = String(chatState.skillBaselinePrompt || '').trim();
+    payload.skill_catalog = normalizeSkillCatalog(chatState.skillCatalog);
+    payload.initial_skill_prompt = String(bundle.skillPrompt || '').trim();
+  }
+  if (request.diary) {
+    payload.diary_writing_prompt = String(bundle.diaryWritingPrompt || settings.diaryWritingPrompt || DEFAULT_DIARY_WRITING_PROMPT).trim();
+    payload.requested_diary_date = String(bundle.requestedDate || '').trim() || calendarDiaryDate(chatState) || null;
+  }
+  if (request.outfit || request.skills || request.diary) {
+    request.prompt = buildRegistryBundlePrompt({
+      includeDiary: request.diary,
+      includeSkills: request.skills,
+      includeOutfit: request.outfit,
+      outfitPrompt: payload.outfit_prompt || '',
+      skillPrompt: payload.initial_skill_prompt,
+      skillBaselinePrompt: payload.skill_baseline_prompt,
+      emptyCatalog: !payload.skill_catalog?.length,
+      requestedDate: payload.requested_diary_date || '',
+      pureSire,
+    });
+  }
+  return request;
+}
+
+const REGISTRY_WRITTEN_KEYS = Object.freeze(['characters', 'sires', 'skillCatalog', 'nextSkillId', 'pregnancyViews', 'reproductiveSettings']);
+
+/** 注册要一次写好几处：先留一份，中途出错整批还原，不留下写到一半的人 */
+function backupRegistryState(chatState) {
+  const saved = REGISTRY_WRITTEN_KEYS.map((key) => [key, structuredClone(chatState[key])]);
+  const snapshots = chatState.snapshots?.slice();
+  return () => {
+    if (snapshots) chatState.snapshots = snapshots;
+    for (const [key, value] of saved) {
+      if (value === undefined) delete chatState[key];
+      else chatState[key] = key === 'sires' && value ? Object.assign(createEmptySires(), value) : value;
+    }
+  };
 }
 
 /**
@@ -2462,13 +2312,12 @@ function applyRegistryBundle(chatState, targetName, bundleOutput, workingSkills,
   }
   const diary = bundleOutput.includeDiary ? bundleOutput.diary : null;
   if (diary && String(diary.time || '').trim() && String(diary.content || '').trim()) {
-    const written = writeDiaryEntry(chatState, targetName, diary, { replaceSameDay: true });
+    const written = runOnPerson(chatState, targetName, (state) => writeDiaryEntry(state, targetName, diary, { replaceSameDay: true }));
     if (written.applied) report.diary = { time: String(diary.time).trim(), content: String(diary.content).trim() };
     else report.diaryError = written.message;
   } else if (bundleOutput.includeDiary) {
     report.diaryError = '模型没有给出日记';
   }
-  return chatState.characters[targetName];
 }
 
 export async function runRegistry(ctx, options = {}) {
@@ -2491,31 +2340,25 @@ export async function runRegistry(ctx, options = {}) {
     ? `${sourceChildContext.child.derivedType ? `[${sourceChildContext.child.derivedType}]` : ''}${String(sourceChildContext.child.race || '未知')}`
     : '';
   const declaredRace = fixedChildRace || String(options.declaredRace || '').trim();
-  const includeBreedingPsychology = Boolean(options.breedingInference);
+  const fixedBody = readBodyOverrides(options.bodyOverrides);
+  const mood = { ...(options.mood || {}), userName: ctx?.name1 };
+  const moodEnabled = resolveRegistryMoodEnabled(chatState, targetName, mood.enabled, mood.userName);
+  const identity = options.identity === 'dual' || getPersonKind(chatState, targetName) === 'sire' || getPersonKind(chatState, targetName) === 'dual' ? 'dual' : 'egg';
   const payload = await buildRegistryPayload(ctx, settings, chatState, { ...options, customNotes, declaredRace, sourceChildContext });
-  payload.breeding_psychology_enabled = includeBreedingPsychology;
+  payload.breeding_psychology_enabled = moodEnabled;
   payload.initial_cognition_records = options.initialCognitionRecords || [];
-  if (includeBreedingPsychology) payload.breeding_inference = options.breedingInference;
+  // 旧资料里的心情不送：开着时已知的值系统自己留着
+  if (payload.existing_state?.profile?.psychology) {
+    const { psychology: _psychology, ...profile } = payload.existing_state.profile;
+    payload.existing_state = { ...payload.existing_state, profile };
+  }
   // 一次注册：日记与技能的规则、图鉴随同这次请求送出
   const bundle = options.bundle && typeof options.bundle === 'object' ? options.bundle : null;
-  const diaryEnabled = isDiarySystemEnabled(settings);
-  const bundleSkills = Boolean(bundle) && isSkillSystemEnabled(settings);
-  const bundleOutfit = Boolean(bundle) && isWardrobeSystemEnabled(settings);
-  if (bundleOutfit) payload.outfit_prompt = String(bundle.outfitPrompt || '').trim();
-  if (bundleSkills) {
-    payload.skill_baseline_prompt = String(chatState.skillBaselinePrompt || '').trim();
-    payload.skill_catalog = normalizeSkillCatalog(chatState.skillCatalog);
-    payload.initial_skill_prompt = String(bundle.skillPrompt || '').trim();
-  }
-  if (bundle && diaryEnabled) {
-    payload.diary_writing_prompt = String(bundle.diaryWritingPrompt || settings.diaryWritingPrompt || DEFAULT_DIARY_WRITING_PROMPT).trim();
-    payload.requested_diary_date = String(bundle.requestedDate || '').trim() || calendarDiaryDate(chatState) || null;
-  }
+  const bundleRequest = prepareBundleRequest(settings, chatState, bundle, payload);
   try {
     const currentCharacterText = JSON.stringify(payload.current_character) || '';
     const characterWorldBookText = JSON.stringify(payload.character_worldbook) || '';
     const recentMessagesText = JSON.stringify(payload.recent_messages) || '';
-    const breedingInferenceText = JSON.stringify(payload.breeding_inference) || '';
     const payloadText = JSON.stringify(payload) || '';
     const worldbookEntries = Array.isArray(payload.character_worldbook?.entries)
       ? payload.character_worldbook.entries.length
@@ -2526,32 +2369,21 @@ export async function runRegistry(ctx, options = {}) {
       character_worldbook_chars: characterWorldBookText.length,
       character_worldbook_entries: worldbookEntries,
       recent_messages_chars: recentMessagesText.length,
-      breeding_inference_chars: breedingInferenceText.length,
       payload_chars: payloadText.length,
     });
   } catch (error) {
     console.warn('[BS BioTracker][registry] payload size debug failed', error);
   }
-  const basePrompt = (options.systemPrompt || buildRegistrySystemPrompt(settings, { ...options, customNotes, declaredRace, payload, includeBreedingPsychology }))
+  const basePrompt = (options.systemPrompt || buildRegistrySystemPrompt(settings, { ...options, customNotes, declaredRace, payload, moodEnabled, identity }))
     // 对话历法（1.5.3）：岁数照这个世界的岁写，卡上写明生日就照填
     + (payload.calendar_note ? `
 
 [对话历法]
 - ${payload.calendar_note}
 - base.age 已知时写这个世界的岁（照角色卡），未知填 null。角色卡或世界书写明生日时，base.birthday 给 { "month": 月份序号（从 1 起，照上面的历法）, "day": 日 }；没写就不要给。` : '');
-  const systemPrompt = bundle && (diaryEnabled || bundleSkills || bundleOutfit)
-    ? `${basePrompt}\n\n${buildRegistryBundlePrompt({
-      includeDiary: diaryEnabled,
-      includeSkills: bundleSkills,
-      includeOutfit: bundleOutfit,
-      outfitPrompt: payload.outfit_prompt || '',
-      skillPrompt: payload.initial_skill_prompt,
-      skillBaselinePrompt: payload.skill_baseline_prompt,
-      emptyCatalog: !payload.skill_catalog?.length,
-      requestedDate: payload.requested_diary_date || '',
-    })}`
-    : basePrompt;
+  const systemPrompt = bundleRequest.prompt ? `${basePrompt}\n\n${bundleRequest.prompt}` : basePrompt;
   recordRegistryRequestDebug(systemPrompt, payload);
+  let restore = null;
   try {
     const result = await callOpenAICompatible(
       settings,
@@ -2563,22 +2395,6 @@ export async function runRegistry(ctx, options = {}) {
     // 结果要写进现在面板读的那一份，写进出发时拿的旧物件就等于没注册。中途切到别的聊天则不写。
     if (getChatFileKey(ctx) !== chatFileAtStart) throw new Error('注册请求期间切换了聊天，这次结果没有写入；请回到原聊天重新注册。');
     chatState = getChatState(ctx, settings);
-    if (
-      options.breedingInference?.stageProfiles
-      && result
-      && typeof result === 'object'
-      && !Array.isArray(result)
-    ) {
-      result.profile = result.profile && typeof result.profile === 'object' && !Array.isArray(result.profile)
-        ? result.profile
-        : {};
-      result.profile.psychology = result.profile.psychology && typeof result.profile.psychology === 'object' && !Array.isArray(result.profile.psychology)
-        ? result.profile.psychology
-        : {};
-      if (!result.profile.psychology.stageProfiles) {
-        result.profile.psychology.stageProfiles = options.breedingInference.stageProfiles;
-      }
-    }
     if (sourceChildContext?.child?.registeredAs) throw new Error(`这个孩子已经注册为 ${sourceChildContext.child.registeredAs}。`);
     if (sourceChildContext && chatState.characters[targetName]) throw new Error(`角色名 ${targetName} 已在注册请求期间被使用。`);
     if (sourceChildContext && result && typeof result === 'object' && !Array.isArray(result)) {
@@ -2603,13 +2419,8 @@ export async function runRegistry(ctx, options = {}) {
     // payload 里同时有角色卡与 target_character，模型常把角色卡名当成 name 回传，
     // 于是角色被注册成卡片名而不是输入的名字（重新注册一次又「好了」，其实只是这次没抽到）。
     result.name = targetName;
-    const allowDiary = diaryEnabled && isDiarySystemEnabled(getEffectiveSettings(ctx, getSettings(ctx)));
-    const bundleOutput = bundle ? takeRegistryBundle(result) : null;
-    if (bundleOutput && !bundleSkills) bundleOutput.skillSetup = null;
-    if (bundleOutput) {
-      bundleOutput.includeOutfit = bundleOutfit;
-      bundleOutput.includeDiary = allowDiary;
-    }
+    const allowDiary = isDiarySystemEnabled(settings) && isDiarySystemEnabled(getEffectiveSettings(ctx, getSettings(ctx)));
+    const bundleOutput = bundle ? takeRegistryBundle(result, { ...bundleRequest, diary: allowDiary }) : null;
     const bundleReport = options.bundleReport && typeof options.bundleReport === 'object' ? options.bundleReport : {};
     // 胎儿天赋要趁胎儿还是这次输出的顺序时挂上去：注册的正规化与特殊来历可能调整胎儿阵列
     const workingSkills = bundleOutput ? prepareBundleSkills(chatState, result, bundleOutput.skillSetup, bundleReport) : null;
@@ -2647,22 +2458,15 @@ export async function runRegistry(ctx, options = {}) {
       result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};
       result.profile.base.birthday = { month: Number(options.birthday.month), day: Number(options.birthday.day) };
     }
-    // 身材拉杆同理：勾了的栏位盖过模型
-    if (options.bodyOverrides && typeof options.bodyOverrides === 'object') {
-      result.profile = result.profile && typeof result.profile === 'object' ? result.profile : {};
-      result.profile.base = result.profile.base && typeof result.profile.base === 'object' ? result.profile.base : {};
-      for (const [key, value] of Object.entries(options.bodyOverrides)) {
-        if (Number.isFinite(Number(value))) result.profile.base[key] = Number(value);
-      }
-    }
     recordRegistryResultDebug(result);
+    restore = backupRegistryState(chatState);
     chatState.reproductiveSettings = normalizeReproductiveSettings(settings.reproductiveSettings);
     // 只补身材：已注册的角色重新请模型照角色卡判断身材，只套用身材栏位，其他资料一概不动
     if (options.bodyOnly === true) {
       const existing = chatState.characters[targetName];
       if (!existing?.initialized) throw new Error(`「只补身材」需要已注册的角色：${targetName}`);
       const sanitizedBase = sanitizeRegistryProfile({ base: result?.profile?.base || {} }, existing.profile).base || {};
-      const body = resolveRegistryBodyFields(sanitizedBase, existing.profile.base || {}, false);
+      const body = resolveRegistryBodyFields(sanitizedBase, existing.profile.base || {}, false, Math.random, { fixed: fixedBody, keep: false });
       existing.profile.base = { ...existing.profile.base, ...body };
       existing.updatedAt = Date.now();
       recordChatStateSnapshot(ctx, chatState, { reason: 'registry' });
@@ -2670,7 +2474,10 @@ export async function runRegistry(ctx, options = {}) {
       return existing;
     }
     let character = applyRegistryResult(chatState, result, {
-      allowBreedingPsychology: includeBreedingPsychology,
+      // 等回包的期间开关可能被改掉：没有手动指定时照现在的设定
+      mood,
+      bodyOverrides: fixedBody,
+      sire: options.identity === 'dual' ? (options.sire || {}) : null,
       allowDiary,
       useGestationModifier: options.useGestationModifier === true,
       gestationModifierMultiplier: options.gestationModifierMultiplier ?? null,
@@ -2684,79 +2491,199 @@ export async function runRegistry(ctx, options = {}) {
       ] : [],
     });
     if (sourceChildContext) character = applyRegistryChildInheritance(chatState, targetName, requestedSource).character;
-    if (bundleOutput) character = applyRegistryBundle(chatState, targetName, bundleOutput, workingSkills, bundleReport);
+    if (bundleOutput) {
+      applyRegistryBundle(chatState, targetName, bundleOutput, workingSkills, bundleReport);
+      character = chatState.characters[targetName];
+    }
     recordChatStateSnapshot(ctx, chatState, { reason: 'registry' });
     saveSettings(ctx);
     return character;
   } catch (error) {
+    restore?.();
     recordRegistryResultDebug(null, error);
     throw error;
   }
 }
 
-// ── 繁育推演 stageProfiles 的容错 ─────────────────────────
-// 不同模型常把 3×6 阶段解释写成别的形状：少了侧别一层、塞进 mens／preg 里、
-// 阶段键写成 1-25、100+。这里全部接受；仍有缺漏就带着缺项重问一次，两次都缺才报错。
+const SIRE_NUMBER_FIELDS = Object.freeze([['spermQuality', SPERM_QUALITY_MIN, SPERM_QUALITY_MAX], ['swordOffset', SWORD_OFFSET_MIN, SWORD_OFFSET_MAX], ['age', 0, Infinity], ['bodySize', BODY_SIZE_MIN, BODY_SIZE_MAX]]);
+const SIRE_PASS_FIELDS = Object.freeze(['virginity', 'latestSexPartner', 'emotionalMates', 'marriageMates', 'descriptions', 'talents', 'skills', 'alwaysPeak', 'fetalGuard', 'isHere', ...SWORD_TRAIT_FIELDS]);
 
-function canonicalStageKey(key) {
-  const text = String(key ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(/[-~～–—至到]/g, '_');
-  if (/^(>|＞)?100(\+|＋|_?plus|以上|_)$/.test(text) || text === '>100' || text === '＞100') return '100_plus';
-  return text;
-}
-
-function canonicalStageField(field) {
-  if (!field || typeof field !== 'object' || Array.isArray(field)) return field;
-  return Object.fromEntries(Object.entries(field).map(([key, value]) => [
-    canonicalStageKey(key),
-    value && typeof value === 'object' && !Array.isArray(value) ? (value.text ?? value.description ?? value.desc ?? '') : value,
-  ]));
-}
-
-function canonicalStageGroup(group) {
-  if (!group || typeof group !== 'object' || Array.isArray(group)) return null;
-  return Object.fromEntries(Object.entries(group).map(([axis, field]) => [String(axis).replace(/_(value|interpret|stages?)$/, ''), canonicalStageField(field)]));
-}
-
-export function pickBreedingStageProfiles(result, side) {
-  const fields = side === 'preg' ? PSY_PREG_FIELDS : PSY_MENS_FIELDS;
-  const sideBlock = result?.[side] && typeof result[side] === 'object' ? result[side] : {};
-  const candidates = [
-    result?.stageProfiles?.[side],
-    sideBlock.stageProfiles?.[side],
-    sideBlock.stageProfiles,
-    result?.stageProfiles,
-    result?.stage_profiles?.[side],
-    result?.stage_profiles,
-  ];
-  let best = {};
-  let bestMissing = Infinity;
-  for (const candidate of candidates) {
-    const group = canonicalStageGroup(candidate);
-    if (!group || !Object.keys(fields).some((axis) => group[axis])) continue;
-    const normalized = normalizePsychologyStageProfiles({ [side]: group });
-    const missing = getMissingPsychologyStageProfileKeys(normalized, side).length;
-    if (missing < bestMissing) {
-      best = normalized;
-      bestMissing = missing;
-    }
+/** 精方表单里使用者明确填的栏位；没填（null、空字串）的不列，错的直接丢错 */
+function readSireFields(source) {
+  const input = source && typeof source === 'object' ? source : {};
+  const given = (key) => input[key] !== undefined && input[key] !== null && input[key] !== '';
+  const fields = {};
+  for (const [key, min, max] of SIRE_NUMBER_FIELDS) {
+    if (!given(key)) continue;
+    const value = typeof input[key] === 'boolean' ? NaN : Number(input[key]);
+    if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${key} 须为 ${min}${max === Infinity ? ' 以上' : `～${max}`} 的数字。`);
+    fields[key] = value;
   }
-  return best;
+  if (typeof input.pouch === 'boolean') fields.pouch = input.pouch;
+  if (given('semenVolume')) {
+    if (!SEMEN_VOLUMES.includes(Number(input.semenVolume))) throw new Error(`semenVolume 只能是 ${SEMEN_VOLUMES.join('、')}。`);
+    fields.semenVolume = Number(input.semenVolume);
+  }
+  // 初次对象的 null 是「没有过」，和没填不同
+  for (const key of SIRE_PASS_FIELDS) if (given(key) || (key === 'virginity' && input[key] === null)) fields[key] = input[key];
+  return fields;
 }
 
-async function callBreedingWithStageRetry(settings, payload, systemPrompt, options = {}) {
-  const ask = (prompt) => callOpenAICompatible(settings, payload, prompt, { flow: 'breeding' });
-  const first = await ask(systemPrompt);
-  const result = normalizeBreedingInferenceResult(first);
-  const side = options.psychologySide || (result?.preg ? 'preg' : result?.mens ? 'mens' : null);
-  if (!side) return first;
-  const missing = getMissingPsychologyStageProfileKeys(pickBreedingStageProfiles(result, side), side);
-  if (missing.length === 0) return first;
-  const fields = Object.keys(side === 'preg' ? PSY_PREG_FIELDS : PSY_MENS_FIELDS);
-  const correction = [
-    `上一次输出缺少 stageProfiles 的 ${missing.length} 项（例如 ${missing.slice(0, 3).join('、')}）。请重新输出完整 JSON。`,
-    `stageProfiles 必须写成 {"${side}":{${fields.map((axis) => `"${axis}":{${PSY_STAGE_KEYS.map((key) => `"${key}":"……"`).join(',')}}`).join(',')}}}，三轴 × 六阶段全部填写，键名逐字一致。`,
-  ].join('\n');
-  return ask(`${systemPrompt}\n${correction}`);
+/** 需求倍率（三种身份共用）：0 是停住、1 是照常，没填回 null */
+function readNeedSpeed(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const speed = typeof value === 'boolean' ? NaN : Number(value);
+  if (!Number.isFinite(speed) || speed < 0 || speed > SPEED_AXIS_MAX.need) throw new Error(`needSpeedMultiplier 须为 0～${SPEED_AXIS_MAX.need} 的数字。`);
+  return speed;
+}
+
+/** 填了才写；1 等于没有变速，不存 */
+function writeNeedSpeed(chatState, name, speed) {
+  if (speed === null) return;
+  updatePersonProfile(chatState, name, (profile) => {
+    profile.bio = { ...(profile.bio || {}), needSpeedMultiplier: speed };
+    if (speed === 1) delete profile.bio.needSpeedMultiplier;
+  });
+}
+
+/** 送模型之前先验证使用者填的心情，免得等完回复才发现写不进去 */
+function checkRegistryMood(mood, kind) {
+  const trial = { base: { stage: kind === 'sire' ? '' : '孕早期' }, pregnant: { pregnancyKey: 'check' }, psychology: null };
+  const error = writeOwnMoodValues(trial, { constant: mood?.constant, pregnancy: mood?.pregnancy }, kind);
+  if (error) throw new Error(error);
+}
+
+/** 新建或更新纯精方。extracted 是模型整理的资料，没请模型时是 null */
+function applySireRegistration(chatState, name, { race, fields, prefill, extracted, sourceChild, fixedBody, mood, bundleReport }) {
+  const current = getSireRecord(chatState, name);
+  const unknownFirst = current?.virginity === undefined || (current.virginity === FIRST_PARTNER_UNKNOWN && extracted?.virginity);
+  const result = upsertSireRecord(chatState, name, {
+    // 没指定种族的更新不动原本的种族与血统
+    ...(race ? { race } : {}),
+    age: extracted?.age ?? current?.age ?? prefill?.age ?? null,
+    bodySize: extracted?.bodySize ?? current?.bodySize ?? prefill?.bodySize ?? null,
+    spermQuality: extracted?.spermQuality ?? current?.spermQuality ?? 1,
+    swordOffset: extracted?.swordOffset ?? current?.swordOffset ?? 0,
+    semenVolume: extracted?.semenVolume ?? current?.semenVolume ?? 1,
+    ...(current ? {} : getRaceSwordSuggestion(race || '人类')),
+    ...(extracted?.sword || {}),
+    isHere: extracted?.isHere ?? current?.isHere ?? true,
+    ...(extracted ? {
+      ...(unknownFirst ? { virginity: extracted.virginity } : {}),
+      ...Object.fromEntries(['latestSexPartner', 'emotionalMates', 'marriageMates'].filter((key) => !current?.[key]).map((key) => [key, extracted[key]])),
+      ...(extracted.talents ? { talents: extracted.talents } : {}),
+      ...(extracted.skills ? { skills: extracted.skills } : {}),
+    } : {}),
+    // 模型没写出描述时保留原本的，不清空
+    descriptions: extracted?.descriptions?.length ? extracted.descriptions
+      : (current?.descriptions?.normalDescription || []).map((entry) => ({ name: entry.name, value: entry.value })),
+    ...fields,
+  });
+  if (!result.applied) throw new Error(result.message);
+  updatePersonProfile(chatState, name, (profile) => {
+    const inferred = Object.fromEntries(['physique', ...BODY_VALUE_FIELDS].filter((key) => extracted?.[key] !== null && extracted?.[key] !== undefined).map((key) => [key, extracted[key]]));
+    if (!current) inferred.physique ??= 'male';
+    Object.assign(profile.base, resolveRegistryBodyFields(inferred, profile.base, !current, Math.random, { fixed: fixedBody }));
+    for (const [level, value, init] of [['vitalityLevel', 'vitality', getVitalityInitByLevel], ['psyStressLevel', 'psyStress', getPsyStressInitByLevel]]) {
+      if (!extracted?.[level] || extracted[level] === profile.base[level]) continue;
+      profile.base[level] = extracted[level];
+      profile.base[value] = init(extracted[level]);
+    }
+  });
+  applyRegistryMood(chatState, name, mood, extracted?.mood ? { constant: extracted.mood } : null);
+  // 初始契合度（1.6.2）：设定写明和已注册卵方有长期的性关系，就补在那位卵方身上（对象是这个精方）
+  for (const { partner: female, level } of extracted?.bodyFamiliarity || []) {
+    const profile = Object.hasOwn(chatState.characters, female) ? chatState.characters[female].profile : null;
+    if (profile) seedIntimacy(profile, name, level, { minutesPassed: Number(chatState.minutesPassed) || 0, reproductiveSettings: chatState.reproductiveSettings });
+  }
+  if (sourceChild && !applyRegistryChildToSire(chatState, name, sourceChild)) throw new Error('找不到选择的孩子来源，请重新选择。');
+  bundleReport.skipped = [...(bundleReport.skipped || []), ...(extracted?.skippedTalents || [])];
+  if (extracted?.bundle) {
+    const { skillSetup } = extracted.bundle;
+    const workingSkills = prepareBundleSkills(chatState, null, skillSetup ? { ...skillSetup, fetusTalents: [] } : null, bundleReport);
+    applyRegistryBundle(chatState, name, extracted.bundle, workingSkills, bundleReport);
+  }
+}
+
+/**
+ * 以人为单位注册（1.8.3）：卵方、精方、双身份同一个入口。
+ *   egg、dual：一次请求整理全部资料；已经是精方的人补登卵方，沿用原本的身体、衣柜、日记与心情
+ *   needSpeedMultiplier：三种身份共用，放最外层；没填就照原本的
+ *   sire：新建或更新纯精方时请模型整理一次（inferSire: false 就只照填的建档）；已注册的卵方补登精方不请模型
+ * 使用者填的先验证完才送出；写入中途出错整批还原。成功回传 getPerson() 的结果。
+ */
+export async function runPersonRegistry(ctx, options = {}) {
+  const { identity } = options;
+  if (!['egg', 'sire', 'dual'].includes(identity)) throw new Error('identity 只能是 egg、sire 或 dual。');
+  const name = resolveRegistryTargetName(ctx, options.targetName);
+  if (!name) throw new Error('请先填写角色名字。');
+  const settings = getEffectiveSettings(ctx, getSettings(ctx));
+  let chatState = getChatState(ctx, settings);
+  const chatFileAtStart = getChatFileKey(ctx);
+  const existing = getPersonKind(chatState, name);
+  const kind = identity === 'dual' || (existing && existing !== identity) ? 'dual' : identity;
+  const fixedBody = readBodyOverrides(options.body);
+  const fields = readSireFields(options.sire);
+  const needSpeed = readNeedSpeed(options.needSpeedMultiplier ?? options.egg?.needSpeedMultiplier);
+  const mood = options.mood || {};
+  checkRegistryMood(mood, kind);
+
+  if (identity !== 'sire') {
+    const shared = Object.fromEntries(['declaredRace', 'customNotes', 'bundle', 'bundleReport'].filter((key) => options[key] !== undefined).map((key) => [key, options[key]]));
+    await runRegistry(ctx, { ...(options.egg || {}), ...shared, needSpeedMultiplier: needSpeed, targetName: name, identity, bodyOverrides: fixedBody, mood, sire: fields });
+    return getPerson(getChatState(ctx, settings), name);
+  }
+
+  const source = options.sire || {};
+  const isEgg = existing === 'egg' || existing === 'dual';
+  const sourceChild = source.sourceChild || null;
+  if (sourceChild && isEgg) throw new Error(`${name} 已注册为卵方，不能再改成孩子来源。`);
+  const checkChild = () => {
+    if (!sourceChild) return;
+    const child = resolveRegistryChildSource(chatState, sourceChild)?.child;
+    if (!child) throw new Error('找不到选择的孩子来源，请重新选择。');
+    if (child.registeredAs) throw new Error(`这个孩子已经注册为 ${child.registeredAs}。`);
+  };
+  checkChild();
+  const race = String(options.declaredRace || '').trim();
+  const extracted = isEgg || options.inferSire === false ? null : await runRegistrySireExtraction(ctx, {
+    targetName: name,
+    declaredRace: race || getSireRecord(chatState, name)?.race,
+    userInstruction: options.customNotes,
+    prefill: source.prefill || null,
+    sourceChild,
+    birthday: source.birthday,
+    mood,
+    bundle: options.bundle,
+  });
+  if (getChatFileKey(ctx) !== chatFileAtStart) throw new Error('注册请求期间切换了聊天，这次结果没有写入；请回到原聊天重新注册。');
+  chatState = getChatState(ctx, settings);
+  if (getPersonKind(chatState, name) !== existing) throw new Error(`${name} 在注册请求期间已被注册或注销，这次结果没有写入。`);
+  checkChild();
+  const restore = backupRegistryState(chatState);
+  try {
+    // 等回复的期间日记开关可能被关掉
+    if (extracted?.bundle) extracted.bundle.includeDiary &&= isDiarySystemEnabled(getEffectiveSettings(ctx, getSettings(ctx)));
+    const enabled = resolveRegistryMoodEnabled(chatState, name, mood.enabled, ctx?.name1);
+    if (isEgg) {
+      const base = chatState.characters[name].profile.base;
+      const traits = existing === 'dual' ? {} : getRaceSwordSuggestion(base.race || '人类', base.bloodline || null, base);
+      const result = upsertSireRecord(chatState, name, { ...traits, ...fields });
+      if (!result.applied) throw new Error(result.message);
+      updatePersonProfile(chatState, name, (profile) => Object.assign(profile.base, fixedBody));
+      applyRegistryMood(chatState, name, { ...mood, enabled });
+    } else {
+      const bundleReport = options.bundleReport && typeof options.bundleReport === 'object' ? options.bundleReport : {};
+      applySireRegistration(chatState, name, { race: race || (existing ? '' : '人类'), fields, prefill: source.prefill, extracted, sourceChild, fixedBody, mood: { ...mood, enabled }, bundleReport });
+    }
+    writeNeedSpeed(chatState, name, needSpeed);
+    recordChatStateSnapshot(ctx, chatState, { reason: 'registry' });
+    saveSettings(ctx);
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  return getPerson(chatState, name);
 }
 
 /**

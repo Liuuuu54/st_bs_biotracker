@@ -3,12 +3,23 @@
 // 这里只放「模型看到什么」；工具的执行逻辑在 tools.js，原生工具的转换与解析在 native_tools.js。
 import { PREGNANCY_BELIEFS } from '../cognition.js';
 import { FETAL_EVENT_CHANGES, FETAL_EVENT_TOOL_KINDS } from '../fetal_health.js';
+import { MOOD_CONSTANT_AXES, MOOD_PARENTAL_AXES, MOOD_PREGNANCY_AXES } from '../mood_axes.js';
 import { CARE_DEGREES, CARE_OPERATION_KEYS, CARE_TARGETS } from '../reproductive_care.js';
 
 /** 八意的分级（1.5.4）：加减同一种写法 */
 const GRADES = Object.freeze(['slight_increase', 'significant_increase', 'severe_increase', 'slight_decrease', 'significant_decrease', 'severe_decrease']);
 
 // ── 追踪工具 ─────────────────────────────────────────
+
+/** 卵方、精方共用的工具（1.8.3）：指名的写法 */
+const PERSON_TARGET_TEXT = '卵方用 female、纯精方用 male 指名，二选一。';
+const PERSON_TARGET = Object.freeze({ female: { type: 'string' }, male: { type: 'string', description: '已建档的精方；与 female 二选一' } });
+
+/** 繁育心情（1.8.3）：没有人开着时由 tracker.js 整段拿掉 */
+export const MOOD_OWN_TEXT = '也记角色对生殖、性与养育的心境转变（附 psychology）。';
+export const MOOD_PARENTAL_TEXT = 'subject 那一胎的亲职心情也在这里记：只有当事人自认是孩子的亲人、被对方指认、自己认领或约好共同抚养时才给 psychology 的亲职轴，第一次要附 parentalBasis；只知道对方怀孕不算。';
+const MOOD_CHANGE_SCHEMA = Object.freeze({ anyOf: [{ type: 'string', enum: [...FETAL_EVENT_CHANGES] }, { type: 'number', minimum: 0, maximum: 100 }] });
+const listMoodAxes = (axes) => Object.entries(axes).map(([key, { label, low, high }]) => `${key} ${label}（0 ${low}～100 ${high}）`).join('、');
 
 /** 生殖干预（1.5.3）每种效果给模型的说明；工具只送开放的那几种 */
 export const REPRO_EFFECT_TOOL_TEXT = Object.freeze({
@@ -47,7 +58,7 @@ export function describeReproductiveInterventionTool(allowed = Object.keys(REPRO
 const PHYSIOLOGY_TOOL_TEXT = Object.freeze({
   state: 'state 记身体步调的具名状态，需 content（剧情、世界观或设定的依据）与 state：同名就是修改，clear=true 解除；只因怀孕、疲倦、需求高或入夜不算依据，玩家设定的状态不能改。',
   derived: 'derived 记血脉／衍生类型的转化（被初拥、觉醒、被净化、改宗、修炼突破、改造…），只在剧情明确写到时用，一般变强不用；female 也可以是已注册的精方（只改他的档案，不会排斥）：需 derivedType 与 content（一句白描写怎么转化的），转化者是人时给 partner（不必是同一种衍生）；要花时间的给 hours，先调用本工具再用 bsPassedTime 推进（转化花了半天＝hours=12 再推进 12 小时），不要先推进时间再记成瞬间转化；只推进剧情里真的过去的时间，正文只说「要花一整天」、这一轮还没过完就不推进。同一大类只换子项（突破、改宗）只记经历、不影响怀孕；怀孕中换成另一大类或去掉衍生会引起血脉排斥：胎儿健康持续下降，熬不过的那一胎会流掉，由系统结算，不要再用 bsFetalEvent 记这份伤害（之后的安抚、安胎药照常记）。回归期、产兆前驱与产程中不能转化。',
-  body: 'body 记身体转化（性转），照有没有子宫、有没有阴茎，不照性别：gainSword 卵方长出阴茎（变扶她）、loseSword 扶她失去阴茎、gainWomb 只有精方档的人长出子宫、loseWomb 扶她失去子宫（怀孕、回归期、产兆前驱、产程、产后恢复期不能）；只剩一样时不能再失去它，完全变男是先 gainSword 再 loseWomb；精方完全变女是先 gainWomb 再 loseSword，失去阴茎后外口回到种族的样子。同样可给 hours、partner。器官没变、只是性别认同或外观变了的不用它，只改描述。',
+  body: 'body 记身体转化（性转），照有没有子宫、有没有阴茎，不照性别：gainSword 卵方长出阴茎（变扶她）、loseSword 扶她失去阴茎、gainWomb 只有精方档的人长出子宫、loseWomb 扶她失去子宫（怀孕、回归期、产兆前驱、产程、产后恢复期不能）；只剩一样时不能再失去它，完全变男是先 gainSword 再 loseWomb；精方完全变女是先 gainWomb 再 loseSword，失去阴茎后外口回到种族的样子。同一次可附转化后的体格目标值（physique、frame、bodySize、build、muscle、bust、hip，写变成多少，不是增减），不受季度限制；器官没变、只有体格变了就省略 body。器官与体格互相独立，没写到的体格不要跟着改。同样可给 hours、partner。只是性别认同或打扮变了的不用它，只改描述。',
   fetus: 'fetus 改腹中那一胎的性别，给 fetusIndex 与 gender（法术、丹药、祝福等剧情明确写到才用），不动母体与其他胎；content 写怎么改变的；注卵、植入本身不会改变性别。',
 });
 /** bsPhysiology 的说明；关掉衍生转化或身体转化（含胎儿性转）时连说明一起拿掉 */
@@ -76,25 +87,27 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsWriteDiary',
-    description: '为单一角色追加一条主观日记，写法见 [diary]。time 是日期标题（故事内日期、年月日、某日/第几天），不是具体钟点；每个故事日（24 小时）最多一篇，当天写过就不再调用。content 是事后写下的日记，不是即时心声或旁白，约 100–150 字。角色不在场也可以写。',
+    description: '为单一角色追加一条主观日记，'
+      + PERSON_TARGET_TEXT
+      + '写法见 [diary]。time 是日期标题（故事内日期、年月日、某日/第几天），不是具体钟点；每个故事日（24 小时）最多一篇，当天写过就不再调用。content 是事后写下的日记，不是即时心声或旁白，约 100–150 字。角色不在场也可以写。',
     input_schema: {
       type: 'object',
       properties: {
-        female: { type: 'string' },
+        ...PERSON_TARGET,
         time: { type: 'string' },
         content: { type: 'string' },
       },
-      required: ['female', 'time', 'content'],
+      required: ['time', 'content'],
       additionalProperties: false,
     },
   },
   {
     name: 'bsUpdateCharacterStatus',
-    description: '对单一角色的活力、情压、性欲、宫压做增减更新。会联动代谢累积、高潮排卵、羊膜耐久警告等状态。'
-      + '剧情中角色确实达到高潮时传 options.orgasm=true：系统把性欲推到上限、结算高潮排卵（每周期有冷却，按当下活力排出），之后性欲归零；同一段性事里多次高潮只传一次。不要用减少 libido 代替高潮。'
+    description: '对单一角色的活力、情压、性欲、宫压做增减更新，' + PERSON_TARGET_TEXT + '纯精方没有宫压，不要给 uterinePressure。会联动代谢累积、高潮排卵、羊膜耐久警告等状态。'
+      + '剧情中角色确实达到高潮时传 options.orgasm=true：系统把性欲推到上限、结算高潮排卵（每周期有冷却，按当下活力排出），之后性欲归零；同一段性事里多次高潮只传一次。不要用减少 libido 代替高潮。精方射精用 bsAddSperm 记，它不等于高潮、也不动活力与情压，真的高潮了另用本工具。'
       + '四个数值传入的都是「变化量(delta)」而不是目标值：当前 vitality=80 传 -10 会变成 70，不是设为 -10。'
-      + 'options.envHeat 记角色身边的冷热（cool 冷、mild 适中、hot 热，season 改回跟季节），只到当天故事午夜；剧情写明进出冷热不同的地方才给，可以单独给。精方用 male 指名，只能给 envHeat；female 与 male 二选一。'
-      + '结果会被夹在该角色的上限内，上限随其 vitalityLevel／psyStressLevel 与妊娠状态而不同，可从 existing_state 的 *_interpret 与上限文字判断，不必自行计算。',
+      + 'options.envHeat 记角色身边的冷热（cool 冷、mild 适中、hot 热，season 改回跟季节），只到当天故事午夜；剧情写明进出冷热不同的地方才给，可以单独给。'
+      + '结果会被夹在该角色的上限内，上限随其 vitalityLevel／psyStressLevel 与妊娠状态而不同，可从状态里的等级文字判断，不必自行计算。',
     input_schema: {
       type: 'object',
       properties: {
@@ -119,11 +132,11 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsAddWardrobeItem',
-    description: '向单一角色的长期衣柜添加或更新衣物，无需先准备衣柜。main 是一套完整基础衣着，可用 parts 列出组成，fitProfile 写藏肚、容身、保暖、掀解四项档位。accessory 使用 category，effects 最多两项。新增可省略 id；更新传整数 id 或准确名称。以 id 或名称引用正在穿的临时衣物时，会把它转为长期衣物（id 与穿着不变），用于借来的衣服被送下等情况。note 只写稳定外观与来源。maternity=true 只给专为巨大孕肚设计的特制品（孕肚托、魔法伸缩布料、特制孕妇装等）：穿着任一件时，这套衣着藏肚与容身的上限由 10 放宽到 15，叠得够高才压得住爆表的孕肚；一般孕妇装不要标。',
+    description: '向单一角色的长期衣柜添加或更新衣物，无需先准备衣柜。' + PERSON_TARGET_TEXT + 'main 是一套完整基础衣着，可用 parts 列出组成，fitProfile 写藏肚、容身、保暖、掀解四项档位。accessory 使用 category，effects 最多两项。新增可省略 id；更新传整数 id 或准确名称。以 id 或名称引用正在穿的临时衣物时，会把它转为长期衣物（id 与穿着不变），用于借来的衣服被送下等情况。note 只写稳定外观与来源。maternity=true 只给专为巨大孕肚设计的特制品（孕肚托、魔法伸缩布料、特制孕妇装等）：穿着任一件时，这套衣着藏肚与容身的上限由 10 放宽到 15，叠得够高才压得住爆表的孕肚；一般孕妇装不要标。',
     input_schema: {
       type: 'object',
       properties: {
-        female: { type: 'string' },
+        ...PERSON_TARGET,
         item: {
           type: 'object',
           properties: {
@@ -150,18 +163,18 @@ export const TOOL_DEFINITIONS = Object.freeze([
           additionalProperties: false,
         },
       },
-      required: ['female', 'item'],
+      required: ['item'],
       additionalProperties: false,
     },
   },
   {
     name: 'bsChangeOutfit',
-    description: '原子更换单一角色的当前穿着，无需先准备衣柜。可用 mainItemId/配件 id 或准确名称引用既有衣物，也可在 main 与 accessories 直接建立并穿上新衣；scope=owned 收入衣柜，temporary 只存在当前穿着。mainItemId=0 是明确全裸，null 是衣着未记录。accessoryItemIds 覆盖整表，add/removeAccessoryItemIds 增量穿脱。wearState 只是 12 字内的动态状态标签。新建的 main 或 accessories 可带 maternity=true 表示特制孕妇用品（规则同 bsAddWardrobeItem）。'
-      + 'discardItemIds 从长期衣柜永久删除衣物（id 或准确名称；撕毁、丢弃、送人、卖掉、遗失等，条件见 [wardrobe / outfit]）。同一次调用先换装再删，删掉仍穿着的主衣装会变成衣着未记录。id=0（全裸）不能删。只删衣物不换装时只给 female 与 discardItemIds。',
+    description: '原子更换单一角色的当前穿着，无需先准备衣柜。' + PERSON_TARGET_TEXT + '可用 mainItemId/配件 id 或准确名称引用既有衣物，也可在 main 与 accessories 直接建立并穿上新衣；scope=owned 收入衣柜，temporary 只存在当前穿着。mainItemId=0 是明确全裸，null 是衣着未记录。accessoryItemIds 覆盖整表，add/removeAccessoryItemIds 增量穿脱。wearState 只是 12 字内的动态状态标签。新建的 main 或 accessories 可带 maternity=true 表示特制孕妇用品（规则同 bsAddWardrobeItem）。'
+      + 'discardItemIds 从长期衣柜永久删除衣物（id 或准确名称；撕毁、丢弃、送人、卖掉、遗失等，条件见 [wardrobe / outfit]）。同一次调用先换装再删，删掉仍穿着的主衣装会变成衣着未记录。id=0（全裸）不能删。只删衣物不换装时只给人名与 discardItemIds。',
     input_schema: {
       type: 'object',
       properties: {
-        female: { type: 'string' },
+        ...PERSON_TARGET,
         mainItemId: { type: ['integer', 'string', 'null'] },
         scope: { type: 'string', enum: ['owned', 'temporary'] },
         main: {
@@ -205,7 +218,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         wearState: { type: 'string' },
         discardItemIds: { type: 'array', items: { type: ['integer', 'string'] } },
       },
-      required: ['female'],
+      required: [],
       additionalProperties: false,
     },
   },
@@ -250,9 +263,9 @@ export const TOOL_DEFINITIONS = Object.freeze([
   {
     name: 'bsRecordExperience',
     description: '记录单一角色的认知或更新长期关系/孩子。各 action 参数互斥，纪录跨周期长期保留。系统结果不等于角色知情；尚未结算的操作不得预写亲历结果，下一轮依实际结果与剧情补记。'
-      + '\ncognition：需 method、content，记角色感知、猜测、被告知或检查解读，也记她对生殖、性与母职的心境转变（附 psychology），允许错误与矛盾，不执行检查、不改真实胎父/胎数/孕程。content 一两句说清楚，约 100 字内，先写结论。她对怀孕、孕龄、胎数、胎儿、预产期、周期或避孕的看法变了，同一条附 belief。别人做的检查本身用 bsReproductiveExam，她听见并相信了结果才另记；养胎的整体态度用 bsReproductiveCare target=policy。'
-      + '她得知、怀疑或误会另一个人怀孕：female 写形成看法的那个人（纯精方也可以），subject 写被认为怀孕的那位，两人不必是伴侣；belief 只给 pregnancyBelief、gestationDays、fetusCount、dueDate、pregnancyHealth、fetuses，不给 psychology；不改 subject 自己的认知，也不会传给别人。'
-      + '\ndate/breakup/marry/divorce：需 partner，一次一人，不连带修改其他关系。female 也可以是已注册的精方（纯精方只收这四项）；双方都有档案时会一起改，同一件事记一次即可；只写双方确实成立或结束的关系，单方面的暗恋不算。'
+      + '\ncognition：需 method、content，记角色感知、猜测、被告知或检查解读（female 也可以填纯精方，记他自己的认知，不给 belief）。' + MOOD_OWN_TEXT + '允许错误与矛盾，不执行检查、不改真实胎父/胎数/孕程。content 一两句说清楚，约 100 字内，先写结论。她对怀孕、孕龄、胎数、胎儿、预产期、周期或避孕的看法变了，同一条附 belief。别人做的检查本身用 bsReproductiveExam，她听见并相信了结果才另记；养胎的整体态度用 bsReproductiveCare target=policy。'
+      + '她得知、怀疑或误会另一个人怀孕：female 写形成看法的那个人（纯精方也可以），subject 写被认为怀孕的那位，两人不必是伴侣；belief 只给 pregnancyBelief、gestationDays、fetusCount、dueDate、pregnancyHealth、fetuses；不改 subject 自己的认知，也不会传给别人。' + MOOD_PARENTAL_TEXT
+      + '\ndate/breakup/marry/divorce：需 partner，一次一人，不连带修改其他关系。female 也可以是已注册的精方；双方都有档案时会一起改，同一件事记一次即可；只写双方确实成立或结束的关系，单方面的暗恋不算。'
       + '\nchild：只改名，需已存在的 childIndex（从0起）及 name。'
       + '\nclaim：记胎父认定，fetusIndex（胎儿，从0起，按本轮开始时的可见顺序，勿自行重排）或 childIndex（已出生的孩子）二择一，content 必填，用一句白描写角色认定孩子是谁的、为什么；若告诉了谁、对方相信、怀疑、否认还是认领，也写进这句，不必一定有告知对象。selectedFather 为她自己心里认定的父亲，可以是未注册人物，null 取消，省略保留；认定可以与真相不符。对外说法与心里认定不同时（谎称、隐瞒），selectedFather 仍记心里的认定，对外怎么说写进 content，例如「她心里认定是乙的，却对甲谎称是甲的」；心里认定改变（独自想通、起疑、改认）也用 claim 记，不改用 cognition。不改遗传父方，也不代表任何人知道真相；之后再变就再记一笔，不改旧纪录。'
       + '\ncompanion 记伴侣与怀孕（含假孕）的她：female=怀孕的人，partner=已注册的伴侣（不分卵方精方），content 写剧情依据，bond 只给剧情明写的那几项；payload.pregnancy_companions 没列的就是没写过；真孕还是假孕、几胎、怀多久这些具体看法改用 cognition 的 subject 记，不用再写 knows。她自己知情、伴侣是孩子的父亲、两人同场，都不等于伴侣知情，没明写就不要记。',
@@ -309,10 +322,15 @@ export const TOOL_DEFINITIONS = Object.freeze([
         pin: { type: 'boolean', description: '只用于 cognition：之后每轮都该看到的重要认知传 true：确认或否认怀孕、得知胎数、性别、胎父、预产期、诊断与医嘱，或推翻她先前的重要信念。' },
         psychology: {
           type: 'object',
-          description: '只用于 cognition，有繁育心理（psychology）时才给：这件事让她的心理怎么变，每轴给程度 slight／significant／severe 加 _increase／_decrease（约 2／5／10 点）。只能动当前这一侧：未孕 mastery、desire、autonomy，妊娠（含假孕、产兆、产程）confidence、acceptance、stance。acceptance 只看她想不想要这次怀孕；她和胎儿之间的亲近疏离用 bsFetalEvent 记，不是这一轴。同一轴同一个故事日只算一次。常见的起因：mastery 经期突然来潮手忙脚乱、学会记日子、被人教导；desire 被爱人说服、看到别人的孩子心动、流产或难产后的恐惧、被灌输受孕即救赎；autonomy 性爱里第一次主导、被强迫、成功拒绝、长期被支配；这类多用 method=experience。没有值得记下的经历就不要动心理，也不要为了调数值硬写认知。',
-          properties: { mastery: { type: 'string', enum: [...FETAL_EVENT_CHANGES] }, desire: { type: 'string', enum: [...FETAL_EVENT_CHANGES] }, autonomy: { type: 'string', enum: [...FETAL_EVENT_CHANGES] }, confidence: { type: 'string', enum: [...FETAL_EVENT_CHANGES] }, acceptance: { type: 'string', enum: [...FETAL_EVENT_CHANGES] }, stance: { type: 'string', enum: [...FETAL_EVENT_CHANGES] } },
+          description: '只用于 cognition，这个人的状态里有 psychology 时才给：这件事让当事人的心情怎么变。已有数值的轴给程度 slight／significant／severe 加 _increase／_decrease（2／5／10 点）；unknownAxes 里的轴还是未知，剧情或设定看得出来才给 0～100 的初值，看不出来就留着。同一轴同一个故事日只算一次。'
+            + `常态：${listMoodAxes(MOOD_CONSTANT_AXES)}；纯卵方没有 impregnationDesire，纯精方没有 conceptionDesire。`
+            + `自己知道或怀疑怀孕时另有本胎：${listMoodAxes(MOOD_PREGNANCY_AXES)}。`
+            + `给了 subject 时改用亲职轴，只算对那一胎：${listMoodAxes(MOOD_PARENTAL_AXES)}。`
+            + '各轴互相独立，不要因为一轴动了就连带改别的；对胎儿的亲近疏离用 bsFetalEvent 记，陪产检、做胎教本身也不自动加分。没有值得记下的经历就不要动心情，也不要为了调数值硬写认知；心境变化多用 method=experience。',
+          properties: Object.fromEntries([...new Set([MOOD_CONSTANT_AXES, MOOD_PREGNANCY_AXES, MOOD_PARENTAL_AXES].flatMap(Object.keys))].map((key) => [key, MOOD_CHANGE_SCHEMA])),
           additionalProperties: false,
         },
+        parentalBasis: { type: 'string', enum: ['believesKin', 'named', 'claims', 'coparent'], description: '只用于给了 subject 与亲职轴的 cognition，第一次必填：believesKin 自认是孩子的亲人、named 被对方指认、claims 自己认领、coparent 约好共同抚养。依当事人知道的写，不依系统真相。' },
       },
       required: ['female', 'action', 'time'], additionalProperties: false,
     },
@@ -359,7 +377,14 @@ export const TOOL_DEFINITIONS = Object.freeze([
           additionalProperties: false,
         },
         derivedType: { type: 'string', description: '只用于 derived：转化后的衍生类型，照 [derivedType-装饰子项] 的写法（血族、血族-真祖、修炼-金丹）；空字串表示去掉衍生。' },
-        body: { type: 'string', enum: ['gainSword', 'loseSword', 'gainWomb', 'loseWomb'], description: '只用于 body。' },
+        body: { type: 'string', enum: ['gainSword', 'loseSword', 'gainWomb', 'loseWomb'], description: '只用于 body：器官的变化；只变体格时省略。' },
+        physique: { type: 'string', enum: ['male', 'female'], description: '只用于 body：转化后是男体格还是女体格。' },
+        frame: { type: 'number', minimum: 0, maximum: 100, description: '只用于 body：转化后的骨架，0 纤巧、50 标准、100 魁梧。' },
+        bodySize: { type: 'number', description: '只用于 body：转化后的体型级数，尺度同 bsAddSperm 的 maleBodySize。' },
+        build: { type: 'number', minimum: 0, maximum: 100, description: '只用于 body：转化后的体重比例。' },
+        muscle: { type: 'number', minimum: 0, maximum: 100, description: '只用于 body：转化后的肌肉量，0 极低、50 标准、100 极度发达。' },
+        bust: { type: 'number', minimum: 0, maximum: 100, description: '只用于 body：转化后的胸部，0 平坦，每 10 一个罩杯。' },
+        hip: { type: 'number', minimum: 0, maximum: 100, description: '只用于 body：转化后的臀部。' },
         outletLayout: { type: 'string', enum: ['separate', 'urogenital', 'cloaca', 'tube', 'penile', 'anal'], description: '只用于 body=gainWomb，剧情明写新子宫的产道通到哪里才给：anal 从肛门生、penile 从阴茎的尿道口生，或照种族可选范围的 separate／urogenital（尿生殖共道，肛门独立）／cloaca／tube；省略时分离开口与尿生殖共道种族默认 anal，其余沿用种族预设。之后 loseSword 完全变女时自动回到种族预设。' },
         hours: { type: 'number', minimum: 0, description: '只用于 derived 与 body：转化要花的故事时间（小时），靠 bsPassedTime 推进，期间她在「转化中」；省略或 0 为瞬间完成。' },
         partner: { type: 'string', minLength: 1, description: '只用于 derived 与 body：转化者。' },
@@ -371,11 +396,11 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsTrainSkill',
-    description: '依最近剧情让单一角色觉醒或锻炼一个技能，细则见 [skills / talents]。skill_catalog 没有的新技能，在同一次调用给 define（description 必填）登记进图鉴：skill 就是新技能的名称；先检查既有定义，已有同名或近义的直接引用，不要制造重复。技能图鉴的 body 为 sword（精方专属，要有阴茎）的，只有扶她（同名也是精方）能练。skillExp 只能非负；技能不存在时必须明确传 awaken=true 才会从 Lv1 觉醒。角色自己的 talents 只读，只作判断 skillExp 的参考。',
+    description: '依最近剧情让单一角色觉醒或锻炼一个技能，细则见 [skills / talents]。' + PERSON_TARGET_TEXT + 'skill_catalog 没有的新技能，在同一次调用给 define（description 必填）登记进图鉴：skill 就是新技能的名称；先检查既有定义，已有同名或近义的直接引用，不要制造重复。技能图鉴的 body 为 sword（精方专属，要有阴茎）的只有精方与扶她能练，womb（卵方专属）的只有卵方能练。skillExp 只能非负；技能不存在时必须明确传 awaken=true 才会从 Lv1 觉醒。角色自己的 talents 只读，只作判断 skillExp 的参考。',
     input_schema: {
       type: 'object',
       properties: {
-        female: { type: 'string' },
+        ...PERSON_TARGET,
         skill: { type: ['integer', 'string'] },
         skillExp: { type: 'integer', minimum: 0, maximum: 1000000 },
         awaken: { type: 'boolean' },
@@ -391,15 +416,15 @@ export const TOOL_DEFINITIONS = Object.freeze([
           additionalProperties: false,
         },
       },
-      required: ['female', 'skill', 'skillExp', 'reason'],
+      required: ['skill', 'skillExp', 'reason'],
       additionalProperties: false,
     },
   },
   {
     name: 'bsAddSperm',
-    description: '记录生殖道或肛门内的插入、精液沉积与拔出；口交、体外射精、手淫或单纯体表接触一律不要调用。肛交照样用本工具，insert 时给 channel=anal：射进直肠不会受孕，只有约 1% 从体外流进产道（套子照挡），肛内残精约 3 小时减半、排便时一起排出；肛交的剑太大算脱肛、不算宫脱，也不算破处。戴套生殖道行为仍用本工具，hasCondom 决定本次 deposit 是否阻隔；省略沿用本次 insert 的设置，旧调用默认未戴套。'
+    description: '记录生殖道或肛门内的插入、精液沉积与拔出，以及精方射在体外；口交、手淫、体表接触本身不要调用。剧情明写精方射精、而且没有射进产道或肛门（拔出来射、射在嘴里、手淫射出）时用 action=external，只给 male，每次射精一次：只扣他的存量，不会受孕，不留残精。戴套射在里面仍是 deposit＋hasCondom，不是 external。其余三个 action 必须给 female、race、amount。肛交照样用本工具，insert 时给 channel=anal：射进直肠不会受孕，只有约 1% 从体外流进产道（套子照挡），肛内残精约 3 小时减半、排便时一起排出；肛交的剑太大算脱肛、不算宫脱，也不算破处。戴套生殖道行为仍用本工具，hasCondom 决定本次 deposit 是否阻隔；省略沿用本次 insert 的设置，旧调用默认未戴套。'
       + 'action=insert／withdraw 时 amount=0；只有 insert 后才能以 action=deposit 沉积正数精液，沉积后若要再次射精须重新 insert。同一格不同来源 insert 会直接交棒；但精方的剑射精后锁住时那一格别人插不进来，要先 withdraw（锁只锁他插着的那一格：产道被锁，肛门照样能插）。一个精方同时插好几个人（双剑两处、触手怪不限）各自调用，每次一位 female。'
-      + 'amount 以人类精方 10-30 为准，按精方体型每级翻倍（体型 5 约 20-60、6 约 40-120、7 约 80-240、3 约 5-15、2 约 2.5-7.5），精方以变化态进行时按变化态的体型；残留每天自动衰减，人类女方每天 10、同样按女方体型每级翻倍，所以同体型的一次射精约 1-3 天内自然消失；剧情写得特别多或特别少时可以偏离；精方的 sword 写着「精量多／很多…」时照平常给，系统会自动乘上那个倍率，不要自己再加。给过大的值会让正文连续多日描写残留。排出既有精液用 bsDrainSperm。'
+      + 'amount 以人类精方 10-30 为准，按精方体型每级翻倍（体型 5 约 20-60、6 约 40-120、7 约 80-240、3 约 5-15、2 约 2.5-7.5），精方以变化态进行时按变化态的体型；残留每天自动衰减，人类女方每天 10、同样按女方体型每级翻倍，所以同体型的一次射精约 1-3 天内自然消失；剧情写得特别多或特别少时可以偏离；精方的 sword 写着「精量多／很多…」时照平常给，系统会自动乘上那个倍率，不要自己再加；状态里的 amountHint 照射精前的性欲提示这次大约多还是少，你写 amount 时自己斟酌，系统不会再乘。给过大的值会让正文连续多日描写残留。排出既有精液用 bsDrainSperm。'
       + '百合妊娠（1.6.5）：两位卵方磨蹭、交换爱液平常不调用；其中一位吃了融卵药（bsReproductiveIntervention 记过）时，male 填她的名字照常 insert → deposit → withdraw：没有剑是贴合，不看体型、不算破处；deposit 射出的是带着她一颗卵的卵液，量由系统照她的体型与药效算，amount 随便给个正数、不影响；她排卵后有几颗卵就能射几次，没卵就被拒绝。她子宫里别人的精液不会跟着射出去，剧情写到也流过去另用 bsDrainSperm mode=transfer。扶她吃了融卵药照常插入射精，同一次会多带出一份卵液。'
       + 'race 使用 [derivedType-装饰子项]race-装饰子项 格式，混血种族以 X 分隔；父系 derivedType 直接从这个字符串解析。'
       + 'male 是已注册精方或同名卵方（扶她）时，种族、血脉、衍生类型、体型与精子品质一律以档案为准，race 照填档案种族、maleBodySize 省略。'
@@ -412,19 +437,19 @@ export const TOOL_DEFINITIONS = Object.freeze([
         male: { type: 'string' },
         race: { type: 'string' },
         bloodline: { type: 'object', additionalProperties: { type: 'number' }, description: '已知血脉比例，键为race中的成分，值为0到1；不明时省略，不猜比例。race也可写精灵25%x人类75%。' },
-        action: { type: 'string', enum: ['insert', 'deposit', 'withdraw'] },
+        action: { type: 'string', enum: ['insert', 'deposit', 'withdraw', 'external'] },
         forced: { type: 'boolean', description: 'withdraw 专用：精方的剑射精后锁住了（penetrationLocked），还没消退就硬拔时给 true，会拉伤（产道加重宫脱、肛门脱肛与撕裂）；消退后正常拔出省略。' },
         channel: { type: 'string', enum: ['vaginal', 'anal', 'both'], description: '插入哪里：vaginal 产道（省略即是）、anal 肛门、both 双剑一根插产道一根插肛门（只给双剑的精方，精液各一半）。肛门是独立的一格：产道与肛门可以同时是两个人（3P），各自 insert／deposit／withdraw，肛门那边都给 channel=anal。泄殖腔（只有一个外口）与孕夫（肛门分娩，肛门就是产道）给 anal 也照产道算，只有一格。' },
         hasCondom: { type: 'boolean', description: '本次是否使用屏障式避孕（套子，或世界观中的等效手段，如羊肠套、魔法屏障）；只有剧情确实使用时才为 true，不得引入世界观没有的器具。insert 设置、deposit 可显式更新、省略沿用，withdraw 不结算。' },
         vigor: { type: 'string', enum: ['gentle', 'normal', 'rough'], description: '抽送的激烈程度：gentle 温和、normal 一般（省略即是）、rough 粗暴猛烈。insert 时给；中途变了就在 deposit／withdraw 给新的。剑明显比鞘大时，做得越久、越激烈越容易宫脱；肛门则是脱肛。' },
         minutes: { type: 'number', minimum: 0, description: '只给 deposit／withdraw：从这次 insert 到现在实际抽送的总分钟数，照剧情估（停下来插着不动不算）。正文写到做了多久就一定要给；本轮的 bsPassedTime 排在 insert 之前或拔出之后时，不给就整段漏算。插着时用 bsPassedTime 推进过的由系统扣掉，多给不会重复算。' },
-        amount: { type: 'number', description: 'insert／withdraw 必须为 0；deposit 必须为正数。' },
+        amount: { type: 'number', description: 'insert／withdraw 必须为 0；deposit 必须为正数；external 不给。' },
         maleBodySize: { type: 'number', description: '精方常态（人态）的个体体型，1–7 级（人类 4，可带小数，约 120 cm＝2.5、150 cm＝3.5、170 cm＝4、190 cm＝4.5、220 cm＝5、250 cm＝5.5、4 m＝6、6 m 以上＝7）。insert 时给出。精方是已注册角色时省略；种族为依个体（名单见追踪提示的 [体型参数] 段）或未收录的自订种族时必须按剧情填写，例如一人高的大蟑螂填 4；其余种族只在剧情写明对方比同族明显高大或矮小时填写。' },
         femaleAltForm: { type: 'boolean', description: '本次卵方以变化态进行（龙的真身、妖精以魔法变成人类大小、人鱼化出人腿等）；只有该种族有变化态、剧情确实变身时才为 true。insert 设置，deposit 沿用：射精当下的子宫容量按变化态体型算，变回常态后装不下的会在下次时间推进时流出。' },
         maleAltForm: { type: 'boolean', description: '本次精方以变化态进行，规则同 femaleAltForm。insert 设置，deposit 沿用：射精量与套子尺寸按变化态体型。' },
         sizeBridge: { type: 'boolean', description: '本次以魔法、变形等手段消弭双方体型差，视为恰好契合；比照 hasCondom，只有剧情确实使用、且世界观存在该手段时才为 true。insert 设置。' },
       },
-      required: ['female', 'male', 'race', 'action', 'amount'],
+      required: ['male', 'action'],
       additionalProperties: false,
     },
   },
@@ -467,13 +492,13 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsAdjustMetabolism',
-    description: '增减角色的生理需求（八意），一项一个分级，没写的项不动：urine 尿意、stool 便意、food 饿意、thirst 渴意、sleep 困意、milk 乳意、odor 臭意、companionship 伴意。处理了就降，剧情另有身体上的原因才升，单纯过时间不加；同一项一轮只调一次。分级对照、升降的例子见 [metabolism]。'
+    description: '增减角色的生理需求（八意），一项一个分级，没写的项不动，' + PERSON_TARGET_TEXT + '状态里 immune.metabolism 为 true 的人没有需求，不要对他调用。八意：urine 尿意、stool 便意、food 饿意、thirst 渴意、sleep 困意、milk 乳意、odor 臭意、companionship 伴意。处理了就降，剧情另有身体上的原因才升，单纯过时间不加；同一项一轮只调一次。分级对照、升降的例子见 [metabolism]。'
       + '带 derivedType 的角色以 options.flux（数值）进行极性解放，并处理未抵免的普通需求。清洁可缓解 odor；若也支持体内冲洗，可另用 bsDrainSperm，但不自动排精。'
       + 'options.hold 标忍着：剧情写到她有需求却不能或不准处理时用，needs 是哪几项（省略＝尿、便、饿、渴），reason 一句原因，release=true 放开；仍在忍就每轮再给一次，细则同见 [metabolism]。',
     input_schema: {
       type: 'object',
       properties: {
-        female: { type: 'string' },
+        ...PERSON_TARGET,
         options: {
           type: 'object',
           properties: {
@@ -500,7 +525,7 @@ export const TOOL_DEFINITIONS = Object.freeze([
         },
         reason: { type: 'string', description: '一句话写剧情里的原因，例如「烈日下劳动一整天，灌了五杯茶」' },
       },
-      required: ['female', 'options', 'reason'],
+      required: ['options', 'reason'],
       additionalProperties: false,
     },
   },
@@ -773,13 +798,14 @@ export const TOOL_DEFINITIONS = Object.freeze([
   },
   {
     name: 'bsGrowBody',
-    description: '记下角色身材与体质的长期变化：发育长高、发福或消瘦、长年锻炼、久病体弱、经产后身材没恢复或慢慢恢复。female（卵方）与 male（已建档的精方）二选一。'
-      + '上次改变之后过了一个生日才能用（看 base.age、base.birthday 与 base.bodyChangedAtAge），之后剧情什么时候写到变化就什么时候记；用后从当下年龄重新起算，还没过生日会被跳过（回传会写还差几天）。'
-      + '每项给变化量（+1、-10 这种），不给绝对值，至少给一项；改的是孕前基准，孕期与产后的变化系统照算、叠在上面。'
-      + '卵方：vitalityLevel、psyStressLevel 为 1–7 的等级变化；build 体重比例、bust 胸部（每 10 一个罩杯）、hip 臀部都是 0–100 的变化；bodySize 体型（身高）变化，人类每 0.5 约 15 公分；eggQuality 卵子品质变化（范围 0.25～4，1 为一般：年纪大了变差（四十岁前后下降最快）、久病或受伤变差、长期调养、修炼或受祝福变好；改的是天生基准，下一轮周期起生效）。'
-      + '精方：bodySize 同上（扶她的体型在卵方那份，用 female 改）；swordOffset 剑偏移变化（范围 −2～+2，步长 0.5：发育、魔法强化、受伤）；spermQuality 档案精子品质变化（范围 0.25～4，1 为一般：年纪大了变差、长期调养或用药变好）。精方的门槛看 registered_sires 里的 age 与 bodyChangedAtAge。'
-      + '幅度照该种族与年龄判断，系统不设上限：少年期一年可能长很多，长生种成年后多半几乎不变，成年人类多半只有体重、活力会动。一时的状态（饿瘦几天、累垮）不要记。'
-      + 'reason 一句话写为什么变，卵方会记成一条认知（经历）；time 为故事日期。',
+    description: '记下角色身材与体质的长期变化：发育长高、骨架长开、发福或消瘦、长年锻炼、久病体弱、经产后身材没恢复或慢慢恢复。female 与 male（已建档的精方）二选一，双身份填哪边都一样，是同一具身体。'
+      + '每个人每个季度最多成功一次，看状态里的 bodyGrowth（本季可记一次／已记过、下次何时）；已记过就不要调用。换季只是可以再记，剧情没写到变化就不用记。'
+      + '每项给变化量（+1、-10 这种），不给绝对值，至少给一项，一次把这一季的变化都写进来；改的是孕前基准，孕期与产后的变化系统照算、叠在上面。'
+      + '人人都有：frame 骨架、build 体重比例、muscle 肌肉量、bust 胸部（每 10 一个罩杯）、hip 臀部都是 0–100 的变化；bodySize 体型（身高）变化，人类每 0.5 约 15 公分；vitalityLevel、psyStressLevel 为 1–7 的等级变化。肌肉、体重、活力互相独立，练壮了给 muscle，不会因为活力高就有肌肉。'
+      + '卵方另有 eggQuality 卵子品质变化（范围 0.25～4，1 为一般：年纪大了变差（四十岁前后下降最快）、久病或受伤变差、长期调养、修炼或受祝福变好；改的是天生基准，下一轮周期起生效）。'
+      + '精方另有 swordOffset 剑偏移变化（范围 −2～+2，步长 0.5：发育、魔法强化、受伤）、spermQuality 档案精子品质变化（范围 0.25～4，1 为一般：年纪大了变差、长期调养或用药变好）。'
+      + '幅度照该种族与年龄判断，系统不设上限：少年期可能长很多，长生种成年后多半几乎不变，成年人类多半只有体重、肌肉、活力会动。一时的状态（饿瘦几天、累垮）不要记。男女体格不在这里改；法术、药物让身体当场变样的用 bsPhysiology action=body。'
+      + 'reason 一句话写为什么变，会记成一条认知（经历）；time 为故事日期。',
     input_schema: {
       type: 'object',
       properties: {
@@ -789,7 +815,9 @@ export const TOOL_DEFINITIONS = Object.freeze([
         reason: { type: 'string', minLength: 1 },
         vitalityLevel: { type: 'integer' },
         psyStressLevel: { type: 'integer' },
+        frame: { type: 'number' },
         build: { type: 'number' },
+        muscle: { type: 'number' },
         bust: { type: 'number' },
         hip: { type: 'number' },
         bodySize: { type: 'number' },

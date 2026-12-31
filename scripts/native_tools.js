@@ -88,6 +88,27 @@ export function readNativeToolCalls(data) {
   return calls ? toTrackerResult(calls) : null;
 }
 
+// 模型有时把原生检查工具写进正文 JSON。只拆清单，原样保留动作、顺序和额外字段。
+export function extractInlineCharacterChecks(result) {
+  if (!Array.isArray(result?.tool_calls)) return result;
+  const checks = [];
+  const actions = result.tool_calls.filter(call => {
+    const fn = call?.function ?? call;
+    if (fn?.name !== CHARACTER_CHECKS_TOOL_NAME) return true;
+    const list = readChecksList(parseToolArguments(fn.arguments ?? fn.args ?? fn));
+    if (Array.isArray(list)) checks.push(...list);
+    return false;
+  });
+  if (actions.length === result.tool_calls.length) return result;
+  const existing = [result.character_checks, result.characterChecks, result.checks, result.data?.character_checks, result.data?.characterChecks].find(Array.isArray);
+  const merged = new Map();
+  for (const entry of [...checks, ...(existing || [])]) {
+    const name = String(entry?.female ?? entry?.name ?? '').trim();
+    if (name) merged.set(name, entry);
+  }
+  return { ...result, tool_calls: actions, character_checks: [...merged.values()] };
+}
+
 function isTrackerResultShape(value) {
   return Boolean(value) && typeof value === 'object'
     && (Array.isArray(value.tool_calls) || Array.isArray(value.character_checks));

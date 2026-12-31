@@ -171,8 +171,9 @@ test('存量：连射一次扣 40%，按半衰期回复，存量只影响品质'
   assert.ok(Math.abs(after.reserve - 0.6) < 1e-9);
   assert.ok(Math.abs(after.freshness - 0.8) < 1e-9);
   assert.ok(after.effective < fresh.effective);
-  const later = getSireQualityState(chat, '凯', { minutesPassed: 12 * HOUR });
-  assert.ok(Math.abs(later.reserve - 0.8) < 1e-9, '12 小时回复一半的缺口');
+  // 活力全满时恢复 ×1.2（1.8.3）：半衰期 12 小时变成 10 小时
+  const later = getSireQualityState(chat, '凯', { minutesPassed: 10 * HOUR });
+  assert.ok(Math.abs(later.reserve - 0.8) < 1e-9, '一个半衰期回复一半的缺口');
   // 沉积量照模型写的，不因存量缩小
   const contacts = chat.characters['艾拉'].profile.base.spermContacts || chat.characters['艾拉'].profile.base.sperms;
   assert.equal(contacts.reduce((sum, item) => sum + (Number(item.value) || 0), 0) > 0, true);
@@ -327,7 +328,7 @@ test('v11 存档迁移：精方补季节起点（对齐同族卵方），没有�
   old.schemaVersion = 11;
   settings.chatStates[ctx.chatId] = old;
   const migrated = state.getChatState(ctx, settings);
-  assert.equal(migrated.schemaVersion, 28);
+  assert.equal(migrated.schemaVersion, 29);
   const phase = getSireSeasonPhase(migrated.sires['精'], migrated.minutesPassed);
   assert.ok(Math.abs(phase - getCharacterSeasonPhase(migrated.characters['甲'].profile)) < 1e-6);
   assert.equal(migrated.sires['人'].seasonOrigin, null);

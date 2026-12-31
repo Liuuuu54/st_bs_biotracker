@@ -484,6 +484,8 @@ test('袋兽族袋里有幼体：睡胚照产后恢复顺延，恢复结束就�
   P(chat).bio.recoveryDays = recoveryDays;
   const fetus = { fathers: '父', fatherRace: race, race, embryoType: '胎生', weight: 1, tags: [] };
   P(chat).base.dormantEmbryos = [{ mode: 'condition', conceivedMinute: 0, wakeMinute: 60, father: '父', sireRace: race, spermAmount: 30, fetus }];
+  // 着床有几率：先找一个会着床的种子，免得偶尔失败
+  setPoolSeed(chat, '冒险者', findSeed('pouch-wake', (seed) => { const trial = structuredClone(chat); setPoolSeed(trial, '冒险者', seed); pass(trial, 1); pass(trial, 2); return P(trial).pregnant.fetuses.length > 0; }));
   pass(chat, 1);
   assert.equal(inPouch(), 1);
   assert.equal(P(chat).base.dormantEmbryos[0].postponed, true);

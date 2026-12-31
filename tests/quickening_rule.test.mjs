@@ -1,8 +1,8 @@
-// 注册与心情推演一次写完整份档案，模型曾在孕 12 周就写出胎动；两份提示都要带上胎动感知的孕周界线。
+// 注册一次写完整份档案，模型曾在孕 12 周就写出胎动；提示要带上胎动感知的孕周界线。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildBreedingInferenceSystemPrompt, buildRegistrySystemPrompt, QUICKENING_RULE } from '../scripts/registry.js';
+import { buildRegistrySystemPrompt, QUICKENING_RULE } from '../scripts/registry.js';
 import { buildMainFlowStatePrompt, buildTrackerSystemPrompt } from '../scripts/prompts/rules.js';
 
 test('注册提示带胎动感知界线', () => {
@@ -13,9 +13,6 @@ test('注册提示带胎动感知界线', () => {
   assert.match(QUICKENING_RULE, /不等于认得出/, '不知情或拒绝承认时不会认出胎动');
 });
 
-test('心情推演提示带胎动感知界线', () => {
-  assert.ok(buildBreedingInferenceSystemPrompt({}, { targetName: 'A', psychologySide: 'preg' }).includes(QUICKENING_RULE));
-});
 
 // 乳意在孕早期只抽得到低机率的快积症状，原本说明直接写「溢乳」，10 周的角色也可能被写成溢乳
 test('乳意说明按孕期分开：孕晚期以前是胀痛敏感，孕晚期起才可能溢乳', () => {

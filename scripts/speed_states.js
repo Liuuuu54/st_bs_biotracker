@@ -75,6 +75,33 @@ export function normalizeSpeedStates(list) {
   return kept;
 }
 
+/** 纯精方只有需求一轴（1.8.3）：1、空白与写坏的回 null（不存） */
+export function normalizeNeedMultiplier(value) {
+  if (!given(value) || Number(value) < 0 || Number(value) === 1) return null;
+  return Math.min(NEED_SPEED_MAX, Number(value));
+}
+
+/** 纯精方的具名状态：只留需求轴；没动到需求的、跟着「本次妊娠」的都不成立 */
+export function normalizeNeedSpeedStates(list) {
+  return normalizeSpeedStates(list).filter((item) => item.need !== 1 && item.duration !== 'pregnancy')
+    .map(({ gestationDays: _days, ...item }) => ({ ...item, gestation: 1, labor: 1 }));
+}
+
+/**
+ * 纯精方那份接回卵方：需求轴、期限与来源以他那份为准，同名状态的妊娠、分娩轴留卵方原本的。
+ * 卵方原有、带需求倍率而他那份已经没有的，就是当精方时解除或到期了，不带回来。
+ */
+export function mergeNeedSpeedStates(eggStates, sireStates) {
+  const shared = new Map(normalizeNeedSpeedStates(sireStates).map((item) => [item.name, item]));
+  const merged = normalizeSpeedStates(eggStates).flatMap((old) => {
+    const match = shared.get(old.name);
+    if (!match) return old.need === 1 ? [old] : [];
+    shared.delete(old.name);
+    return [{ ...match, id: old.id, gestation: old.gestation, gestationDays: old.gestationDays, labor: old.labor }];
+  });
+  return normalizeSpeedStates([...merged, ...[...shared.values()].map((item) => ({ ...item, id: 0 }))]);
+}
+
 const statesOf = (profile) => (Array.isArray(profile?.speedStates) ? profile.speedStates : []);
 const product = (profile, axis) => statesOf(profile).reduce((total, item) => total * limit(item?.[axis], SPEED_AXIS_MAX[axis]), 1);
 

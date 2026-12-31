@@ -26,6 +26,12 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 
 1.8.1 起，卵方狀態頁的症狀列可顯示「痔疮」「脱肛」「肛裂」小標。外陰圖照脫肛分級（I～IV 度）與肛裂畫出肛門的變化，並跟著便意與擴張的動畫；共用開口的身體不另畫脫肛。精方卡在「经历与关系」列出經歷，扶她的精方段另有「插入方初次」，卵方經歷頁在細節開啟且有獨立肛門時顯示「肛门初次」。[追蹤頁與調試表單](../../index.js)。
 
+1.8.3 起，追蹤頁只有一份名單，純精方與卵方用同一種外框。純精方有概覽、描述、經歷、心情四個分頁，雙身份在卵方頁多一段精方資料。[追蹤頁](../../index.js)
+
+孕體特寫依男女體格底模、骨架與肌肉量改變輪廓，肌肉線條隨肌肉量與體重變化，孕肚撐開時腹肌變淡。胸部晃動的幅度與快慢看目前罩杯和肌肉量，0 時不晃，有胸罩或被孕肚托住時較小。[體格畫面](../../scripts/belly_physique.js)、[動畫](../../scripts/belly_anim.js)
+
+心情分頁上方是常態心情的雷達圖，下方一次顯示一組本胎或親職心情，由選單切換。未知的軸標成未明，不畫成 0。[心情畫面](../../scripts/ui_v183_mood.js)
+
 ## 模組索引
 
 | 模組 | 責任 |
@@ -48,8 +54,22 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 | [worldbook_match.js](../../scripts/worldbook_match.js) | 宿主無法試算時的關鍵字後備比對。 |
 | [character_library.js](../../scripts/character_library.js) | 全域角色庫：卵方與精方基礎資料的存入、帶入與刪除。 |
 | [record_notes.js](../../scripts/record_notes.js) | 胎兒事件堆與認知紀錄壓縮後，追蹤結束時整理要點的請求。 |
-| [registry.js](../../scripts/registry.js) | 角色初始化及心理、衣櫃、日記、技能相關推論的請求與結果套用。 |
-| [registry_psy_config.js](../../scripts/registry_psy_config.js) | 心理欄位、階段及解釋。 |
+| [registry.js](../../scripts/registry.js) | 角色初始化及衣櫃、日記、技能的請求與結果套用。1.8.3 起三種身分共用 `runPersonRegistry`。 |
+| [registry_psy_config.js](../../scripts/registry_psy_config.js) | 舊心理軸的名稱與定義，供升級前的認知紀錄顯示。 |
+| [person.js](../../scripts/person.js) | 以人為單位讀寫：卵方、純精方、雙身份走同一個入口。 |
+| [sire_profile.js](../../scripts/sire_profile.js) | 純精方日常資料的預設、正規化與合併。 |
+| [mood_axes.js](../../scripts/mood_axes.js) | 繁育心情的軸、分級文字、開關預設、變化、封存與舊檔換算。 |
+| [mood.js](../../scripts/mood.js) | 心情頁與調試頁讀寫心情的接口。 |
+| [appearance.js](../../scripts/appearance.js) | 外觀分頁的草稿、預覽與套用。 |
+| [growth_season.js](../../scripts/growth_season.js) | 長期身材變化的季度判定。 |
+| [level_caps.js](../../scripts/level_caps.js) | 活力與情壓等級對應的上限。 |
+| [maternal_body.js](../../scripts/maternal_body.js) | 體格數值與文字、孕期身材增量、顯懷係數。 |
+| [pace_panel.js](../../scripts/pace_panel.js) | 需求、妊娠與分娩變速的讀寫。 |
+| [edit_gate.js](../../scripts/edit_gate.js) | 修改最新一樓後的重追判斷與決策來源。 |
+| [ui_v183_adapter.js](../../scripts/ui_v183_adapter.js) | 介面讀寫三種身分的共用接口。 |
+| [ui_v183_register.js](../../scripts/ui_v183_register.js) | 共用註冊頁的草稿、檢查與補登。 |
+| [ui_v183_appearance.js](../../scripts/ui_v183_appearance.js) | 外觀分頁與即時預覽。 |
+| [ui_v183_mood.js](../../scripts/ui_v183_mood.js) | 繁育心情的雷達圖與開關。 |
 | [tools.js](../../scripts/tools.js) | 工具分派，生理、時間、代謝及分娩狀態轉換。 |
 | [nourishment.js](../../scripts/nourishment.js) | 供養器官、著床位置、同卵分組、器官轉換、供給倍率與器官摘要。 |
 | [womb_space.js](../../scripts/womb_space.js) | 三維格位、相鄰與換位、娩出遞補、入盆競爭。 |
@@ -63,7 +83,7 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 | [race_config.js](../../scripts/race_config.js) | 種族生理合成、遺傳、胚胎型態與伴生卵。 |
 | [skill_config.js](../../scripts/skill_config.js) | 技能定義、等級、經驗、天賦與歷史。 |
 | [wardrobe_config.js](../../scripts/wardrobe_config.js) | 衣物欄位、尺寸、配件與正規化。 |
-| [prompts/rules.js](../../scripts/prompts/rules.js) | 送給模型的寫作規則與提示文字：追蹤系統提示與變量說明、主流程狀態提示、種族與胚胎設定、註冊與心情推演、衣櫃、描述範本與日記寫作預設、紀錄摘要整理。 |
+| [prompts/rules.js](../../scripts/prompts/rules.js) | 送給模型的寫作規則與提示文字：追蹤系統提示與變量說明、主流程狀態提示、種族與胚胎設定、註冊、衣櫃、描述範本與日記寫作預設、紀錄摘要整理。 |
 | [prompts/tool_definitions.js](../../scripts/prompts/tool_definitions.js) | 送給模型的工具說明：追蹤工具，以及原生工具呼叫的檢查清單、備裝與起始著衣提交工具。 |
 | [fetus_tags.js](../../scripts/fetus_tags.js) | 胎兒特殊標記與標籤。 |
 | [fetus_sprite.js](../../scripts/fetus_sprite.js) | 胎兒像素格點。 |
@@ -74,6 +94,8 @@ PDA 從聊天狀態讀資料；部分欄位會經過解釋、裁切或視覺化�
 | [belly_layout.js](../../scripts/belly_layout.js) | 孕體特寫的取形與成圖：體型、罩杯、孕肚大小之間的混合，修補規則與手修的修正點。 |
 | [belly_render.js](../../scripts/belly_render.js) | 孕體特寫的色表（各主題的單色、半彩、全彩）與上色。 |
 | [belly_anim.js](../../scripts/belly_anim.js) | 孕體特寫的動畫：用位移搬靜止畫面，胎動、宮縮、需求類效果與事件。 |
+| [belly_physique.js](../../scripts/belly_physique.js) | 孕體特寫的體格、骨架與肌肉線條。 |
+| [belly_reference.js](../../scripts/belly_reference.js) | 體格底模的輪廓資料，由 `tools/build-physique.mjs` 產生。 |
 | [belly_state.js](../../scripts/belly_state.js) | 追蹤器狀態換成孕體特寫的狀態。 |
 | [lineage.js](../../scripts/lineage.js) | 家系資料圖。 |
 | [lineage_view.js](../../scripts/lineage_view.js) | 家系聚焦視圖與寫實世界的人生階段判定。 |

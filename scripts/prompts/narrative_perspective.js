@@ -172,7 +172,8 @@ function sanitizeCharacterBase(base, profile) {
     cycleEggQuality: _cycleEggQuality,
     uterineAtony: _uterineAtony,
     transforming: _transforming,
-    bodyChangedAtAge: _bodyChangedAtAge,
+    bodyGrowth: _bodyGrowth,
+    amountHint: _amountHint,
     bloodlineSource: _bloodlineSource,
     ...safeBase
   } = base;

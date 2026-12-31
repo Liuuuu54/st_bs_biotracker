@@ -493,24 +493,25 @@ export function normalizeRecordLimits(value = {}) {
  * keep(item) 为真的不并：胎儿事件的防洗分（同日一次、7 天递减、每日上限）要看原始纪录，
  * 近 7 天的一律留着，记得太密时暂时超过上限。
  * window 与 batch：送出窗口外（不在最近 window 条、没钉选、不必保留）的条目累积到 batch 条，就整批并进摘要，
- * 模型看不到内容、只剩次数的条目最多 batch − 1 条。保存上限照样是硬上限。
+ * 等整理的原文（pending）满了就先留在原堆，这时可以暂时超过保存上限：没写成摘要的原文不能丢。
  */
 export function compactRecordPile(list, summary, { cap, pinCap, keep = () => false, window = null, batch = 0 }, fold) {
   if (!Array.isArray(list)) return summary || null;
   const pinned = list.filter((item) => item?.pin === true);
   for (const item of pinned.slice(0, Math.max(0, pinned.length - pinCap))) delete item.pin;
   let next = summary || null;
+  const room = () => RECORD_NOTES_PENDING_CAP - (Array.isArray(next?.pending) ? next.pending.length : 0);
   if (window !== null && batch > 0) {
     const tail = new Set(window > 0 ? list.slice(-window) : []);
     const outside = list.filter((item) => !tail.has(item) && item?.pin !== true && !keep(item));
     if (outside.length >= batch) {
-      for (const item of outside) {
+      for (const item of outside.slice(0, Math.max(0, room()))) {
         list.splice(list.indexOf(item), 1);
         next = fold(next, item);
       }
     }
   }
-  while (list.length > cap) {
+  while (list.length > cap && room() > 0) {
     let index = list.findIndex((item) => item?.pin !== true && !keep(item));
     if (index < 0) index = list.findIndex((item) => !keep(item));
     if (index < 0) break;
@@ -522,16 +523,18 @@ export function compactRecordPile(list, summary, { cap, pinCap, keep = () => fal
 
 /**
  * 并进摘要的纪录先排进 pending，追踪结束时由整理请求（record_notes.js）连同旧的 notes 改写成新的 notes。
- * 整理失败就留着下次再送；一直失败时只留最新的这么多条（次数统计照样完整）。
+ * 整理失败就留着下次再送；排到这么多条就不再并入，后面的留在原堆，等成功后再压缩。
  */
 export const RECORD_NOTES_PENDING_CAP = 40;
 /** 窗口外累积到这么多条就整批并进摘要、整理一次要点 */
-export const RECORD_NOTES_BATCH = 5;
+export const RECORD_NOTES_BATCH = 10;
+/** 对别人怀孕的看法（pregnancyViews）不发整理请求，沿用原本的批次 */
+export const VIEW_RECORD_BATCH = 5;
 /** 整理出来的要点字数上限（超过的截断） */
 export const RECORD_NOTES_MAX_CHARS = 300;
 
 function appendPending(summary, item) {
-  return [...(Array.isArray(summary?.pending) ? summary.pending : []), item].slice(-RECORD_NOTES_PENDING_CAP);
+  return [...(Array.isArray(summary?.pending) ? summary.pending : []), item];
 }
 
 /** 要点接在机械摘要后面；没整理过就只有次数与日期 */
@@ -540,13 +543,22 @@ function withNotes(line, notes) {
   return text ? `${line}。要点：${text}` : line;
 }
 
-/** 窗口：最近 recent 条，加上所有钉选，按时间先后；其余（含已并进摘要的）只在摘要行出现 */
-export function selectRecordWindow(list, recent) {
-  const items = Array.isArray(list) ? list : [];
-  const tail = new Set(recent > 0 ? items.slice(-recent) : []);
-  const shown = items.filter((item) => tail.has(item) || item?.pin === true);
-  const hidden = items.filter((item) => !shown.includes(item));
-  return { shown, hidden };
+/** 已写成摘要的部分：扣掉还在等整理的（那些照原文列出），没有就回 null */
+function settledPart(summary, countKey, keyOf) {
+  if (!summary || !(summary.count > 0)) return null;
+  const pending = Array.isArray(summary.pending) ? summary.pending : [];
+  const count = Math.max(0, summary.count - pending.length);
+  const counts = { ...(summary[countKey] || {}) };
+  for (const item of pending) counts[keyOf(item)] = Math.max(0, (Number(counts[keyOf(item)]) || 0) - 1);
+  if (!count && !String(summary.notes || '').trim()) return null;
+  return { count, counts, span: !pending.length ? spanText(summary.from, summary.to) : summary.from ? `（${summary.from}起）` : '' };
+}
+
+/** 模型读得到的原文：等整理的、没满一批的、最近窗口与钉选，每条一次，照先后 */
+function readableRecords(list, summary) {
+  const pending = (Array.isArray(summary?.pending) ? summary.pending : []).map((item, index) => ({ item, at: Number.isFinite(item.sequence) ? item.sequence : index - 1e9 }));
+  return [...pending, ...list.map((item, index) => ({ item, at: Number.isFinite(item.sequence) ? item.sequence : index }))]
+    .map((entry, index) => ({ ...entry, index })).sort((a, b) => a.at - b.at || a.index - b.index).map((entry) => entry.item);
 }
 
 function spanText(from, to) {
@@ -618,6 +630,7 @@ export function foldFetalEventIntoSummary(summary, event) {
   next.pending = appendPending(next, {
     time: event.time, kind: event.kind, ...(event.change ? { change: event.change } : {}),
     scope: event.scope, embryoIds: Array.isArray(event.embryoIds) ? event.embryoIds : [], content: event.content,
+    ...(event.counted === false ? { counted: false } : {}), ...(Number.isFinite(event.sequence) ? { sequence: event.sequence } : {}),
   });
   return next;
 }
@@ -685,12 +698,11 @@ export function describeFetalEventKind(kind) {
  * 回传 { events, earlier, countedToday } 或 null（没有任何事件）。
  */
 export function buildFetalEventWindow(pregnant, limits, { minutesPassed = 0, labelFetuses = () => '' } = {}) {
-  const { fetalEventWindow } = normalizeRecordLimits(limits);
+  void limits; // 窗口只决定什么时候整理，没写成摘要的原文一律照送
   const list = normalizeFetalEventList(pregnant?.fetalEvents);
   const summary = pregnant?.fetalEventSummary;
   if (list.length === 0 && !(summary?.count > 0)) return null;
-  const { shown, hidden } = selectRecordWindow(list, fetalEventWindow);
-  const events = shown.map((event) => ({
+  const events = readableRecords(list, summary).map((event) => ({
     time: event.time,
     kind: getFetalEventToolKind(event.kind),
     ...(event.change ? { change: event.change } : {}),
@@ -699,15 +711,14 @@ export function buildFetalEventWindow(pregnant, limits, { minutesPassed = 0, lab
     ...(event.pin ? { pin: true } : {}),
     ...(event.counted === false ? { counted: false } : {}),
   }));
-  let earlier = summary && summary.count > 0 ? { ...summary } : null;
-  for (const event of hidden) earlier = foldFetalEventIntoSummary(earlier, event);
+  const earlier = settledPart(summary, 'kinds', (item) => item.kind);
   const today = getStoryDayIndex(minutesPassed);
   const countedToday = [...new Set(list
     .filter((event) => event.counted !== false && Number(event.storyDayIndex) === today)
     .map((event) => getFetalEventToolKind(event.kind)))];
   return {
     events,
-    ...(earlier ? { earlier: withNotes(`更早 ${earlier.count} 条：${countText(earlier.kinds, describeFetalEventKind)}${spanText(earlier.from, earlier.to)}`, summary?.notes) } : {}),
+    ...(earlier ? { earlier: withNotes(`更早 ${earlier.count} 条：${countText(earlier.counts, describeFetalEventKind)}${earlier.span}`, summary?.notes) } : {}),
     ...(countedToday.length ? { countedToday } : {}),
   };
 }
@@ -724,29 +735,27 @@ export function foldCognitionIntoSummary(summary, record) {
   next.methods = { ...next.methods, [record.method]: (Number(next.methods?.[record.method]) || 0) + 1 };
   if (!next.from) next.from = record.time;
   next.to = record.time;
-  next.pending = appendPending(next, { time: record.time, method: record.method, content: record.content });
+  next.pending = appendPending(next, { time: record.time, method: record.method, content: record.content, ...(Number.isFinite(record.sequence) ? { sequence: record.sequence } : {}) });
   return next;
 }
 
 /** 认知纪录堆压缩（profile 就地修改） */
-export function compactCognitionRecords(profile, limits) {
+export function compactCognitionRecords(profile, limits, { batch = RECORD_NOTES_BATCH } = {}) {
   const { cognitionCap, cognitionWindow, recordPinCap } = normalizeRecordLimits(limits);
   if (!Array.isArray(profile.cognitionRecords)) profile.cognitionRecords = [];
   profile.cognitionSummary = compactRecordPile(profile.cognitionRecords, profile.cognitionSummary || null,
-    { cap: cognitionCap, pinCap: recordPinCap, window: cognitionWindow, batch: RECORD_NOTES_BATCH }, foldCognitionIntoSummary);
+    { cap: cognitionCap, pinCap: recordPinCap, window: cognitionWindow, batch }, foldCognitionIntoSummary);
   if (!profile.cognitionSummary) delete profile.cognitionSummary;
 }
 
-/** 送出窗口：最近几条加钉选；更早的给一行摘要：次数与日期，整理过的再附要点（照角色的理解写，不更正成事实） */
+/** 送给模型的认知：没写成摘要的原文全部照送，已写成的给一行摘要（照角色的理解写，不更正成事实） */
 export function buildCognitionWindow(records, summary, limits) {
-  const { cognitionWindow } = normalizeRecordLimits(limits);
-  const { shown, hidden } = selectRecordWindow(Array.isArray(records) ? records : [], cognitionWindow);
-  let earlier = summary && summary.count > 0 ? { ...summary } : null;
-  for (const record of hidden) earlier = foldCognitionIntoSummary(earlier, record);
+  void limits;
+  const earlier = settledPart(summary, 'methods', (item) => item.method);
   return {
-    records: shown,
+    records: readableRecords(Array.isArray(records) ? records : [], summary),
     earlier: earlier
-      ? withNotes(`更早 ${earlier.count} 条：${countText(earlier.methods, (key) => COGNITION_METHOD_LABELS[key] || key)}${spanText(earlier.from, earlier.to)}`, summary?.notes)
+      ? withNotes(`更早 ${earlier.count} 条：${countText(earlier.counts, (key) => COGNITION_METHOD_LABELS[key] || key)}${earlier.span}`, summary?.notes)
       : '',
   };
 }
