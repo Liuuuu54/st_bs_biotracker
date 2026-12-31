@@ -947,7 +947,7 @@ export function hasMoodEnabled(chatState) {
 function hasPregnancyStageCharacter(existingState = {}) {
   return Object.values(existingState || {}).some((item) => {
     const stage = String(item?.profile?.base?.stage || '');
-    return PREGNANCY_STAGES.includes(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage);
+    return isGestationOrLabor(stage);
   });
 }
 
@@ -1197,14 +1197,16 @@ function visiblePregnancyPhysiology(characters, stateView) {
   return Object.fromEntries(entries);
 }
 
+function isGestationOrLabor(stage) {
+  return PREGNANCY_STAGES.includes(stage) || stage === '产兆前驱' || LABOR_STAGES.includes(stage);
+}
+
 function shouldSendPregnantState(base = {}, pregnant = {}, forMainFlow = false) {
   const stage = String(base.stage || '');
   if (forMainFlow && MENSTRUAL_STAGES.includes(stage)) return false;
   const hasFetuses = Array.isArray(pregnant.fetuses) && pregnant.fetuses.length > 0;
   return hasFetuses
-    || PREGNANCY_STAGES.includes(stage)
-    || stage === '产兆前驱'
-    || LABOR_STAGES.includes(stage)
+    || isGestationOrLabor(stage)
     || stage === '产后恢复'
     || stage === '假孕期';
 }
@@ -1339,10 +1341,7 @@ function buildSlimWardrobeItem(entry) {
 // 窗口外的 payload 衣物瘦身为 id/name/slot/note，四维仍保存在持久化状态中。
 function isWearFitWindowActive(base = {}) {
   const stage = String(base?.stage || '');
-  return PREGNANCY_STAGES.includes(stage)
-    || stage === '产兆前驱'
-    || LABOR_STAGES.includes(stage)
-    || stage === '产后恢复';
+  return isGestationOrLabor(stage) || stage === '产后恢复';
 }
 
 function buildNarrativeWardrobeItem(entry) {
@@ -1646,7 +1645,8 @@ function buildPromptFacingCharacterState(item, diaryLimit = 0, wardrobeOn = true
   if (profile.pregnant && bellySize > 0) profile.pregnant.bellySize = Number(bellySize.toFixed(1));
   // 孕期对行动的拖累：照后台的 fetalEnergyDrain（已除承载耐受、乘胎儿索取）；产后回缩与胎内回归不算
   const carrying = (Array.isArray(item?.profile?.pregnant?.fetuses) ? item.profile.pregnant.fetuses : []).some((fetus) => fetus && !fetus.pendingImplantation);
-  if (profile.pregnant && bellySize > 0 && carrying && String(item?.profile?.base?.stage || '') !== '产后恢复') {
+  // 未显怀也要交代行动负担；不靠腹部大小推断是否已着床。
+  if (profile.pregnant && carrying && isGestationOrLabor(item?.profile?.base?.stage)) {
     profile.pregnant.burden = describePregnancyBurden(item?.profile?.pregnant?.fetalEnergyDrain, bellySize);
   }
   // 生殖疼痛（分娩、妊娠、月经）：有痛才送，例如「3（月经）」

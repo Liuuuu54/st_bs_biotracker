@@ -5,7 +5,7 @@ import test, { afterEach } from 'node:test';
 import * as state from '../scripts/state.js';
 import { idealPlacentas } from './ideal_placentas.mjs';
 import { applyToolCall, setRoutineFetalEventsEnabled, TOOL_DEFINITIONS } from '../scripts/tools.js';
-import { buildTrackerPayload } from '../scripts/tracker.js';
+import { buildMainFlowPrompt, buildTrackerPayload } from '../scripts/tracker.js';
 import { describePregnancyBurden } from '../scripts/maternal_body.js';
 import { getNormalLitterSize, getRacePhysiologyProfile } from '../scripts/race_config.js';
 import { projectNarrativeState } from '../scripts/prompts/rules.js';
@@ -381,13 +381,18 @@ test('工具清单：bsFetalEvent 取代 bsMaternalFetalInteraction', () => {
 
 // ── 提示词 ─────────────────────────────────────────
 
-function trackerProfile(chatState) {
+function makePromptCtx(chatState) {
   const ctx = {
     chatId: 'fh-chat', characters: [], chat: [{ name: '用户', is_user: true, mes: '……' }], name1: '用户', name2: 'A',
     extensionSettings: { bs_biotracker: { enabled: true, chatStates: { 'fh-chat': chatState } } },
     saveSettingsDebounced() {},
   };
   globalThis.SillyTavern = { getContext: () => ctx };
+  return ctx;
+}
+
+function trackerProfile(chatState) {
+  const ctx = makePromptCtx(chatState);
   return buildTrackerPayload(ctx, state.getSettings(ctx)).existing_state.A.profile;
 }
 
@@ -714,11 +719,49 @@ test('追踪视角：守护中的胎儿带 guarded，离场就不带', async () 
   assert.equal('guarded' in trackerProfile(chatState).pregnant.fetuses[0], false);
 });
 
+test('主线按实际负担写行动，未显怀也送；角色视角保留体感但不透露孕情', () => {
+  for (const narrativePerspective of ['gm', 'character']) {
+    for (const narrativeDensity of ['story', 'balanced', 'immersive']) {
+      for (const [days, drain, expected] of [
+        [24, 0, '几乎无碍，照常行动'],
+        [30, 0.55, '明显负担'],
+        [266, 0.18, '腹部虽大，身体扛得住：几乎无碍，照常行动'],
+        [266, 1.88, '极其沉重'],
+      ]) {
+        const chat = setup({ stage: days < 35 ? '胚前期' : '临产期', days });
+        P(chat).pregnant.fetalEnergyDrain = drain;
+        const ctx = makePromptCtx(chat);
+        const settings = Object.assign(state.getSettings(ctx), { narrativePerspective, narrativeDensity });
+        const prompt = buildMainFlowPrompt(ctx, settings);
+        const label = [narrativePerspective, narrativeDensity, days, drain].join('/');
+        assert.ok(prompt.includes('"burden":"' + expected), label);
+        assert.match(prompt, /行动能力结合 burden、活力、疼痛和实际症状/);
+        if (days < 35) assert.doesNotMatch(prompt, /"bellySize":/);
+        if (narrativePerspective === 'character') {
+          assert.match(prompt, /"perceivedBody":/);
+          assert.doesNotMatch(prompt, /"pregnantDays":|"fetuses":|"pregnant":|孕肚虽大/);
+        }
+      }
+    }
+  }
+});
+
+test('未着床、假孕、回归期、产后及无胎儿不新增妊娠行动负担', () => {
+  for (const stage of ['胚前期', '假孕期', '回归期', '产后恢复', '第三产程']) {
+    const chat = setup({ stage, days: 24 });
+    if (stage === '胚前期') F(chat)[0].pendingImplantation = true;
+    if (stage === '第三产程') P(chat).pregnant.fetuses = [];
+    assert.equal(trackerProfile(chat)?.pregnant?.burden, undefined, stage);
+    const ctx = makePromptCtx(chat);
+    assert.doesNotMatch(buildMainFlowPrompt(ctx, state.getSettings(ctx)), /"burden":/, stage);
+  }
+});
+
 test('孕期拖累照 fetalEnergyDrain（已除承载耐受）：人类足月沉重，高耐受同样的肚子照常行动；追踪提示带 burden', () => {
   assert.match(describePregnancyBurden(0.93, 7), /^沉重/);
-  assert.equal(describePregnancyBurden(0.18, 7), '孕肚虽大，身体扛得住：几乎无碍，照常行动');
-  assert.equal(describePregnancyBurden(0.24, 7), '孕肚虽大，身体扛得住：几乎无碍，照常行动', '高耐受单胎足月（如媚魔）');
-  assert.match(describePregnancyBurden(0.49, 7), /^孕肚虽大，身体扛得住：略有负担/, '高耐受多产正常窝（如月兔双胎）');
+  assert.equal(describePregnancyBurden(0.18, 7), '腹部虽大，身体扛得住：几乎无碍，照常行动');
+  assert.equal(describePregnancyBurden(0.24, 7), '腹部虽大，身体扛得住：几乎无碍，照常行动', '高耐受单胎足月（如媚魔）');
+  assert.match(describePregnancyBurden(0.49, 7), /^腹部虽大，身体扛得住：略有负担/, '高耐受多产正常窝（如月兔双胎）');
   assert.match(describePregnancyBurden(1.57, 7), /^沉重/, '大窝多产正常窝足月（如玛坦戈三胎）');
   assert.match(describePregnancyBurden(1.88, 8.5), /^极其沉重/, '人类双胎足月');
   const human = setup({ stage: '孕晚期', days: 266 });

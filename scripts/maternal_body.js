@@ -525,7 +525,7 @@ export function describePregnancyBurden(fetalEnergyDrain, bellySize = 0) {
   const drain = Math.max(0, Number(fetalEnergyDrain) || 0);
   const text = PREGNANCY_BURDEN_TIERS.find(([limit]) => drain < limit)[1];
   // 肚子明明很大却没什么负担：点明是她扛得住，免得模型照外观写成步履蹒跚
-  return Number(bellySize) >= 6 && drain < PREGNANCY_BURDEN_TIERS[1][0] ? `孕肚虽大，身体扛得住：${text}` : text;
+  return Number(bellySize) >= 6 && drain < PREGNANCY_BURDEN_TIERS[1][0] ? `腹部虽大，身体扛得住：${text}` : text;
 }
 
 /** 胸部比孕前大了多少（增量的罩杯数，四舍五入到半个） */

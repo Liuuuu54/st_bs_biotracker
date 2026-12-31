@@ -76,7 +76,7 @@
 
 每個角色的 `base.spermPool`（共池、卵門檻、隨機種子）與逐次接觸 `base.spermContacts` 保存在角色狀態；其中 `spermPool.segment` 是連續段的錨點、凍結來源、係數與首穿資料，存檔重載後從原段續算。建立追蹤 payload 與主流程提示時，深複製後刪除**整個池**及接觸歷史；匯總精源只保留敘事白名單，胎兒的公開審計只留顯示分鐘，孩子的受孕審計從日常提示省略。這項投影不修改保存中的池。[投影](../../scripts/tracker.js)。
 
-追蹤與主線的妊娠投影在有已著床胎兒、孕肚大小 > 0 且階段不是產後恢復時，會附上 `pregnant.burden`。這是由內部 `fetalEnergyDrain` 轉成的行動與體力拖累文字。[提示投影](../../scripts/tracker.js)、[孕期拖累](pregnancy-and-labor.md#孕期拖累)。
+妊娠、產兆前驅及產程中，只要仍有已著床胎兒，追蹤與全知主線就會附上 `pregnant.burden`，未顯懷時也一樣。角色視角只在 `perceivedBody.burden` 描述可感知的行動負擔，不揭露原因。這是由內部 `fetalEnergyDrain` 轉成的行動與體力拖累文字。[提示投影](../../scripts/tracker.js)、[孕期拖累](pregnancy-and-labor.md#孕期拖累)。
 
 1.8.1 起，獨立肛門的脫肛、肛裂與支撐、休養期限存在 `profile.base`。提示投影移除原始數值與期限，有症狀才把分級與體感文字放在 `base.analProlapse`。卵方的 `experience.analVirginity` 只有生殖器細節開著、肛門獨立時才送出；純精方經歷存在聊天頂層的 `sires`，與卵方一起隨快照回溯，初次未記錄就省略。見[精方檔案](registration.md#精方檔案)、[狀態投影](../../scripts/tracker.js)。
 

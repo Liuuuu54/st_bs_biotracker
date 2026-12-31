@@ -956,6 +956,8 @@ function baseFieldNotes(bases) {
   return notes.length ? `，${notes.join('；')}` : '';
 }
 
+const MOBILITY_NOTE = '- 行动能力结合 burden、活力、疼痛和实际症状描写。不要仅因怀孕就写成起身困难、需要搀扶或卧床；未显怀时，不写腹部隆起妨碍活动。';
+
 function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { perspective = 'gm' } = {}) {
   const mode = normalizeNarrativePerspective(perspective);
   const bases = Object.values(existingState || {}).map((item) => item?.profile?.base);
@@ -976,7 +978,9 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
       }
     }
     if (profiles.some((profile) => profile.perceivedBody)) {
-      lines.push('- perceivedBody：仅含角色与旁人可直接感知的身体表现（如 bellySize 腹部隆起、burden 行动吃力、symptoms 体感症状与腹部动静），不代表系统客观孕龄、真假孕定性、胎数或胚型。');
+      // 只依可见资料决定是否附注，不能借提示词透露隐藏孕情。
+      lines.push(MOBILITY_NOTE);
+      lines.push('- perceivedBody：仅含角色与旁人可直接感知的身体表现（如 bellySize 腹部隆起、burden 行动负担、symptoms 体感症状与腹部动静），不代表系统客观孕龄、真假孕定性、胎数或胚型。');
     }
     if (profiles.some((profile) => profile.pain)) {
       lines.push('- pain：生殖刺激的强度与来源。标有「痛即为爽」的角色把这份刺激体验为快感，按等级写快感强弱；其余角色按等级写疼痛。');
@@ -1010,6 +1014,7 @@ function buildMainFlowFieldNotes(existingState = {}, density = 'balanced', { per
   }
   if (profiles.some((profile) => profile.pregnant)) {
     lines.push(
+      MOBILITY_NOTE,
       '- pregnant：pregnantDays 孕龄天数；bellySize 孕肚大小，产后渐缩；burden 已含承载耐受，行动吃力程度以它为准；allocation 养分偏向。fetalMovementFelt 依胎量判定，false 时不写她感到胎动。amnionDurability 或 amnion 只表示对应胎膜状态。母体破水以系统事件为准，已破不重复涌出，分囊互不代替。',
       '- laborPhase 产程阶段；laborPain 分娩刺激强度 0-10，主观体感照角色层 pain。',
       '- 孕液只写当下能察觉的变化，勿报数值或借此揭示未知胎数。见红是带血丝的黏液，不等于破水或开全。卵内液随卵封存，宫内孵化不引发母体破水。子宫乳附着宫壁，仅在明确外漏时写渗湿。',
